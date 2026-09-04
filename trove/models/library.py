@@ -34,8 +34,10 @@ class Library(Base, TimestampMixin):
         Enum(MediaType, native_enum=False, length=16), nullable=False
     )
     enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
-    # Ask the metadata provider about new items during a scan.
-    fetch_metadata: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    # Include this library when metadata enrichment is explicitly requested.
+    # Scans never consult a provider regardless of this flag; it exists so an
+    # operator can exclude a library from a bulk "fetch metadata" run.
+    fetch_metadata: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     # Comma-separated overrides; empty means "the parser defaults for this media type".
     extensions: Mapped[str | None] = mapped_column(String(512))
     last_scan_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))

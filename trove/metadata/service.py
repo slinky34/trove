@@ -1,5 +1,11 @@
 """Metadata enrichment: match a catalog item to a provider record and apply it.
 
+Providers are opt-in per instance. Every path in here goes through
+ProviderRegistry first and raises ProviderNotConnected if the operator has not
+plugged the provider in — enrichment is only ever started by an explicit user
+action, never by a scan, so an un-configured Trove makes no third-party requests
+at all.
+
 Provider choice follows the media type — Hardcover for books and audiobooks,
 MangaUpdates for comics/manga — because each is authoritative for its domain and
 neither has good coverage of the other.
@@ -24,7 +30,14 @@ from trove.metadata import cache
 from trove.metadata.base import MetadataMatch, ProviderError, ProviderUnavailable
 from trove.metadata.hardcover import HardcoverClient
 from trove.metadata.mangaupdates import MangaUpdatesClient
-from trove.models import Author, Item, ItemCredit, MediaType, Series, Tag, UserIntegration
+from trove.metadata.providers import (
+    HARDCOVER,
+    MANGAUPDATES,
+    ProviderNotConnected,
+    ProviderRegistry,
+    spec_for_media,
+)
+from trove.models import Author, Item, ItemCredit, MediaType, Series, Tag
 
 log = logging.getLogger(__name__)
 
@@ -37,27 +50,21 @@ class EnrichmentService:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
         self.settings = get_settings()
+        self.registry = ProviderRegistry(session)
 
     # -- providers ---------------------------------------------------------
 
-    async def hardcover_token_for(self, user_id: int | None) -> str | None:
-        """Prefer the user's own PAT; fall back to the server token.
+    async def provider_for(self, media_type: MediaType, user_id: int | None = None) -> str:
+        """Name of the connected provider for a media type.
 
-        Reading status is per-account, so writes must always use the user's token.
-        The server token exists only so catalog lookups still work for users who
-        have not linked an account.
+        Raises ProviderNotConnected when this instance has not plugged one in,
+        which the API turns into a 409 telling the user where to go.
         """
-        if user_id is not None:
-            integration = await self.session.scalar(
-                select(UserIntegration).where(
-                    UserIntegration.user_id == user_id,
-                    UserIntegration.provider == "hardcover",
-                    UserIntegration.enabled.is_(True),
-                )
-            )
-            if integration and integration.access_token:
-                return integration.access_token
-        return self.settings.hardcover_token or None
+        spec = spec_for_media(media_type)
+        if spec is None:
+            raise ProviderNotConnected(f"No metadata provider covers {media_type.value}.")
+        await self.registry.require_usable(spec.name, user_id)
+        return spec.name
 
     # -- search ------------------------------------------------------------
 
@@ -69,29 +76,34 @@ class EnrichmentService:
         limit: int = 5,
         user_id: int | None = None,
     ) -> list[MetadataMatch]:
-        provider = "mangaupdates" if media_type == MediaType.COMIC else "hardcover"
+        # Resolve the provider first: this raises if the instance has not
+        # connected one, so we never fall through to an anonymous request.
+        provider = await self.provider_for(media_type, user_id)
+
         key = cache.make_key("search", title.lower(), (author or "").lower(), limit)
         cached = await cache.get(self.session, provider, key)
         if not cache.is_miss(cached):
             return [_from_dict(m) for m in cached] if cached else []
 
         try:
-            if provider == "mangaupdates":
+            if provider == MANGAUPDATES.name:
                 async with MangaUpdatesClient() as client:
                     matches = await client.search(title, author, limit)
             else:
-                token = await self.hardcover_token_for(user_id)
-                if not token:
-                    return []
+                token = await self.registry.hardcover_token(user_id)
                 async with HardcoverClient(token) as client:
                     matches = await client.search(title, author, limit)
+        except ProviderNotConnected:
+            raise
         except ProviderUnavailable as exc:
             # Do not cache: the provider may be back in a minute and caching a
             # transport failure as "no such book" would poison the library.
             log.warning("%s unavailable: %s", provider, exc)
+            await self.registry.record_error(provider, str(exc))
             return []
         except ProviderError as exc:
             log.warning("%s error: %s", provider, exc)
+            await self.registry.record_error(provider, str(exc))
             return []
 
         await cache.put(
@@ -115,24 +127,28 @@ class EnrichmentService:
 
     async def _by_isbn(self, isbn13: str, user_id: int | None) -> MetadataMatch | None:
         key = cache.make_key("isbn", isbn13)
-        cached = await cache.get(self.session, "hardcover", key)
+        cached = await cache.get(self.session, HARDCOVER.name, key)
         if not cache.is_miss(cached):
             return _from_dict(cached) if cached else None
 
-        token = await self.hardcover_token_for(user_id)
-        if not token:
-            return None
         try:
+            token = await self.registry.hardcover_token(user_id)
             async with HardcoverClient(token) as client:
                 match = await client.get_by_isbn(isbn13)
+        except ProviderNotConnected:
+            # Callers fall back to a title search, which reports the same problem
+            # once, rather than failing twice for the same reason.
+            return None
         except ProviderUnavailable as exc:
             log.warning("hardcover unavailable: %s", exc)
+            await self.registry.record_error(HARDCOVER.name, str(exc))
             return None
         except ProviderError as exc:
             log.warning("hardcover error: %s", exc)
+            await self.registry.record_error(HARDCOVER.name, str(exc))
             return None
 
-        await cache.put(self.session, "hardcover", key, _as_dict(match) if match else None)
+        await cache.put(self.session, HARDCOVER.name, key, _as_dict(match) if match else None)
         return match
 
     # -- apply -------------------------------------------------------------
@@ -169,12 +185,12 @@ class EnrichmentService:
         if force and match.title:
             item.title = match.title
 
-        if match.provider == "hardcover":
+        if match.provider == HARDCOVER.name:
             item.hardcover_id = match.remote_id
             edition_id = match.extra.get("edition_id")
             if edition_id:
                 item.hardcover_edition_id = str(edition_id)
-        elif match.provider == "mangaupdates":
+        elif match.provider == MANGAUPDATES.name:
             item.mangaupdates_id = match.remote_id
 
         await self._apply_credits(item, match)
@@ -257,7 +273,7 @@ class EnrichmentService:
             if series is None:
                 return
 
-        if match.provider == "mangaupdates":
+        if match.provider == MANGAUPDATES.name:
             series.mangaupdates_id = match.remote_id
             series.status = match.status or series.status
             series.description = series.description or match.description
@@ -265,7 +281,7 @@ class EnrichmentService:
                 data = await fetch_image(match.cover_url)
                 if data:
                     series.cover_path = store_cover(f"series-{series.id}", data, ".jpg")
-        elif match.provider == "hardcover" and not series.hardcover_id:
+        elif match.provider == HARDCOVER.name and not series.hardcover_id:
             series.hardcover_id = match.remote_id
         if match.series_index is not None and item.series_index is None:
             item.series_index = match.series_index
@@ -281,13 +297,24 @@ class EnrichmentService:
         rows = await self.session.execute(
             select(Item)
             .where(Item.library_id == library_id, Item.metadata_fetched_at.is_(None))
-            .options(selectinload(Item.credits), selectinload(Item.tags), selectinload(Item.series))
+            # credits -> author must be chained: Item.authors walks each credit's
+            # author, and a bare selectinload(Item.credits) leaves that a lazy
+            # load, which raises MissingGreenlet under the async session.
+            .options(
+                selectinload(Item.credits).selectinload(ItemCredit.author),
+                selectinload(Item.tags),
+                selectinload(Item.series),
+            )
             .limit(limit)
         )
         applied = 0
         for item in rows.scalars():
             try:
                 match = await self.match_item(item, user_id)
+            except ProviderNotConnected:
+                # Nothing to do until the operator connects a provider; surface
+                # it to the caller rather than stamping every item as "tried".
+                raise
             except ProviderUnavailable as exc:
                 log.warning("stopping enrichment early: %s", exc)
                 break

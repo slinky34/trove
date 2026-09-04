@@ -42,9 +42,10 @@ class Settings(BaseSettings):
     scan_workers: int = 4
 
     # --- Metadata providers ----------------------------------------------
-    # Server-wide fallback token. Individual users can supply their own in settings,
-    # which is what actually drives per-user reading sync.
-    hardcover_token: str = ""
+    # No credentials here on purpose. Providers are plugged into each instance at
+    # runtime (Settings → Integrations, or PUT /api/v1/metadata/providers/{name})
+    # and their tokens live in the database, not the environment. What remains
+    # below are operational knobs: endpoints and rate limits.
     hardcover_api_url: str = "https://api.hardcover.app/v1/graphql"
     # Free plan: 5000/day, burst 10, 60/min. Stay under it or the whole scan 429s.
     hardcover_rate_per_minute: int = 55

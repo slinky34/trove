@@ -137,3 +137,11 @@ code { background: var(--surface-2); padding: 2px 6px; border-radius: 4px;
   .sidebar { width: auto; flex: none; }
   .main { padding: 16px; }
 }
+
+/* Integrations */
+.provider { border: 1px solid var(--border); border-radius: var(--radius);
+  padding: 14px 16px; background: var(--surface-2); }
+.provider + .provider { margin-top: 4px; }
+.subpanel { margin-top: 12px; padding-top: 12px; border-top: 1px dashed var(--border); }
+.ok { color: #6ee7a8; }
+.provider label input { width: 100%; max-width: 420px; }

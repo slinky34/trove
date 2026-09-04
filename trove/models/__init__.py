@@ -19,6 +19,7 @@ from trove.models.progress import (
     MetadataCache,
     ReadingProgress,
 )
+from trove.models.provider import ProviderConnection
 from trove.models.user import KoboDevice, User, UserIntegration
 
 __all__ = [
@@ -35,6 +36,7 @@ __all__ = [
     "MediaFile",
     "MediaType",
     "MetadataCache",
+    "ProviderConnection",
     "ReadStatus",
     "ReadingProgress",
     "ScanJob",

@@ -1,23 +1,210 @@
-"""Metadata search, manual matching, and provider account linking."""
+"""Provider connections, metadata search, and manual matching.
+
+Providers are plugged in per instance: none is connected out of the box, and
+every endpoint that would contact one first checks the connection and returns
+409 with an actionable message if it is missing. Nothing here is ever triggered
+by a scan.
+"""
 
 from __future__ import annotations
 
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from trove.api.deps import current_user
+from trove.api.deps import current_admin, current_user
 from trove.db import get_session
 from trove.metadata import EnrichmentService, HardcoverClient, ProviderError, ProviderUnavailable
 from trove.metadata.mangaupdates import MangaUpdatesClient
+from trove.metadata.providers import (
+    HARDCOVER,
+    MANGAUPDATES,
+    ProviderNotConnected,
+    ProviderRegistry,
+    get_spec,
+    verify,
+)
 from trove.models import Item, ItemCredit, MediaType, User, UserIntegration
-from trove.schemas import ApplyMatchRequest, IntegrationIn, IntegrationOut, MatchOut
+from trove.schemas import (
+    ApplyMatchRequest,
+    IntegrationIn,
+    IntegrationOut,
+    MatchOut,
+    ProviderConnectIn,
+    ProviderEnableIn,
+    ProviderFieldOut,
+    ProviderOut,
+    ProviderTestOut,
+)
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/metadata", tags=["metadata"])
+
+
+# -- provider connections (per instance) -----------------------------------
+
+
+@router.get("/providers", response_model=list[ProviderOut])
+async def list_providers(
+    session: AsyncSession = Depends(get_session), user: User = Depends(current_user)
+) -> list[ProviderOut]:
+    """Every provider Trove can talk to, with this instance's connection state.
+
+    Driven entirely by the registry, so a newly added provider appears in the UI
+    without any frontend change.
+    """
+    registry = ProviderRegistry(session)
+    out = []
+    for state in await registry.states(user.id):
+        spec = state.spec
+        out.append(
+            ProviderOut(
+                name=spec.name,
+                label=spec.label,
+                summary=spec.summary,
+                docs_url=spec.docs_url,
+                notes=spec.notes,
+                media_types=list(spec.media_types),
+                fields=[
+                    ProviderFieldOut(
+                        name=f.name,
+                        label=f.label,
+                        secret=f.secret,
+                        required=f.required,
+                        placeholder=f.placeholder,
+                        help=f.help,
+                    )
+                    for f in spec.fields
+                ],
+                requires_credentials=spec.requires_credentials,
+                supports_user_accounts=spec.supports_user_accounts,
+                supports_reading_sync=spec.supports_reading_sync,
+                connected=state.connected,
+                enabled=state.enabled,
+                account_label=state.account_label,
+                last_verified_at=state.last_verified_at,
+                last_error=state.last_error,
+                user_linked=state.user_linked,
+            )
+        )
+    return out
+
+
+@router.post("/providers/{provider}/test", response_model=ProviderTestOut)
+async def test_provider(
+    provider: str,
+    payload: ProviderConnectIn,
+    session: AsyncSession = Depends(get_session),
+    _: User = Depends(current_admin),
+) -> ProviderTestOut:
+    """Check credentials without storing them.
+
+    Lets an operator confirm a token before committing it, and is the only place
+    an unconnected provider is contacted on purpose.
+    """
+    spec = _spec(provider)
+    credentials = dict(payload.credentials)
+    if spec.requires_credentials and not any(credentials.values()):
+        # Fall back to what is already stored, so "Test" works on a saved connection.
+        credentials = await ProviderRegistry(session).credentials(spec.name)
+    try:
+        label = await verify(spec.name, credentials)
+    except (ProviderUnavailable, ProviderError) as exc:
+        return ProviderTestOut(ok=False, detail=str(exc))
+    return ProviderTestOut(ok=True, account_label=label)
+
+
+@router.put("/providers/{provider}", response_model=ProviderOut)
+async def connect_provider(
+    provider: str,
+    payload: ProviderConnectIn,
+    session: AsyncSession = Depends(get_session),
+    user: User = Depends(current_admin),
+) -> ProviderOut:
+    """Plug a provider into this instance.
+
+    Credentials are verified before they are stored, so a bad token fails here
+    rather than as silent enrichment failures later.
+    """
+    spec = _spec(provider)
+    registry = ProviderRegistry(session)
+
+    # Blank fields mean "keep what is stored"; the registry merges before it
+    # validates. Verification still needs the full set, so read it back here.
+    submitted = {k: v for k, v in payload.credentials.items() if v}
+    credentials = {**await registry.credentials(spec.name), **submitted}
+
+    # Check declared fields before attempting to verify, so a missing token
+    # reports "Hardcover needs: Personal access token" rather than whatever the
+    # provider client happens to say when handed an empty string.
+    missing = [f.label for f in spec.fields if f.required and not credentials.get(f.name)]
+    if missing:
+        raise HTTPException(
+            status_code=400, detail=f"{spec.label} needs: {', '.join(missing)}"
+        )
+
+    label: str | None = None
+    if payload.enabled:
+        try:
+            label = await verify(spec.name, credentials)
+        except ProviderUnavailable as exc:
+            raise HTTPException(status_code=400, detail=f"Could not connect: {exc}") from exc
+        except ProviderError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    try:
+        await registry.connect(spec.name, credentials, enabled=payload.enabled, account_label=label)
+    except ProviderError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    await session.commit()
+    return await _one(session, spec.name, user.id)
+
+
+@router.patch("/providers/{provider}", response_model=ProviderOut)
+async def set_provider_enabled(
+    provider: str,
+    payload: ProviderEnableIn,
+    session: AsyncSession = Depends(get_session),
+    user: User = Depends(current_admin),
+) -> ProviderOut:
+    """Turn a connected provider on or off without discarding its credentials."""
+    spec = _spec(provider)
+    registry = ProviderRegistry(session)
+    try:
+        await registry.set_enabled(spec.name, payload.enabled)
+    except ProviderNotConnected as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    await session.commit()
+    return await _one(session, spec.name, user.id)
+
+
+@router.delete("/providers/{provider}", status_code=status.HTTP_204_NO_CONTENT)
+async def disconnect_provider(
+    provider: str,
+    session: AsyncSession = Depends(get_session),
+    _: User = Depends(current_admin),
+) -> None:
+    """Forget a provider entirely, credentials included."""
+    spec = _spec(provider)
+    await ProviderRegistry(session).disconnect(spec.name)
+    await session.commit()
+
+
+def _spec(provider: str):
+    try:
+        return get_spec(provider)
+    except ProviderError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+async def _one(session: AsyncSession, name: str, user_id: int) -> ProviderOut:
+    for item in await list_providers(session, await session.get(User, user_id)):
+        if item.name == name:
+            return item
+    raise HTTPException(status_code=404, detail=f"Unknown provider {name!r}")
 
 
 @router.get("/search", response_model=list[MatchOut])
@@ -30,7 +217,10 @@ async def search_metadata(
     user: User = Depends(current_user),
 ) -> list[MatchOut]:
     service = EnrichmentService(session)
-    matches = await service.search(media_type, title, author, limit, user_id=user.id)
+    try:
+        matches = await service.search(media_type, title, author, limit, user_id=user.id)
+    except ProviderNotConnected as exc:
+        raise _not_connected(exc) from exc
     await session.commit()  # persist the cache entry
     return [MatchOut(**_match_fields(m)) for m in matches]
 
@@ -45,7 +235,10 @@ async def item_matches(
     service = EnrichmentService(session)
     author = next((a.name for a in item.authors), None)
     title = item.series.name if (item.series and item.media_type == MediaType.COMIC) else item.title
-    matches = await service.search(item.media_type, title, author, 8, user_id=user.id)
+    try:
+        matches = await service.search(item.media_type, title, author, 8, user_id=user.id)
+    except ProviderNotConnected as exc:
+        raise _not_connected(exc) from exc
     await session.commit()
     return [MatchOut(**_match_fields(m)) for m in matches]
 
@@ -65,21 +258,20 @@ async def apply_match(
     item = await _load_item(session, item_id)
     service = EnrichmentService(session)
 
+    registry = ProviderRegistry(session)
     try:
-        if payload.provider == "mangaupdates":
+        await registry.require_usable(_spec(payload.provider).name, user.id)
+        if payload.provider == MANGAUPDATES.name:
             async with MangaUpdatesClient() as client:
                 match = await client.get(payload.remote_id)
-        elif payload.provider == "hardcover":
-            token = await service.hardcover_token_for(user.id)
-            if not token:
-                raise HTTPException(
-                    status_code=400,
-                    detail="No Hardcover token. Link your account in Settings first.",
-                )
+        elif payload.provider == HARDCOVER.name:
+            token = await registry.hardcover_token(user.id)
             async with HardcoverClient(token) as client:
                 match = await client.get(payload.remote_id)
         else:
             raise HTTPException(status_code=400, detail=f"Unknown provider {payload.provider!r}")
+    except ProviderNotConnected as exc:
+        raise _not_connected(exc) from exc
     except ProviderUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except ProviderError as exc:
@@ -101,7 +293,10 @@ async def enrich_library(
     session: AsyncSession = Depends(get_session),
     user: User = Depends(current_user),
 ) -> dict:
-    applied = await EnrichmentService(session).enrich_library(library_id, user.id, limit)
+    try:
+        applied = await EnrichmentService(session).enrich_library(library_id, user.id, limit)
+    except ProviderNotConnected as exc:
+        raise _not_connected(exc) from exc
     return {"applied": applied}
 
 
@@ -173,6 +368,12 @@ async def delete_integration(
     if integration is not None:
         await session.delete(integration)
         await session.commit()
+
+
+def _not_connected(exc: Exception) -> HTTPException:
+    """409, not 500 or 503: the fix is a configuration change the user can make,
+    so the UI can point them at Settings instead of showing a failure."""
+    return HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
 
 
 async def _load_item(session: AsyncSession, item_id: int) -> Item:

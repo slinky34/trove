@@ -77,6 +77,37 @@ export interface Paged<T> {
   items: T[];
 }
 
+export interface ProviderField {
+  name: string;
+  label: string;
+  secret: boolean;
+  required: boolean;
+  placeholder: string;
+  help: string;
+}
+
+/** A metadata provider plus this instance's connection state. The UI renders
+ *  whatever fields the server declares, so adding a provider needs no frontend
+ *  change. */
+export interface Provider {
+  name: string;
+  label: string;
+  summary: string;
+  docs_url: string;
+  notes: string;
+  media_types: MediaType[];
+  fields: ProviderField[];
+  requires_credentials: boolean;
+  supports_user_accounts: boolean;
+  supports_reading_sync: boolean;
+  connected: boolean;
+  enabled: boolean;
+  account_label: string | null;
+  last_verified_at: string | null;
+  last_error: string | null;
+  user_linked: boolean;
+}
+
 const ACCESS_KEY = "trove.access";
 const REFRESH_KEY = "trove.refresh";
 
@@ -204,6 +235,27 @@ export const api = {
     }),
   deleteKoboDevice: (id: number) =>
     request<void>(`/devices/kobo/${id}`, { method: "DELETE" }),
+
+  providers: () => request<Provider[]>("/metadata/providers"),
+  testProvider: (name: string, credentials: Record<string, string>) =>
+    request<{ ok: boolean; account_label: string | null; detail: string | null }>(
+      `/metadata/providers/${name}/test`,
+      { method: "POST", body: JSON.stringify({ credentials, enabled: true }) },
+    ),
+  connectProvider: (name: string, credentials: Record<string, string>, enabled = true) =>
+    request<Provider>(`/metadata/providers/${name}`, {
+      method: "PUT",
+      body: JSON.stringify({ credentials, enabled }),
+    }),
+  setProviderEnabled: (name: string, enabled: boolean) =>
+    request<Provider>(`/metadata/providers/${name}`, {
+      method: "PATCH",
+      body: JSON.stringify({ enabled }),
+    }),
+  disconnectProvider: (name: string) =>
+    request<void>(`/metadata/providers/${name}`, { method: "DELETE" }),
+  enrichLibrary: (id: number) =>
+    request<{ applied: number }>(`/metadata/libraries/${id}/enrich`, { method: "POST" }),
 
   integrations: () =>
     request<{ provider: string; remote_username: string | null; last_error: string | null }[]>(

@@ -57,7 +57,8 @@ class LibraryCreate(BaseModel):
     name: str = Field(min_length=1, max_length=128)
     path: str
     media_type: MediaType
-    fetch_metadata: bool = True
+    # Opt-in: only consulted by an explicit enrich request, never by a scan.
+    fetch_metadata: bool = False
     extensions: str | None = None
 
 
@@ -238,6 +239,55 @@ class MatchOut(BaseModel):
 class ApplyMatchRequest(BaseModel):
     provider: str
     remote_id: str
+
+
+class ProviderFieldOut(BaseModel):
+    """Describes one input so the UI can render a provider it knows nothing about."""
+
+    name: str
+    label: str
+    secret: bool
+    required: bool
+    placeholder: str = ""
+    help: str = ""
+
+
+class ProviderOut(BaseModel):
+    name: str
+    label: str
+    summary: str
+    docs_url: str
+    notes: str = ""
+    media_types: list[MediaType] = []
+    fields: list[ProviderFieldOut] = []
+    requires_credentials: bool = False
+    supports_user_accounts: bool = False
+    supports_reading_sync: bool = False
+    # Connection state for this instance.
+    connected: bool = False
+    enabled: bool = False
+    account_label: str | None = None
+    last_verified_at: dt.datetime | None = None
+    last_error: str | None = None
+    # Whether the calling user has linked their own account.
+    user_linked: bool = False
+
+
+class ProviderConnectIn(BaseModel):
+    """Credentials keyed by the field names the provider declared."""
+
+    credentials: dict[str, str] = Field(default_factory=dict)
+    enabled: bool = True
+
+
+class ProviderEnableIn(BaseModel):
+    enabled: bool
+
+
+class ProviderTestOut(BaseModel):
+    ok: bool
+    account_label: str | None = None
+    detail: str | None = None
 
 
 class IntegrationIn(BaseModel):

@@ -1,6 +1,6 @@
 import { type FormEvent, useEffect, useState } from "react";
 
-import { ApiError, api, type Library, type MediaType, type User } from "../lib/api";
+import { ApiError, api, type Library, type MediaType, type Provider, type User } from "../lib/api";
 
 export default function SettingsPage({
   user,
@@ -15,7 +15,7 @@ export default function SettingsPage({
         <h2>Settings</h2>
       </div>
       {user.is_admin && <Libraries onChanged={onLibrariesChanged} />}
-      <Hardcover />
+      <Integrations isAdmin={user.is_admin} />
       <KoboDevices />
     </>
   );
@@ -27,6 +27,7 @@ function Libraries({ onChanged }: { onChanged: () => void }) {
   const [path, setPath] = useState("/books");
   const [mediaType, setMediaType] = useState<MediaType>("book");
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const refresh = () => api.libraries().then(setLibraries).catch(() => undefined);
@@ -72,6 +73,21 @@ function Libraries({ onChanged }: { onChanged: () => void }) {
                 : "never scanned"}
             </span>
             <button onClick={() => api.scanLibrary(library.id).then(refresh)}>Scan now</button>
+            {/* Explicit, because scanning never contacts a metadata provider. */}
+            <button
+              onClick={() =>
+                api
+                  .enrichLibrary(library.id)
+                  .then((r) => setNotice(`Updated ${r.applied} item(s) in ${library.name}.`))
+                  .catch((err) =>
+                    setError(
+                      err instanceof ApiError ? err.message : "Could not fetch metadata",
+                    ),
+                  )
+              }
+            >
+              Fetch metadata
+            </button>
           </div>
         ))}
         {libraries.length === 0 && <span className="muted">No libraries yet.</span>}
@@ -101,71 +117,261 @@ function Libraries({ onChanged }: { onChanged: () => void }) {
         </button>
       </form>
       {error && <div className="error">{error}</div>}
+      {notice && <div className="notice">{notice}</div>}
     </div>
   );
 }
 
-function Hardcover() {
-  const [linked, setLinked] = useState<string | null>(null);
-  const [token, setToken] = useState("");
+/**
+ * Integrations panel.
+ *
+ * Rendered from the provider registry the server exposes, so a provider added
+ * on the backend shows up here with its own fields and help text without any
+ * change to this file.
+ */
+function Integrations({ isAdmin }: { isAdmin: boolean }) {
+  const [providers, setProviders] = useState<Provider[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
 
+  const refresh = () => api.providers().then(setProviders).catch(() => undefined);
   useEffect(() => {
-    api
-      .integrations()
-      .then((list) => {
-        const hc = list.find((i) => i.provider === "hardcover");
-        setLinked(hc?.remote_username ?? null);
-      })
-      .catch(() => undefined);
+    void refresh();
   }, []);
+
+  return (
+    <div className="panel">
+      <h3>Integrations</h3>
+      <p className="muted">
+        Nothing is connected until you connect it. Trove makes no requests to these
+        services — and scans never contact them at all — until a provider below is
+        switched on.
+      </p>
+      {error && <div className="error">{error}</div>}
+      <div className="stack">
+        {providers.map((provider) => (
+          <ProviderCard
+            key={provider.name}
+            provider={provider}
+            isAdmin={isAdmin}
+            onChanged={refresh}
+            onError={setError}
+          />
+        ))}
+        {providers.length === 0 && <span className="muted">Loading…</span>}
+      </div>
+    </div>
+  );
+}
+
+function ProviderCard({
+  provider,
+  isAdmin,
+  onChanged,
+  onError,
+}: {
+  provider: Provider;
+  isAdmin: boolean;
+  onChanged: () => void;
+  onError: (message: string | null) => void;
+}) {
+  const [values, setValues] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState<string | null>(null);
+  const [result, setResult] = useState<string | null>(null);
+
+  function fail(err: unknown) {
+    onError(err instanceof ApiError ? err.message : "Something went wrong");
+  }
+
+  async function run(label: string, fn: () => Promise<unknown>) {
+    setBusy(label);
+    onError(null);
+    setResult(null);
+    try {
+      await fn();
+      onChanged();
+    } catch (err) {
+      fail(err);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function test() {
+    setBusy("test");
+    onError(null);
+    try {
+      const outcome = await api.testProvider(provider.name, values);
+      setResult(
+        outcome.ok
+          ? `Connection OK${outcome.account_label ? ` — ${outcome.account_label}` : ""}`
+          : `Failed: ${outcome.detail ?? "unknown error"}`,
+      );
+    } catch (err) {
+      fail(err);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const status = !provider.connected
+    ? "Not connected"
+    : provider.enabled
+      ? `Connected${provider.account_label ? ` as ${provider.account_label}` : ""}`
+      : "Connected (disabled)";
+
+  return (
+    <div className="provider">
+      <div className="row" style={{ justifyContent: "space-between" }}>
+        <div>
+          <strong>{provider.label}</strong>{" "}
+          <span className={provider.connected && provider.enabled ? "ok" : "muted"}>
+            · {status}
+          </span>
+          <div className="muted" style={{ fontSize: 13 }}>
+            {provider.summary}
+          </div>
+        </div>
+        <a href={provider.docs_url} target="_blank" rel="noreferrer">
+          Docs
+        </a>
+      </div>
+
+      {provider.notes && (
+        <p className="muted" style={{ fontSize: 13, marginBottom: 8 }}>
+          {provider.notes}
+        </p>
+      )}
+      {provider.last_error && (
+        <div className="error" style={{ fontSize: 13 }}>
+          Last error: {provider.last_error}
+        </div>
+      )}
+
+      {!isAdmin ? (
+        <p className="muted" style={{ fontSize: 13 }}>
+          Only an administrator can change server integrations.
+        </p>
+      ) : (
+        <>
+          {provider.fields.map((field) => (
+            <label key={field.name} className="stack" style={{ gap: 4, marginBottom: 8 }}>
+              <span style={{ fontSize: 13 }}>{field.label}</span>
+              <input
+                type={field.secret ? "password" : "text"}
+                placeholder={
+                  provider.connected ? "•••••••• (leave blank to keep)" : field.placeholder
+                }
+                value={values[field.name] ?? ""}
+                onChange={(e) => setValues({ ...values, [field.name]: e.target.value })}
+              />
+              {field.help && (
+                <span className="muted" style={{ fontSize: 12 }}>
+                  {field.help}
+                </span>
+              )}
+            </label>
+          ))}
+
+          <div className="row">
+            <button onClick={test} disabled={busy !== null}>
+              {busy === "test" ? "Testing…" : "Test connection"}
+            </button>
+            <button
+              className="primary"
+              disabled={busy !== null}
+              onClick={() =>
+                run("connect", () => api.connectProvider(provider.name, values, true))
+              }
+            >
+              {busy === "connect" ? "Connecting…" : provider.connected ? "Update" : "Connect"}
+            </button>
+            {provider.connected && (
+              <>
+                <button
+                  disabled={busy !== null}
+                  onClick={() =>
+                    run("toggle", () =>
+                      api.setProviderEnabled(provider.name, !provider.enabled),
+                    )
+                  }
+                >
+                  {provider.enabled ? "Disable" : "Enable"}
+                </button>
+                <button
+                  className="danger"
+                  disabled={busy !== null}
+                  onClick={() => run("disconnect", () => api.disconnectProvider(provider.name))}
+                >
+                  Disconnect
+                </button>
+              </>
+            )}
+          </div>
+          {result && (
+            <p className="muted" style={{ fontSize: 13, marginTop: 8 }}>
+              {result}
+            </p>
+          )}
+        </>
+      )}
+
+      {provider.supports_user_accounts && <PersonalAccount provider={provider} />}
+    </div>
+  );
+}
+
+/** Per-user account link. Separate from the instance connection because reading
+ *  status belongs to a person, not to a server. */
+function PersonalAccount({ provider }: { provider: Provider }) {
+  const [token, setToken] = useState("");
+  const [linked, setLinked] = useState(provider.user_linked);
+  const [message, setMessage] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
   async function link(event: FormEvent) {
     event.preventDefault();
     setBusy(true);
-    setError(null);
+    setMessage(null);
     try {
       await api.linkHardcover(token.trim());
       setToken("");
-      const list = await api.integrations();
-      setLinked(list.find((i) => i.provider === "hardcover")?.remote_username ?? null);
+      setLinked(true);
+      setMessage("Your account is linked. Reading status will sync.");
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Could not link the account");
+      setMessage(err instanceof ApiError ? err.message : "Could not link the account");
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <div className="panel">
-      <h3>Hardcover</h3>
-      {linked ? (
-        <p>
-          Linked as <strong>{linked}</strong>. Reading status is synced to your Hardcover
-          library.
-        </p>
-      ) : (
-        <p className="muted">
-          Link your account to pull book metadata and push your reading status. Create a token
-          at <a href="https://hardcover.app/account/api" target="_blank" rel="noreferrer">
-          hardcover.app → Settings → Hardcover API</a>.
-        </p>
-      )}
+    <div className="subpanel">
+      <strong style={{ fontSize: 13 }}>Your {provider.label} account</strong>
+      <p className="muted" style={{ fontSize: 13, margin: "4px 0 8px" }}>
+        {linked
+          ? "Linked. Your reading status syncs with your own account."
+          : `Optional. Link your own ${provider.label} account so your reading status syncs to it${
+              provider.supports_reading_sync ? "" : ""
+            }. Your token is only ever used for your own data.`}
+      </p>
       <form className="row" onSubmit={link}>
         <input
           type="password"
-          placeholder="Personal access token"
+          placeholder="Your personal access token"
           value={token}
           onChange={(e) => setToken(e.target.value)}
           required
-          style={{ minWidth: 320 }}
+          style={{ minWidth: 280 }}
         />
-        <button className="primary" type="submit" disabled={busy}>
-          {busy ? "Verifying…" : linked ? "Replace token" : "Link account"}
+        <button type="submit" disabled={busy}>
+          {busy ? "Verifying…" : linked ? "Replace token" : "Link my account"}
         </button>
       </form>
-      {error && <div className="error">{error}</div>}
+      {message && (
+        <p className="muted" style={{ fontSize: 13 }}>
+          {message}
+        </p>
+      )}
     </div>
   );
 }

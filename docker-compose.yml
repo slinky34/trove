@@ -26,9 +26,6 @@ services:
       TROVE_LOG_LEVEL: "${TROVE_LOG_LEVEL:-INFO}"
       TROVE_OPEN_REGISTRATION: "${TROVE_OPEN_REGISTRATION:-false}"
       TROVE_SCAN_INTERVAL_MINUTES: "${TROVE_SCAN_INTERVAL_MINUTES:-360}"
-      # Optional server-wide fallback for catalog lookups. Per-user tokens set in
-      # the UI are what drive reading sync.
-      TROVE_HARDCOVER_TOKEN: "${TROVE_HARDCOVER_TOKEN:-}"
       # Leave unset for SQLite. Uncomment the postgres profile below to use it.
       TROVE_DATABASE_URL: "${TROVE_DATABASE_URL:-}"
       PUID: "${PUID:-1000}"

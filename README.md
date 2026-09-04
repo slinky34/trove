@@ -22,14 +22,17 @@ This is an early, honest snapshot. What is finished, what is scaffolded:
 | Comics / manga (CBZ) | **Partial** — scanned, series grouped, covers, ComicInfo.xml. No reader UI yet |
 | CBR / CB7 | **Not implemented** — recognised, raises a clear error. `unar` is in the image |
 | Audiobooks | **Not implemented** — model, grouping and folder walk exist; parser is a documented stub |
-| Hardcover metadata | **Working** — search, ISBN lookup, rate limited, cached |
+| Provider integrations | **Working** — pluggable, connected per instance, nothing enabled by default |
+| Hardcover metadata | **Working** once connected — search, ISBN lookup, rate limited, cached |
 | Hardcover reading sync | **Working** for status (want-to-read / reading / read / DNF) |
-| MangaUpdates metadata | **Working** — series search and lookup |
+| MangaUpdates metadata | **Working** once connected — series search and lookup |
 | Kobo sync | **Wired, unvalidated** — auth, handshake, incremental sync, reading state. Never tested against a physical device. KEPUB conversion not done. See [docs/kobo-setup.md](docs/kobo-setup.md) |
 | PDF | Minimal — page count and doc info; no cover rendering |
 
-54 tests pass. The ebook path has been verified end-to-end against a running
-container (scan → list → cover → download → read → progress → Kobo sync payload).
+71 tests pass, with no network access. The ebook path has been verified
+end-to-end against a running container (scan → list → cover → download → read →
+progress → Kobo sync payload), and the provider connect/test/disable/disconnect
+flow against the live MangaUpdates API.
 
 ---
 
@@ -99,7 +102,6 @@ Every setting is an environment variable prefixed `TROVE_`.
 | `TROVE_OPEN_REGISTRATION` | `false` | First account is always allowed regardless |
 | `TROVE_SCAN_ON_STARTUP` | `true` | |
 | `TROVE_SCAN_INTERVAL_MINUTES` | `360` | `0` disables periodic rescans |
-| `TROVE_HARDCOVER_TOKEN` | empty | Server-wide fallback for catalog lookups only |
 | `TROVE_LOG_LEVEL` | `INFO` | |
 
 ### Postgres
@@ -119,37 +121,87 @@ Migrations run automatically at boot on either backend.
 
 ---
 
-## Metadata providers
+## Integrations
 
-### Hardcover (books and audiobooks)
+**Nothing is connected out of the box, and nothing connects itself.** A fresh
+install, a library scan, and the container build all run without contacting any
+third party. Providers are plugged into each instance by its own operator, and
+their credentials live in the database — there are no API tokens in
+`docker-compose.yml`, `.env`, or the image.
 
-Each user links their **own** token in Settings → Hardcover. Reading status is
-personal, so pushing everyone's progress through one shared account would be
-wrong. Create a token at hardcover.app → Settings → Hardcover API.
+Connect one in **Settings → Integrations**, or over the API:
+
+```bash
+curl -X PUT http://localhost:8080/api/v1/metadata/providers/hardcover \
+  -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"credentials": {"access_token": "..."}, "enabled": true}'
+```
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /api/v1/metadata/providers` | Every provider and this instance's connection state |
+| `POST /api/v1/metadata/providers/{name}/test` | Check credentials without storing them |
+| `PUT /api/v1/metadata/providers/{name}` | Connect or update (verified before it is stored) |
+| `PATCH /api/v1/metadata/providers/{name}` | Enable/disable, keeping credentials |
+| `DELETE /api/v1/metadata/providers/{name}` | Forget it entirely |
+
+Until a provider is connected, every endpoint that would use it returns **409**
+with a message naming the fix, rather than failing obscurely or silently falling
+back to an anonymous request.
+
+Providers are declared in [`trove/metadata/providers.py`](trove/metadata/providers.py).
+Adding one means writing a client and appending a `ProviderSpec` — the API and
+the settings UI render from the registry, so neither needs changing.
+
+### Scanning is offline
+
+A scan reads files and does nothing else. Metadata is only ever fetched by an
+explicit action — the **Fetch metadata** button on a library, or
+`POST /api/v1/metadata/libraries/{id}/enrich`. A library's `fetch_metadata` flag
+is opt-in and only scopes those explicit runs; it can never cause a scan to
+reach out.
+
+This is verified, not asserted: the suite runs green under `--network none`, and
+a container started with deliberately broken DNS registers a user and indexes
+404 files without a single outbound attempt.
+
+### Hardcover
+
+Two scopes, deliberately. The **instance** connection is used for catalog
+lookups. Reading status is personal, so each user additionally links their **own**
+account under Settings, and progress is only ever written with that user's token
+— syncing everyone's reading through one shared account would be wrong.
 
 Hardcover's free plan allows **5,000 requests/day, burst 10, 60/min**. Trove
-takes this seriously:
+takes that seriously:
 
-- a token-bucket limiter with a daily ceiling (`trove/metadata/ratelimit.py`)
+- a token-bucket limiter with a daily ceiling ([`ratelimit.py`](trove/metadata/ratelimit.py))
 - every lookup cached in the database, **including negative results** — a large
   library always has a long tail of unmatched files, and re-asking about them is
   the fastest way to burn the quota
 - ISBN lookups preferred over title search, since they identify an exact edition
-- enrichment bounded per run, so one scan cannot consume a day's budget
+- enrichment bounded per run, so one action cannot consume a day's budget
 
-Only reading *status* is pushed, not page counts. Hardcover tracks progress
+Only reading *status* is pushed, never page counts. Hardcover tracks progress
 against a specific edition, and we usually cannot know which edition a user's
 file corresponds to — writing pages against the wrong edition puts visibly wrong
 numbers on their profile.
 
-### MangaUpdates (comics, manga, manhwa)
+### MangaUpdates
 
-Public API, no account needed. Two verified quirks are handled and documented in
-`trove/metadata/mangaupdates.py`: series IDs are large integers (legacy short IDs
-404), and `/series/search` ignores `perpage`/`per_page` and always returns 25, so
-the limit is applied client-side.
+Public API, no account needed — but it still has to be switched on, so an
+instance never contacts it unless asked. Two verified quirks are handled and
+documented in [`mangaupdates.py`](trove/metadata/mangaupdates.py): series IDs are
+large integers (legacy short IDs 404), and `/series/search` ignores
+`perpage`/`per_page` and always returns 25, so the limit is applied client-side.
 
----
+### A note on credential storage
+
+Provider tokens are stored in the database as plain text, like most self-hosted
+software of this kind. Treat the data volume as a secret: keep it off
+world-readable storage and out of casual backups. Encrypting at rest is a TODO
+noted at the model — it needs a key-rotation story first, or changing
+`TROVE_SECRET_KEY` would silently invalidate every stored credential.
 
 ## Kobo sync
 
@@ -176,8 +228,15 @@ cd web && npm install && npm run dev
 ```
 
 ```bash
-pytest          # 54 tests, no network required
+pytest          # 71 tests
 ruff check .
+```
+
+To prove the suite really is offline:
+
+```bash
+docker build -f Dockerfile.test -t trove-testdeps .
+docker run --rm --network none -v "$PWD":/src -w /src trove-testdeps pytest -q
 ```
 
 Creating a migration after changing a model:
@@ -202,6 +261,7 @@ trove/
   metadata/
     ratelimit.py       token bucket + daily ceiling
     cache.py           DB-backed provider cache, negative caching
+    providers.py       provider registry + per-instance connections
     hardcover.py       GraphQL client
     mangaupdates.py    REST client
     service.py         matching and applying metadata
@@ -224,6 +284,10 @@ web/                   React + Vite SPA (epub.js reader)
   manga library on every pass is unaffordable.
 - **User edits win.** Editing an item sets `metadata_locked`, so the next rescan
   does not helpfully undo the correction.
+- **No provider is contacted implicitly.** Integrations are opt-in per instance
+  and every call site checks the connection first, so an un-configured Trove is
+  observably offline — which is also what makes the test suite runnable with no
+  network at all.
 
 ---
 

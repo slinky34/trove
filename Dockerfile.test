@@ -1,0 +1,9 @@
+# Test-only image: dependencies pre-installed so the suite can be run with
+# networking disabled, proving no test reaches a third-party API.
+#   docker build -f Dockerfile.test -t trove-testdeps .
+#   docker run --rm --network none -v "$PWD":/src -w /src trove-testdeps pytest -q
+FROM python:3.12-slim
+WORKDIR /src
+COPY pyproject.toml ./
+COPY trove/__init__.py ./trove/__init__.py
+RUN pip install --no-cache-dir '.[dev]'

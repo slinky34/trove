@@ -273,22 +273,11 @@ async def run_scan(library_id: int, job_id: int | None = None) -> None:
         stats.removed,
         stats.errors,
     )
-    if stats.added or stats.updated:
-        await _enrich_after_scan(library_id)
-
-
-async def _enrich_after_scan(library_id: int) -> None:
-    from trove.metadata import EnrichmentService
-
-    async with session_scope() as session:
-        library = await session.get(Library, library_id)
-        if library is None or not library.fetch_metadata:
-            return
-        try:
-            applied = await EnrichmentService(session).enrich_library(library_id)
-            log.info("enriched %d item(s) in library %s", applied, library_id)
-        except Exception:
-            log.exception("metadata enrichment failed for library %s", library_id)
+    # Scanning is deliberately offline. It reads files and nothing else — no
+    # metadata provider is contacted here, so a scan behaves identically on an
+    # instance with no integrations connected and on one that has them all.
+    # Enrichment is an explicit action: POST /api/v1/metadata/libraries/{id}/enrich,
+    # or the "Fetch metadata" button on a library.
 
 
 async def scan_all_enabled() -> None:
