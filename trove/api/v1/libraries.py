@@ -1,0 +1,301 @@
+"""Library management: create, browse the filesystem, scan."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+from pathlib import Path
+
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from trove.api.deps import current_admin, current_user
+from trove.db import get_session, session_scope
+from trove.models import Item, Library, ScanJob, User
+from trove.scanner import LibraryScanner
+from trove.schemas import (
+    LibraryCreate,
+    LibraryOut,
+    LibraryUpdate,
+    PathEntry,
+    PathListing,
+    ScanJobOut,
+)
+
+log = logging.getLogger(__name__)
+router = APIRouter(prefix="/libraries", tags=["libraries"])
+
+# Extensions counted when previewing a folder in the browser, so the admin can
+# see at a glance whether they picked the right directory.
+_PREVIEW_EXTS = {
+    ".epub",
+    ".kepub",
+    ".pdf",
+    ".mobi",
+    ".azw3",
+    ".cbz",
+    ".cbr",
+    ".cb7",
+    ".m4b",
+    ".m4a",
+    ".mp3",
+    ".flac",
+    ".ogg",
+    ".opus",
+}
+
+
+@router.get("", response_model=list[LibraryOut])
+async def list_libraries(
+    session: AsyncSession = Depends(get_session), _: User = Depends(current_user)
+) -> list[LibraryOut]:
+    rows = await session.execute(select(Library).order_by(Library.name))
+    libraries = list(rows.scalars())
+    counts = dict(
+        (
+            await session.execute(
+                select(Item.library_id, func.count(Item.id)).group_by(Item.library_id)
+            )
+        ).all()
+    )
+    return [
+        LibraryOut.model_validate(lib).model_copy(update={"item_count": counts.get(lib.id, 0)})
+        for lib in libraries
+    ]
+
+
+@router.post("", response_model=LibraryOut, status_code=status.HTTP_201_CREATED)
+async def create_library(
+    payload: LibraryCreate,
+    background: BackgroundTasks,
+    session: AsyncSession = Depends(get_session),
+    _: User = Depends(current_admin),
+) -> LibraryOut:
+    path = Path(payload.path).expanduser()
+    if not path.is_dir():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                f"{path} is not a directory inside the container. Check that the host "
+                f"folder is bind-mounted in docker-compose.yml."
+            ),
+        )
+    if not os.access(path, os.R_OK):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"{path} is not readable. Check PUID/PGID and host permissions.",
+        )
+
+    resolved = str(path.resolve())
+    clash = await session.scalar(select(Library).where(Library.path == resolved))
+    if clash is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Library {clash.name!r} already covers that path",
+        )
+
+    library = Library(
+        name=payload.name,
+        path=resolved,
+        media_type=payload.media_type,
+        fetch_metadata=payload.fetch_metadata,
+        extensions=payload.extensions,
+    )
+    session.add(library)
+    await session.commit()
+    await session.refresh(library)
+
+    background.add_task(run_scan, library.id)
+    return LibraryOut.model_validate(library)
+
+
+@router.patch("/{library_id}", response_model=LibraryOut)
+async def update_library(
+    library_id: int,
+    payload: LibraryUpdate,
+    session: AsyncSession = Depends(get_session),
+    _: User = Depends(current_admin),
+) -> LibraryOut:
+    library = await session.get(Library, library_id)
+    if library is None:
+        raise HTTPException(status_code=404, detail="Library not found")
+    for field, value in payload.model_dump(exclude_unset=True).items():
+        setattr(library, field, value)
+    session.add(library)
+    await session.commit()
+    await session.refresh(library)
+    return LibraryOut.model_validate(library)
+
+
+@router.delete("/{library_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_library(
+    library_id: int,
+    session: AsyncSession = Depends(get_session),
+    _: User = Depends(current_admin),
+) -> None:
+    """Removes the library from the catalog. Files on disk are never touched."""
+    library = await session.get(Library, library_id)
+    if library is None:
+        raise HTTPException(status_code=404, detail="Library not found")
+    await session.delete(library)
+    await session.commit()
+
+
+@router.post("/{library_id}/scan", response_model=ScanJobOut, status_code=status.HTTP_202_ACCEPTED)
+async def trigger_scan(
+    library_id: int,
+    background: BackgroundTasks,
+    session: AsyncSession = Depends(get_session),
+    _: User = Depends(current_admin),
+) -> ScanJobOut:
+    library = await session.get(Library, library_id)
+    if library is None:
+        raise HTTPException(status_code=404, detail="Library not found")
+
+    running = await session.scalar(
+        select(ScanJob).where(
+            ScanJob.library_id == library_id, ScanJob.status.in_(("queued", "running"))
+        )
+    )
+    if running is not None:
+        # Returning the in-flight job rather than 409 keeps the UI's poll loop simple.
+        return ScanJobOut.model_validate(running)
+
+    job = ScanJob(library_id=library_id)
+    session.add(job)
+    await session.commit()
+    await session.refresh(job)
+    background.add_task(run_scan, library_id, job.id)
+    return ScanJobOut.model_validate(job)
+
+
+@router.get("/{library_id}/scans", response_model=list[ScanJobOut])
+async def list_scans(
+    library_id: int,
+    limit: int = Query(default=10, ge=1, le=50),
+    session: AsyncSession = Depends(get_session),
+    _: User = Depends(current_user),
+) -> list[ScanJobOut]:
+    rows = await session.execute(
+        select(ScanJob)
+        .where(ScanJob.library_id == library_id)
+        .order_by(ScanJob.id.desc())
+        .limit(limit)
+    )
+    return [ScanJobOut.model_validate(j) for j in rows.scalars()]
+
+
+@router.get("/browse/paths", response_model=PathListing)
+async def browse(
+    path: str = Query(default="/"),
+    _: User = Depends(current_admin),
+) -> PathListing:
+    """Folder picker for the "add library" flow.
+
+    Admin-only, and read-only: it lists directories so an operator can find their
+    bind-mount without guessing container paths. It never reveals file contents.
+    """
+    target = Path(path).expanduser()
+    if not target.is_dir():
+        raise HTTPException(status_code=404, detail=f"{target} is not a directory")
+
+    entries: list[PathEntry] = []
+    try:
+        with os.scandir(target) as it:
+            for entry in it:
+                if entry.name.startswith("."):
+                    continue
+                try:
+                    if not entry.is_dir(follow_symlinks=False):
+                        continue
+                except OSError:
+                    continue
+                entries.append(
+                    PathEntry(
+                        name=entry.name,
+                        path=str(Path(entry.path)),
+                        is_dir=True,
+                        media_file_count=_count_media(Path(entry.path)),
+                    )
+                )
+    except PermissionError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail=f"{target} is not readable"
+        ) from exc
+
+    entries.sort(key=lambda e: e.name.lower())
+    resolved = target.resolve()
+    return PathListing(
+        path=str(resolved),
+        parent=str(resolved.parent) if resolved.parent != resolved else None,
+        entries=entries,
+    )
+
+
+def _count_media(directory: Path, cap: int = 200) -> int:
+    """Shallow, bounded count. A full recursive walk of a big share would make the
+    folder picker take minutes."""
+    count = 0
+    try:
+        with os.scandir(directory) as it:
+            for entry in it:
+                if count >= cap:
+                    break
+                if entry.is_file(follow_symlinks=False):
+                    if Path(entry.name).suffix.lower() in _PREVIEW_EXTS:
+                        count += 1
+    except OSError:
+        return 0
+    return count
+
+
+async def run_scan(library_id: int, job_id: int | None = None) -> None:
+    """Background entry point. Owns its own session — the request's is long gone."""
+    async with session_scope() as session:
+        library = await session.get(Library, library_id)
+        if library is None or not library.enabled:
+            return
+        job = await session.get(ScanJob, job_id) if job_id else None
+        scanner = LibraryScanner(session)
+        try:
+            stats = await scanner.scan(library, job)
+        except Exception:
+            log.exception("scan failed for library %s", library_id)
+            return
+
+    log.info(
+        "scan of %s complete: +%d ~%d -%d (%d errors)",
+        library_id,
+        stats.added,
+        stats.updated,
+        stats.removed,
+        stats.errors,
+    )
+    if stats.added or stats.updated:
+        await _enrich_after_scan(library_id)
+
+
+async def _enrich_after_scan(library_id: int) -> None:
+    from trove.metadata import EnrichmentService
+
+    async with session_scope() as session:
+        library = await session.get(Library, library_id)
+        if library is None or not library.fetch_metadata:
+            return
+        try:
+            applied = await EnrichmentService(session).enrich_library(library_id)
+            log.info("enriched %d item(s) in library %s", applied, library_id)
+        except Exception:
+            log.exception("metadata enrichment failed for library %s", library_id)
+
+
+async def scan_all_enabled() -> None:
+    """Used by startup and the periodic scheduler."""
+    async with session_scope() as session:
+        rows = await session.execute(select(Library).where(Library.enabled.is_(True)))
+        library_ids = [lib.id for lib in rows.scalars()]
+    for library_id in library_ids:
+        await run_scan(library_id)
+        await asyncio.sleep(0)

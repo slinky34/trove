@@ -1,0 +1,283 @@
+"""Pydantic request/response models. Kept in one module — the API surface is
+small enough that splitting it costs more in navigation than it saves."""
+
+from __future__ import annotations
+
+import datetime as dt
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from trove.models.base import MediaType, ReadStatus, ScanStatus
+
+
+class ORMModel(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+
+# -- auth ------------------------------------------------------------------
+
+
+class LoginRequest(BaseModel):
+    username: str
+    password: str
+
+
+class RegisterRequest(BaseModel):
+    username: str = Field(min_length=2, max_length=64)
+    password: str = Field(min_length=8, max_length=256)
+    email: str | None = None
+    display_name: str | None = None
+
+
+class TokenPair(BaseModel):
+    access_token: str
+    refresh_token: str
+    token_type: str = "bearer"
+    expires_in: int
+
+
+class RefreshRequest(BaseModel):
+    refresh_token: str
+
+
+class UserOut(ORMModel):
+    id: int
+    username: str
+    email: str | None
+    display_name: str | None
+    is_admin: bool
+    is_active: bool
+    created_at: dt.datetime
+
+
+# -- libraries -------------------------------------------------------------
+
+
+class LibraryCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=128)
+    path: str
+    media_type: MediaType
+    fetch_metadata: bool = True
+    extensions: str | None = None
+
+
+class LibraryUpdate(BaseModel):
+    name: str | None = None
+    enabled: bool | None = None
+    fetch_metadata: bool | None = None
+    extensions: str | None = None
+
+
+class LibraryOut(ORMModel):
+    id: int
+    name: str
+    path: str
+    media_type: MediaType
+    enabled: bool
+    fetch_metadata: bool
+    last_scan_at: dt.datetime | None
+    item_count: int = 0
+
+
+class ScanJobOut(ORMModel):
+    id: int
+    library_id: int
+    status: ScanStatus
+    started_at: dt.datetime | None
+    finished_at: dt.datetime | None
+    files_seen: int
+    items_added: int
+    items_updated: int
+    items_removed: int
+    errors: int
+    message: str | None
+
+
+class PathEntry(BaseModel):
+    """One row in the folder browser used when adding a library."""
+
+    name: str
+    path: str
+    is_dir: bool
+    media_file_count: int = 0
+
+
+class PathListing(BaseModel):
+    path: str
+    parent: str | None
+    entries: list[PathEntry]
+
+
+# -- catalog ---------------------------------------------------------------
+
+
+class AuthorOut(ORMModel):
+    id: int
+    name: str
+
+
+class CreditOut(BaseModel):
+    name: str
+    role: str
+
+
+class SeriesOut(ORMModel):
+    id: int
+    name: str
+    description: str | None = None
+    status: str | None = None
+    total_volumes: int | None = None
+    item_count: int = 0
+    has_cover: bool = False
+
+
+class MediaFileOut(ORMModel):
+    id: int
+    fmt: str
+    size_bytes: int
+    sequence: int
+    duration_seconds: float | None
+    page_count: int | None
+    missing: bool
+
+
+class ProgressOut(ORMModel):
+    status: ReadStatus
+    percent: float
+    locator: str | None = None
+    page: int | None = None
+    audio_position_seconds: float | None = None
+    last_read_at: dt.datetime | None = None
+
+
+class ItemOut(ORMModel):
+    id: int
+    uuid: str
+    library_id: int
+    media_type: MediaType
+    title: str
+    subtitle: str | None
+    series_id: int | None
+    series_name: str | None = None
+    series_index: float | None
+    authors: list[str] = []
+    narrators: list[str] = []
+    page_count: int | None
+    duration_seconds: float | None
+    has_cover: bool = False
+    added_at: dt.datetime
+    formats: list[str] = []
+    progress: ProgressOut | None = None
+
+
+class ItemDetail(ItemOut):
+    description: str | None = None
+    publisher: str | None = None
+    published_at: dt.datetime | None = None
+    language: str | None = None
+    isbn13: str | None = None
+    hardcover_id: str | None = None
+    mangaupdates_id: str | None = None
+    metadata_locked: bool = False
+    tags: list[str] = []
+    files: list[MediaFileOut] = []
+
+
+class ItemUpdate(BaseModel):
+    title: str | None = None
+    subtitle: str | None = None
+    description: str | None = None
+    publisher: str | None = None
+    language: str | None = None
+    isbn13: str | None = None
+    series_index: float | None = None
+    metadata_locked: bool | None = None
+
+
+class Page(BaseModel):
+    total: int
+    offset: int
+    limit: int
+
+
+class ItemPage(Page):
+    items: list[ItemOut]
+
+
+class SeriesPage(Page):
+    items: list[SeriesOut]
+
+
+# -- progress --------------------------------------------------------------
+
+
+class ProgressUpdate(BaseModel):
+    percent: float | None = Field(default=None, ge=0.0, le=100.0)
+    locator: str | None = None
+    page: int | None = Field(default=None, ge=0)
+    audio_position_seconds: float | None = Field(default=None, ge=0)
+    status: ReadStatus | None = None
+    source: str = "web"
+
+
+# -- metadata --------------------------------------------------------------
+
+
+class MatchOut(BaseModel):
+    provider: str
+    remote_id: str
+    title: str
+    confidence: float
+    authors: list[str] = []
+    description: str | None = None
+    cover_url: str | None = None
+    published_at: dt.datetime | None = None
+    series_name: str | None = None
+
+
+class ApplyMatchRequest(BaseModel):
+    provider: str
+    remote_id: str
+
+
+class IntegrationIn(BaseModel):
+    provider: str = "hardcover"
+    access_token: str
+    sync_progress: bool = True
+
+
+class IntegrationOut(ORMModel):
+    id: int
+    provider: str
+    remote_username: str | None
+    enabled: bool
+    sync_progress: bool
+    last_sync_at: dt.datetime | None
+    last_error: str | None
+
+
+# -- kobo ------------------------------------------------------------------
+
+
+class KoboDeviceIn(BaseModel):
+    name: str = Field(min_length=1, max_length=128)
+
+
+class KoboDeviceOut(ORMModel):
+    id: int
+    name: str
+    device_model: str | None
+    last_sync_at: dt.datetime | None
+    last_seen_at: dt.datetime | None
+    enabled: bool
+
+
+class KoboDeviceCreated(KoboDeviceOut):
+    """The sync URL is returned exactly once, at creation.
+
+    It embeds the raw token, which is the device's only credential; storing it
+    for later redisplay would mean keeping a bearer secret retrievable in plain
+    text for no benefit.
+    """
+
+    sync_url: str

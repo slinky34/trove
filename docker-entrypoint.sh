@@ -1,0 +1,29 @@
+#!/bin/sh
+set -e
+
+# Remap the container user to the host's UID/GID. Without this, a bind-mounted
+# library owned by uid 1001 is unreadable and every scan silently finds nothing —
+# the single most common problem with self-hosted media servers.
+PUID="${PUID:-1000}"
+PGID="${PGID:-1000}"
+
+if [ "$(id -u)" = "0" ]; then
+    current_gid="$(getent group trove | cut -d: -f3)"
+    current_uid="$(id -u trove)"
+
+    if [ "$current_gid" != "$PGID" ]; then
+        groupmod -o -g "$PGID" trove
+    fi
+    if [ "$current_uid" != "$PUID" ]; then
+        usermod -o -u "$PUID" trove
+    fi
+
+    # Only the data dir; library mounts are left alone on purpose so Trove never
+    # modifies the user's media tree.
+    chown -R trove:trove /data 2>/dev/null || true
+
+    echo "Starting Trove as uid=${PUID} gid=${PGID}"
+    exec setpriv --reuid "$PUID" --regid "$PGID" --init-groups "$@"
+fi
+
+exec "$@"

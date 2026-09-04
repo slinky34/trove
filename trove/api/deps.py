@@ -1,0 +1,92 @@
+"""Shared FastAPI dependencies: authentication and common query params."""
+
+from __future__ import annotations
+
+import jwt
+from fastapi import Depends, HTTPException, Query, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from trove.db import get_session
+from trove.models import User
+from trove.security import decode_token
+
+# auto_error=False so we can return a consistent 401 body instead of FastAPI's.
+bearer_scheme = HTTPBearer(auto_error=False)
+
+CREDENTIALS_ERROR = HTTPException(
+    status_code=status.HTTP_401_UNAUTHORIZED,
+    detail="Not authenticated",
+    headers={"WWW-Authenticate": "Bearer"},
+)
+
+
+async def current_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    session: AsyncSession = Depends(get_session),
+) -> User:
+    if credentials is None or not credentials.credentials:
+        raise CREDENTIALS_ERROR
+    try:
+        payload = decode_token(credentials.credentials, expect="access")
+    except jwt.ExpiredSignatureError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Token expired",
+            headers={"WWW-Authenticate": 'Bearer error="invalid_token"'},
+        ) from exc
+    except jwt.PyJWTError as exc:
+        raise CREDENTIALS_ERROR from exc
+
+    user = await session.get(User, int(payload["sub"]))
+    if user is None or not user.is_active:
+        raise CREDENTIALS_ERROR
+    return user
+
+
+async def current_user_or_query_token(
+    access_token: str | None = Query(default=None),
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    session: AsyncSession = Depends(get_session),
+) -> User:
+    """Auth for endpoints the browser cannot send a header to.
+
+    `<img src>`, `<a download>` and the audio player all issue plain GETs, so
+    covers and file downloads accept the access token as a query parameter.
+
+    The tradeoff is deliberate and bounded: the token appears in access logs and
+    Referer headers, so it is accepted *only* on these read-only media endpoints,
+    it is the short-lived access token (never the refresh token), and the header
+    is still preferred when present. Anything that mutates state requires the
+    header.
+    """
+    if credentials is not None and credentials.credentials:
+        return await current_user(credentials, session)
+    if not access_token:
+        raise CREDENTIALS_ERROR
+    try:
+        payload = decode_token(access_token, expect="access")
+    except jwt.PyJWTError as exc:
+        raise CREDENTIALS_ERROR from exc
+    user = await session.get(User, int(payload["sub"]))
+    if user is None or not user.is_active:
+        raise CREDENTIALS_ERROR
+    return user
+
+
+async def current_admin(user: User = Depends(current_user)) -> User:
+    if not user.is_admin:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail="Administrator access required"
+        )
+    return user
+
+
+class Pagination:
+    def __init__(
+        self,
+        limit: int = Query(default=50, ge=1, le=200),
+        offset: int = Query(default=0, ge=0),
+    ) -> None:
+        self.limit = limit
+        self.offset = offset

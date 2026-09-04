@@ -1,0 +1,14 @@
+.git
+.gitignore
+**/node_modules
+web/dist
+**/__pycache__
+*.pyc
+.venv
+data
+media
+.env
+tests
+docs
+build
+*.egg-info

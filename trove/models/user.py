@@ -1,0 +1,84 @@
+"""Accounts, per-user provider links, and Kobo device registrations."""
+
+from __future__ import annotations
+
+import datetime as dt
+
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from trove.models.base import Base, TimestampMixin
+
+
+class User(Base, TimestampMixin):
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    username: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
+    email: Mapped[str | None] = mapped_column(String(255), unique=True)
+    password_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    display_name: Mapped[str | None] = mapped_column(String(128))
+    is_admin: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    last_login_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+
+    integrations: Mapped[list[UserIntegration]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
+    kobo_devices: Mapped[list[KoboDevice]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
+
+
+class UserIntegration(Base, TimestampMixin):
+    """A user's credentials for an external service, e.g. their Hardcover PAT.
+
+    Tokens are per-user rather than server-wide because Hardcover reading status is
+    personal: syncing everyone's progress through one account would be wrong.
+    """
+
+    __tablename__ = "user_integrations"
+    __table_args__ = (UniqueConstraint("user_id", "provider"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    provider: Mapped[str] = mapped_column(String(32), nullable=False)  # "hardcover"
+    access_token: Mapped[str] = mapped_column(Text, nullable=False)
+    remote_user_id: Mapped[str | None] = mapped_column(String(64))
+    remote_username: Mapped[str | None] = mapped_column(String(128))
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    # Push local reading progress out to the provider, not just pull metadata.
+    sync_progress: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    last_sync_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    last_error: Mapped[str | None] = mapped_column(Text)
+
+    user: Mapped[User] = relationship(back_populates="integrations")
+
+
+class KoboDevice(Base, TimestampMixin):
+    """One registered Kobo e-reader.
+
+    `sync_token` is the secret embedded in the API URL the user pastes into the
+    device; it authenticates every /kobo/<token>/... request on its own.
+    """
+
+    __tablename__ = "kobo_devices"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    sync_token: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
+    device_id: Mapped[str | None] = mapped_column(String(128))
+    device_model: Mapped[str | None] = mapped_column(String(64))
+    firmware_version: Mapped[str | None] = mapped_column(String(32))
+    # Kobo's sync is incremental: the device sends back the continuation token we
+    # gave it last time, and we only return what changed since.
+    last_sync_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    last_seen_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+
+    user: Mapped[User] = relationship(back_populates="kobo_devices")

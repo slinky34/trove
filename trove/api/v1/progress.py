@@ -1,0 +1,174 @@
+"""Reading progress, and pushing it out to Hardcover."""
+
+from __future__ import annotations
+
+import datetime as dt
+import logging
+
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from trove.api.deps import current_user
+from trove.db import get_session
+from trove.models import Item, ReadingProgress, ReadStatus, User, UserIntegration
+from trove.schemas import ProgressOut, ProgressUpdate
+
+log = logging.getLogger(__name__)
+router = APIRouter(prefix="/progress", tags=["progress"])
+
+# Past this, a book counts as finished. Ebooks rarely reach a true 100% because
+# the back matter (index, ads) is part of the file.
+FINISHED_THRESHOLD = 97.0
+
+
+@router.get("/{item_id}", response_model=ProgressOut)
+async def get_progress(
+    item_id: int,
+    session: AsyncSession = Depends(get_session),
+    user: User = Depends(current_user),
+) -> ProgressOut:
+    progress = await _get(session, user.id, item_id)
+    if progress is None:
+        return ProgressOut(status=ReadStatus.UNREAD, percent=0.0)
+    return ProgressOut.model_validate(progress)
+
+
+@router.put("/{item_id}", response_model=ProgressOut)
+async def set_progress(
+    item_id: int,
+    payload: ProgressUpdate,
+    session: AsyncSession = Depends(get_session),
+    user: User = Depends(current_user),
+) -> ProgressOut:
+    item = await session.get(Item, item_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail="Item not found")
+
+    now = dt.datetime.now(dt.UTC)
+    progress = await _get(session, user.id, item_id)
+    if progress is None:
+        progress = ReadingProgress(user_id=user.id, item_id=item_id, started_at=now)
+        session.add(progress)
+
+    if payload.percent is not None:
+        progress.percent = payload.percent
+    if payload.locator is not None:
+        progress.locator = payload.locator
+    if payload.page is not None:
+        progress.page = payload.page
+    if payload.audio_position_seconds is not None:
+        progress.audio_position_seconds = payload.audio_position_seconds
+    progress.source = payload.source
+    progress.last_read_at = now
+
+    if payload.status is not None:
+        progress.status = payload.status
+    elif progress.percent >= FINISHED_THRESHOLD:
+        progress.status = ReadStatus.FINISHED
+    elif progress.percent > 0:
+        progress.status = ReadStatus.READING
+
+    if progress.status == ReadStatus.FINISHED and progress.finished_at is None:
+        progress.finished_at = now
+    if progress.started_at is None:
+        progress.started_at = now
+
+    await session.commit()
+    await session.refresh(progress)
+
+    # Best-effort: a Hardcover outage must never fail the reader's save.
+    try:
+        await push_to_hardcover(session, user.id, item, progress)
+    except Exception:  # noqa: BLE001
+        log.warning("hardcover progress push failed for item %s", item_id, exc_info=True)
+
+    return ProgressOut.model_validate(progress)
+
+
+@router.get("", response_model=list[ProgressOut])
+async def list_reading(
+    session: AsyncSession = Depends(get_session), user: User = Depends(current_user)
+) -> list[ProgressOut]:
+    rows = await session.execute(
+        select(ReadingProgress)
+        .where(
+            ReadingProgress.user_id == user.id,
+            ReadingProgress.status == ReadStatus.READING,
+        )
+        .order_by(ReadingProgress.last_read_at.desc())
+        .limit(50)
+    )
+    return [ProgressOut.model_validate(p) for p in rows.scalars()]
+
+
+async def _get(session: AsyncSession, user_id: int, item_id: int) -> ReadingProgress | None:
+    return await session.scalar(
+        select(ReadingProgress).where(
+            ReadingProgress.user_id == user_id, ReadingProgress.item_id == item_id
+        )
+    )
+
+
+async def push_to_hardcover(
+    session: AsyncSession, user_id: int, item: Item, progress: ReadingProgress
+) -> bool:
+    """Mirror the local reading *status* to Hardcover.
+
+    Only status is pushed, not a percentage. Hardcover models progress as reads
+    against an edition, and we usually do not know which edition the user's file
+    corresponds to — writing a page count against the wrong edition produces
+    visibly wrong numbers on their profile. Status is always safe.
+    """
+    from trove.metadata.hardcover import (
+        STATUS_CURRENTLY_READING,
+        STATUS_DID_NOT_FINISH,
+        STATUS_READ,
+        STATUS_WANT_TO_READ,
+        HardcoverClient,
+    )
+
+    if not item.hardcover_id:
+        return False
+
+    integration = await session.scalar(
+        select(UserIntegration).where(
+            UserIntegration.user_id == user_id,
+            UserIntegration.provider == "hardcover",
+            UserIntegration.enabled.is_(True),
+            UserIntegration.sync_progress.is_(True),
+        )
+    )
+    if integration is None or not integration.remote_user_id:
+        return False
+
+    status_map = {
+        ReadStatus.READING: STATUS_CURRENTLY_READING,
+        ReadStatus.FINISHED: STATUS_READ,
+        ReadStatus.ABANDONED: STATUS_DID_NOT_FINISH,
+        ReadStatus.WANT_TO_READ: STATUS_WANT_TO_READ,
+    }
+    status_id = status_map.get(progress.status)
+    if status_id is None:
+        return False
+
+    # Skip no-op pushes; the daily quota is small and shared with scanning.
+    if (
+        progress.synced_percent is not None
+        and abs(progress.synced_percent - progress.percent) < 1.0
+    ):
+        if progress.status != ReadStatus.FINISHED or progress.synced_percent >= FINISHED_THRESHOLD:
+            return False
+
+    async with HardcoverClient(integration.access_token) as client:
+        changed = await client.set_reading_status(
+            int(integration.remote_user_id), int(item.hardcover_id), status_id
+        )
+
+    progress.synced_percent = progress.percent
+    progress.synced_at = dt.datetime.now(dt.UTC)
+    integration.last_sync_at = progress.synced_at
+    integration.last_error = None
+    session.add_all([progress, integration])
+    await session.commit()
+    return changed

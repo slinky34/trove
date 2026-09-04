@@ -1,0 +1,99 @@
+"""Runtime configuration, loaded from environment (12-factor) with .env support."""
+
+from __future__ import annotations
+
+import secrets
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic import Field, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_prefix="TROVE_", env_file=".env", env_file_encoding="utf-8", extra="ignore"
+    )
+
+    # --- Core -------------------------------------------------------------
+    app_name: str = "Trove"
+    # Public base URL of this server. Required for Kobo sync: the device is told
+    # where to fetch book files from, so a wrong value breaks downloads silently.
+    external_url: str = "http://localhost:8080"
+    secret_key: str = Field(default_factory=lambda: secrets.token_urlsafe(48))
+    log_level: str = "INFO"
+
+    # --- Storage ----------------------------------------------------------
+    # Everything Trove itself owns (db, covers, cache). Libraries live elsewhere,
+    # mounted read-only, and are never written to.
+    data_dir: Path = Path("/data")
+    # Empty means "sqlite in data_dir". Set to a postgresql+asyncpg:// URL to use Postgres.
+    database_url: str = ""
+
+    # --- Auth -------------------------------------------------------------
+    access_token_ttl_minutes: int = 60
+    refresh_token_ttl_days: int = 30
+    # When true, the first account created is an admin and registration then closes.
+    open_registration: bool = False
+
+    # --- Scanning ---------------------------------------------------------
+    scan_on_startup: bool = True
+    scan_interval_minutes: int = 360  # 0 disables periodic rescans
+    scan_workers: int = 4
+
+    # --- Metadata providers ----------------------------------------------
+    # Server-wide fallback token. Individual users can supply their own in settings,
+    # which is what actually drives per-user reading sync.
+    hardcover_token: str = ""
+    hardcover_api_url: str = "https://api.hardcover.app/v1/graphql"
+    # Free plan: 5000/day, burst 10, 60/min. Stay under it or the whole scan 429s.
+    hardcover_rate_per_minute: int = 55
+    hardcover_burst: int = 8
+    hardcover_daily_limit: int = 4500
+
+    mangaupdates_api_url: str = "https://api.mangaupdates.com/v1"
+    mangaupdates_rate_per_minute: int = 60
+
+    metadata_cache_ttl_days: int = 30
+
+    # --- Kobo -------------------------------------------------------------
+    kobo_enabled: bool = True
+    # Forward requests Trove does not implement to the real Kobo store, so the
+    # device keeps working as a normal Kobo (store, firmware updates, wishlists).
+    kobo_proxy_upstream: bool = True
+    kobo_store_url: str = "https://storeapi.kobo.com"
+    # Convert EPUB -> KEPUB on the fly so Kobo reports progress per-chapter.
+    kobo_kepubify: bool = True
+    kepubify_path: str = "kepubify"
+
+    @field_validator("data_dir", mode="before")
+    @classmethod
+    def _expand(cls, v: str | Path) -> Path:
+        return Path(str(v)).expanduser()
+
+    @property
+    def sqlalchemy_url(self) -> str:
+        if self.database_url:
+            return self.database_url
+        return f"sqlite+aiosqlite:///{self.data_dir / 'trove.db'}"
+
+    @property
+    def is_sqlite(self) -> bool:
+        return self.sqlalchemy_url.startswith("sqlite")
+
+    @property
+    def covers_dir(self) -> Path:
+        return self.data_dir / "covers"
+
+    @property
+    def cache_dir(self) -> Path:
+        return self.data_dir / "cache"
+
+    def ensure_dirs(self) -> None:
+        for d in (self.data_dir, self.covers_dir, self.cache_dir):
+            d.mkdir(parents=True, exist_ok=True)
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

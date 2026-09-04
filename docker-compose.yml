@@ -1,0 +1,73 @@
+# Trove — self-hosted ebooks, audiobooks and comics.
+#
+# Quick start:
+#   1. cp .env.example .env  &&  edit the paths and TROVE_SECRET_KEY
+#   2. docker compose up -d
+#   3. open http://localhost:8080 — the first account you create is the admin
+#
+# The library mounts below are read-only (:ro). Trove never writes to your media;
+# covers, the database and caches all live in the trove-data volume.
+
+services:
+  trove:
+    image: trove:latest
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: trove
+    restart: unless-stopped
+    ports:
+      - "${TROVE_PORT:-8080}:8080"
+    environment:
+      # Must be the URL your devices actually reach. Kobo sync breaks silently if
+      # this is wrong, because the device is told where to fetch books from.
+      TROVE_EXTERNAL_URL: "${TROVE_EXTERNAL_URL:-http://localhost:8080}"
+      TROVE_SECRET_KEY: "${TROVE_SECRET_KEY:?set TROVE_SECRET_KEY in .env}"
+      TROVE_LOG_LEVEL: "${TROVE_LOG_LEVEL:-INFO}"
+      TROVE_OPEN_REGISTRATION: "${TROVE_OPEN_REGISTRATION:-false}"
+      TROVE_SCAN_INTERVAL_MINUTES: "${TROVE_SCAN_INTERVAL_MINUTES:-360}"
+      # Optional server-wide fallback for catalog lookups. Per-user tokens set in
+      # the UI are what drive reading sync.
+      TROVE_HARDCOVER_TOKEN: "${TROVE_HARDCOVER_TOKEN:-}"
+      # Leave unset for SQLite. Uncomment the postgres profile below to use it.
+      TROVE_DATABASE_URL: "${TROVE_DATABASE_URL:-}"
+      PUID: "${PUID:-1000}"
+      PGID: "${PGID:-1000}"
+      TZ: "${TZ:-UTC}"
+    volumes:
+      - trove-data:/data
+      # --- your media ---------------------------------------------------
+      # Left of the colon is the path on your host; right is what Trove sees.
+      # Add a library in the UI pointing at /books, /audiobooks or /comics.
+      - "${BOOKS_PATH:-./media/books}:/books:ro"
+      - "${AUDIOBOOKS_PATH:-./media/audiobooks}:/audiobooks:ro"
+      - "${COMICS_PATH:-./media/comics}:/comics:ro"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  # Optional. Start with:  docker compose --profile postgres up -d
+  # and set TROVE_DATABASE_URL in .env to the value shown in .env.example.
+  postgres:
+    image: postgres:17-alpine
+    container_name: trove-db
+    profiles: ["postgres"]
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: "${POSTGRES_USER:-trove}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-trove}"
+      POSTGRES_DB: "${POSTGRES_DB:-trove}"
+    volumes:
+      - trove-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-trove}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  trove-data:
+  trove-db:

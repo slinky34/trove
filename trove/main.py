@@ -1,0 +1,206 @@
+"""Application entry point."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from sqlalchemy import text
+
+from trove.api.router import api_router
+from trove.config import get_settings
+from trove.db import dispose_engine, get_engine
+from trove.kobo.router import router as kobo_router
+from trove.workers import scheduler
+
+log = logging.getLogger(__name__)
+
+# Built by the frontend stage of the Dockerfile; absent in a bare dev checkout,
+# in which case the API still runs and the SPA is served by Vite instead.
+STATIC_DIR = Path(__file__).parent / "static"
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    settings = get_settings()
+    # Adds a root handler so `trove.*` logs are emitted. uvicorn's own loggers
+    # are left alone — it has already configured them, and clobbering them loses
+    # request logs.
+    logging.basicConfig(
+        level=settings.log_level.upper(),
+        format="%(asctime)s %(levelname)-7s %(name)s: %(message)s",
+    )
+    logging.getLogger("trove").setLevel(settings.log_level.upper())
+    settings.ensure_dirs()
+    _check_secret_key(settings)
+
+    await _wait_for_database()
+    await _run_migrations()
+
+    if settings.scan_on_startup:
+        from trove.api.v1.libraries import scan_all_enabled
+
+        # Fire and forget: a large first scan must not delay the port opening,
+        # or the container looks unhealthy and orchestrators restart it.
+        app.state.startup_scan = asyncio.create_task(_safe_scan(scan_all_enabled))
+
+    scheduler.start(app.state)
+    log.info("%s ready at %s", settings.app_name, settings.external_url)
+    try:
+        yield
+    finally:
+        await scheduler.stop(app.state)
+        await dispose_engine()
+
+
+# HS256 keys shorter than the 32-byte hash output weaken the signature and make
+# PyJWT emit a warning on every single token operation.
+MIN_SECRET_BYTES = 32
+
+
+def _check_secret_key(settings) -> None:
+    if len(settings.secret_key.encode()) < MIN_SECRET_BYTES:
+        log.warning(
+            "TROVE_SECRET_KEY is only %d bytes; use at least %d. "
+            "Generate one with: openssl rand -base64 48",
+            len(settings.secret_key.encode()),
+            MIN_SECRET_BYTES,
+        )
+
+
+async def _safe_scan(fn) -> None:
+    try:
+        await fn()
+    except Exception:
+        log.exception("startup scan failed")
+
+
+async def _wait_for_database(attempts: int = 30) -> None:
+    """Postgres in the same compose file may not be listening yet."""
+    for attempt in range(1, attempts + 1):
+        try:
+            async with get_engine().connect() as conn:
+                await conn.execute(text("SELECT 1"))
+            return
+        except Exception as exc:  # noqa: BLE001
+            if attempt == attempts:
+                raise
+            log.warning("database not ready (%s); retrying %d/%d", exc, attempt, attempts)
+            await asyncio.sleep(2)
+
+
+async def _run_migrations() -> None:
+    """Apply Alembic migrations at boot.
+
+    Deliberate: a self-hosted user should not have to run a migration command
+    after every upgrade. Alembic's runner is synchronous, so it goes to a thread.
+    """
+    from alembic.config import Config
+
+    from alembic import command
+
+    root = Path(__file__).resolve().parent.parent
+    cfg = Config(str(root / "alembic.ini"))
+    cfg.set_main_option("script_location", str(root / "alembic"))
+    cfg.set_main_option("sqlalchemy.url", get_settings().sqlalchemy_url)
+    # Without this, Alembic's fileConfig() disables every logger that already
+    # exists, including uvicorn's — see the comment in alembic/env.py.
+    cfg.attributes["configure_logger"] = False
+
+    def _upgrade() -> None:
+        command.upgrade(cfg, "head")
+
+    await asyncio.to_thread(_upgrade)
+    log.info("database schema is up to date")
+
+
+def create_app() -> FastAPI:
+    settings = get_settings()
+    app = FastAPI(
+        title=settings.app_name,
+        version="0.1.0",
+        description="Self-hosted ebooks, audiobooks and comics with Kobo sync.",
+        lifespan=lifespan,
+    )
+
+    # Same-origin in production (the SPA is served from this app); permissive in
+    # dev so the Vite server on :5173 can talk to the API.
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    @app.middleware("http")
+    async def log_unhandled_errors(request: Request, call_next):
+        """Log the traceback for any unhandled exception.
+
+        Starlette turns these into a bare "Internal Server Error" with no detail,
+        and uvicorn's own error logging is easy to lose behind a logging config.
+        A self-hosted operator debugging their own server needs the traceback in
+        `docker logs`, so it is emitted here explicitly.
+        """
+        try:
+            return await call_next(request)
+        except Exception:
+            log.exception("unhandled error: %s %s", request.method, request.url.path)
+            raise
+
+    app.include_router(api_router)
+    if settings.kobo_enabled:
+        app.include_router(kobo_router)
+
+    @app.get("/health", include_in_schema=False)
+    async def health() -> JSONResponse:
+        try:
+            async with get_engine().connect() as conn:
+                await conn.execute(text("SELECT 1"))
+        except Exception as exc:  # noqa: BLE001
+            return JSONResponse({"status": "degraded", "database": str(exc)}, status_code=503)
+        return JSONResponse({"status": "ok"})
+
+    _mount_frontend(app)
+    return app
+
+
+# index.html must never be cached: its <script> tag points at a content-hashed
+# bundle that changes on every build. A browser holding a stale index.html keeps
+# loading the previous frontend after an upgrade — silently, because the old
+# hashed asset is gone but the cached HTML still references it.
+_NO_CACHE = {"Cache-Control": "no-cache, must-revalidate", "Pragma": "no-cache"}
+# Hashed asset filenames are immutable, so they can be cached hard.
+_IMMUTABLE = {"Cache-Control": "public, max-age=31536000, immutable"}
+
+
+def _cache_headers(filename: str) -> dict[str, str]:
+    return _NO_CACHE if filename.endswith((".html", ".webmanifest")) else _IMMUTABLE
+
+
+def _mount_frontend(app: FastAPI) -> None:
+    if not STATIC_DIR.is_dir():
+        log.info("no built frontend at %s; serving API only", STATIC_DIR)
+        return
+
+    app.mount("/assets", StaticFiles(directory=STATIC_DIR / "assets"), name="assets")
+
+    @app.get("/{path:path}", include_in_schema=False)
+    async def spa(path: str) -> FileResponse:
+        """Serve real files, and fall back to index.html for client-side routes.
+
+        Without the fallback, reloading the page on /library/3 would 404.
+        """
+        candidate = (STATIC_DIR / path).resolve()
+        if path and str(candidate).startswith(str(STATIC_DIR.resolve())) and candidate.is_file():
+            return FileResponse(candidate, headers=_cache_headers(candidate.name))
+        return FileResponse(STATIC_DIR / "index.html", headers=_NO_CACHE)
+
+
+app = create_app()
