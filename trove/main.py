@@ -39,6 +39,7 @@ async def lifespan(app: FastAPI):
     logging.getLogger("trove").setLevel(settings.log_level.upper())
     settings.ensure_dirs()
     _check_secret_key(settings)
+    _log_encryption_mode(settings)
 
     await _wait_for_database()
     await _run_migrations()
@@ -71,6 +72,31 @@ def _check_secret_key(settings) -> None:
             "Generate one with: openssl rand -base64 48",
             len(settings.secret_key.encode()),
             MIN_SECRET_BYTES,
+        )
+
+
+def _log_encryption_mode(settings) -> None:
+    """Say plainly where the credential key comes from.
+
+    The two modes have materially different properties — a managed key keeps the
+    database and its key apart, a generated key file does not — so this should
+    never be something an operator has to go digging to discover.
+    """
+    from trove.crypto import KEYFILE_NAME
+
+    keys = settings.encryption_key_list
+    if keys:
+        log.info(
+            "credential encryption: using TROVE_ENCRYPTION_KEYS (%d key%s; "
+            "the first encrypts, all can decrypt)",
+            len(keys),
+            "" if len(keys) == 1 else "s",
+        )
+    else:
+        log.info(
+            "credential encryption: using the key file at %s. Set "
+            "TROVE_ENCRYPTION_KEYS to keep the key out of the data volume.",
+            settings.data_dir / KEYFILE_NAME,
         )
 
 

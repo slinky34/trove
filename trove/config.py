@@ -30,6 +30,12 @@ class Settings(BaseSettings):
     # Empty means "sqlite in data_dir". Set to a postgresql+asyncpg:// URL to use Postgres.
     database_url: str = ""
 
+    # --- Credential encryption -------------------------------------------
+    # Ordered, comma-separated. The first key encrypts; every key can decrypt,
+    # which is what makes rotation possible without downtime (see trove/crypto.py).
+    # Leave empty to have Trove manage a key file in the data directory.
+    encryption_keys: str = ""
+
     # --- Auth -------------------------------------------------------------
     access_token_ttl_minutes: int = 60
     refresh_token_ttl_days: int = 30
@@ -71,6 +77,10 @@ class Settings(BaseSettings):
     @classmethod
     def _expand(cls, v: str | Path) -> Path:
         return Path(str(v)).expanduser()
+
+    @property
+    def encryption_key_list(self) -> list[str]:
+        return [k.strip() for k in self.encryption_keys.split(",") if k.strip()]
 
     @property
     def sqlalchemy_url(self) -> str:

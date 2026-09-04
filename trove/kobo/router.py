@@ -38,6 +38,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from trove.config import get_settings
+from trove.crypto import hash_token
 from trove.db import get_session
 from trove.models import (
     Item,
@@ -60,8 +61,12 @@ SYNC_PAGE_SIZE = 100
 async def kobo_device(
     sync_token: str = Path(...), session: AsyncSession = Depends(get_session)
 ) -> KoboDevice:
+    # Looked up by hash: the token itself is never stored.
     device = await session.scalar(
-        select(KoboDevice).where(KoboDevice.sync_token == sync_token, KoboDevice.enabled.is_(True))
+        select(KoboDevice).where(
+            KoboDevice.sync_token_hash == hash_token(sync_token),
+            KoboDevice.enabled.is_(True),
+        )
     )
     if device is None:
         # 401 rather than 404: a wrong token is an auth failure, and the device
@@ -75,7 +80,9 @@ async def kobo_device(
 
 @router.get("/v1/initialization")
 async def initialization(
-    request: Request, device: KoboDevice = Depends(kobo_device)
+    request: Request,
+    sync_token: str = Path(...),
+    device: KoboDevice = Depends(kobo_device),
 ) -> JSONResponse:
     """Handshake: tells the device which URLs to use for everything else.
 
@@ -84,7 +91,8 @@ async def initialization(
     """
     settings = get_settings()
     base = settings.external_url.rstrip("/")
-    root = f"{base}/kobo/{device.sync_token}"
+    # Built from the token the device just sent, since we no longer store it.
+    root = f"{base}/kobo/{sync_token}"
 
     # The device substitutes {ImageId}/{Width}/... itself, so these braces are
     # doubled to survive the f-string and reach the Kobo as literal placeholders.
@@ -111,6 +119,7 @@ async def initialization(
 @router.get("/v1/library/sync")
 async def library_sync(
     request: Request,
+    sync_token: str = Path(...),
     device: KoboDevice = Depends(kobo_device),
     session: AsyncSession = Depends(get_session),
 ) -> JSONResponse:
@@ -143,7 +152,7 @@ async def library_sync(
         if not any(f.fmt in ("epub", "kepub") and not f.missing for f in item.files):
             continue  # Kobo only takes EPUB/KEPUB
         is_new = item.id not in synced
-        entitlements.append(_entitlement(device, item, new=is_new))
+        entitlements.append(_entitlement(sync_token, item, new=is_new))
         state = await session.scalar(
             select(KoboSyncState).where(
                 KoboSyncState.device_id == device.id, KoboSyncState.item_id == item.id
@@ -170,11 +179,12 @@ async def library_sync(
 @router.get("/v1/library/{item_uuid}/metadata")
 async def item_metadata(
     item_uuid: str,
+    sync_token: str = Path(...),
     device: KoboDevice = Depends(kobo_device),
     session: AsyncSession = Depends(get_session),
 ) -> JSONResponse:
     item = await _by_uuid(session, item_uuid)
-    return JSONResponse([_metadata(device, item)])
+    return JSONResponse([_metadata(sync_token, item)])
 
 
 @router.get("/v1/library/{item_uuid}/state")
@@ -275,12 +285,12 @@ async def download(
 # -- payload builders ------------------------------------------------------
 
 
-def _entitlement(device: KoboDevice, item: Item, *, new: bool) -> dict:
+def _entitlement(sync_token: str, item: Item, *, new: bool) -> dict:
     """One sync entry. Kobo distinguishes New from Changed and will not create a
     library row for a Changed entitlement it has never seen."""
     payload = {
         "BookEntitlement": _book_entitlement(item),
-        "BookMetadata": _metadata(device, item),
+        "BookMetadata": _metadata(sync_token, item),
         "ReadingState": _reading_state(item, None),
     }
     return {"NewEntitlement" if new else "ChangedEntitlement": payload}
@@ -304,7 +314,7 @@ def _book_entitlement(item: Item) -> dict:
     }
 
 
-def _metadata(device: KoboDevice, item: Item) -> dict:
+def _metadata(sync_token: str, item: Item) -> dict:
     settings = get_settings()
     base = settings.external_url.rstrip("/")
     authors = [a.name for a in item.authors]
@@ -321,7 +331,7 @@ def _metadata(device: KoboDevice, item: Item) -> dict:
             {
                 "Format": "KEPUB" if settings.kobo_kepubify else "EPUB3",
                 "Size": max((f.size_bytes for f in item.files if f.fmt == "epub"), default=0),
-                "Url": f"{base}/kobo/{device.sync_token}/v1/download/{item.uuid}",
+                "Url": f"{base}/kobo/{sync_token}/v1/download/{item.uuid}",
                 "Platform": "Generic",
                 "DrmType": "None",
             }

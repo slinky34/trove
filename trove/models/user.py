@@ -7,6 +7,7 @@ import datetime as dt
 from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from trove.crypto import EncryptedText
 from trove.models.base import Base, TimestampMixin
 
 
@@ -45,7 +46,8 @@ class UserIntegration(Base, TimestampMixin):
         ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
     )
     provider: Mapped[str] = mapped_column(String(32), nullable=False)  # "hardcover"
-    access_token: Mapped[str] = mapped_column(Text, nullable=False)
+    # Encrypted at rest; plain text in Python. See trove/crypto.py.
+    access_token: Mapped[str] = mapped_column(EncryptedText, nullable=False)
     remote_user_id: Mapped[str | None] = mapped_column(String(64))
     remote_username: Mapped[str | None] = mapped_column(String(128))
     enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
@@ -60,8 +62,14 @@ class UserIntegration(Base, TimestampMixin):
 class KoboDevice(Base, TimestampMixin):
     """One registered Kobo e-reader.
 
-    `sync_token` is the secret embedded in the API URL the user pastes into the
-    device; it authenticates every /kobo/<token>/... request on its own.
+    The sync token is the secret embedded in the API URL the user pastes into
+    the device; it authenticates every /kobo/<token>/... request on its own.
+
+    Only its SHA-256 is stored. The token is shown once, at registration, and is
+    never needed again in cleartext — we only ever check an incoming one — so
+    hashing is strictly better than encrypting it: the stored form is useless to
+    an attacker even if they also hold the encryption key, and it stays
+    indexable for the per-request lookup.
     """
 
     __tablename__ = "kobo_devices"
@@ -71,7 +79,9 @@ class KoboDevice(Base, TimestampMixin):
         ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
     )
     name: Mapped[str] = mapped_column(String(128), nullable=False)
-    sync_token: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
+    sync_token_hash: Mapped[str] = mapped_column(
+        String(64), unique=True, index=True, nullable=False
+    )
     device_id: Mapped[str | None] = mapped_column(String(128))
     device_model: Mapped[str | None] = mapped_column(String(64))
     firmware_version: Mapped[str | None] = mapped_column(String(32))

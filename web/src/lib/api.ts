@@ -105,6 +105,8 @@ export interface Provider {
   account_label: string | null;
   last_verified_at: string | null;
   last_error: string | null;
+  /** Credentials stored but unreadable with the configured encryption keys. */
+  undecryptable: boolean;
   user_linked: boolean;
 }
 

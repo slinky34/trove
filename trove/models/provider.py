@@ -21,6 +21,7 @@ import datetime as dt
 from sqlalchemy import Boolean, DateTime, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
+from trove.crypto import EncryptedText
 from trove.models.base import Base, TimestampMixin
 
 
@@ -32,15 +33,10 @@ class ProviderConnection(Base, TimestampMixin):
     provider: Mapped[str] = mapped_column(String(32), unique=True, index=True, nullable=False)
     enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
 
-    # JSON object of the provider's declared credential fields.
-    #
-    # Stored as plain text. These are third-party API tokens, so treat the Trove
-    # database as a secret: keep the data volume off world-readable storage and
-    # out of backups you would not treat as sensitive.
-    # TODO: encrypt at rest with a key derived from TROVE_SECRET_KEY. Deferred
-    # because rotating that key would then silently invalidate every stored
-    # credential, which needs a migration path before it is safe to enable.
-    credentials: Mapped[str | None] = mapped_column(Text)
+    # JSON object of the provider's declared credential fields, encrypted at
+    # rest (see trove/crypto.py). Plain text in Python, ciphertext in the
+    # database, so a leaked database yields no usable tokens on its own.
+    credentials: Mapped[str | None] = mapped_column(EncryptedText)
 
     # Non-secret provider options (JSON), e.g. preferred language.
     options: Mapped[str | None] = mapped_column(Text)

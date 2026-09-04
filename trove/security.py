@@ -59,8 +59,3 @@ def decode_token(token: str, expect: TokenType = "access") -> dict[str, Any]:
     if payload.get("type") != expect:
         raise jwt.InvalidTokenError(f"expected {expect} token, got {payload.get('type')!r}")
     return payload
-
-
-def generate_sync_token() -> str:
-    """Opaque token embedded in the Kobo sync URL; it is the device's only credential."""
-    return secrets.token_hex(16)

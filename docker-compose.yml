@@ -23,6 +23,9 @@ services:
       # this is wrong, because the device is told where to fetch books from.
       TROVE_EXTERNAL_URL: "${TROVE_EXTERNAL_URL:-http://localhost:8080}"
       TROVE_SECRET_KEY: "${TROVE_SECRET_KEY:?set TROVE_SECRET_KEY in .env}"
+      # Encrypts stored provider credentials. Optional: if unset, Trove manages
+      # a key file inside the data volume. Setting it keeps key and database apart.
+      TROVE_ENCRYPTION_KEYS: "${TROVE_ENCRYPTION_KEYS:-}"
       TROVE_LOG_LEVEL: "${TROVE_LOG_LEVEL:-INFO}"
       TROVE_OPEN_REGISTRATION: "${TROVE_OPEN_REGISTRATION:-false}"
       TROVE_SCAN_INTERVAL_MINUTES: "${TROVE_SCAN_INTERVAL_MINUTES:-360}"

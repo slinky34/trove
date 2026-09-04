@@ -18,7 +18,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from trove.metadata.base import ProviderError, ProviderUnavailable
@@ -145,6 +145,8 @@ class ConnectionState:
     last_verified_at: dt.datetime | None = None
     last_error: str | None = None
     user_linked: bool = False
+    # Ciphertext present but undecryptable with the configured keys.
+    undecryptable: bool = False
 
     @property
     def usable(self) -> bool:
@@ -162,12 +164,37 @@ class ProviderRegistry:
             select(ProviderConnection).where(ProviderConnection.provider == name)
         )
 
+    async def _raw_credentials_present(self, name: str) -> bool:
+        """Whether ciphertext exists, bypassing decryption.
+
+        Lets us tell "no credentials stored" apart from "stored but the key no
+        longer decrypts them", which are the same `None` after loading.
+        """
+        raw = await self.session.scalar(
+            text("SELECT credentials FROM provider_connections WHERE provider = :p"),
+            {"p": name},
+        )
+        return bool(raw)
+
     async def state(self, name: str, user_id: int | None = None) -> ConnectionState:
         spec = get_spec(name)
         row = await self._row(name)
         state = ConnectionState(spec=spec)
         if row is not None:
             creds = _load(row.credentials)
+            unreadable = (
+                spec.requires_credentials
+                and not creds
+                and await self._raw_credentials_present(name)
+            )
+            if unreadable:
+                # Ciphertext is there but unreadable: say so, rather than showing
+                # "not connected" and leaving the operator to guess.
+                state.undecryptable = True
+                state.last_error = (
+                    "Stored credentials could not be decrypted. Add the previous "
+                    "key to TROVE_ENCRYPTION_KEYS, or reconnect this integration."
+                )
             # A provider needing no credentials counts as connected once its row
             # exists; one that needs them is only connected when they are present.
             state.connected = (
@@ -178,7 +205,7 @@ class ProviderRegistry:
             state.enabled = row.enabled
             state.account_label = row.account_label
             state.last_verified_at = row.last_verified_at
-            state.last_error = row.last_error
+            state.last_error = state.last_error or row.last_error
         if user_id is not None and spec.supports_user_accounts:
             state.user_linked = (
                 await self.session.scalar(

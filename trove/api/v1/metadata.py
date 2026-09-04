@@ -87,6 +87,7 @@ async def list_providers(
                 account_label=state.account_label,
                 last_verified_at=state.last_verified_at,
                 last_error=state.last_error,
+                undecryptable=state.undecryptable,
                 user_linked=state.user_linked,
             )
         )
@@ -142,9 +143,7 @@ async def connect_provider(
     # provider client happens to say when handed an empty string.
     missing = [f.label for f in spec.fields if f.required and not credentials.get(f.name)]
     if missing:
-        raise HTTPException(
-            status_code=400, detail=f"{spec.label} needs: {', '.join(missing)}"
-        )
+        raise HTTPException(status_code=400, detail=f"{spec.label} needs: {', '.join(missing)}")
 
     label: str | None = None
     if payload.enabled:

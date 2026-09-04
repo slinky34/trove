@@ -23,13 +23,14 @@ This is an early, honest snapshot. What is finished, what is scaffolded:
 | CBR / CB7 | **Not implemented** — recognised, raises a clear error. `unar` is in the image |
 | Audiobooks | **Not implemented** — model, grouping and folder walk exist; parser is a documented stub |
 | Provider integrations | **Working** — pluggable, connected per instance, nothing enabled by default |
+| Credential encryption | **Working** — encrypted at rest, hashed Kobo tokens, key rotation |
 | Hardcover metadata | **Working** once connected — search, ISBN lookup, rate limited, cached |
 | Hardcover reading sync | **Working** for status (want-to-read / reading / read / DNF) |
 | MangaUpdates metadata | **Working** once connected — series search and lookup |
 | Kobo sync | **Wired, unvalidated** — auth, handshake, incremental sync, reading state. Never tested against a physical device. KEPUB conversion not done. See [docs/kobo-setup.md](docs/kobo-setup.md) |
 | PDF | Minimal — page count and doc info; no cover rendering |
 
-71 tests pass, with no network access. The ebook path has been verified
+92 tests pass, with no network access. The ebook path has been verified
 end-to-end against a running container (scan → list → cover → download → read →
 progress → Kobo sync payload), and the provider connect/test/disable/disconnect
 flow against the live MangaUpdates API.
@@ -96,6 +97,7 @@ Every setting is an environment variable prefixed `TROVE_`.
 | Variable | Default | Notes |
 |---|---|---|
 | `TROVE_SECRET_KEY` | random per boot | **Set this.** A random default invalidates all sessions on restart. Minimum 32 bytes |
+| `TROVE_ENCRYPTION_KEYS` | key file in data dir | Encrypts stored provider credentials. Ordered list; first encrypts, all decrypt. See [Credential storage](#how-credentials-are-stored) |
 | `TROVE_EXTERNAL_URL` | `http://localhost:8080` | The URL clients actually reach. **Kobo sync breaks silently if wrong** |
 | `TROVE_DATABASE_URL` | SQLite in the data dir | Set to `postgresql+asyncpg://…` for Postgres |
 | `TROVE_DATA_DIR` | `/data` | Database, covers, caches |
@@ -195,13 +197,61 @@ documented in [`mangaupdates.py`](trove/metadata/mangaupdates.py): series IDs ar
 large integers (legacy short IDs 404), and `/series/search` ignores
 `perpage`/`per_page` and always returns 25, so the limit is applied client-side.
 
-### A note on credential storage
+### How credentials are stored
 
-Provider tokens are stored in the database as plain text, like most self-hosted
-software of this kind. Treat the data volume as a secret: keep it off
-world-readable storage and out of casual backups. Encrypting at rest is a TODO
-noted at the model — it needs a key-rotation story first, or changing
-`TROVE_SECRET_KEY` would silently invalidate every stored credential.
+Provider tokens are **encrypted at rest**. The database holds ciphertext, so a
+leaked `trove.db` — a support bundle, a backup of just the database, a snapshot
+pasted into an issue — yields no usable tokens on its own. It does not protect a
+fully compromised host: with both the database and the key, an attacker has the
+credentials. That is the realistic threat model here, and worth stating plainly
+rather than implying more.
+
+Kobo sync tokens are **hashed, not encrypted**. That token is only ever checked,
+never read back — the sync URL is shown once at registration — so storing a
+SHA-256 is strictly better: it stays indexable for the per-request lookup, and
+the stored form is useless even to someone holding the encryption key.
+
+Passwords remain argon2 hashes, as before.
+
+#### Where the key lives
+
+```bash
+docker compose run --rm trove trove keygen      # generate one
+```
+
+Put it in `TROVE_ENCRYPTION_KEYS` and the key never enters the data volume, so
+database and key are separated. Leave it unset and Trove generates one on first
+use at `<data_dir>/credentials.key`, mode 0600 — zero-config, still protects the
+database on its own, but a backup of the whole data directory then contains both
+halves. The startup log says which mode is active.
+
+#### Rotating the key
+
+The setting is an ordered list: the first key encrypts, every key can decrypt.
+So rotation has no downtime and no flag day.
+
+```bash
+# 1. new key first, old key retained
+TROVE_ENCRYPTION_KEYS=<new>,<old>        # restart
+
+# 2. re-encrypt everything under <new>
+docker compose exec trove trove rotate-credentials
+
+# 3. retire the old key
+TROVE_ENCRYPTION_KEYS=<new>              # restart
+```
+
+#### If the key is lost
+
+Trove degrades rather than breaking. The server still boots, users still sign
+in, libraries and the reader are unaffected, and Kobo devices keep syncing
+(hashes need no key). The affected integration shows **"Credentials unreadable"**
+in Settings with an explanation, provider-backed endpoints return 409 rather
+than 500, and `trove rotate-credentials` names the rows it could not read. The
+fix is to add the old key back, or reconnect the integration.
+
+This is deliberate: raising on load would fail every query touching the table —
+including the settings page the operator needs in order to fix it.
 
 ## Kobo sync
 
@@ -228,7 +278,7 @@ cd web && npm install && npm run dev
 ```
 
 ```bash
-pytest          # 71 tests
+pytest          # 92 tests
 ruff check .
 ```
 
@@ -288,6 +338,10 @@ web/                   React + Vite SPA (epub.js reader)
   and every call site checks the connection first, so an un-configured Trove is
   observably offline — which is also what makes the test suite runnable with no
   network at all.
+- **Secrets are protected at the column level.** `EncryptedText` means a new
+  credential is covered by declaring its column with that type, rather than by
+  every call site remembering to encrypt. Secrets that only need *checking* are
+  hashed instead, which is strictly stronger.
 
 ---
 
@@ -338,6 +392,10 @@ book — so it runs in the background and never blocks reading or saving.
   the other's live rendition.
 - An expired session left the authenticated shell mounted showing an empty
   library instead of returning to the login screen.
+- The container entrypoint logged its startup banner to stdout, corrupting the
+  output of one-shot commands like `docker run --rm trove trove keygen`.
+- Losing the encryption key made the settings page 500 — the one page needed to
+  recover from it.
 
 ## License
 

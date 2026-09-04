@@ -213,7 +213,9 @@ function ProviderCard({
     }
   }
 
-  const status = !provider.connected
+  const status = provider.undecryptable
+    ? "Credentials unreadable"
+    : !provider.connected
     ? "Not connected"
     : provider.enabled
       ? `Connected${provider.account_label ? ` as ${provider.account_label}` : ""}`
@@ -224,7 +226,15 @@ function ProviderCard({
       <div className="row" style={{ justifyContent: "space-between" }}>
         <div>
           <strong>{provider.label}</strong>{" "}
-          <span className={provider.connected && provider.enabled ? "ok" : "muted"}>
+          <span
+            className={
+              provider.undecryptable
+                ? "error"
+                : provider.connected && provider.enabled
+                  ? "ok"
+                  : "muted"
+            }
+          >
             · {status}
           </span>
           <div className="muted" style={{ fontSize: 13 }}>

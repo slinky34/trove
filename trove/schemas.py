@@ -269,6 +269,8 @@ class ProviderOut(BaseModel):
     account_label: str | None = None
     last_verified_at: dt.datetime | None = None
     last_error: str | None = None
+    # Credentials are stored but cannot be decrypted with the configured keys.
+    undecryptable: bool = False
     # Whether the calling user has linked their own account.
     user_linked: bool = False
 

@@ -22,7 +22,10 @@ if [ "$(id -u)" = "0" ]; then
     # modifies the user's media tree.
     chown -R trove:trove /data 2>/dev/null || true
 
-    echo "Starting Trove as uid=${PUID} gid=${PGID}"
+    # stderr, not stdout: this must not contaminate the output of one-shot
+    # commands like `docker run --rm trove trove keygen`, whose stdout an
+    # operator will capture into a variable or an .env file.
+    echo "Starting Trove as uid=${PUID} gid=${PGID}" >&2
     exec setpriv --reuid "$PUID" --regid "$PGID" --init-groups "$@"
 fi
 

@@ -8,10 +8,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from trove.api.deps import current_user
 from trove.config import get_settings
+from trove.crypto import generate_token, hash_token
 from trove.db import get_session
 from trove.models import KoboDevice, User
 from trove.schemas import KoboDeviceCreated, KoboDeviceIn, KoboDeviceOut
-from trove.security import generate_sync_token
 
 router = APIRouter(prefix="/devices/kobo", tags=["devices"])
 
@@ -33,12 +33,15 @@ async def create_device(
     user: User = Depends(current_user),
 ) -> KoboDeviceCreated:
     settings = get_settings()
-    device = KoboDevice(user_id=user.id, name=payload.name, sync_token=generate_sync_token())
+    # The raw token exists only for the length of this request. Only its hash is
+    # stored, so this response is the one and only chance to see the sync URL.
+    token = generate_token()
+    device = KoboDevice(user_id=user.id, name=payload.name, sync_token_hash=hash_token(token))
     session.add(device)
     await session.commit()
     await session.refresh(device)
 
-    sync_url = f"{settings.external_url.rstrip('/')}/kobo/{device.sync_token}"
+    sync_url = f"{settings.external_url.rstrip('/')}/kobo/{token}"
     return KoboDeviceCreated(**KoboDeviceOut.model_validate(device).model_dump(), sync_url=sync_url)
 
 

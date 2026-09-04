@@ -18,6 +18,12 @@ def main(argv: list[str] | None = None) -> int:
 
     sub.add_parser("scan", help="Scan every enabled library and exit")
 
+    sub.add_parser("keygen", help="Print a new credential encryption key")
+    sub.add_parser(
+        "rotate-credentials",
+        help="Re-encrypt every stored credential with the first key in TROVE_ENCRYPTION_KEYS",
+    )
+
     create = sub.add_parser("create-user", help="Create an account")
     create.add_argument("username")
     create.add_argument("--email")
@@ -32,6 +38,13 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.command == "scan":
         return asyncio.run(_scan())
+    if args.command == "keygen":
+        from trove.crypto import generate_key
+
+        print(generate_key())
+        return 0
+    if args.command == "rotate-credentials":
+        return asyncio.run(_rotate_credentials())
     if args.command == "create-user":
         password = getpass.getpass("Password: ")
         if password != getpass.getpass("Confirm: "):
@@ -45,6 +58,75 @@ async def _scan() -> int:
     from trove.api.v1.libraries import scan_all_enabled
 
     await scan_all_enabled()
+    return 0
+
+
+async def _rotate_credentials() -> int:
+    """Re-encrypt every stored credential under the current primary key.
+
+    Works at the SQL level rather than through the ORM on purpose: loading a row
+    decrypts it leniently (a bad key yields None so the app stays usable), which
+    is the wrong behaviour for a rotation tool. Here we want to see, and report,
+    exactly which values could not be read.
+
+    Safe to run repeatedly, and safe to run while the old key is still listed.
+    """
+    from sqlalchemy import text
+
+    from trove.config import get_settings
+    from trove.crypto import CredentialDecryptionError, decrypt, encrypt
+    from trove.db import session_scope
+
+    if not get_settings().encryption_key_list:
+        print(
+            "No TROVE_ENCRYPTION_KEYS set — Trove is using the key file in the "
+            "data directory, so there is nothing to rotate to.\n"
+            "To move to managed keys: generate one with `trove keygen`, set "
+            "TROVE_ENCRYPTION_KEYS=<new>,<contents of the key file>, restart, "
+            "then run this again.",
+            file=sys.stderr,
+        )
+        return 1
+
+    targets = (
+        ("provider_connections", "credentials"),
+        ("user_integrations", "access_token"),
+    )
+    rotated = skipped = failed = 0
+
+    async with session_scope() as session:
+        for table, column in targets:
+            rows = (
+                await session.execute(text(f"SELECT id, {column} FROM {table}"))
+            ).all()
+            for row_id, raw in rows:
+                if not raw:
+                    continue
+                try:
+                    plain = decrypt(raw)
+                except CredentialDecryptionError:
+                    failed += 1
+                    print(f"  {table}#{row_id}: cannot decrypt", file=sys.stderr)
+                    continue
+                fresh = encrypt(plain)
+                if fresh == raw:  # only possible for legacy plaintext
+                    skipped += 1
+                    continue
+                await session.execute(
+                    text(f"UPDATE {table} SET {column} = :v WHERE id = :i"),
+                    {"v": fresh, "i": row_id},
+                )
+                rotated += 1
+
+    print(f"Re-encrypted {rotated} credential(s)." + (f" Skipped {skipped}." if skipped else ""))
+    if failed:
+        print(
+            f"{failed} could not be decrypted with any configured key. Add the "
+            "previous key to TROVE_ENCRYPTION_KEYS and run this again, or "
+            "reconnect those integrations.",
+            file=sys.stderr,
+        )
+        return 1
     return 0
 
 
