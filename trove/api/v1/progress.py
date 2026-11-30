@@ -5,13 +5,13 @@ from __future__ import annotations
 import datetime as dt
 import logging
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, BackgroundTasks, Depends
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from trove.api.deps import current_user
 from trove.db import get_session
-from trove.models import Item, ReadingProgress, ReadStatus, User, UserIntegration
+from trove.models import Item, MediaType, ReadingProgress, ReadStatus, User, UserIntegration
 from trove.schemas import ProgressOut, ProgressUpdate
 
 log = logging.getLogger(__name__)
@@ -64,6 +64,7 @@ async def _record_time(session: AsyncSession, user_id: int, item_id: int,
 async def set_progress(
     item_id: int,
     payload: ProgressUpdate,
+    background: BackgroundTasks,
     session: AsyncSession = Depends(get_session),
     user: User = Depends(current_user),
 ) -> ProgressOut:
@@ -112,7 +113,26 @@ async def set_progress(
     except Exception:  # noqa: BLE001
         log.warning("hardcover progress push failed for item %s", item_id, exc_info=True)
 
+    if item.media_type == MediaType.COMIC and item.series_id and progress.status == ReadStatus.FINISHED:
+        background.add_task(anilist_sync, user.id, item.id)
+
     return ProgressOut.model_validate(progress)
+
+
+async def anilist_sync(user_id: int, item_id: int) -> None:
+    """Background: push manga progress to AniList (never raises)."""
+    from trove import anilist
+    from trove.db import session_scope
+
+    try:
+        async with session_scope() as session:
+            from sqlalchemy.orm import selectinload
+
+            item = await session.get(Item, item_id, options=[selectinload(Item.files)])
+            if item is not None:
+                await anilist.push_progress(session, user_id, item)
+    except Exception:  # noqa: BLE001
+        log.warning("AniList sync crashed for item %s", item_id, exc_info=True)
 
 
 @router.get("", response_model=list[ProgressOut])

@@ -106,6 +106,7 @@ class Series(Base, TimestampMixin):
     total_volumes: Mapped[int | None] = mapped_column(Integer)
     mangaupdates_id: Mapped[str | None] = mapped_column(String(32), index=True)
     hardcover_id: Mapped[str | None] = mapped_column(String(32), index=True)
+    anilist_id: Mapped[str | None] = mapped_column(String(32), index=True)
     folder_path: Mapped[str | None] = mapped_column(String(1024))
 
     items: Mapped[list[Item]] = relationship(back_populates="series", cascade="all, delete-orphan")

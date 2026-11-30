@@ -11,7 +11,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from sqlalchemy import func, select
@@ -285,6 +285,7 @@ async def series_detail(series_id: int, session: AsyncSession = Depends(get_sess
         "year_end": years[-1] if years else None,
         "language": next((it.language for it in items if it.language), None),
         "mangaupdates_id": s.mangaupdates_id,
+        "anilist_id": s.anilist_id,
         "continue_item_id": nxt["id"] if nxt else None,
         "continue_label": _label(nxt) if nxt else None,
         "volumes": [e for e in entries if e["kind"] == "volume"],
@@ -325,7 +326,8 @@ class ReadMark(BaseModel):
 
 
 @router.post("/{series_id}/read")
-async def mark_read(series_id: int, body: ReadMark, session: AsyncSession = Depends(get_session),
+async def mark_read(series_id: int, body: ReadMark, background: BackgroundTasks,
+                    session: AsyncSession = Depends(get_session),
                     user: User = Depends(current_user)) -> dict:
     """Mark the whole series (or the given files) read or unread."""
     ids = [i.id for i in await _items(session, series_id)]
@@ -346,6 +348,10 @@ async def mark_read(series_id: int, body: ReadMark, session: AsyncSession = Depe
             p.status, p.percent, p.page, p.finished_at, p.locator = ReadStatus.UNREAD, 0.0, 0, None, None
         p.last_read_at, p.source = now, "web"
     await session.commit()
+    if body.read and ids:
+        from trove.api.v1.progress import anilist_sync
+
+        background.add_task(anilist_sync, user.id, ids[0])
     return {"updated": len(ids)}
 
 
@@ -353,6 +359,8 @@ class SeriesPatch(BaseModel):
     name: str | None = None
     description: str | None = None
     status: str | None = None
+    # AniList media id (for progress sync); blank clears it.
+    anilist_id: str | None = None
 
 
 @router.patch("/{series_id}")
@@ -437,6 +445,8 @@ async def series_apply(series_id: int, body: SeriesApply, session: AsyncSession 
     s.status = match.status or s.status
     if body.provider == "mangaupdates":
         s.mangaupdates_id = match.remote_id
+    if body.provider == "anilist":
+        s.anilist_id = match.remote_id
     if match.cover_url:
         data = await fetch_image(match.cover_url)
         if data:

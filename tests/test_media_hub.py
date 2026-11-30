@@ -1540,3 +1540,127 @@ async def test_shelf_manual_order(client, session, make_epub, tmp_path):
     assert r.json()["ordered"] == 3
     got = (await client.get(f"/api/v1/shelves/{shelf['id']}/items", headers=_auth(token))).json()
     assert [i["id"] for i in got["items"]] == [g, a, b]
+
+
+# -- 0.8.0: AniList sync, audiobook podcast feeds -----------------------------------
+
+
+async def test_anilist_connect_and_sync_progress(client, session, make_cbz, tmp_path, monkeypatch):
+    import json as _json
+
+    from trove import anilist
+    from trove.api.v1 import progress as progress_api
+
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = _json.loads(request.content)
+        q = body["query"]
+        calls.append(q.split("{")[0].strip() + " " + _json.dumps(body["variables"], sort_keys=True))
+        assert request.headers["authorization"] == "Bearer " + "t" * 40
+        if "Viewer" in q:
+            return httpx.Response(200, json={"data": {"Viewer": {"id": 77, "name": "reader"}}})
+        if "Media(search" in q:
+            return httpx.Response(200, json={"data": {"Media": {"id": 555}}})
+        if "MediaList(" in q:
+            return httpx.Response(200, json={"data": {"MediaList": {"progress": 1, "status": "CURRENT"}, "Media": {"chapters": 3}}})
+        if "SaveMediaListEntry" in q:
+            return httpx.Response(200, json={"data": {"SaveMediaListEntry": {"id": 1}}})
+        return httpx.Response(400)
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(anilist.httpx, "AsyncClient",
+                        lambda *a, **k: real(*a, **{**k, "transport": httpx.MockTransport(handler)}))
+    # Run the background sync inline, with the test's session.
+    from contextlib import asynccontextmanager
+
+    @asynccontextmanager
+    async def same_session():
+        yield session
+
+    monkeypatch.setattr("trove.db.session_scope", same_session)
+
+    token = await _register(client)
+    r = await client.put("/api/v1/me/anilist", headers=_auth(token), json={"token": "t" * 40})
+    assert r.status_code == 200 and r.json()["username"] == "reader"
+
+    root = tmp_path / "comics"
+    (root / "Solo Run").mkdir(parents=True)
+    for n in (1, 2, 3):
+        src = make_cbz(filename=f"Solo Run Ch. {n}.cbz")
+        src.rename(root / "Solo Run" / src.name)
+    lib = Library(name="C", path=str(root), media_type=MediaType.COMIC)
+    session.add(lib)
+    await session.commit()
+    await LibraryScanner(session).scan(lib)
+    items = (await client.get("/api/v1/items?media_type=comic&sort=title&collapse_series=false", headers=_auth(token))).json()["items"]
+    ch = {i["title"]: i["id"] for i in items}
+    ch3 = next(v for k, v in ch.items() if "3" in k)
+    ch2 = next(v for k, v in ch.items() if "2" in k)
+
+    await client.put(f"/api/v1/progress/{ch2}", headers=_auth(token), json={"percent": 100, "status": "finished"})
+    await progress_api.anilist_sync(1, ch2)
+    saves = [c for c in calls if c.startswith("mutation")]
+    assert saves and '"p": 2' in saves[-1] and '"CURRENT"' in saves[-1] and '"m": 555' in saves[-1]
+
+    await client.put(f"/api/v1/progress/{ch3}", headers=_auth(token), json={"percent": 100, "status": "finished"})
+    await progress_api.anilist_sync(1, ch3)
+    saves = [c for c in calls if c.startswith("mutation")]
+    assert '"p": 3' in saves[-1] and '"COMPLETED"' in saves[-1]
+    # The match is remembered: no second search.
+    assert sum(1 for c in calls if "\"s\": \"Solo Run\"" in c) == 1
+
+
+async def test_audiobook_podcast_feed(client, session, tmp_path):
+    token = await _register(client)
+    book = tmp_path / "audio" / "Some Author" / "Long Listen"
+    _wav(book / "01.wav")
+    _wav(book / "02.wav")
+    lib = Library(name="A", path=str(tmp_path / "audio"), media_type=MediaType.AUDIOBOOK)
+    session.add(lib)
+    await session.commit()
+    await LibraryScanner(session).scan(lib)
+    item_id = (await client.get("/api/v1/items", headers=_auth(token))).json()["items"][0]["id"]
+
+    url = (await client.get(f"/api/v1/items/{item_id}/feed-link", headers=_auth(token))).json()["url"]
+    path = url.split("/api/v1", 1)[1]
+    feed = await client.get(f"/api/v1{path}")  # no login: podcast apps can't log in
+    assert feed.status_code == 200 and feed.text.count("<enclosure") == 2
+    import re as _re
+
+    enclosure = _re.search(r'enclosure url="([^"]+)"', feed.text).group(1).replace("&amp;", "&")
+    audio = await client.get("/api/v1" + enclosure.split("/api/v1", 1)[1])
+    assert audio.status_code == 200 and audio.headers["content-type"].startswith("audio/")
+
+    # A token for this item doesn't open another item, and reset kills old links.
+    t = path.split("t=")[1]
+    assert (await client.get(f"/api/v1/feeds/{item_id + 1}.xml?t={t}")).status_code == 404
+    await client.post("/api/v1/me/feeds/reset", headers=_auth(token))
+    assert (await client.get(f"/api/v1{path}")).status_code == 404
+
+
+async def test_multi_file_audiobook_tracks_survive_rescans(client, session, tmp_path):
+    """Regression: tracks 2+ were flagged missing on every rescan, and tracks added
+    later (or whose rows were lost) were never attached."""
+    from sqlalchemy import select as _select
+
+    token = await _register(client)
+    book = tmp_path / "audio" / "Some Author" / "Long Listen"
+    _wav(book / "01.wav")
+    _wav(book / "02.wav")
+    lib = Library(name="A", path=str(tmp_path / "audio"), media_type=MediaType.AUDIOBOOK)
+    session.add(lib)
+    await session.commit()
+    for _ in range(2):
+        await LibraryScanner(session).scan(lib)
+    files = (await session.execute(_select(MediaFile))).scalars().all()
+    assert len(files) == 2 and not any(f.missing for f in files)
+
+    _wav(book / "03.wav")
+    await LibraryScanner(session).scan(lib)
+    files = (await session.execute(_select(MediaFile).order_by(MediaFile.sequence))).scalars().all()
+    assert [Path(f.path).name for f in files] == ["01.wav", "02.wav", "03.wav"]
+    assert not any(f.missing for f in files)
+    item_id = files[0].item_id
+    audio = (await client.get(f"/api/v1/items/{item_id}/audio", headers=_auth(token))).json()
+    assert len(audio["tracks"]) == 3

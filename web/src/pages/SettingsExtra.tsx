@@ -420,7 +420,81 @@ export function AccountPanel() {
       </form>
       {note && <div className="notice">{note}</div>}
       <SsoSection />
+      <AniListSection />
+      <h3>Podcast-app feeds</h3>
+      <div className="row">
+        <span className="muted small" style={{ flex: 1 }}>
+          Audiobook pages can give you a private feed link for any podcast app. Resetting breaks every link you've shared.
+        </span>
+        <button onClick={() => confirm("Invalidate all your feed links?") && api.resetFeeds().then(() => setNote("Feed links reset."))}>Reset feed links</button>
+      </div>
     </div>
+  );
+}
+
+function AniListSection() {
+  const [info, setInfo] = useState<Awaited<ReturnType<typeof api.anilist>> | null>(null);
+  const [token, setToken] = useState("");
+  const [clientId, setClientId] = useState(() => localStorage.getItem("trove.anilistClient") ?? "");
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => {
+    api.anilist().then(setInfo).catch(() => undefined);
+  }, []);
+  if (!info) return null;
+  return (
+    <>
+      <h3>AniList</h3>
+      {info.connected ? (
+        <div className="row">
+          <span className="small" style={{ flex: 1 }}>
+            Syncing manga progress to <strong>{info.username}</strong>.
+            {info.last_sync_at && <span className="muted"> Last sync {new Date(info.last_sync_at).toLocaleString()}.</span>}
+            {info.last_error && <span className="error"> {info.last_error}</span>}
+          </span>
+          <button onClick={() => api.deleteAnilist().then(() => setInfo({ connected: false }))}>Disconnect</button>
+        </div>
+      ) : (
+        <div className="stack" style={{ gap: 8 }}>
+          <p className="muted small" style={{ margin: 0 }}>
+            Finishing a chapter updates your AniList list. To get a token: create an API client at{" "}
+            <a href="https://anilist.co/settings/developer" target="_blank" rel="noreferrer">anilist.co/settings/developer</a> with
+            redirect URL <code>https://anilist.co/api/v2/oauth/pin</code>, enter its client ID here, authorise, and paste the token.
+          </p>
+          <div className="row">
+            <input placeholder="AniList client ID" value={clientId} onChange={(e) => setClientId(e.target.value.trim())} style={{ width: 160 }} />
+            <a
+              className="button"
+              target="_blank"
+              rel="noreferrer"
+              href={clientId ? `https://anilist.co/api/v2/oauth/authorize?client_id=${encodeURIComponent(clientId)}&response_type=token` : undefined}
+              onClick={() => localStorage.setItem("trove.anilistClient", clientId)}
+              aria-disabled={!clientId}
+            >
+              Authorise on AniList
+            </a>
+          </div>
+          <div className="row">
+            <input type="password" placeholder="Paste the access token" value={token} onChange={(e) => setToken(e.target.value)} style={{ flex: 1 }} />
+            <button
+              className="primary"
+              disabled={token.length < 20}
+              onClick={async () => {
+                setErr(null);
+                try {
+                  setInfo(await api.setAnilist(token));
+                  setToken("");
+                } catch (e) {
+                  setErr(msg(e, "Couldn't connect"));
+                }
+              }}
+            >
+              Connect
+            </button>
+          </div>
+          {err && <div className="error">{err}</div>}
+        </div>
+      )}
+    </>
   );
 }
 

@@ -3,6 +3,31 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
+## 0.8.0
+
+Take your library with you (inspired by Kavita+ scrobbling and Audiobookshelf's RSS feeds).
+
+- **AniList sync**: connect your AniList account in Settings → Account (paste a token; the
+  page walks you through getting one). Finishing a manga/manhwa chapter, or marking a series
+  read, sets your AniList progress to the highest chapter you've finished (never lowering
+  it) and marks it completed at the last chapter. Series are matched by AniList metadata,
+  or by name (remembered).
+- **Podcast-app feeds for audiobooks**: "Podcast app feed" on an audiobook copies a private
+  RSS link for Overcast, Pocket Casts, AntennaPod, Apple Podcasts... Each file is an
+  episode, in order. Links are per user and per book, need the download permission, and
+  "Reset feed links" (Settings → Account) revokes them all. `TROVE_EXTERNAL_URL` must be an
+  address your phone can reach.
+- Series can carry an AniList id (set when AniList metadata is applied, or via the API).
+
+### Fixed
+
+- **Multi-file audiobooks**: tracks after the first were flagged "missing" on every rescan,
+  so the web player could stop after track 1, and tracks added to an existing audiobook
+  folder were never picked up. Rescanning now restores them (run a scan after upgrading).
+  If you used 0.7.0's "Forget missing files", a rescan re-adds those tracks.
+
+Upgrading runs migration `0011` automatically on start.
+
 ## 0.7.0
 
 Keeping people in the loop and the library tidy (inspired by Jellyseerr/Shelfmark

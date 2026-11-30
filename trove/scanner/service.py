@@ -143,8 +143,21 @@ class LibraryScanner:
 
         key = str(primary)
         seen.add(key)
+        # Multi-file audiobooks: every track is present, not just the first.
+        # (Before 0.8.0 only the primary was recorded, so tracks 2+ were flagged
+        # missing on every rescan.)
+        for track in candidate.files or ():
+            track_key = str(track)
+            seen.add(track_key)
+            other = known.get(track_key)
+            if other is not None and other.missing and track_key != key:
+                other.missing = False
+                self.session.add(other)
         existing = known.get(key)
-        if existing is not None and _unchanged(existing, stat):
+        # Tracks added to an existing audiobook folder (or whose rows were lost)
+        # force a re-parse so they get attached below.
+        new_tracks = [t for t in candidate.files if str(t) not in known] if existing is not None else []
+        if existing is not None and _unchanged(existing, stat) and not new_tracks:
             if existing.missing:
                 existing.missing = False
                 self.session.add(existing)
@@ -192,6 +205,8 @@ class LibraryScanner:
 
         if existing is not None:
             await self._update_item(existing, parsed, stat, candidate)
+            if new_tracks:
+                self._attach_tracks(existing.item_id, candidate, parsed, set(map(str, new_tracks)))
             stats.updated += 1
         else:
             await self._create_item(library, parsed, stat, candidate)
@@ -307,6 +322,29 @@ class LibraryScanner:
                         if index < len(durations)
                         else (parsed.duration_seconds if len(candidate.files) == 1 else None)
                     ),
+                    koreader_hash=koreader_hash_for(path),
+                )
+            )
+
+    def _attach_tracks(self, item_id: int, candidate: Candidate, parsed: ParsedMedia, only: set[str]) -> None:
+        """Add MediaFile rows for the given track paths of an existing item."""
+        durations = parsed.file_durations
+        for index, path in enumerate(candidate.files):
+            if str(path) not in only:
+                continue
+            try:
+                fstat = path.stat()
+            except OSError:
+                continue
+            self.session.add(
+                MediaFile(
+                    item_id=item_id,
+                    path=str(path),
+                    fmt=path.suffix.lower().lstrip("."),
+                    size_bytes=fstat.st_size,
+                    mtime=fstat.st_mtime,
+                    sequence=index,
+                    duration_seconds=durations[index] if index < len(durations) else None,
                     koreader_hash=koreader_hash_for(path),
                 )
             )

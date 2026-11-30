@@ -267,3 +267,67 @@ async def clear_koreader_login(
     db_user.kosync_username = None
     db_user.kosync_key_hash = None
     await session.commit()
+
+
+# -- AniList (manga progress sync) ---------------------------------------------------
+
+
+class AniListLogin(BaseModel):
+    token: str = Field(min_length=20, max_length=4000)
+
+
+async def _anilist_row(session: AsyncSession, user_id: int):
+    from trove.models import UserIntegration
+
+    return await session.scalar(
+        select(UserIntegration).where(UserIntegration.user_id == user_id, UserIntegration.provider == "anilist")
+    )
+
+
+@router.get("/me/anilist")
+async def get_anilist(session: AsyncSession = Depends(get_session), user: User = Depends(current_user)) -> dict[str, Any]:
+    row = await _anilist_row(session, user.id)
+    if row is None:
+        return {"connected": False}
+    return {
+        "connected": True,
+        "username": row.remote_username,
+        "enabled": row.enabled,
+        "last_sync_at": row.last_sync_at,
+        "last_error": row.last_error,
+    }
+
+
+@router.put("/me/anilist")
+async def set_anilist(payload: AniListLogin, session: AsyncSession = Depends(get_session),
+                      user: User = Depends(current_user)) -> dict[str, Any]:
+    from trove import anilist
+    from trove.models import UserIntegration
+
+    token = payload.token.strip()
+    try:
+        who = await anilist.viewer(token)
+    except anilist.AniListError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001 - network
+        raise HTTPException(502, f"Couldn't reach AniList: {exc}") from exc
+    row = await _anilist_row(session, user.id)
+    if row is None:
+        row = UserIntegration(user_id=user.id, provider="anilist", access_token=token)
+        session.add(row)
+    row.access_token = token
+    row.remote_user_id = str(who["id"])
+    row.remote_username = str(who.get("name") or "")[:128]
+    row.enabled = True
+    row.sync_progress = True
+    row.last_error = None
+    await session.commit()
+    return await get_anilist(session, user)
+
+
+@router.delete("/me/anilist", status_code=204)
+async def delete_anilist(session: AsyncSession = Depends(get_session), user: User = Depends(current_user)) -> None:
+    row = await _anilist_row(session, user.id)
+    if row is not None:
+        await session.delete(row)
+        await session.commit()

@@ -7,6 +7,7 @@ from trove.api.v1 import (
     authors,
     bookmarks,
     devices,
+    feeds,
     items,
     koreader,
     libraries,
@@ -44,3 +45,4 @@ api_router.include_router(authors.router)
 api_router.include_router(tools.router)
 api_router.include_router(stats.router)
 api_router.include_router(bookmarks.router)
+api_router.include_router(feeds.router)

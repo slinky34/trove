@@ -1,4 +1,4 @@
-import { BookOpen, Clock, Download, Lock, Pencil, Play, RefreshCw, Search, Send, ListPlus } from "lucide-react";
+import { BookOpen, Clock, Download, Lock, Pencil, Play, RefreshCw, Search, Send, ListPlus, Rss } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
@@ -143,6 +143,22 @@ export default function ItemDetailPage({ user }: { user: User }) {
                 }}
               >
                 <ListPlus size={16} /> {player.queue.some((q) => q.id === item.id) ? "Queued" : "Add to queue"}
+              </button>
+            )}
+            {item.media_type === "audiobook" && item.formats.length > 0 && (
+              <button
+                title="A private feed for Overcast, Pocket Casts, AntennaPod…"
+                onClick={async () => {
+                  const { url } = await api.feedLink(item.id);
+                  try {
+                    await navigator.clipboard.writeText(url);
+                    setNote("Podcast feed link copied. Add it in your podcast app as a feed URL. Keep it private.");
+                  } catch {
+                    prompt("Copy this private feed URL into your podcast app:", url);
+                  }
+                }}
+              >
+                <Rss size={16} /> Podcast app feed
               </button>
             )}
             {item.media_type === "podcast" && item.formats.length === 0 && user.is_admin && (

@@ -878,6 +878,13 @@ export const api = {
     }>("/library-health"),
   cleanLibrary: (body: { missing_files?: boolean; empty_series?: boolean }) =>
     request<{ missing_files: number; empty_series: number }>("/library-health/clean", { method: "POST", body: JSON.stringify(body) }),
+  anilist: () =>
+    request<{ connected: boolean; username?: string; last_sync_at?: string | null; last_error?: string | null }>("/me/anilist"),
+  setAnilist: (token: string) =>
+    request<{ connected: boolean; username?: string }>("/me/anilist", { method: "PUT", body: JSON.stringify({ token }) }),
+  deleteAnilist: () => request<void>("/me/anilist", { method: "DELETE" }),
+  feedLink: (itemId: number) => request<{ url: string }>(`/items/${itemId}/feed-link`),
+  resetFeeds: () => request<{ reset: boolean }>("/me/feeds/reset", { method: "POST" }),
   readingStats: (days = 365) => request<ReadingStats>(`/stats?days=${days}`),
   duplicates: () => request<DuplicateGroup[]>("/duplicates"),
   mergeDuplicates: (keep: number, remove: number[]) =>
