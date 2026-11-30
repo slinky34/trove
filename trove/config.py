@@ -42,6 +42,22 @@ class Settings(BaseSettings):
     # When true, the first account created is an admin and registration then closes.
     open_registration: bool = False
 
+    # --- Single sign-on (OpenID Connect: Authentik, Authelia, Keycloak, ...) ---
+    # Set issuer + client id/secret to show a "Sign in with ..." button. The
+    # redirect URI to register with the provider is
+    # <external_url>/api/v1/auth/oidc/callback
+    oidc_issuer: str | None = None
+    oidc_client_id: str | None = None
+    oidc_client_secret: str | None = None
+    oidc_name: str = "SSO"
+    oidc_scopes: str = "openid profile email"
+    # Create a Trove account on first SSO login (otherwise only linked users).
+    oidc_auto_register: bool = True
+    # Members of this group (from the `groups` claim) become admins.
+    oidc_admin_group: str | None = None
+    # Hide the username/password form (/#/login?local=1 still shows it).
+    oidc_only: bool = False
+
     # --- Scanning ---------------------------------------------------------
     scan_on_startup: bool = True
     scan_interval_minutes: int = 360  # 0 disables periodic rescans

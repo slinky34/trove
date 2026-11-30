@@ -1,4 +1,4 @@
-import { ChevronLeft, Play } from "lucide-react";
+import { Check, ChevronLeft, ListPlus, Play } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
@@ -381,6 +381,15 @@ function Episodes({ feed, user, onChanged }: { feed: PodcastFeed; user: User; on
                   {downloaded ? " · downloaded" : " · streaming"}
                 </div>
               </div>
+              <button
+                className="icon"
+                title={player.queue.some((q) => q.id === ep.id) ? "Queued (click to remove)" : "Add to queue"}
+                onClick={() =>
+                  player.queue.some((q) => q.id === ep.id) ? player.dequeue(ep.id) : player.enqueue({ id: ep.id, title: ep.title })
+                }
+              >
+                {player.queue.some((q) => q.id === ep.id) ? <Check size={16} /> : <ListPlus size={16} />}
+              </button>
               {user.is_admin && !downloaded && (
                 <button
                   onClick={async () => {

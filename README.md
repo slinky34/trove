@@ -127,6 +127,23 @@ Migrations run automatically at boot on either backend.
 
 ---
 
+### Single sign-on (OIDC)
+
+Trove can sign people in through any OpenID Connect provider (Authentik, Authelia,
+Keycloak, Pocket ID, Zitadel...).
+
+1. In the provider, create a confidential OAuth2/OIDC client with redirect URI
+   `<TROVE_EXTERNAL_URL>/api/v1/auth/oidc/callback` and scopes `openid profile email`
+   (add `groups` if you want admin mapping).
+2. Set `TROVE_OIDC_ISSUER`, `TROVE_OIDC_CLIENT_ID` and `TROVE_OIDC_CLIENT_SECRET`
+   (plus optionally `TROVE_OIDC_NAME`, `TROVE_OIDC_ADMIN_GROUP`, `TROVE_OIDC_AUTO_REGISTER`,
+   `TROVE_OIDC_ONLY`) and restart.
+3. The login page shows "Sign in with ...". Existing accounts can be linked in
+   Settings → Account. Accounts are matched only by the provider's subject id, never by
+   name or e-mail.
+
+KOReader (kosync) and OPDS keep using their own passwords, which you set in Settings → Devices.
+
 ## Integrations
 
 **Nothing is connected out of the box, and nothing connects itself.** A fresh

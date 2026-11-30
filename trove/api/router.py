@@ -5,12 +5,14 @@ from fastapi import APIRouter
 from trove.api.v1 import (
     auth,
     authors,
+    bookmarks,
     devices,
     items,
     koreader,
     libraries,
     media,
     metadata,
+    oidc,
     podcasts,
     progress,
     requests,
@@ -24,6 +26,7 @@ from trove.api.v1 import (
 
 api_router = APIRouter(prefix="/api/v1")
 api_router.include_router(auth.router)
+api_router.include_router(oidc.router)
 api_router.include_router(libraries.router)
 api_router.include_router(items.router)
 api_router.include_router(progress.router)
@@ -40,3 +43,4 @@ api_router.include_router(shelves.router)
 api_router.include_router(authors.router)
 api_router.include_router(tools.router)
 api_router.include_router(stats.router)
+api_router.include_router(bookmarks.router)

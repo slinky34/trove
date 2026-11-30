@@ -1,5 +1,6 @@
-import { Gem } from "lucide-react";
+import { Gem, KeyRound } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 
 import { ApiError, api, auth } from "../lib/api";
 
@@ -10,6 +11,40 @@ export default function LoginPage({ onAuthenticated }: { onAuthenticated: () => 
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<{ setup_required: boolean; open_registration: boolean } | null>(null);
+  const [sso, setSso] = useState<{ enabled: boolean; name: string; only: boolean } | null>(null);
+  const [params] = useSearchParams();
+
+  // Back from the SSO provider: trade the one-time code for tokens.
+  useEffect(() => {
+    const code = params.get("sso");
+    const ssoError = params.get("sso_error");
+    if (ssoError) setError(ssoError);
+    if (!code) return;
+    setBusy(true);
+    fetch("/api/v1/auth/oidc/exchange", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code }),
+    })
+      .then(async (r) => {
+        const body = await r.json();
+        if (!r.ok) throw new Error(body.detail ?? "Sign-in failed");
+        auth.save(body);
+        window.history.replaceState(null, "", "#/");
+        onAuthenticated();
+      })
+      .catch((e) => setError(String(e.message ?? e)))
+      .finally(() => setBusy(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    fetch("/api/v1/auth/oidc/config")
+      .then((r) => (r.ok ? r.json() : null))
+      .then(setSso)
+      .catch(() => undefined);
+  }, []);
+  const localAllowed = !sso?.only || params.get("local") === "1" || status?.setup_required;
 
   // A brand-new server goes straight to creating the admin account; once one
   // exists, sign-up is only offered if the server allows it.
@@ -57,6 +92,14 @@ export default function LoginPage({ onAuthenticated }: { onAuthenticated: () => 
             : "Sign in to your library."}
         </p>
 
+        {sso?.enabled && !registering && (
+          <a className="button primary-link" href="/api/v1/auth/oidc/login">
+            <KeyRound size={16} /> Sign in with {sso.name}
+          </a>
+        )}
+        {sso?.enabled && !registering && localAllowed && <div className="or-rule"><span>or</span></div>}
+
+        {localAllowed && (<>
         <input
           placeholder="Username"
           value={username}
@@ -74,11 +117,14 @@ export default function LoginPage({ onAuthenticated }: { onAuthenticated: () => 
           required
         />
 
+        </>)}
         {error && <div className="error">{error}</div>}
 
-        <button className="primary" type="submit" disabled={busy}>
-          {busy ? "Working…" : registering ? "Create account" : "Sign in"}
-        </button>
+        {localAllowed && (
+          <button className="primary" type="submit" disabled={busy}>
+            {busy ? "Working…" : registering ? "Create account" : "Sign in"}
+          </button>
+        )}
         {canRegister && !status?.setup_required && (
           <button type="button" onClick={() => setRegistering((v) => !v)}>
             {registering ? "I already have an account" : "Create an account"}

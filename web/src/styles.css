@@ -716,3 +716,7 @@ html[data-theme="light"] a.button { color: var(--text); }
 }
 .reader-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 @media (max-width: 640px) { .reader-bar label .muted { display: none; } }
+a.button.primary-link { background: var(--accent); color: var(--accent-ink); border-color: transparent; font-weight: 600; }
+a.button.primary-link:hover { background: var(--accent-2); }
+.or-rule { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12px; }
+.or-rule::before, .or-rule::after { content: ""; flex: 1; height: 1px; background: var(--border); }

@@ -394,7 +394,35 @@ export function AccountPanel() {
         <button className="primary">Change</button>
       </form>
       {note && <div className="notice">{note}</div>}
+      <SsoSection />
     </div>
+  );
+}
+
+function SsoSection() {
+  const [cfg, setCfg] = useState<{ enabled: boolean; name: string } | null>(null);
+  const [linked, setLinked] = useState(false);
+  const justLinked = window.location.hash.includes("sso=linked");
+  useEffect(() => {
+    api.ssoConfig().then(setCfg).catch(() => undefined);
+    api.me().then((u) => setLinked(Boolean(u.sso_linked))).catch(() => undefined);
+  }, []);
+  if (!cfg?.enabled) return null;
+  return (
+    <>
+      <h3>Single sign-on</h3>
+      {justLinked && <div className="notice">Linked. You can now sign in with {cfg.name}.</div>}
+      <div className="row">
+        <span className="muted small" style={{ flex: 1 }}>
+          {linked ? `This account is linked to ${cfg.name}.` : `Link this account so you can sign in with ${cfg.name}.`}
+        </span>
+        {linked ? (
+          <button onClick={() => api.ssoUnlink().then(() => setLinked(false))}>Unlink</button>
+        ) : (
+          <button className="primary" onClick={() => api.ssoLink().then((r) => (window.location.href = r.url))}>Link {cfg.name}</button>
+        )}
+      </div>
+    </>
   );
 }
 

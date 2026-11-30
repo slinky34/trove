@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import datetime as dt
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, computed_field
 
 from trove.models.base import MediaType, ReadStatus, ScanStatus
 
@@ -48,6 +48,12 @@ class UserOut(ORMModel):
     is_admin: bool
     is_active: bool
     created_at: dt.datetime
+    oidc_subject: str | None = Field(default=None, exclude=True)
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def sso_linked(self) -> bool:
+        return bool(self.oidc_subject)
 
 
 # -- libraries -------------------------------------------------------------

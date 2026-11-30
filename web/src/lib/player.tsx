@@ -5,6 +5,9 @@
  * `position` is always seconds from the start of the whole book, and is mapped
  * to (track, offset) when seeking. Progress is saved every 15 seconds, on pause
  * and when the tab is hidden.
+ *
+ * "Up next" (Audiobookshelf's queue): when an item ends, the next queued one
+ * starts. The queue is kept in localStorage so it survives a reload.
  */
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useRef, useState } from "react";
 
@@ -25,6 +28,24 @@ interface PlayerState {
   skip: (delta: number) => void;
   setRate: (rate: number) => void;
   close: () => void;
+  queue: QueueEntry[];
+  enqueue: (entry: QueueEntry, next?: boolean) => void;
+  dequeue: (itemId: number) => void;
+  clearQueue: () => void;
+}
+
+export interface QueueEntry {
+  id: number;
+  title: string;
+}
+
+function loadQueue(): QueueEntry[] {
+  try {
+    const q = JSON.parse(localStorage.getItem("trove.queue") || "[]");
+    return Array.isArray(q) ? q.filter((e) => typeof e?.id === "number") : [];
+  } catch {
+    return [];
+  }
 }
 
 const PlayerContext = createContext<PlayerState | null>(null);
@@ -48,6 +69,17 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const [position, setPosition] = useState(0);
   const [rate, setRateState] = useState(() => Number(localStorage.getItem("trove.rate") || 1));
   const pendingSeek = useRef<number | null>(null);
+  const [queue, setQueue] = useState<QueueEntry[]>(loadQueue);
+  const playRef = useRef<(id: number, startAt?: number) => Promise<void>>();
+  const queueRef = useRef(queue);
+  queueRef.current = queue;
+  useEffect(() => {
+    try {
+      localStorage.setItem("trove.queue", JSON.stringify(queue));
+    } catch {
+      /* storage unavailable */
+    }
+  }, [queue]);
   const lastSaved = useRef(0);
 
   if (!audio.current && typeof Audio !== "undefined") {
@@ -136,6 +168,11 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       } else {
         setPlaying(false);
         save(true);
+        const [next, ...rest] = queueRef.current;
+        if (next && playRef.current) {
+          setQueue(rest);
+          void playRef.current(next.id);
+        }
       }
     };
     const onPlay = () => setPlaying(true);
@@ -204,6 +241,17 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [item, rate, save, seek]);
 
+  playRef.current = play;
+
+  const enqueue = useCallback((entry: QueueEntry, next = false) => {
+    setQueue((q) => {
+      const without = q.filter((e) => e.id !== entry.id);
+      return next ? [entry, ...without] : [...without, entry];
+    });
+  }, []);
+  const dequeue = useCallback((id: number) => setQueue((q) => q.filter((e) => e.id !== id)), []);
+  const clearQueue = useCallback(() => setQueue([]), []);
+
   const toggle = useCallback(() => {
     const el = audio.current;
     if (!el) return;
@@ -244,7 +292,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
   return (
     <PlayerContext.Provider
-      value={{ item, info, playing, position, duration, rate, chapter, play, toggle, seek, skip, setRate, close }}
+      value={{
+        item, info, playing, position, duration, rate, chapter, play, toggle, seek, skip, setRate, close,
+        queue, enqueue, dequeue, clearQueue,
+      }}
     >
       {children}
     </PlayerContext.Provider>

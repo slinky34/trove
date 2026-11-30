@@ -17,6 +17,7 @@ export interface User {
   username: string;
   display_name: string | null;
   is_admin: boolean;
+  sso_linked?: boolean;
 }
 
 export type MediaType = "book" | "audiobook" | "comic" | "podcast";
@@ -179,6 +180,16 @@ export interface AdminUser {
   permissions: Record<string, boolean>;
 }
 
+export interface BookmarkRow {
+  id: number;
+  item_id: number;
+  locator: string;
+  title: string | null;
+  note: string | null;
+  percent: number | null;
+  created_at: string;
+}
+
 export interface ReadingStats {
   since: string;
   days: { day: string; seconds: number }[];
@@ -189,6 +200,7 @@ export interface ReadingStats {
   finished_by_type: Record<string, number>;
   finished_by_month: { month: string; count: number }[];
   in_progress: number;
+  goal: { year: number; target: number; done: number };
   top_genres: { name: string; count: number }[];
   top_authors: { id: number; name: string; count: number }[];
 }
@@ -838,6 +850,15 @@ export const api = {
   importOpml: (file: File) =>
     request<{ queued: number }>("/podcasts/opml", { method: "POST", body: file, headers: { "Content-Type": "text/xml" } }),
   opmlUrl: () => `/api/v1/podcasts/opml?access_token=${auth.access ?? ""}`,
+  ssoConfig: () => request<{ enabled: boolean; name: string; only: boolean }>("/auth/oidc/config"),
+  ssoLink: () => request<{ url: string }>("/auth/oidc/link", { method: "POST" }),
+  ssoUnlink: () => request<void>("/auth/oidc/link", { method: "DELETE" }),
+  bookmarks: (itemId: number) => request<BookmarkRow[]>(`/items/${itemId}/bookmarks`),
+  addBookmark: (itemId: number, body: { locator: string; title?: string; note?: string; percent?: number }) =>
+    request<BookmarkRow>(`/items/${itemId}/bookmarks`, { method: "POST", body: JSON.stringify(body) }),
+  editBookmark: (id: number, body: { title?: string; note?: string }) =>
+    request<BookmarkRow>(`/bookmarks/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
+  deleteBookmark: (id: number) => request<void>(`/bookmarks/${id}`, { method: "DELETE" }),
   readingStats: (days = 365) => request<ReadingStats>(`/stats?days=${days}`),
   duplicates: () => request<DuplicateGroup[]>("/duplicates"),
   mergeDuplicates: (keep: number, remove: number[]) =>

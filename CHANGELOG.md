@@ -3,6 +3,23 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
+## 0.5.0
+
+Sign-in and listening (inspired by Audiobookshelf, Kavita and Grimmory).
+
+- **Single sign-on (OpenID Connect)**: "Sign in with Authentik/Authelia/Keycloak/..." on
+  the login page. Authorization code flow with PKCE; accounts are created on first login
+  (optional), admins can come from a provider group, and existing accounts can be linked
+  in Settings → Account. Configure with the new `TROVE_OIDC_*` variables (see README).
+- **Up next queue**: add audiobooks and podcast episodes to a queue; when one finishes the
+  next starts. The queue survives a reload.
+- **Audio bookmarks**: bookmark the current position from the player, jump back or delete.
+  Bookmarks API for the web readers (`/items/{id}/bookmarks`).
+- **Yearly reading goal** on the Stats page, with on-track / behind indicator.
+- Settings can be deep-linked to a tab (`#/settings?tab=account`).
+
+Upgrading runs migration `0010` automatically on start.
+
 ## 0.4.0
 
 Accounts, stats and reading comfort (inspired by Kavita, Audiobookshelf, Grimmory

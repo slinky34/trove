@@ -1206,3 +1206,158 @@ def test_opml_round_trip():
     assert podcasts.parse_opml(data) == ["https://example.com/a.xml", "https://example.com/c.xml"]
     with pytest.raises(ValueError):
         podcasts.parse_opml(b"<opml><body/></opml>")
+
+
+# -- 0.5.0: single sign-on, bookmarks, reading goal --------------------------------
+
+
+@pytest.fixture
+def oidc_provider(monkeypatch, settings):
+    """A fake OpenID provider behind httpx.MockTransport."""
+    import time
+    from urllib.parse import parse_qs
+
+    import jwt as pyjwt
+
+    from trove.api.v1 import oidc
+
+    monkeypatch.setattr(settings, "oidc_issuer", "https://idp.test")
+    monkeypatch.setattr(settings, "oidc_client_id", "trove")
+    monkeypatch.setattr(settings, "oidc_client_secret", "s3cret")
+    monkeypatch.setattr(settings, "oidc_admin_group", "trove-admins")
+    monkeypatch.setattr(settings, "external_url", "http://trove.test")
+    monkeypatch.setattr(oidc, "_discovery", {})
+    state = {"claims": {"sub": "u-1", "preferred_username": "carol", "name": "Carol C", "groups": []}, "nonce": None}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/.well-known/openid-configuration"):
+            return httpx.Response(200, json={
+                "issuer": "https://idp.test",
+                "authorization_endpoint": "https://idp.test/authorize",
+                "token_endpoint": "https://idp.test/token",
+                "userinfo_endpoint": "https://idp.test/userinfo",
+            })
+        if request.url.path == "/token":
+            form = parse_qs(request.content.decode())
+            assert form["code"] == ["good-code"] and form["code_verifier"][0]
+            assert request.headers["authorization"].startswith("Basic ")
+            idt = pyjwt.encode({**state["claims"], "iss": "https://idp.test", "aud": "trove",
+                                "nonce": state["nonce"], "exp": int(time.time()) + 300}, "idp-signing-key-not-checked-by-trove-0123456789", algorithm="HS256")
+            return httpx.Response(200, json={"id_token": idt, "access_token": "at"})
+        if request.url.path == "/userinfo":
+            return httpx.Response(200, json={"sub": state["claims"]["sub"], "email": "carol@example.test"})
+        return httpx.Response(404)
+
+    real = httpx.AsyncClient
+
+    def fake_client(*args, **kwargs):
+        kwargs["transport"] = httpx.MockTransport(handler)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(oidc.httpx, "AsyncClient", fake_client)
+    return state
+
+
+async def _sso_login(client, provider) -> httpx.Response:
+    from urllib.parse import parse_qs, urlparse
+
+    import jwt as pyjwt
+
+    from trove.config import get_settings
+
+    r = await client.get("/api/v1/auth/oidc/login")
+    assert r.status_code == 302
+    q = parse_qs(urlparse(r.headers["location"]).query)
+    assert q["code_challenge_method"] == ["S256"] and q["client_id"] == ["trove"]
+    st = pyjwt.decode(q["state"][0], get_settings().secret_key, algorithms=["HS256"])
+    provider["nonce"] = st["n"]
+    return await client.get(f"/api/v1/auth/oidc/callback?code=good-code&state={q['state'][0]}")
+
+
+async def test_oidc_login_creates_user_and_exchanges_code(client, session, oidc_provider):
+    from urllib.parse import parse_qs
+
+    admin = await _register(client)  # first local account is the admin
+    cfg = (await client.get("/api/v1/auth/oidc/config")).json()
+    assert cfg["enabled"] is True
+
+    r = await _sso_login(client, oidc_provider)
+    assert r.status_code == 302, r.text
+    loc = r.headers["location"]
+    assert loc.startswith("http://trove.test/#/login?sso="), loc
+    code = parse_qs(loc.split("?", 1)[1])["sso"][0]
+    tokens = (await client.post("/api/v1/auth/oidc/exchange", json={"code": code})).json()
+    me = (await client.get("/api/v1/auth/me", headers=_auth(tokens["access_token"]))).json()
+    assert me["username"] == "carol" and me["is_admin"] is False and me["sso_linked"] is True
+    # Codes are single use.
+    assert (await client.post("/api/v1/auth/oidc/exchange", json={"code": code})).status_code == 400
+
+    # Same subject again: same user; joining the admin group makes them admin.
+    oidc_provider["claims"]["groups"] = ["trove-admins"]
+    r = await _sso_login(client, oidc_provider)
+    code = parse_qs(r.headers["location"].split("?", 1)[1])["sso"][0]
+    tokens = (await client.post("/api/v1/auth/oidc/exchange", json={"code": code})).json()
+    me2 = (await client.get("/api/v1/auth/me", headers=_auth(tokens["access_token"]))).json()
+    assert me2["id"] == me["id"] and me2["is_admin"] is True
+    users = (await client.get("/api/v1/users", headers=_auth(admin))).json()
+    assert sorted(u["username"] for u in users) == ["alice", "carol"]
+
+
+async def test_oidc_bad_nonce_is_rejected(client, session, oidc_provider):
+    from urllib.parse import parse_qs, urlparse
+
+    r = await client.get("/api/v1/auth/oidc/login")
+    st = parse_qs(urlparse(r.headers["location"]).query)["state"][0]
+    oidc_provider["nonce"] = "something-else"
+    r = await client.get(f"/api/v1/auth/oidc/callback?code=good-code&state={st}")
+    assert "sso_error" in r.headers["location"]
+
+
+async def test_oidc_link_existing_account(client, session, oidc_provider):
+    from urllib.parse import parse_qs, urlparse
+
+    import jwt as pyjwt
+
+    from trove.config import get_settings
+
+    token = await _register(client)
+    url = (await client.post("/api/v1/auth/oidc/link", headers=_auth(token))).json()["url"]
+    st = parse_qs(urlparse(url).query)["state"][0]
+    oidc_provider["nonce"] = pyjwt.decode(st, get_settings().secret_key, algorithms=["HS256"])["n"]
+    r = await client.get(f"/api/v1/auth/oidc/callback?code=good-code&state={st}")
+    assert r.headers["location"].endswith("/#/settings?tab=account&sso=linked")
+    me = (await client.get("/api/v1/auth/me", headers=_auth(token))).json()
+    assert me["sso_linked"] is True and me["username"] == "alice"
+
+
+async def test_bookmarks_crud(client, session, make_epub, tmp_path):
+    token = await _register(client)
+    root = tmp_path / "books"
+    make_epub(filename="a.epub", title="Alpha", directory=root)
+    lib = Library(name="B", path=str(root), media_type=MediaType.BOOK)
+    session.add(lib)
+    await session.commit()
+    await LibraryScanner(session).scan(lib)
+    item_id = (await client.get("/api/v1/items", headers=_auth(token))).json()["items"][0]["id"]
+    b = (await client.post(f"/api/v1/items/{item_id}/bookmarks", headers=_auth(token),
+                           json={"locator": "audio:42", "title": "Ch 1 · 0:42", "percent": 5})).json()
+    assert (await client.patch(f"/api/v1/bookmarks/{b['id']}", headers=_auth(token), json={"note": "good bit"})).json()["note"] == "good bit"
+    listed = (await client.get(f"/api/v1/items/{item_id}/bookmarks", headers=_auth(token))).json()
+    assert [x["locator"] for x in listed] == ["audio:42"]
+    assert (await client.delete(f"/api/v1/bookmarks/{b['id']}", headers=_auth(token))).status_code == 204
+    assert (await client.get(f"/api/v1/items/{item_id}/bookmarks", headers=_auth(token))).json() == []
+
+
+async def test_reading_goal_in_stats(client, session, make_epub, tmp_path):
+    token = await _register(client)
+    root = tmp_path / "books"
+    make_epub(filename="a.epub", title="Alpha", directory=root)
+    lib = Library(name="B", path=str(root), media_type=MediaType.BOOK)
+    session.add(lib)
+    await session.commit()
+    await LibraryScanner(session).scan(lib)
+    item_id = (await client.get("/api/v1/items", headers=_auth(token))).json()["items"][0]["id"]
+    await client.put("/api/v1/me/preferences", headers=_auth(token), json={"reading_goal": 10})
+    await client.put(f"/api/v1/progress/{item_id}", headers=_auth(token), json={"percent": 100})
+    goal = (await client.get("/api/v1/stats", headers=_auth(token))).json()["goal"]
+    assert goal["target"] == 10 and goal["done"] == 1

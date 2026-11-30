@@ -1,4 +1,4 @@
-import { BookOpen, Clock, Download, Lock, Pencil, Play, RefreshCw, Search, Send } from "lucide-react";
+import { BookOpen, Clock, Download, Lock, Pencil, Play, RefreshCw, Search, Send, ListPlus } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
@@ -132,6 +132,17 @@ export default function ItemDetailPage({ user }: { user: User }) {
             {audio && (item.formats.length > 0 || item.enclosure_url) && (
               <button className="primary big" onClick={() => void player.play(item.id)}>
                 <Play size={18} fill="currentColor" /> {percent > 0 && percent < 99 ? `Resume · ${formatDuration(item.progress?.audio_position_seconds)}` : "Play"}
+              </button>
+            )}
+            {audio && (item.formats.length > 0 || item.enclosure_url) && player.item && player.item.id !== item.id && (
+              <button
+                onClick={() => {
+                  const queued = player.queue.some((q) => q.id === item.id);
+                  if (queued) player.dequeue(item.id);
+                  else player.enqueue({ id: item.id, title: item.title });
+                }}
+              >
+                <ListPlus size={16} /> {player.queue.some((q) => q.id === item.id) ? "Queued" : "Add to queue"}
               </button>
             )}
             {item.media_type === "podcast" && item.formats.length === 0 && user.is_admin && (

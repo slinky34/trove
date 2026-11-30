@@ -28,6 +28,15 @@ services:
       PGID: ${PGID:-1000}
       TZ: ${TZ:-UTC}
       TROVE_OPEN_REGISTRATION: ${TROVE_OPEN_REGISTRATION:-false}
+      # Single sign-on (OpenID Connect). Leave the issuer empty to turn it off.
+      # Redirect URI to register: <TROVE_EXTERNAL_URL>/api/v1/auth/oidc/callback
+      TROVE_OIDC_ISSUER: "${TROVE_OIDC_ISSUER:-}"
+      TROVE_OIDC_CLIENT_ID: "${TROVE_OIDC_CLIENT_ID:-}"
+      TROVE_OIDC_CLIENT_SECRET: "${TROVE_OIDC_CLIENT_SECRET:-}"
+      TROVE_OIDC_NAME: "${TROVE_OIDC_NAME:-SSO}"
+      TROVE_OIDC_ADMIN_GROUP: "${TROVE_OIDC_ADMIN_GROUP:-}"
+      TROVE_OIDC_AUTO_REGISTER: "${TROVE_OIDC_AUTO_REGISTER:-true}"
+      TROVE_OIDC_ONLY: "${TROVE_OIDC_ONLY:-false}"
       TROVE_LOG_LEVEL: ${TROVE_LOG_LEVEL:-INFO}
       # Optional: keeps the credential key out of the data volume (trove keygen).
       TROVE_ENCRYPTION_KEYS: ${TROVE_ENCRYPTION_KEYS:-}

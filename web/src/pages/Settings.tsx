@@ -36,7 +36,10 @@ export default function SettingsPage({
     { id: "system", label: "Email, backups & tools", icon: HardDrive, admin: true },
   ];
   const visible = tabs.filter((t) => !t.admin || user.is_admin);
-  const [tab, setTab] = useState<Tab>(visible[0].id);
+  const [tab, setTab] = useState<Tab>(() => {
+    const want = new URLSearchParams(window.location.hash.split("?")[1] ?? "").get("tab") as Tab | null;
+    return want && visible.some((v) => v.id === want) ? want : visible[0].id;
+  });
   return (
     <>
       <div className="page-head">

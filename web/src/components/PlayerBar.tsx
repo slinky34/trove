@@ -1,8 +1,8 @@
-import { Moon, Pause, Play, RotateCcw, RotateCw, SkipBack, SkipForward, X } from "lucide-react";
+import { Bookmark, ListMusic, Moon, Pause, Play, RotateCcw, RotateCw, SkipBack, SkipForward, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 
-import { coverUrl, formatDuration } from "../lib/api";
+import { api, type BookmarkRow, coverUrl, formatDuration } from "../lib/api";
 import { usePlayer } from "../lib/player";
 
 const RATES = [0.8, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5];
@@ -54,6 +54,88 @@ function SleepTimer() {
           ))}
           <button onClick={() => pick({ chapterEnd: nextStart })}>End of chapter</button>
           {sleep && <button onClick={() => pick(null)}>Turn off</button>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Up-next queue popover. */
+function QueueMenu() {
+  const p = usePlayer();
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="sleep-menu">
+      <button className="icon" title="Up next" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+        <ListMusic size={18} />
+      </button>
+      {p.queue.length > 0 && <span className="sleep-badge">{p.queue.length}</span>}
+      {open && (
+        <div className="pop" style={{ minWidth: 260 }}>
+          <div className="muted small" style={{ padding: "4px 8px" }}>Up next</div>
+          {p.queue.length === 0 && <div className="muted small" style={{ padding: "4px 8px 8px" }}>Nothing queued. Use “Add to queue” on an audiobook or episode.</div>}
+          {p.queue.map((e) => (
+            <div key={e.id} className="row" style={{ gap: 4 }}>
+              <button style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }} onClick={() => { p.dequeue(e.id); void p.play(e.id); setOpen(false); }}>
+                {e.title}
+              </button>
+              <button className="icon" title="Remove" onClick={() => p.dequeue(e.id)}><X size={14} /></button>
+            </div>
+          ))}
+          {p.queue.length > 0 && <button onClick={p.clearQueue}>Clear queue</button>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Bookmarks at audio positions. */
+function BookmarkMenu() {
+  const p = usePlayer();
+  const [open, setOpen] = useState(false);
+  const [marks, setMarks] = useState<BookmarkRow[]>([]);
+  const itemId = p.item?.id;
+  const load = async (): Promise<void> => {
+    if (!itemId) return;
+    try {
+      const b = await api.bookmarks(itemId);
+      setMarks(b.filter((m) => m.locator.startsWith("audio:")));
+    } catch {
+      /* ignore */
+    }
+  };
+  useEffect(() => {
+    void load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [itemId]);
+  if (!itemId) return null;
+
+  async function add() {
+    const at = Math.floor(p.position);
+    await api.addBookmark(itemId!, {
+      locator: `audio:${at}`,
+      title: `${p.chapter?.title ? `${p.chapter.title} · ` : ""}${formatDuration(at)}`,
+      percent: p.duration ? Math.min(100, (at / p.duration) * 100) : undefined,
+    });
+    void load();
+    setOpen(true);
+  }
+  return (
+    <div className="sleep-menu">
+      <button className="icon" title="Bookmarks" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+        <Bookmark size={18} fill={marks.length ? "currentColor" : "none"} />
+      </button>
+      {open && (
+        <div className="pop" style={{ minWidth: 260 }}>
+          <button onClick={() => void add()}><Bookmark size={14} /> Bookmark {formatDuration(p.position)}</button>
+          {marks.map((m) => (
+            <div key={m.id} className="row" style={{ gap: 4 }}>
+              <button style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }} onClick={() => p.seek(Number(m.locator.slice(6)))}>
+                {m.title ?? m.locator}
+              </button>
+              <button className="icon" title="Delete" onClick={() => api.deleteBookmark(m.id).then(load)}><Trash2 size={14} /></button>
+            </div>
+          ))}
         </div>
       )}
     </div>
@@ -127,6 +209,8 @@ export default function PlayerBar() {
             ))}
           </select>
         )}
+        <BookmarkMenu />
+        <QueueMenu />
         <SleepTimer />
         <button className="icon" title="Close player" onClick={p.close}><X size={18} /></button>
       </div>

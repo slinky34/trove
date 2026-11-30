@@ -34,6 +34,8 @@ class User(Base, TimestampMixin):
     library_ids: Mapped[str | None] = mapped_column(Text)
     # JSON {"download": bool, "upload": bool, "request": bool}.
     permissions: Mapped[str | None] = mapped_column(Text)
+    # OpenID Connect `sub` (issuer-scoped) for single sign-on users.
+    oidc_subject: Mapped[str | None] = mapped_column(String(255), unique=True, index=True)
 
     integrations: Mapped[list[UserIntegration]] = relationship(
         back_populates="user", cascade="all, delete-orphan"

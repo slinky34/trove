@@ -84,6 +84,17 @@ async def my_stats(
                    ReadingProgress.finished_at.is_not(None))
         )
     ).all()
+    # Yearly goal (Goodreads / Grimmory style): books + audiobooks finished this year.
+    import json as _json
+
+    try:
+        goal_target = int((_json.loads(user.preferences or "{}") or {}).get("reading_goal") or 0)
+    except (ValueError, TypeError, _json.JSONDecodeError):
+        goal_target = 0
+    goal_done = sum(
+        1 for at, mtype, _ in finished
+        if at.year == today.year and getattr(mtype, "value", mtype) in ("book", "audiobook")
+    )
     per_month: Counter[str] = Counter()
     finished_by_type: Counter[str] = Counter()
     finished_ids: list[int] = []
@@ -129,6 +140,7 @@ async def my_stats(
         "finished_by_type": dict(finished_by_type),
         "finished_by_month": [{"month": m, "count": c} for m, c in sorted(per_month.items())],
         "in_progress": in_progress or 0,
+        "goal": {"year": today.year, "target": goal_target, "done": goal_done},
         "top_genres": top_genres,
         "top_authors": top_authors,
     }
