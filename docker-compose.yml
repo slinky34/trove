@@ -1,12 +1,24 @@
-# Trove — self-hosted ebooks, audiobooks and comics.
+# Trove: self-hosted books, audiobooks, podcasts and comics/manga/manhwa,
+# with built-in requests/downloads and KOReader/Kobo sync.
 #
 # Quick start:
 #   1. cp .env.example .env  &&  edit the paths and TROVE_SECRET_KEY
-#   2. docker compose up -d
-#   3. open http://localhost:8080 — the first account you create is the admin
+#   2. docker compose up -d                       # Trove (books, manga, podcasts...)
+#      docker compose --profile music up -d       # + Lidarr and deemix for music requests
+#   3. open http://localhost:8080. The first account you create is the admin.
+#   4. Settings → Libraries → Quick setup: creates books/, audiobooks/, comics/,
+#      manga/ and podcasts/ inside LIBRARY_PATH and adds them all.
 #
-# The library mounts below are read-only (:ro). Trove never writes to your media;
-# covers, the database and caches all live in the trove-data volume.
+# Trove fetches books, audiobooks and manga itself (Anna's Archive / Libgen,
+# Prowlarr + qBittorrent/SABnzbd, MangaDex) and files them straight into your
+# libraries, so the folders it downloads into are mounted read-write.
+# Music requests go to Lidarr / deemix, which write to MUSIC_PATH for your
+# music player (Plex/Jukebox).
+
+x-common-env: &common-env
+  PUID: "${PUID:-1000}"
+  PGID: "${PGID:-1000}"
+  TZ: "${TZ:-UTC}"
 
 services:
   trove:
@@ -19,35 +31,84 @@ services:
     ports:
       - "${TROVE_PORT:-8080}:8080"
     environment:
-      # Must be the URL your devices actually reach. Kobo sync breaks silently if
-      # this is wrong, because the device is told where to fetch books from.
+      <<: *common-env
+      # Must be the URL your devices actually reach. Kobo sync, KOReader sync and
+      # OPDS links all use it, so a wrong value breaks them silently.
       TROVE_EXTERNAL_URL: "${TROVE_EXTERNAL_URL:-http://localhost:8080}"
       TROVE_SECRET_KEY: "${TROVE_SECRET_KEY:?set TROVE_SECRET_KEY in .env}"
-      # Encrypts stored provider credentials. Optional: if unset, Trove manages
+      # Encrypts stored service credentials. Optional: if unset, Trove manages
       # a key file inside the data volume. Setting it keeps key and database apart.
       TROVE_ENCRYPTION_KEYS: "${TROVE_ENCRYPTION_KEYS:-}"
       TROVE_LOG_LEVEL: "${TROVE_LOG_LEVEL:-INFO}"
       TROVE_OPEN_REGISTRATION: "${TROVE_OPEN_REGISTRATION:-false}"
-      TROVE_SCAN_INTERVAL_MINUTES: "${TROVE_SCAN_INTERVAL_MINUTES:-360}"
-      # Leave unset for SQLite. Uncomment the postgres profile below to use it.
+      TROVE_SCAN_INTERVAL_MINUTES: "${TROVE_SCAN_INTERVAL_MINUTES:-60}"
+      TROVE_PODCAST_REFRESH_MINUTES: "${TROVE_PODCAST_REFRESH_MINUTES:-60}"
+      TROVE_REQUEST_CHECK_MINUTES: "${TROVE_REQUEST_CHECK_MINUTES:-10}"
+      # Leave unset for SQLite. See the postgres profile below.
       TROVE_DATABASE_URL: "${TROVE_DATABASE_URL:-}"
-      PUID: "${PUID:-1000}"
-      PGID: "${PGID:-1000}"
-      TZ: "${TZ:-UTC}"
     volumes:
       - trove-data:/data
       # --- your media ---------------------------------------------------
-      # Left of the colon is the path on your host; right is what Trove sees.
-      # Add a library in the UI pointing at /books, /audiobooks or /comics.
-      - "${BOOKS_PATH:-./media/books}:/books:ro"
-      - "${AUDIOBOOKS_PATH:-./media/audiobooks}:/audiobooks:ro"
-      - "${COMICS_PATH:-./media/comics}:/comics:ro"
+      # One parent folder holds everything. In the web UI, Settings → Libraries
+      # → Quick setup creates and adds these inside it:
+      #   books/  audiobooks/  comics/  manga/  podcasts/
+      # Trove downloads requests and podcast episodes into them, so it is
+      # read-write. Trove only ever adds files; it never edits or deletes yours.
+      - "${LIBRARY_PATH:-./library}:/library"
+      #
+      # --- optional extra folders ------------------------------------------
+      # Only if some media lives elsewhere. Uncomment, set the path in .env, then
+      # add it as a library from the web UI (the folder browser shows it).
+      # - "${BOOKS_PATH}:/books"
+      # - "${AUDIOBOOKS_PATH}:/audiobooks"
+      # - "${COMICS_PATH}:/comics:ro"
+      # - "${MANGA_PATH}:/manga"
+      # - "${PODCASTS_PATH}:/podcasts"
+      # - "${MEDIA_ROOT}:/media:ro"
+      # Only if you use qBittorrent/SABnzbd: their download folder, so Trove can
+      # file finished downloads (Settings → Sources).
+      # - "${DOWNLOADS_PATH}:/downloads"
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
       interval: 30s
       timeout: 5s
       retries: 3
       start_period: 20s
+
+  # --- request services (optional) ---------------------------------------
+
+  # Albums and artists. In Trove: Settings → Services → Lidarr, URL
+  # http://lidarr:8686 and the API key from Lidarr → Settings → General.
+  # Lidarr also needs an indexer and a download client of your own.
+  lidarr:
+    image: lscr.io/linuxserver/lidarr:latest
+    container_name: lidarr
+    profiles: ["music", "lidarr"]
+    restart: unless-stopped
+    ports:
+      - "${LIDARR_PORT:-8686}:8686"
+    environment:
+      <<: *common-env
+    volumes:
+      - lidarr-config:/config
+      - "${MUSIC_PATH:-./library/music}:/music"
+      - "${DOWNLOADS_PATH:-./library/downloads}:/downloads"
+
+  # Songs and albums from Deezer. In Trove: Settings → Services → deemix,
+  # URL http://deemix:6595 and your Deezer ARL.
+  deemix:
+    image: registry.gitlab.com/bockiii/deemix-docker:latest
+    container_name: deemix
+    profiles: ["music", "deemix"]
+    restart: unless-stopped
+    ports:
+      - "${DEEMIX_PORT:-6595}:6595"
+    environment:
+      <<: *common-env
+      DEEMIX_SINGLE_USER: "true"
+    volumes:
+      - deemix-config:/config
+      - "${MUSIC_PATH:-./library/music}:/downloads"
 
   # Optional. Start with:  docker compose --profile postgres up -d
   # and set TROVE_DATABASE_URL in .env to the value shown in .env.example.
@@ -71,3 +132,5 @@ services:
 volumes:
   trove-data:
   trove-db:
+  lidarr-config:
+  deemix-config:

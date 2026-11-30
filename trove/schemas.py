@@ -58,7 +58,7 @@ class LibraryCreate(BaseModel):
     path: str
     media_type: MediaType
     # Opt-in: only consulted by an explicit enrich request, never by a scan.
-    fetch_metadata: bool = False
+    fetch_metadata: bool = True  # match new items with metadata providers after scans
     extensions: str | None = None
 
 
@@ -169,6 +169,8 @@ class ItemOut(ORMModel):
     added_at: dt.datetime
     formats: list[str] = []
     progress: ProgressOut | None = None
+    # Set when comics are collapsed into one card per series (Browse all).
+    series_item_count: int | None = None
 
 
 class ItemDetail(ItemOut):
@@ -182,9 +184,20 @@ class ItemDetail(ItemOut):
     metadata_locked: bool = False
     tags: list[str] = []
     files: list[MediaFileOut] = []
+    chapter_kind: str | None = None
+    volume_number: float | None = None
+    chapters: list[dict] = []
+    enclosure_url: str | None = None
 
 
 class ItemUpdate(BaseModel):
+    chapter_kind: str | None = Field(default=None, pattern="^(volume|chapter|special)$")
+    volume_number: float | None = None
+    authors: list[str] | None = None
+    narrators: list[str] | None = None
+    series_name: str | None = None
+    tags: list[str] | None = None
+    published_year: int | None = None
     title: str | None = None
     subtitle: str | None = None
     description: str | None = None
@@ -234,6 +247,16 @@ class MatchOut(BaseModel):
     cover_url: str | None = None
     published_at: dt.datetime | None = None
     series_name: str | None = None
+    series_index: float | None = None
+    subtitle: str | None = None
+    narrators: list[str] = []
+    artists: list[str] = []
+    publisher: str | None = None
+    page_count: int | None = None
+    duration_seconds: float | None = None
+    isbn13: str | None = None
+    tags: list[str] = []
+    provider_label: str | None = None
 
 
 class ApplyMatchRequest(BaseModel):

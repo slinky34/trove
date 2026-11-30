@@ -1,0 +1,215 @@
+"""User management (admin), personal preferences, and the KOReader sync login."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from trove.api.deps import current_admin, current_user
+from trove.config import get_settings
+from trove.db import get_session
+from trove.models import User
+from trove.security import hash_password, verify_password
+
+router = APIRouter(tags=["users"])
+
+
+class UserAdminOut(BaseModel):
+    id: int
+    username: str
+    display_name: str | None
+    is_admin: bool
+    is_active: bool
+    auto_approve_requests: bool
+    kosync_username: str | None
+
+
+class UserCreate(BaseModel):
+    username: str = Field(min_length=2, max_length=64, pattern=r"^[A-Za-z0-9_.\-@]+$")
+    password: str = Field(min_length=8, max_length=256)
+    display_name: str | None = None
+    is_admin: bool = False
+    auto_approve_requests: bool = False
+
+
+class UserPatch(BaseModel):
+    display_name: str | None = None
+    password: str | None = Field(default=None, min_length=8, max_length=256)
+    is_admin: bool | None = None
+    is_active: bool | None = None
+    auto_approve_requests: bool | None = None
+
+
+def _out(u: User) -> UserAdminOut:
+    return UserAdminOut(
+        id=u.id,
+        username=u.username,
+        display_name=u.display_name,
+        is_admin=u.is_admin,
+        is_active=u.is_active,
+        auto_approve_requests=u.auto_approve_requests,
+        kosync_username=u.kosync_username,
+    )
+
+
+@router.get("/users", response_model=list[UserAdminOut])
+async def list_users(
+    session: AsyncSession = Depends(get_session), _: User = Depends(current_admin)
+):
+    rows = await session.execute(select(User).order_by(User.username))
+    return [_out(u) for u in rows.scalars()]
+
+
+@router.post("/users", response_model=UserAdminOut, status_code=201)
+async def create_user(
+    payload: UserCreate,
+    session: AsyncSession = Depends(get_session),
+    _: User = Depends(current_admin),
+):
+    clash = await session.scalar(
+        select(User).where(func.lower(User.username) == payload.username.lower())
+    )
+    if clash:
+        raise HTTPException(409, "That username is taken")
+    user = User(
+        username=payload.username,
+        password_hash=hash_password(payload.password),
+        display_name=payload.display_name,
+        is_admin=payload.is_admin,
+        auto_approve_requests=payload.auto_approve_requests,
+    )
+    session.add(user)
+    await session.commit()
+    await session.refresh(user)
+    return _out(user)
+
+
+@router.patch("/users/{user_id}", response_model=UserAdminOut)
+async def update_user(
+    user_id: int,
+    payload: UserPatch,
+    session: AsyncSession = Depends(get_session),
+    admin: User = Depends(current_admin),
+):
+    user = await session.get(User, user_id)
+    if user is None:
+        raise HTTPException(404, "No such user")
+    if user.id == admin.id and (payload.is_admin is False or payload.is_active is False):
+        raise HTTPException(400, "You can't remove your own admin access or disable yourself")
+    for field in ("display_name", "is_admin", "is_active", "auto_approve_requests"):
+        value = getattr(payload, field)
+        if value is not None:
+            setattr(user, field, value)
+    if payload.password:
+        user.password_hash = hash_password(payload.password)
+    await session.commit()
+    return _out(user)
+
+
+@router.delete("/users/{user_id}", status_code=204)
+async def delete_user(
+    user_id: int, session: AsyncSession = Depends(get_session), admin: User = Depends(current_admin)
+) -> None:
+    if user_id == admin.id:
+        raise HTTPException(400, "You can't delete your own account")
+    user = await session.get(User, user_id)
+    if user is not None:
+        await session.delete(user)
+        await session.commit()
+
+
+# -- me -----------------------------------------------------------------------
+
+
+@router.get("/me/preferences")
+async def get_preferences(user: User = Depends(current_user)) -> dict[str, Any]:
+    try:
+        return json.loads(user.preferences) if user.preferences else {}
+    except json.JSONDecodeError:
+        return {}
+
+
+@router.put("/me/preferences")
+async def put_preferences(
+    body: dict[str, Any],
+    session: AsyncSession = Depends(get_session),
+    user: User = Depends(current_user),
+) -> dict[str, Any]:
+    raw = json.dumps(body)
+    if len(raw) > 64_000:
+        raise HTTPException(413, "Preferences too large")
+    db_user = await session.get(User, user.id)
+    db_user.preferences = raw
+    await session.commit()
+    return body
+
+
+class PasswordChange(BaseModel):
+    current_password: str
+    new_password: str = Field(min_length=8, max_length=256)
+
+
+@router.put("/me/password", status_code=204)
+async def change_password(
+    payload: PasswordChange,
+    session: AsyncSession = Depends(get_session),
+    user: User = Depends(current_user),
+) -> None:
+    db_user = await session.get(User, user.id)
+    if not verify_password(payload.current_password, db_user.password_hash):
+        raise HTTPException(400, "Current password is wrong")
+    db_user.password_hash = hash_password(payload.new_password)
+    await session.commit()
+
+
+class KosyncLogin(BaseModel):
+    username: str = Field(min_length=1, max_length=64)
+    password: str = Field(min_length=4, max_length=256)
+
+
+@router.get("/me/koreader")
+async def koreader_info(user: User = Depends(current_user)) -> dict[str, Any]:
+    base = get_settings().external_url.rstrip("/")
+    return {
+        "kosync_url": f"{base}/kosync",
+        "opds_url": f"{base}/opds",
+        "kosync_username": user.kosync_username,
+        "configured": bool(user.kosync_key_hash),
+        "plugin_url": "/api/v1/koreader/plugin.zip",
+    }
+
+
+@router.put("/me/koreader")
+async def set_koreader_login(
+    payload: KosyncLogin,
+    session: AsyncSession = Depends(get_session),
+    user: User = Depends(current_user),
+) -> dict[str, Any]:
+    clash = await session.scalar(
+        select(User).where(User.kosync_username == payload.username, User.id != user.id)
+    )
+    if clash:
+        raise HTTPException(409, "Another user already has that sync username")
+    db_user = await session.get(User, user.id)
+    db_user.kosync_username = payload.username
+    # KOReader hashes the password with md5 before sending; store a hash of that.
+    key = hashlib.md5(payload.password.encode()).hexdigest()  # noqa: S324 - protocol-defined
+    db_user.kosync_key_hash = hash_password(key)
+    await session.commit()
+    return await koreader_info(db_user)
+
+
+@router.delete("/me/koreader", status_code=204)
+async def clear_koreader_login(
+    session: AsyncSession = Depends(get_session), user: User = Depends(current_user)
+) -> None:
+    db_user = await session.get(User, user.id)
+    db_user.kosync_username = None
+    db_user.kosync_key_hash = None
+    await session.commit()

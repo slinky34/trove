@@ -28,6 +28,7 @@ from trove.config import get_settings
 from trove.covers import store_cover
 from trove.metadata import cache
 from trove.metadata.base import MetadataMatch, ProviderError, ProviderUnavailable
+from trove.metadata.free import client_for
 from trove.metadata.hardcover import HardcoverClient
 from trove.metadata.mangaupdates import MangaUpdatesClient
 from trove.metadata.providers import (
@@ -35,7 +36,7 @@ from trove.metadata.providers import (
     MANGAUPDATES,
     ProviderNotConnected,
     ProviderRegistry,
-    spec_for_media,
+    specs_for_media,
 )
 from trove.models import Author, Item, ItemCredit, MediaType, Series, Tag
 
@@ -54,17 +55,74 @@ class EnrichmentService:
 
     # -- providers ---------------------------------------------------------
 
-    async def provider_for(self, media_type: MediaType, user_id: int | None = None) -> str:
-        """Name of the connected provider for a media type.
+    async def providers_for(self, media_type: MediaType, user_id: int | None = None) -> list[str]:
+        """Usable providers for a media type, best first.
 
-        Raises ProviderNotConnected when this instance has not plugged one in,
-        which the API turns into a 409 telling the user where to go.
+        Raises ProviderNotConnected only when none at all is usable, which the
+        API turns into a 409 telling the user where to go.
         """
-        spec = spec_for_media(media_type)
-        if spec is None:
-            raise ProviderNotConnected(f"No metadata provider covers {media_type.value}.")
-        await self.registry.require_usable(spec.name, user_id)
-        return spec.name
+        usable = []
+        for spec in specs_for_media(media_type):
+            try:
+                await self.registry.require_usable(spec.name, user_id)
+            except ProviderNotConnected:
+                continue
+            usable.append(spec.name)
+        if not usable:
+            raise ProviderNotConnected(
+                f"No metadata provider is switched on for {media_type.value}s "
+                "(Settings → Account & metadata)."
+            )
+        return usable
+
+    async def provider_for(self, media_type: MediaType, user_id: int | None = None) -> str:
+        return (await self.providers_for(media_type, user_id))[0]
+
+    async def _search_one(self, provider: str, title: str, author: str | None, limit: int,
+                          user_id: int | None) -> list[MetadataMatch]:
+        key = cache.make_key("search", title.lower(), (author or "").lower(), limit)
+        cached = await cache.get(self.session, provider, key)
+        if not cache.is_miss(cached):
+            return [_from_dict(m) for m in cached] if cached else []
+        try:
+            if provider == MANGAUPDATES.name:
+                async with MangaUpdatesClient() as client:
+                    matches = await client.search(title, author, limit)
+            elif provider == HARDCOVER.name:
+                token = await self.registry.hardcover_token(user_id)
+                async with HardcoverClient(token) as client:
+                    matches = await client.search(title, author, limit)
+            else:
+                async with client_for(provider, await self.registry.credentials(provider)) as client:
+                    matches = await client.search(title, author, limit)
+        except ProviderNotConnected:
+            return []
+        except ProviderUnavailable as exc:
+            # Not cached: the provider may be back in a minute, and caching a
+            # transport failure as "no such book" would poison the library.
+            log.warning("%s unavailable: %s", provider, exc)
+            await self.registry.record_error(provider, str(exc))
+            return []
+        except ProviderError as exc:
+            log.warning("%s error: %s", provider, exc)
+            await self.registry.record_error(provider, str(exc))
+            return []
+        await cache.put(
+            self.session, provider, key, [_as_dict(m) for m in matches] if matches else None
+        )
+        return matches
+
+    async def get(self, provider: str, remote_id: str, user_id: int | None = None) -> MetadataMatch | None:
+        await self.registry.require_usable(provider, user_id)
+        if provider == MANGAUPDATES.name:
+            async with MangaUpdatesClient() as client:
+                return await client.get(remote_id)
+        if provider == HARDCOVER.name:
+            token = await self.registry.hardcover_token(user_id)
+            async with HardcoverClient(token) as client:
+                return await client.get(remote_id)
+        async with client_for(provider, await self.registry.credentials(provider)) as client:
+            return await client.get(remote_id)
 
     # -- search ------------------------------------------------------------
 
@@ -75,44 +133,21 @@ class EnrichmentService:
         author: str | None = None,
         limit: int = 5,
         user_id: int | None = None,
+        provider: str | None = None,
     ) -> list[MetadataMatch]:
-        # Resolve the provider first: this raises if the instance has not
-        # connected one, so we never fall through to an anonymous request.
-        provider = await self.provider_for(media_type, user_id)
-
-        key = cache.make_key("search", title.lower(), (author or "").lower(), limit)
-        cached = await cache.get(self.session, provider, key)
-        if not cache.is_miss(cached):
-            return [_from_dict(m) for m in cached] if cached else []
-
-        try:
-            if provider == MANGAUPDATES.name:
-                async with MangaUpdatesClient() as client:
-                    matches = await client.search(title, author, limit)
-            else:
-                token = await self.registry.hardcover_token(user_id)
-                async with HardcoverClient(token) as client:
-                    matches = await client.search(title, author, limit)
-        except ProviderNotConnected:
-            raise
-        except ProviderUnavailable as exc:
-            # Do not cache: the provider may be back in a minute and caching a
-            # transport failure as "no such book" would poison the library.
-            log.warning("%s unavailable: %s", provider, exc)
-            await self.registry.record_error(provider, str(exc))
-            return []
-        except ProviderError as exc:
-            log.warning("%s error: %s", provider, exc)
-            await self.registry.record_error(provider, str(exc))
-            return []
-
-        await cache.put(
-            self.session, provider, key, [_as_dict(m) for m in matches] if matches else None
-        )
-        return matches
+        """Results from every usable provider (or just `provider`), best first."""
+        names = await self.providers_for(media_type, user_id)
+        if provider:
+            names = [n for n in names if n == provider]
+        out: list[MetadataMatch] = []
+        for name in names:
+            out.extend(await self._search_one(name, title, author, limit, user_id))
+        # Stable sort keeps provider priority among equally good matches.
+        return sorted(out, key=lambda m: -m.confidence)
 
     async def match_item(self, item: Item, user_id: int | None = None) -> MetadataMatch | None:
-        """Find the best provider record for an item, ISBN first when available."""
+        """Best record for an item: ISBN first, then each provider in priority
+        order until one gives a confident match."""
         if item.media_type != MediaType.COMIC and item.isbn13:
             match = await self._by_isbn(item.isbn13, user_id)
             if match:
@@ -122,34 +157,53 @@ class EnrichmentService:
             item.series.name if (item.series and item.media_type == MediaType.COMIC) else item.title
         )
         author = next((a.name for a in item.authors), None)
-        matches = await self.search(item.media_type, title, author, limit=5, user_id=user_id)
-        return matches[0] if matches else None
+        best: MetadataMatch | None = None
+        for name in await self.providers_for(item.media_type, user_id):
+            matches = await self._search_one(name, title, author, 5, user_id)
+            if not matches:
+                continue
+            top = max(matches, key=lambda m: m.confidence)
+            if top.confidence >= AUTO_APPLY_THRESHOLD:
+                # A confident hit from a higher-priority provider wins; fetch the
+                # full record where the search result is thin.
+                if name in ("openlibrary",):
+                    full = await self.get(name, top.remote_id, user_id)
+                    if full:
+                        full.confidence = top.confidence
+                        return full
+                return top
+            if best is None or top.confidence > best.confidence:
+                best = top
+        return best
 
     async def _by_isbn(self, isbn13: str, user_id: int | None) -> MetadataMatch | None:
-        key = cache.make_key("isbn", isbn13)
-        cached = await cache.get(self.session, HARDCOVER.name, key)
-        if not cache.is_miss(cached):
-            return _from_dict(cached) if cached else None
-
-        try:
-            token = await self.registry.hardcover_token(user_id)
-            async with HardcoverClient(token) as client:
-                match = await client.get_by_isbn(isbn13)
-        except ProviderNotConnected:
-            # Callers fall back to a title search, which reports the same problem
-            # once, rather than failing twice for the same reason.
-            return None
-        except ProviderUnavailable as exc:
-            log.warning("hardcover unavailable: %s", exc)
-            await self.registry.record_error(HARDCOVER.name, str(exc))
-            return None
-        except ProviderError as exc:
-            log.warning("hardcover error: %s", exc)
-            await self.registry.record_error(HARDCOVER.name, str(exc))
-            return None
-
-        await cache.put(self.session, HARDCOVER.name, key, _as_dict(match) if match else None)
-        return match
+        for provider in (HARDCOVER.name, "googlebooks"):
+            key = cache.make_key("isbn", isbn13)
+            cached = await cache.get(self.session, provider, key)
+            if not cache.is_miss(cached):
+                if cached:
+                    return _from_dict(cached)
+                continue
+            try:
+                await self.registry.require_usable(provider, user_id)
+                if provider == HARDCOVER.name:
+                    token = await self.registry.hardcover_token(user_id)
+                    async with HardcoverClient(token) as client:
+                        match = await client.get_by_isbn(isbn13)
+                else:
+                    async with client_for(provider, await self.registry.credentials(provider)) as client:
+                        match = await client.get_by_isbn(isbn13)
+            except ProviderNotConnected:
+                continue
+            except ProviderError as exc:
+                log.warning("%s isbn lookup failed: %s", provider, exc)
+                await self.registry.record_error(provider, str(exc))
+                continue
+            await cache.put(self.session, provider, key, _as_dict(match) if match else None)
+            if match:
+                match.confidence = 1.0
+                return match
+        return None
 
     # -- apply -------------------------------------------------------------
 
@@ -192,8 +246,11 @@ class EnrichmentService:
                 item.hardcover_edition_id = str(edition_id)
         elif match.provider == MANGAUPDATES.name:
             item.mangaupdates_id = match.remote_id
+        elif match.provider == "audible":
+            item.asin = match.remote_id[:20]
+        item.metadata_source = f"{match.provider}:{match.remote_id}"[:128]
 
-        await self._apply_credits(item, match)
+        await self._apply_credits(item, match, replace=force)
         await self._apply_tags(item, match)
         await self._apply_series(item, match)
 
@@ -206,7 +263,7 @@ class EnrichmentService:
         self.session.add(item)
         return True
 
-    async def _apply_credits(self, item: Item, match: MetadataMatch) -> None:
+    async def _apply_credits(self, item: Item, match: MetadataMatch, replace: bool = False) -> None:
         wanted = (
             [(n, "author") for n in match.authors]
             + [(n, "artist") for n in match.artists]
@@ -214,6 +271,14 @@ class EnrichmentService:
         )
         if not wanted:
             return
+        if replace:
+            # A hand-picked match replaces the people credited, role by role.
+            roles = {role for _, role in wanted}
+            for credit in list(item.credits):
+                if credit.role in roles or (credit.role == "writer" and "author" in roles):
+                    await self.session.delete(credit)
+                    item.credits.remove(credit)
+            await self.session.flush()
         existing = {(c.author_id, c.role) for c in item.credits}
         for position, (name, role) in enumerate(wanted):
             author = await self._get_author(name)
@@ -273,8 +338,9 @@ class EnrichmentService:
             if series is None:
                 return
 
-        if match.provider == MANGAUPDATES.name:
-            series.mangaupdates_id = match.remote_id
+        if match.provider in (MANGAUPDATES.name, "anilist"):
+            if match.provider == MANGAUPDATES.name:
+                series.mangaupdates_id = match.remote_id
             series.status = match.status or series.status
             series.description = series.description or match.description
             if match.cover_url and not series.cover_path:
@@ -290,13 +356,17 @@ class EnrichmentService:
     # -- bulk --------------------------------------------------------------
 
     async def enrich_library(
-        self, library_id: int, user_id: int | None = None, limit: int = 200
+        self, library_id: int, user_id: int | None = None, limit: int = 200,
+        refresh: bool = False,
     ) -> int:
-        """Enrich items that have never been matched. Bounded per run so one call
-        cannot consume a whole day's provider quota."""
+        """Enrich items that have never been matched (or, with `refresh`, every
+        unlocked item). Bounded per run so one call cannot burn a provider quota."""
+        where = [Item.library_id == library_id, Item.metadata_locked.is_(False)]
+        if not refresh:
+            where.append(Item.metadata_fetched_at.is_(None))
         rows = await self.session.execute(
             select(Item)
-            .where(Item.library_id == library_id, Item.metadata_fetched_at.is_(None))
+            .where(*where)
             # credits -> author must be chained: Item.authors walks each credit's
             # author, and a bare selectinload(Item.credits) leaves that a lazy
             # load, which raises MissingGreenlet under the async session.
@@ -318,7 +388,7 @@ class EnrichmentService:
             except ProviderUnavailable as exc:
                 log.warning("stopping enrichment early: %s", exc)
                 break
-            if match and await self.apply(item, match):
+            if match and await self.apply(item, match, force=refresh and match.confidence >= AUTO_APPLY_THRESHOLD):
                 applied += 1
             else:
                 # Stamp it either way so the next run does not retry forever.

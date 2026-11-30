@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -18,10 +18,7 @@ from sqlalchemy.orm import selectinload
 from trove.api.deps import current_admin, current_user
 from trove.db import get_session
 from trove.metadata import EnrichmentService, HardcoverClient, ProviderError, ProviderUnavailable
-from trove.metadata.mangaupdates import MangaUpdatesClient
 from trove.metadata.providers import (
-    HARDCOVER,
-    MANGAUPDATES,
     ProviderNotConnected,
     ProviderRegistry,
     get_spec,
@@ -227,19 +224,27 @@ async def search_metadata(
 @router.get("/items/{item_id}/matches", response_model=list[MatchOut])
 async def item_matches(
     item_id: int,
+    q: str | None = Query(default=None, max_length=300),
+    author: str | None = Query(default=None, max_length=200),
+    provider: str | None = None,
     session: AsyncSession = Depends(get_session),
     user: User = Depends(current_user),
 ) -> list[MatchOut]:
+    """Search every enabled provider for this item (or a custom title/author)."""
     item = await _load_item(session, item_id)
     service = EnrichmentService(session)
-    author = next((a.name for a in item.authors), None)
-    title = item.series.name if (item.series and item.media_type == MediaType.COMIC) else item.title
+    if author is None and not q:
+        author = next((a.name for a in item.authors), None)
+    title = q or (
+        item.series.name if (item.series and item.media_type == MediaType.COMIC) else item.title
+    )
     try:
-        matches = await service.search(item.media_type, title, author, 8, user_id=user.id)
+        matches = await service.search(item.media_type, title, author or None, 8,
+                                       user_id=user.id, provider=provider)
     except ProviderNotConnected as exc:
         raise _not_connected(exc) from exc
     await session.commit()
-    return [MatchOut(**_match_fields(m)) for m in matches]
+    return [MatchOut(**_match_fields(m)) for m in matches[:40]]
 
 
 @router.post("/items/{item_id}/apply", response_model=MatchOut)
@@ -256,33 +261,81 @@ async def apply_match(
     """
     item = await _load_item(session, item_id)
     service = EnrichmentService(session)
-
-    registry = ProviderRegistry(session)
+    _spec(payload.provider)
     try:
-        await registry.require_usable(_spec(payload.provider).name, user.id)
-        if payload.provider == MANGAUPDATES.name:
-            async with MangaUpdatesClient() as client:
-                match = await client.get(payload.remote_id)
-        elif payload.provider == HARDCOVER.name:
-            token = await registry.hardcover_token(user.id)
-            async with HardcoverClient(token) as client:
-                match = await client.get(payload.remote_id)
-        else:
-            raise HTTPException(status_code=400, detail=f"Unknown provider {payload.provider!r}")
+        match = await service.get(payload.provider, payload.remote_id, user.id)
     except ProviderNotConnected as exc:
         raise _not_connected(exc) from exc
     except ProviderUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except ProviderError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
-
     if match is None:
         raise HTTPException(status_code=404, detail="Provider has no record with that id")
-
     match.confidence = 1.0
     await service.apply(item, match, force=True)
     await session.commit()
     return MatchOut(**_match_fields(match))
+
+
+@router.post("/items/{item_id}/refresh", response_model=MatchOut | None)
+async def refresh_item(
+    item_id: int,
+    session: AsyncSession = Depends(get_session),
+    user: User = Depends(current_user),
+) -> MatchOut | None:
+    """Re-pull metadata: from the record it was matched to, else a fresh match."""
+    item = await _load_item(session, item_id)
+    service = EnrichmentService(session)
+    match = None
+    try:
+        if item.metadata_source and ":" in item.metadata_source:
+            provider, remote_id = item.metadata_source.split(":", 1)
+            match = await service.get(provider, remote_id, user.id)
+        if match is None:
+            match = await service.match_item(item, user.id)
+    except ProviderNotConnected as exc:
+        raise _not_connected(exc) from exc
+    except ProviderError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    if match is None:
+        raise HTTPException(status_code=404, detail="No match found. Try Find metadata with a different title.")
+    if match.confidence < 0.5 and not item.metadata_source:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Best match was “{match.title}”, which doesn't look right. Use Find metadata to pick one.",
+        )
+    match.confidence = 1.0
+    await service.apply(item, match, force=True)
+    await session.commit()
+    return MatchOut(**_match_fields(match))
+
+
+@router.post("/libraries/{library_id}/refresh")
+async def refresh_library(
+    library_id: int,
+    background: BackgroundTasks,
+    only_missing: bool = False,
+    _: User = Depends(current_admin),
+) -> dict:
+    """Re-match every unlocked item (or only never-matched ones) in the background."""
+    background.add_task(enrich_in_background, library_id, not only_missing)
+    return {"queued": True}
+
+
+async def enrich_in_background(library_id: int, refresh: bool = False) -> None:
+    from trove.db import session_scope
+
+    try:
+        async with session_scope() as session:
+            applied = await EnrichmentService(session).enrich_library(
+                library_id, None, limit=5000, refresh=refresh
+            )
+        log.info("metadata for library %s: %d item(s) updated", library_id, applied)
+    except ProviderNotConnected as exc:
+        log.info("metadata for library %s skipped: %s", library_id, exc)
+    except Exception:  # noqa: BLE001
+        log.exception("metadata refresh for library %s failed", library_id)
 
 
 @router.post("/libraries/{library_id}/enrich")
@@ -384,6 +437,8 @@ async def _load_item(session: AsyncSession, item_id: int) -> Item:
             selectinload(Item.tags),
             selectinload(Item.series),
         ],
+        # Load the relationships even if the item is already in the session.
+        populate_existing=True,
     )
     if item is None:
         raise HTTPException(status_code=404, detail="Item not found")
@@ -391,7 +446,23 @@ async def _load_item(session: AsyncSession, item_id: int) -> Item:
 
 
 def _match_fields(match) -> dict:
+    from trove.metadata.providers import get_spec as _gs
+
+    try:
+        label = _gs(match.provider).label
+    except ProviderError:
+        label = match.provider
     return {
+        "provider_label": label,
+        "series_index": match.series_index,
+        "subtitle": match.subtitle,
+        "narrators": match.narrators,
+        "artists": match.artists,
+        "publisher": match.publisher,
+        "page_count": match.page_count,
+        "duration_seconds": match.duration_seconds,
+        "isbn13": match.isbn13,
+        "tags": match.tags,
         "provider": match.provider,
         "remote_id": match.remote_id,
         "title": match.title,

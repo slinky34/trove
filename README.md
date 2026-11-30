@@ -9,33 +9,37 @@ them.
 
 ---
 
+## What's in it
+
+| Area | What it does |
+|---|---|
+| **Home dashboard** | Shelves you arrange per user (Customize): continue reading/listening/comics/podcasts, recently added per library, A–Z library shelves, stats, your requests. Saved on the server. |
+| **Libraries** | Added, renamed, disabled and removed from the web UI (Settings → Libraries) with a server folder browser. Compose only decides which host folders the container can see. |
+| **Ebooks** | EPUB reader in the browser, PDF download, OPDS catalog, Kobo sync, KOReader sync. |
+| **Audiobooks** | Multi-file books play as one timeline: chapters (M4B chapter atoms or one per file), speed, skip, resume, a persistent player bar, lock-screen controls. |
+| **Podcasts** | Search Apple's podcast directory or paste an RSS URL; episodes stream immediately, download on demand or automatically into the podcast folder. |
+| **Comics / manga / manhwa** | CBZ, CBR, CB7. Page-by-page reader: left-to-right, right-to-left (manga) and vertical webtoon (manhwa), remembered per series; "next chapter". |
+| **Requests** | Books, audiobooks, music, manga. Non-admins' requests wait for approval unless the user is set to auto-approve. Requests turn "Available" by themselves when the item shows up in a library. |
+| **Built-in book downloads** (Shelfmark-style) | Library Genesis search + direct download, Anna's Archive fast downloads with a member key, and Prowlarr → qBittorrent / SABnzbd for audiobooks (and ebooks not found directly). Finished downloads are filed into your libraries as `Author/Title`. Settings → Sources. |
+| **Built-in manga downloads** (Suwayomi-style) | MangaDex out of the box. Turn on **manga extensions** (Settings → Sources) to add Mihon/Tachiyomi repositories such as Keiyoushi (`https://github.com/keiyoushi/extensions/raw/repo/index.pb`), install extensions, and search them all. Trove runs the extensions itself with a bundled, private Suwayomi engine (starts only when enabled). Followed series download as CBZ into the manga library; new chapters are checked every 6 hours. |
+| **Metadata** (BookOrbit-style) | Google Books, Open Library, Audible (narrators, series, runtime), AniList (manga/manhwa) work with no account; Hardcover and MangaUpdates too. New items are matched automatically after each scan (per library "Auto metadata"). Every item has **Edit** (all fields, people, series, tags, cover upload/URL; edits lock the item), **Find metadata** (search all providers, pick one) and **Refresh**. Libraries have **Refresh metadata**. |
+| **Music requests** (Jukebox-style) | Deezer search; albums/artists go to Lidarr, single songs to deemix (`docker compose --profile music up -d`). |
+| **KOReader** | kosync-compatible progress sync at `/kosync`, OPDS at `/opds`, and a Trove plugin (Settings → KOReader & Kobo → download) that sets both up in one step and sends reading status and highlights back to Trove. |
+| **Users** | Admins create users, reset passwords, set admin / auto-approve. |
+
+Trove itself is one container. Install with Docker Compose (`docker-compose.yml`) or Portainer
+(`portainer-stack.yml`, which pulls `ghcr.io/slinky34/trove`, built by `.github/workflows/build.yaml`).
+Everything lives in one host folder, `LIBRARY_PATH`, mounted at `/library`.
+
 ## Status
 
-This is an early, honest snapshot. What is finished, what is scaffolded:
+113 automated tests pass offline (audio parsing and chaptering, comic pages, KOReader hash and kosync
+round-trip, OPDS, podcasts, requests, built-in manga and book-source logic, Libgen parsing, download
+import). Checked end-to-end in a running container: library scan of each type, audiobook playback
+across files, the webtoon reader, and a real MangaDex request downloaded to CBZ and scanned.
 
-| Area | State |
-|---|---|
-| Ebook libraries (EPUB) | **Working** — scan, metadata, covers, web reader, progress |
-| Web reader (epub.js) | **Working** — scrolled flow, resumes by CFI, saves progress |
-| Auth, users, admin | **Working** |
-| Library scanning + rescan | **Working** — incremental, idempotent, safe on unmounts |
-| Comics / manga (CBZ) | **Partial** — scanned, series grouped, covers, ComicInfo.xml. No reader UI yet |
-| CBR / CB7 | **Not implemented** — recognised, raises a clear error. `unar` is in the image |
-| Audiobooks | **Not implemented** — model, grouping and folder walk exist; parser is a documented stub |
-| Provider integrations | **Working** — pluggable, connected per instance, nothing enabled by default |
-| Credential encryption | **Working** — encrypted at rest, hashed Kobo tokens, key rotation |
-| Hardcover metadata | **Working** once connected — search, ISBN lookup, rate limited, cached |
-| Hardcover reading sync | **Working** for status (want-to-read / reading / read / DNF) |
-| MangaUpdates metadata | **Working** once connected — series search and lookup |
-| Kobo sync | **Wired, unvalidated** — auth, handshake, incremental sync, reading state. Never tested against a physical device. KEPUB conversion not done. See [docs/kobo-setup.md](docs/kobo-setup.md) |
-| PDF | Minimal — page count and doc info; no cover rendering |
-
-92 tests pass, with no network access. The ebook path has been verified
-end-to-end against a running container (scan → list → cover → download → read →
-progress → Kobo sync payload), and the provider connect/test/disable/disconnect
-flow against the live MangaUpdates API.
-
----
+Not yet tested against real services: Libgen / Anna's Archive downloads, Prowlarr, qBittorrent,
+SABnzbd, Lidarr, deemix, a physical Kobo, and the KOReader plugin on a device.
 
 ## Quick start
 

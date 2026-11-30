@@ -1,0 +1,498 @@
+"""Series-centric browsing for comics, manga and manhwa (Kavita-style).
+
+A series page groups its files into Volumes, Chapters and Specials, tracks how
+much of it this user has read, and knows which file to continue with.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import re
+from pathlib import Path
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import FileResponse
+from pydantic import BaseModel
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+
+from trove.api.deps import current_admin, current_user, current_user_or_query_token
+from trove.api.v1.items import _progress_map, _to_out
+from trove.covers import cover_path, store_cover
+from trove.db import get_session
+from trove.models import (
+    Item,
+    ItemCredit,
+    ReadingProgress,
+    ReadStatus,
+    Series,
+    Tag,
+    User,
+    item_tags,
+)
+
+router = APIRouter(prefix="/series", tags=["series"])
+
+_VOL = re.compile(r"(?:^|[\s_\-\[(.])(?:v|vol\.?|volume)\s*(\d+(?:\.\d+)?)", re.I)
+_CH = re.compile(r"(?:^|[\s_\-\[(.])(?:c|ch\.?|chap\.?|chapter|#|ep\.?|episode)\s*(\d+(?:\.\d+)?)", re.I)
+_SPECIAL = re.compile(r"\b(special|extra|omake|one[\s\-]?shot|bonus|side[\s\-]?story|prologue|sp\d*)\b", re.I)
+
+
+def classify(item: Item) -> dict[str, Any]:
+    """{'kind': volume|chapter|special, 'volume': n?, 'number': n?}."""
+    if getattr(item, "chapter_kind", None) in ("volume", "chapter", "special"):
+        # Set by hand on the series page: trust it over the file name.
+        return {
+            "kind": item.chapter_kind,
+            "volume": item.volume_number,
+            "number": item.series_index,
+        }
+    names = [item.title] + [Path(f.path).stem for f in item.files[:1]]
+    text = " ".join(names)
+    vol = next((float(m.group(1)) for n in names if (m := _VOL.search(n))), None)
+    ch = next((float(m.group(1)) for n in names if (m := _CH.search(n))), None)
+    if _SPECIAL.search(text) and ch is None:
+        return {"kind": "special", "volume": vol, "number": None}
+    if ch is not None:
+        return {"kind": "chapter", "volume": vol, "number": ch}
+    if vol is not None:
+        return {"kind": "volume", "volume": vol, "number": vol}
+    if item.series_index is not None:
+        return {"kind": "chapter", "volume": None, "number": item.series_index}
+    return {"kind": "special", "volume": None, "number": None}
+
+
+def _order(entry: dict) -> tuple:
+    """Reading order: volumes, then chapters, then specials; by number."""
+    rank = {"volume": 0, "chapter": 1, "special": 2}[entry["kind"]]
+    num = entry["number"] if entry["number"] is not None else 1e9
+    return (rank, num, entry["title"].lower())
+
+
+async def _items(session: AsyncSession, series_id: int) -> list[Item]:
+    rows = await session.execute(
+        select(Item)
+        .where(Item.series_id == series_id)
+        .options(
+            selectinload(Item.credits).selectinload(ItemCredit.author),
+            selectinload(Item.files),
+            selectinload(Item.series),
+            selectinload(Item.tags),
+        )
+    )
+    return list(rows.scalars().unique())
+
+
+def _is_read(p: ReadingProgress | None) -> bool:
+    return p is not None and p.status == ReadStatus.FINISHED
+
+
+async def _stats(session: AsyncSession, user_id: int, series_ids: list[int]) -> dict[int, dict]:
+    """Per series: item count, read count, in-progress, last added, cover item."""
+    if not series_ids:
+        return {}
+    rows = await session.execute(
+        select(Item.series_id, func.count(Item.id), func.max(Item.added_at), func.min(Item.id))
+        .where(Item.series_id.in_(series_ids))
+        .group_by(Item.series_id)
+    )
+    out = {sid: {"count": c, "last_added": last, "first_item": first, "read": 0, "reading": False}
+           for sid, c, last, first in rows.all()}
+    prog = await session.execute(
+        select(Item.series_id, ReadingProgress.status, func.count())
+        .join(ReadingProgress, ReadingProgress.item_id == Item.id)
+        .where(Item.series_id.in_(series_ids), ReadingProgress.user_id == user_id)
+        .group_by(Item.series_id, ReadingProgress.status)
+    )
+    for sid, status, n in prog.all():
+        if sid not in out:
+            continue
+        if status == ReadStatus.FINISHED:
+            out[sid]["read"] += n
+        elif status == ReadStatus.READING:
+            out[sid]["reading"] = True
+    # Cover: the lowest-numbered file is usually volume/chapter 1.
+    firsts = await session.execute(
+        select(Item.series_id, Item.id)
+        .where(Item.series_id.in_(series_ids), Item.cover_path.is_not(None))
+        .order_by(Item.series_id, Item.series_index.is_(None), Item.series_index, Item.sort_title)
+    )
+    seen: set[int] = set()
+    for sid, iid in firsts.all():
+        if sid not in seen and sid in out:
+            out[sid]["first_item"] = iid
+            seen.add(sid)
+    return out
+
+
+def _series_out(s: Series, st: dict) -> dict[str, Any]:
+    count = st.get("count", 0)
+    read = min(st.get("read", 0), count)
+    return {
+        "id": s.id,
+        "library_id": s.library_id,
+        "name": s.name,
+        "status": s.status,
+        "item_count": count,
+        "read_count": read,
+        "unread_count": count - read,
+        "in_progress": bool(st.get("reading")) or (0 < read < count),
+        "percent": round(read / count * 100, 1) if count else 0.0,
+        "last_added": st.get("last_added"),
+        "has_cover": bool(s.cover_path or st.get("first_item")),
+        "updated_at": s.updated_at,
+    }
+
+
+@router.get("")
+async def list_series(
+    library_id: int | None = None,
+    q: str | None = Query(default=None, max_length=200),
+    sort: str = Query("name", pattern="^(name|added|updated)$"),
+    read: str | None = Query(default=None, pattern="^(unread|reading|read)$"),
+    genre: str | None = None,
+    status: str | None = None,
+    limit: int = Query(60, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+    session: AsyncSession = Depends(get_session),
+    user: User = Depends(current_user),
+) -> dict:
+    stmt = select(Series)
+    if library_id is not None:
+        stmt = stmt.where(Series.library_id == library_id)
+    if q:
+        stmt = stmt.where(Series.name.ilike(f"%{q.strip()}%"))
+    if status:
+        stmt = stmt.where(Series.status == status)
+    if genre:
+        tagged = (
+            select(Item.series_id)
+            .join(item_tags, item_tags.c.item_id == Item.id)
+            .join(Tag, Tag.id == item_tags.c.tag_id)
+            .where(Tag.name == genre)
+        )
+        stmt = stmt.where(Series.id.in_(tagged))
+    series = list((await session.execute(stmt)).scalars())
+    stats = await _stats(session, user.id, [s.id for s in series])
+    rows = [_series_out(s, stats.get(s.id, {})) for s in series if stats.get(s.id, {}).get("count")]
+    if read == "unread":
+        rows = [r for r in rows if r["read_count"] == 0 and not r["in_progress"]]
+    elif read == "reading":
+        rows = [r for r in rows if r["in_progress"]]
+    elif read == "read":
+        rows = [r for r in rows if r["item_count"] and r["read_count"] >= r["item_count"]]
+    epoch = dt.datetime.min.replace(tzinfo=dt.UTC)
+
+    def _when(value):
+        if value is None:
+            return epoch
+        return value if value.tzinfo else value.replace(tzinfo=dt.UTC)
+
+    if sort == "added":
+        rows.sort(key=lambda r: _when(r["last_added"]), reverse=True)
+    elif sort == "updated":
+        rows.sort(key=lambda r: _when(r["updated_at"]), reverse=True)
+    else:
+        rows.sort(key=lambda r: r["name"].lower())
+    return {"total": len(rows), "offset": offset, "limit": limit, "items": rows[offset : offset + limit]}
+
+
+@router.get("/genres")
+async def genres(library_id: int | None = None, session: AsyncSession = Depends(get_session),
+                 _: User = Depends(current_user)) -> list[str]:
+    stmt = (
+        select(Tag.name)
+        .join(item_tags, item_tags.c.tag_id == Tag.id)
+        .join(Item, Item.id == item_tags.c.item_id)
+        .where(Item.series_id.is_not(None))
+        .distinct()
+        .order_by(Tag.name)
+    )
+    if library_id is not None:
+        stmt = stmt.where(Item.library_id == library_id)
+    return list((await session.execute(stmt)).scalars())
+
+
+@router.get("/{series_id}")
+async def series_detail(series_id: int, session: AsyncSession = Depends(get_session),
+                        user: User = Depends(current_user)) -> dict:
+    s = await session.get(Series, series_id)
+    if s is None:
+        raise HTTPException(404, "Series not found")
+    items = await _items(session, series_id)
+    progress = await _progress_map(session, user.id, [i.id for i in items])
+    entries = []
+    for it in items:
+        c = classify(it)
+        out = _to_out(it, progress.get(it.id)).model_dump()
+        out.update(kind=c["kind"], volume=c["volume"], number=c["number"],
+                   read=_is_read(progress.get(it.id)),
+                   streamed=(it.guid or "").startswith("ext:") and not out["formats"])
+        entries.append(out)
+    entries.sort(key=_order)
+
+    # Continue: the in-progress file read most recently, else the first unread.
+    reading = [e for e in entries if e["progress"] and e["progress"]["status"] == "reading"]
+    reading.sort(key=lambda e: e["progress"]["last_read_at"] or "", reverse=True)
+    nxt = reading[0] if reading else next((e for e in entries if not e["read"]), None)
+
+    writers = list(dict.fromkeys(a for e in entries for a in e["authors"]))
+    artists = list(dict.fromkeys(
+        c.author.name for it in items for c in it.credits if c.role in ("artist", "illustrator")
+    ))
+    tags = list(dict.fromkeys(t.name for it in items for t in it.tags))
+    years = sorted({it.published_at.year for it in items if it.published_at})
+    publisher = next((it.publisher for it in items if it.publisher), None)
+    description = s.description or next((it.description for it in items if it.description), None)
+    stats = (await _stats(session, user.id, [series_id])).get(series_id, {})
+    from trove.models import SourceFollow
+
+    follow = await session.scalar(select(SourceFollow).where(SourceFollow.series_id == series_id))
+    return {
+        "follow": {
+            "id": follow.id, "download_mode": follow.download_mode, "source": follow.source,
+            "state": follow.state, "auto_update": follow.auto_update,
+        } if follow else None,
+        **_series_out(s, stats),
+        "description": description,
+        "writers": writers[:10],
+        "artists": artists[:10],
+        "genres": tags[:20],
+        "publisher": publisher,
+        "year_start": years[0] if years else None,
+        "year_end": years[-1] if years else None,
+        "language": next((it.language for it in items if it.language), None),
+        "mangaupdates_id": s.mangaupdates_id,
+        "continue_item_id": nxt["id"] if nxt else None,
+        "continue_label": _label(nxt) if nxt else None,
+        "volumes": [e for e in entries if e["kind"] == "volume"],
+        "chapters": [e for e in entries if e["kind"] == "chapter"],
+        "specials": [e for e in entries if e["kind"] == "special"],
+    }
+
+
+def _label(e: dict) -> str:
+    n = e["number"]
+    num = (f"{n:g}" if isinstance(n, float) else str(n)) if n is not None else ""
+    if e["kind"] == "volume":
+        return f"Vol. {num}"
+    if e["kind"] == "chapter":
+        return f"Ch. {num}"
+    return e["title"]
+
+
+@router.get("/{series_id}/cover")
+async def series_cover(series_id: int, session: AsyncSession = Depends(get_session),
+                       user: User = Depends(current_user_or_query_token)) -> FileResponse:
+    s = await session.get(Series, series_id)
+    if s is None:
+        raise HTTPException(404)
+    path = cover_path(s.cover_path)
+    if path is None:
+        stats = (await _stats(session, user.id, [series_id])).get(series_id, {})
+        item = await session.get(Item, stats.get("first_item") or 0)
+        path = cover_path(item.cover_path) if item else None
+    if path is None:
+        raise HTTPException(404, "No cover")
+    return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=3600"})
+
+
+class ReadMark(BaseModel):
+    read: bool
+    item_ids: list[int] | None = None
+
+
+@router.post("/{series_id}/read")
+async def mark_read(series_id: int, body: ReadMark, session: AsyncSession = Depends(get_session),
+                    user: User = Depends(current_user)) -> dict:
+    """Mark the whole series (or the given files) read or unread."""
+    ids = [i.id for i in await _items(session, series_id)]
+    if body.item_ids is not None:
+        ids = [i for i in ids if i in set(body.item_ids)]
+    existing = await _progress_map(session, user.id, ids)
+    now = dt.datetime.now(dt.UTC)
+    for iid in ids:
+        p = existing.get(iid)
+        if p is None:
+            if not body.read:
+                continue
+            p = ReadingProgress(user_id=user.id, item_id=iid, started_at=now)
+            session.add(p)
+        if body.read:
+            p.status, p.percent, p.finished_at = ReadStatus.FINISHED, 100.0, p.finished_at or now
+        else:
+            p.status, p.percent, p.page, p.finished_at, p.locator = ReadStatus.UNREAD, 0.0, 0, None, None
+        p.last_read_at, p.source = now, "web"
+    await session.commit()
+    return {"updated": len(ids)}
+
+
+class SeriesPatch(BaseModel):
+    name: str | None = None
+    description: str | None = None
+    status: str | None = None
+
+
+@router.patch("/{series_id}")
+async def update_series(series_id: int, body: SeriesPatch, session: AsyncSession = Depends(get_session),
+                        user: User = Depends(current_admin)) -> dict:
+    s = await session.get(Series, series_id)
+    if s is None:
+        raise HTTPException(404)
+    for field, value in body.model_dump(exclude_unset=True).items():
+        setattr(s, field, value or None)
+    if body.name:
+        from trove.scanner.parsers.base import sort_title_for
+
+        s.sort_name = sort_title_for(body.name)
+    await session.commit()
+    return await series_detail(series_id, session, user)
+
+
+@router.post("/{series_id}/cover")
+async def set_series_cover(series_id: int, body: dict[str, str], session: AsyncSession = Depends(get_session),
+                           _: User = Depends(current_admin)) -> dict:
+    from trove.metadata.service import fetch_image
+
+    s = await session.get(Series, series_id)
+    if s is None:
+        raise HTTPException(404)
+    url = body.get("url", "")
+    if not url.startswith(("http://", "https://")):
+        raise HTTPException(400, "Give an http(s) image URL")
+    data = await fetch_image(url)
+    path = store_cover(f"series-{s.id}-{len(data or b'')}", data, ".jpg") if data else None
+    if path is None:
+        raise HTTPException(400, "That isn't a usable image")
+    s.cover_path = path
+    await session.commit()
+    return {"ok": True}
+
+
+# -- series metadata -------------------------------------------------------------------
+
+
+@router.get("/{series_id}/matches")
+async def series_matches(series_id: int, q: str | None = None, session: AsyncSession = Depends(get_session),
+                         user: User = Depends(current_user)) -> list[dict]:
+    from trove.api.v1.metadata import _match_fields, _not_connected
+    from trove.metadata import EnrichmentService
+    from trove.metadata.providers import ProviderNotConnected
+    from trove.models import Library
+
+    s = await session.get(Series, series_id)
+    if s is None:
+        raise HTTPException(404)
+    library = await session.get(Library, s.library_id)
+    try:
+        matches = await EnrichmentService(session).search(library.media_type, q or s.name, None, 10, user.id)
+    except ProviderNotConnected as exc:
+        raise _not_connected(exc) from exc
+    await session.commit()
+    return [_match_fields(m) for m in matches[:30]]
+
+
+class SeriesApply(BaseModel):
+    provider: str
+    remote_id: str
+
+
+@router.post("/{series_id}/apply")
+async def series_apply(series_id: int, body: SeriesApply, session: AsyncSession = Depends(get_session),
+                       user: User = Depends(current_user)) -> dict:
+    """Apply a provider record to the series and its files (writers, genres)."""
+    from trove.metadata import EnrichmentService
+    from trove.metadata.service import fetch_image
+
+    s = await session.get(Series, series_id)
+    if s is None:
+        raise HTTPException(404)
+    service = EnrichmentService(session)
+    match = await service.get(body.provider, body.remote_id, user.id)
+    if match is None:
+        raise HTTPException(404, "Provider has no record with that id")
+    s.description = match.description or s.description
+    s.status = match.status or s.status
+    if body.provider == "mangaupdates":
+        s.mangaupdates_id = match.remote_id
+    if match.cover_url:
+        data = await fetch_image(match.cover_url)
+        if data:
+            s.cover_path = store_cover(f"series-{s.id}-{len(data)}", data, ".jpg") or s.cover_path
+    for item in await _items(session, series_id):
+        if item.metadata_locked:
+            continue
+        await service._apply_credits(item, match, replace=True)
+        await service._apply_tags(item, match)
+        item.metadata_source = f"{match.provider}:{match.remote_id}"[:128]
+        item.metadata_fetched_at = dt.datetime.now(dt.UTC)
+    await session.commit()
+    return await series_detail(series_id, session, user)
+
+
+class DownloadIn(BaseModel):
+    item_ids: list[int] | None = None  # None = every streamed chapter
+
+
+@router.post("/{series_id}/download")
+async def download_chapters(series_id: int, body: DownloadIn, session: AsyncSession = Depends(get_session),
+                            _: User = Depends(current_admin)) -> dict:
+    """Download streamed (library-only) chapters of an extension series."""
+    from trove.extensions import client
+    from trove.extensions.runtime import EngineUnavailable, ensure_running
+    from trove.models import SourceFollow
+
+    items = await _items(session, series_id)
+    wanted = set(body.item_ids) if body.item_ids is not None else None
+    ids = []
+    for it in items:
+        if (it.guid or "").startswith("ext:") and (wanted is None or it.id in wanted):
+            ids.append(int(it.guid.split(":", 1)[1]))
+    if not ids:
+        return {"queued": 0}
+    try:
+        await ensure_running(session)
+        await client.download(ids)
+    except (EngineUnavailable, client.ExtensionError) as exc:
+        raise HTTPException(409, str(exc)) from exc
+    follow = await session.scalar(select(SourceFollow).where(SourceFollow.series_id == series_id))
+    if follow is not None:
+        follow.state = "downloading"
+        await session.commit()
+    return {"queued": len(ids)}
+
+
+class ChapterEdit(BaseModel):
+    id: int
+    title: str | None = None
+    kind: str | None = None  # volume | chapter | special
+    volume: float | None = None
+    number: float | None = None
+
+
+@router.put("/{series_id}/chapters")
+async def edit_chapters(series_id: int, body: list[ChapterEdit], session: AsyncSession = Depends(get_session),
+                        user: User = Depends(current_admin)) -> dict:
+    """Rename and renumber files in a series without touching the files.
+
+    Edited items are locked so a rescan doesn't put the file-name guess back.
+    """
+    from trove.scanner.parsers.base import sort_title_for
+
+    items = {it.id: it for it in await _items(session, series_id)}
+    for edit in body:
+        item = items.get(edit.id)
+        if item is None:
+            continue
+        if edit.title is not None and edit.title.strip():
+            item.title = edit.title.strip()[:1024]
+            item.sort_title = sort_title_for(item.title)
+        if edit.kind in ("volume", "chapter", "special"):
+            item.chapter_kind = edit.kind
+        item.volume_number = edit.volume
+        item.series_index = edit.number
+        item.metadata_locked = True
+    await session.commit()
+    return await series_detail(series_id, session, user)

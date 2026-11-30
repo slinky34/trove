@@ -153,8 +153,22 @@ class Item(Base, TimestampMixin):
     # Type-specific: books/comics use page_count, audiobooks use duration_seconds.
     page_count: Mapped[int | None] = mapped_column(Integer)
     duration_seconds: Mapped[float | None] = mapped_column(Float)
+    # Audiobooks: JSON list of {"title", "start"} (seconds from the start of the
+    # whole book, across all files). Embedded M4B chapters, or one per file.
+    chapters: Mapped[str | None] = mapped_column(Text)
+
+    # Podcast episodes: the feed's GUID and the remote enclosure. An episode that
+    # has not been downloaded has no MediaFile and streams from enclosure_url.
+    guid: Mapped[str | None] = mapped_column(String(1024), index=True)
+    enclosure_url: Mapped[str | None] = mapped_column(String(2048))
 
     metadata_locked: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # Comics: set by hand to override what the file name suggests.
+    # chapter_kind: volume | chapter | special; series_index holds the number.
+    chapter_kind: Mapped[str | None] = mapped_column(String(8))
+    volume_number: Mapped[float | None] = mapped_column(Float)
+    # "provider:remote_id" of the record last applied, so Refresh can re-pull it.
+    metadata_source: Mapped[str | None] = mapped_column(String(128))
     metadata_fetched_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
     added_at: Mapped[dt.datetime] = mapped_column(
         DateTime(timezone=True), default=dt.datetime.utcnow, nullable=False, index=True
@@ -202,5 +216,8 @@ class MediaFile(Base, TimestampMixin):
     duration_seconds: Mapped[float | None] = mapped_column(Float)
     page_count: Mapped[int | None] = mapped_column(Integer)
     missing: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # KOReader's "binary" document hash (a partial MD5), which is how kosync
+    # identifies a book. Computed at scan time for readable formats.
+    koreader_hash: Mapped[str | None] = mapped_column(String(32), index=True)
 
     item: Mapped[Item] = relationship(back_populates="files")

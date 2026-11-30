@@ -1,0 +1,75 @@
+# Trove for Portainer: Stacks > Add stack > Web editor, paste this in.
+#
+# Under "Environment variables" add at least:
+#   TROVE_SECRET_KEY   a long random string (e.g. from: openssl rand -base64 48)
+#   LIBRARY_PATH       the folder on the Docker host that holds (or will hold)
+#                      your books/, audiobooks/, comics/, manga/, podcasts/
+#   TROVE_EXTERNAL_URL how your devices reach Trove, e.g. http://192.168.1.10:8080
+#                      (Kobo, KOReader and OPDS links use it)
+#   PUID / PGID        owner of LIBRARY_PATH on the host (run `id` there); default 1000
+#
+# Then open Trove, create the first account (it becomes the admin), and go to
+# Settings → Libraries → Quick setup.
+#
+# Update: open the stack > "Pull and redeploy" (or "Update the stack" with
+# "Re-pull image" on). Your database, covers and settings live in the
+# "trove-data" volume, which updates never touch.
+services:
+  trove:
+    image: ghcr.io/slinky34/trove:latest
+    container_name: trove
+    restart: unless-stopped
+    ports:
+      - "${TROVE_PORT:-8080}:8080"
+    environment:
+      TROVE_SECRET_KEY: ${TROVE_SECRET_KEY:?Add TROVE_SECRET_KEY under Environment variables}
+      TROVE_EXTERNAL_URL: ${TROVE_EXTERNAL_URL:-http://localhost:8080}
+      PUID: ${PUID:-1000}
+      PGID: ${PGID:-1000}
+      TZ: ${TZ:-UTC}
+      TROVE_OPEN_REGISTRATION: ${TROVE_OPEN_REGISTRATION:-false}
+      TROVE_LOG_LEVEL: ${TROVE_LOG_LEVEL:-INFO}
+      # Optional: keeps the credential key out of the data volume (trove keygen).
+      TROVE_ENCRYPTION_KEYS: ${TROVE_ENCRYPTION_KEYS:-}
+    volumes:
+      - trove-data:/data
+      # Everything lives under one folder. Quick setup creates the sub-folders.
+      - ${LIBRARY_PATH:?Add LIBRARY_PATH under Environment variables}:/library
+      # Optional extra folders (uncomment and add the variable):
+      # - ${BOOKS_PATH}:/books
+      # - ${COMICS_PATH}:/comics:ro
+      # - ${DOWNLOADS_PATH}:/downloads     # qBittorrent/SABnzbd downloads
+    logging:
+      driver: local
+      options:
+        max-size: "10m"
+
+  # --- optional: music requests -------------------------------------------
+  # Uncomment both, add MUSIC_PATH, and connect them in Trove → Settings →
+  # Music services (URLs http://lidarr:8686 and http://deemix:6595).
+  #
+  # lidarr:
+  #   image: lscr.io/linuxserver/lidarr:latest
+  #   container_name: lidarr
+  #   restart: unless-stopped
+  #   ports: ["8686:8686"]
+  #   environment: { PUID: "${PUID:-1000}", PGID: "${PGID:-1000}", TZ: "${TZ:-UTC}" }
+  #   volumes:
+  #     - lidarr-config:/config
+  #     - ${MUSIC_PATH}:/music
+  #
+  # deemix:
+  #   image: registry.gitlab.com/bockiii/deemix-docker:latest
+  #   container_name: deemix
+  #   restart: unless-stopped
+  #   ports: ["6595:6595"]
+  #   environment: { PUID: "${PUID:-1000}", PGID: "${PGID:-1000}", DEEMIX_SINGLE_USER: "true" }
+  #   volumes:
+  #     - deemix-config:/config
+  #     - ${MUSIC_PATH}:/downloads
+
+volumes:
+  trove-data:
+    name: trove-data
+  # lidarr-config:
+  # deemix-config:

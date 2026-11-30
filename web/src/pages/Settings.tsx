@@ -1,6 +1,19 @@
+import { DownloadCloud, FolderOpen, Music, Tablet, UserCog, Users } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 
+import FolderPicker from "../components/FolderPicker";
 import { ApiError, api, type Library, type MediaType, type Provider, type User } from "../lib/api";
+import {
+  AccountPanel,
+  ExtensionsPanel,
+  KoreaderPanel,
+  ServicesPanel,
+  SourcesPanel,
+  UsersPanel,
+} from "./SettingsExtra";
+
+
+type Tab = "libraries" | "sources" | "services" | "users" | "devices" | "account";
 
 export default function SettingsPage({
   user,
@@ -9,23 +22,165 @@ export default function SettingsPage({
   user: User;
   onLibrariesChanged: () => void;
 }) {
+  const tabs: { id: Tab; label: string; icon: typeof FolderOpen; admin?: boolean }[] = [
+    { id: "libraries", label: "Libraries", icon: FolderOpen, admin: true },
+    { id: "sources", label: "Sources & downloads", icon: DownloadCloud, admin: true },
+    { id: "services", label: "Music services", icon: Music, admin: true },
+    { id: "users", label: "Users", icon: Users, admin: true },
+    { id: "devices", label: "KOReader & Kobo", icon: Tablet },
+    { id: "account", label: "Account & metadata", icon: UserCog },
+  ];
+  const visible = tabs.filter((t) => !t.admin || user.is_admin);
+  const [tab, setTab] = useState<Tab>(visible[0].id);
   return (
     <>
-      <div className="toolbar">
+      <div className="page-head">
         <h2>Settings</h2>
       </div>
-      {user.is_admin && <Libraries onChanged={onLibrariesChanged} />}
-      <Integrations isAdmin={user.is_admin} />
-      <KoboDevices />
+      <div className="settings">
+        <nav className="settings-nav">
+          {visible.map((t) => (
+            <button key={t.id} className={tab === t.id ? "active" : ""} onClick={() => setTab(t.id)}>
+              <t.icon size={17} /> {t.label}
+            </button>
+          ))}
+        </nav>
+        <div className="settings-body">
+          {tab === "libraries" && (
+            <>
+              <QuickSetup onChanged={onLibrariesChanged} />
+              <Libraries onChanged={onLibrariesChanged} />
+            </>
+          )}
+          {tab === "sources" && (
+            <>
+              <SourcesPanel />
+              <ExtensionsPanel />
+            </>
+          )}
+          {tab === "services" && <ServicesPanel />}
+          {tab === "users" && <UsersPanel me={user} />}
+          {tab === "devices" && (
+            <>
+              <KoreaderPanel />
+              <KoboDevices />
+            </>
+          )}
+          {tab === "account" && (
+            <>
+              <AccountPanel />
+              <Integrations isAdmin={user.is_admin} />
+            </>
+          )}
+        </div>
+      </div>
     </>
   );
 }
 
+function QuickSetup({ onChanged }: { onChanged: () => void }) {
+  const [info, setInfo] = useState<Awaited<ReturnType<typeof api.quickSetupInfo>> | null>(null);
+  const [chosen, setChosen] = useState<string[]>([]);
+  const [note, setNote] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const load = () =>
+    api
+      .quickSetupInfo()
+      .then((i) => {
+        setInfo(i);
+        setChosen(i.folders.map((f) => f.folder));
+      })
+      .catch(() => undefined);
+  useEffect(() => {
+    void load();
+  }, []);
+  if (!info) return null;
+  return (
+    <div className="panel">
+      <h3>Quick setup</h3>
+      {!info.root_exists ? (
+        <p className="muted">
+          No <code>/library</code> folder is mounted. Set <code>LIBRARY_PATH</code> (in Portainer's environment
+          variables, or <code>.env</code>) and redeploy, or add folders one by one below.
+        </p>
+      ) : (
+        <>
+          <p className="muted">
+            Creates these folders inside <code>{info.root}</code> (your <code>LIBRARY_PATH</code>), adds each as a
+            library, and makes them where requests and podcasts download to. Folders that already exist are used
+            as they are.
+            {!info.writable && <strong className="error"> /library isn't writable: check PUID/PGID.</strong>}
+          </p>
+          <div className="row">
+            {info.folders.map((f) => (
+              <label key={f.folder} className="row small">
+                <input
+                  type="checkbox"
+                  checked={chosen.includes(f.folder)}
+                  onChange={(e) =>
+                    setChosen((c) => (e.target.checked ? [...c, f.folder] : c.filter((x) => x !== f.folder)))
+                  }
+                />
+                <code>{f.folder}/</code> {f.name}
+                {f.exists && <span className="muted">(exists)</span>}
+              </label>
+            ))}
+          </div>
+          <button
+            className="primary"
+            style={{ marginTop: 12 }}
+            disabled={busy || chosen.length === 0}
+            onClick={async () => {
+              setBusy(true);
+              try {
+                const r = await api.quickSetup(chosen);
+                setNote(
+                  [
+                    r.created.length && `Added ${r.created.join(", ")}.`,
+                    r.existing.length && `Already set up: ${r.existing.join(", ")}.`,
+                    r.problems.length && `Problems: ${r.problems.join("; ")}`,
+                  ]
+                    .filter(Boolean)
+                    .join(" "),
+                );
+                onChanged();
+                await load();
+              } catch (err) {
+                setNote(err instanceof ApiError ? err.message : "Setup failed");
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            Set up libraries
+          </button>
+        </>
+      )}
+      {note && <div className="notice">{note}</div>}
+    </div>
+  );
+}
+
+const TYPE_LABEL: Record<MediaType, string> = {
+  book: "Ebooks",
+  audiobook: "Audiobooks",
+  comic: "Comics / manga / manhwa",
+  podcast: "Podcasts",
+};
+
+const DEFAULT_PATH: Record<MediaType, string> = {
+  book: "/library/books",
+  audiobook: "/library/audiobooks",
+  comic: "/library/comics",
+  podcast: "/library/podcasts",
+};
+
 function Libraries({ onChanged }: { onChanged: () => void }) {
   const [libraries, setLibraries] = useState<Library[]>([]);
   const [name, setName] = useState("");
-  const [path, setPath] = useState("/books");
   const [mediaType, setMediaType] = useState<MediaType>("book");
+  const [path, setPath] = useState("/library/books");
+  const [picking, setPicking] = useState<null | "new" | number>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -35,19 +190,35 @@ function Libraries({ onChanged }: { onChanged: () => void }) {
     void refresh();
   }, []);
 
+  function fail(err: unknown, fallback: string) {
+    setError(err instanceof ApiError ? err.message : fallback);
+  }
+
   async function add(event: FormEvent) {
     event.preventDefault();
     setBusy(true);
     setError(null);
     try {
-      await api.createLibrary({ name, path, media_type: mediaType });
+      await api.createLibrary({ name: name || TYPE_LABEL[mediaType], path, media_type: mediaType });
       setName("");
+      setNotice("Library added. The first scan is running.");
       await refresh();
       onChanged();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Could not add the library");
+      fail(err, "Could not add the library");
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function change(fn: () => Promise<unknown>, fallback: string) {
+    setError(null);
+    try {
+      await fn();
+      await refresh();
+      onChanged();
+    } catch (err) {
+      fail(err, fallback);
     }
   }
 
@@ -55,67 +226,109 @@ function Libraries({ onChanged }: { onChanged: () => void }) {
     <div className="panel">
       <h3>Libraries</h3>
       <p className="muted">
-        Paths are as seen <em>inside the container</em>. The default compose file mounts your
-        media at <code>/books</code>, <code>/audiobooks</code> and <code>/comics</code>.
+        Pick any folder the container can see: everything under <code>/library</code>, plus any optional extra
+        mounts you added to the stack.
       </p>
 
       <div className="stack" style={{ marginBottom: 20 }}>
         {libraries.map((library) => (
-          <div key={library.id} className="row">
-            <strong style={{ minWidth: 140 }}>{library.name}</strong>
+          <div key={library.id} className="library-row">
+            <input
+              defaultValue={library.name}
+              onBlur={(e) =>
+                e.target.value !== library.name &&
+                change(() => api.updateLibrary(library.id, { name: e.target.value }), "Rename failed")
+              }
+              style={{ fontWeight: 600, width: 180 }}
+            />
+            <span className="badge">{TYPE_LABEL[library.media_type]}</span>
             <code>{library.path}</code>
-            <span className="muted">
-              {library.media_type} · {library.item_count} items
+            <span className="muted small">
+              {library.item_count} items ·{" "}
+              {library.last_scan_at ? `scanned ${new Date(library.last_scan_at).toLocaleString()}` : "never scanned"}
             </span>
-            <span className="muted">
-              {library.last_scan_at
-                ? `scanned ${new Date(library.last_scan_at).toLocaleString()}`
-                : "never scanned"}
-            </span>
-            <button onClick={() => api.scanLibrary(library.id).then(refresh)}>Scan now</button>
-            {/* Explicit, because scanning never contacts a metadata provider. */}
+            <span style={{ flex: 1 }} />
+            {library.media_type !== "podcast" && (
+              <label className="row small" title="Match new items with metadata providers after each scan">
+                <input
+                  type="checkbox"
+                  checked={library.fetch_metadata}
+                  onChange={(e) =>
+                    change(() => api.updateLibrary(library.id, { fetch_metadata: e.target.checked }), "Update failed")
+                  }
+                />
+                Auto metadata
+              </label>
+            )}
+            <label className="row small">
+              <input
+                type="checkbox"
+                checked={library.enabled}
+                onChange={(e) => change(() => api.updateLibrary(library.id, { enabled: e.target.checked }), "Update failed")}
+              />
+              Enabled
+            </label>
+            <button onClick={() => change(() => api.scanLibrary(library.id), "Scan failed")}>Scan</button>
             <button
+              title="Re-match every unlocked item with the metadata providers"
               onClick={() =>
                 api
-                  .enrichLibrary(library.id)
-                  .then((r) => setNotice(`Updated ${r.applied} item(s) in ${library.name}.`))
-                  .catch((err) =>
-                    setError(
-                      err instanceof ApiError ? err.message : "Could not fetch metadata",
-                    ),
-                  )
+                  .refreshLibraryMetadata(library.id)
+                  .then(() => setNotice(`Refreshing metadata for ${library.name} in the background.`))
+                  .catch((err) => fail(err, "Could not refresh metadata"))
               }
             >
-              Fetch metadata
+              Refresh metadata
+            </button>
+            <button
+              className="danger"
+              onClick={() =>
+                confirm(`Remove “${library.name}” from Trove? Files on disk are not touched, but reading progress for its items is lost.`) &&
+                change(() => api.deleteLibrary(library.id), "Delete failed")
+              }
+            >
+              Remove
             </button>
           </div>
         ))}
         {libraries.length === 0 && <span className="muted">No libraries yet.</span>}
       </div>
 
+      <h4>Add a library</h4>
       <form className="row" onSubmit={add}>
-        <input
-          placeholder="Name (e.g. Books)"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          required
-        />
-        <input
-          placeholder="/books"
-          value={path}
-          onChange={(e) => setPath(e.target.value)}
-          required
-          style={{ minWidth: 200 }}
-        />
-        <select value={mediaType} onChange={(e) => setMediaType(e.target.value as MediaType)}>
-          <option value="book">Ebooks</option>
-          <option value="audiobook">Audiobooks</option>
-          <option value="comic">Comics / manga</option>
+        <select
+          value={mediaType}
+          onChange={(e) => {
+            const t = e.target.value as MediaType;
+            setMediaType(t);
+            setPath(DEFAULT_PATH[t]);
+          }}
+        >
+          {(Object.keys(TYPE_LABEL) as MediaType[]).map((t) => (
+            <option key={t} value={t}>{TYPE_LABEL[t]}</option>
+          ))}
         </select>
+        <input placeholder={`Name (e.g. ${TYPE_LABEL[mediaType]})`} value={name} onChange={(e) => setName(e.target.value)} />
+        <input value={path} onChange={(e) => setPath(e.target.value)} required style={{ minWidth: 220 }} />
+        <button type="button" onClick={() => setPicking("new")}>Browse…</button>
         <button className="primary" type="submit" disabled={busy}>
           {busy ? "Adding…" : "Add and scan"}
         </button>
       </form>
+      {mediaType === "podcast" && (
+        <p className="muted small">Podcast folders must be mounted read-write: Trove downloads episodes into them.</p>
+      )}
+      {picking !== null && (
+        <FolderPicker
+          initial={path || "/"}
+          onClose={() => setPicking(null)}
+          onPick={(picked) => {
+            setPath(picked);
+            if (!name) setName(picked.split("/").filter(Boolean).pop() ?? "");
+            setPicking(null);
+          }}
+        />
+      )}
       {error && <div className="error">{error}</div>}
       {notice && <div className="notice">{notice}</div>}
     </div>

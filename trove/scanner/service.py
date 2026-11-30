@@ -15,6 +15,8 @@ from __future__ import annotations
 
 import asyncio
 import datetime as dt
+import hashlib
+import json
 import logging
 import uuid as uuidlib
 from dataclasses import dataclass
@@ -146,6 +148,9 @@ class LibraryScanner:
             if existing.missing:
                 existing.missing = False
                 self.session.add(existing)
+            if existing.koreader_hash is None and koreader_readable(primary):
+                existing.koreader_hash = await asyncio.to_thread(koreader_hash_for, primary)
+                self.session.add(existing)
             return
 
         parser = parser_for(library.media_type, primary)
@@ -154,11 +159,29 @@ class LibraryScanner:
 
         async with semaphore:
             try:
-                parsed = await asyncio.to_thread(parser.parse, primary)
+                if library.media_type == MediaType.AUDIOBOOK and hasattr(parser, "parse_group"):
+                    parsed = await asyncio.to_thread(parser.parse_group, candidate.files)
+                elif library.media_type == MediaType.PODCAST and hasattr(parser, "parse_episode"):
+                    parsed = await asyncio.to_thread(parser.parse_episode, primary)
+                else:
+                    parsed = await asyncio.to_thread(parser.parse, primary)
             except ParseError as exc:
                 stats.errors += 1
                 log.info("unparsed, using filename: %s", exc)
                 parsed = _fallback_metadata(primary, library.media_type)
+
+        # Manga downloads (and most hand-made libraries) keep one folder per
+        # series: "Series/Chapter 12.cbz". There the folder names the series far
+        # more reliably than a chapter filename like "GroupName_Ch. 12".
+        if (
+            library.media_type == MediaType.COMIC
+            and parsed.series_from_filename
+            and candidate.parent is not None
+            and candidate.parent != Path(library.path)
+        ):
+            parsed.series_name = candidate.parent.name
+            if parsed.series_index is None or parsed.title == parsed.series_name:
+                parsed.series_index = _chapter_number(primary.stem)
 
         if parsed.cover_bytes is None and candidate.sidecar_cover is not None:
             try:
@@ -193,6 +216,7 @@ class LibraryScanner:
             series_index=parsed.series_index,
             page_count=parsed.page_count,
             duration_seconds=parsed.duration_seconds,
+            chapters=json.dumps(parsed.chapters) if parsed.chapters else None,
             added_at=dt.datetime.now(dt.UTC),
             # Initialise the collections explicitly. Without this, the first
             # access after flush() triggers a lazy load, which raises
@@ -229,7 +253,12 @@ class LibraryScanner:
         existing_file.mtime = stat.st_mtime
         existing_file.missing = False
         existing_file.page_count = parsed.page_count
-        existing_file.duration_seconds = parsed.duration_seconds
+        existing_file.duration_seconds = (
+            parsed.file_durations[0] if parsed.file_durations else parsed.duration_seconds
+        )
+        existing_file.koreader_hash = await asyncio.to_thread(
+            koreader_hash_for, Path(existing_file.path)
+        )
         self.session.add(existing_file)
 
         # A user's edits (or a provider match) win over what the file says. Without
@@ -246,6 +275,8 @@ class LibraryScanner:
         item.isbn13 = parsed.isbn13 or item.isbn13
         item.page_count = parsed.page_count or item.page_count
         item.duration_seconds = parsed.duration_seconds or item.duration_seconds
+        if parsed.chapters:
+            item.chapters = json.dumps(parsed.chapters)
         if parsed.series_index is not None:
             item.series_index = parsed.series_index
         if parsed.cover_bytes and not item.cover_path:
@@ -261,6 +292,7 @@ class LibraryScanner:
                 fstat = path.stat() if path != candidate.primary else stat
             except OSError:
                 continue
+            durations = parsed.file_durations
             self.session.add(
                 MediaFile(
                     item_id=item.id,
@@ -270,6 +302,12 @@ class LibraryScanner:
                     mtime=fstat.st_mtime,
                     sequence=index,
                     page_count=parsed.page_count if index == 0 else None,
+                    duration_seconds=(
+                        durations[index]
+                        if index < len(durations)
+                        else (parsed.duration_seconds if len(candidate.files) == 1 else None)
+                    ),
+                    koreader_hash=koreader_hash_for(path),
                 )
             )
 
@@ -297,6 +335,12 @@ class LibraryScanner:
             if item is None:
                 continue
             if all(f.missing for f in item.files):
+                if item.media_type == MediaType.PODCAST and item.enclosure_url:
+                    # A feed episode whose download was deleted is still an
+                    # episode: drop the file and let it stream again.
+                    for f in list(item.files):
+                        await self.session.delete(f)
+                    continue
                 delete_cover(item.cover_path)
                 await self.session.delete(item)
                 removed += 1
@@ -364,6 +408,44 @@ class LibraryScanner:
             current.add(name)
 
 
+# Formats KOReader opens, and so can sync progress for.
+KOREADER_FORMATS = {".epub", ".kepub", ".pdf", ".cbz", ".cbr", ".cb7", ".mobi", ".azw3", ".fb2", ".djvu"}
+
+
+def koreader_hash(path: Path) -> str:
+    """KOReader's partial MD5 ("binary" document matching in kosync).
+
+    Mirrors util.partialMD5 in KOReader: 1 KiB read at offsets 0 and
+    1024 << (2*i) for i in 0..10, skipping offsets past the end of the file.
+    """
+    md5 = hashlib.md5()  # noqa: S324 - protocol-defined, not used for security
+    step, size = 1024, 1024
+    with path.open("rb") as fh:
+        for i in range(-1, 11):
+            offset = step << (2 * i) if i >= 0 else 0
+            fh.seek(offset)
+            chunk = fh.read(size)
+            if not chunk:
+                break
+            md5.update(chunk)
+    return md5.hexdigest()
+
+
+def koreader_readable(path: Path) -> bool:
+    name = path.name.lower()
+    suffix = ".kepub" if name.endswith(".kepub.epub") else path.suffix.lower()
+    return suffix in KOREADER_FORMATS
+
+
+def koreader_hash_for(path: Path) -> str | None:
+    if not koreader_readable(path):
+        return None
+    try:
+        return koreader_hash(path)
+    except OSError:
+        return None
+
+
 def _unchanged(media_file: MediaFile, stat) -> bool:
     return (
         media_file.size_bytes == stat.st_size
@@ -371,6 +453,16 @@ def _unchanged(media_file: MediaFile, stat) -> bool:
         # re-parsing an entire library after copying it to a FAT/SMB share.
         and abs(media_file.mtime - stat.st_mtime) < 1.0
     )
+
+
+def _chapter_number(stem: str) -> float | None:
+    import re
+
+    match = re.search(r"(?:ch(?:apter)?\.?|#|ep(?:isode)?\.?)\s*(\d+(?:\.\d+)?)", stem, re.I)
+    if not match:
+        numbers = re.findall(r"\d+(?:\.\d+)?", stem)
+        return float(numbers[-1]) if numbers else None
+    return float(match.group(1))
 
 
 def _fallback_metadata(path: Path, media_type: MediaType) -> ParsedMedia:
@@ -382,6 +474,7 @@ def _fallback_metadata(path: Path, media_type: MediaType) -> ParsedMedia:
     if media_type == MediaType.COMIC:
         series, index = guess_series_from_name(stem)
         parsed.series_name, parsed.series_index = series, index
+        parsed.series_from_filename = True
     return parsed
 
 

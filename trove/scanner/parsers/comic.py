@@ -69,6 +69,7 @@ class ComicParser:
         if not media.series_name:
             series, index = guess_series_from_name(path.stem)
             media.series_name = series
+            media.series_from_filename = True
             if media.series_index is None:
                 media.series_index = index
         media.sort_title = media.sort_title or sort_title_for(media.title)
@@ -88,8 +89,12 @@ class ComicParser:
         name = next((n for n in zf.namelist() if n.lower().endswith("comicinfo.xml")), None)
         if name is None:
             return None
+        return self._comicinfo_from_bytes(zf.read(name))
+
+    @staticmethod
+    def _comicinfo_from_bytes(data: bytes) -> ParsedMedia | None:
         try:
-            root = DefusedET.fromstring(zf.read(name))
+            root = DefusedET.fromstring(data)
         except Exception:  # noqa: BLE001 - a broken ComicInfo is not a broken comic
             return None
 
@@ -128,19 +133,42 @@ class ComicParser:
 
 
 class RarComicParser:
-    """CBR/CB7 placeholder.
+    """CBR/CB7 (and misnamed archives), via trove.comics.
 
-    TODO: implement using rarfile (needs the `unar` binary, already installed in the
-    image) and py7zr. The work is: list entries, natural-sort images, read the first
-    as the cover, and reuse ComicParser._read_comicinfo on the extracted XML.
-    Raising ParseError keeps the scanner recording the file so it appears in the UI
-    as "unsupported" rather than vanishing.
+    RAR extraction uses the `unar` binary installed in the image; 7z uses py7zr.
     """
 
     extensions = (".cbr", ".rar", ".cb7", ".7z")
 
     def parse(self, path: Path) -> ParsedMedia:
-        raise ParseError(f"{path.name}: CBR/CB7 extraction is not implemented yet")
+        from trove import comics
+
+        try:
+            names = comics.pages(path)
+            media = None
+            info = comics.comicinfo(path)
+            if info:
+                media = ComicParser._comicinfo_from_bytes(info)
+            media = media or ParsedMedia(title="")
+            media.page_count = len(names) or None
+            if names:
+                media.cover_bytes, _ = comics.page(path, 0)
+                media.cover_ext = Path(names[0]).suffix.lower() or ".jpg"
+        except comics.ArchiveError as exc:
+            raise ParseError(str(exc)) from exc
+        except Exception as exc:  # noqa: BLE001
+            raise ParseError(f"{path.name}: {exc}") from exc
+
+        if not media.title:
+            media.title = path.stem
+        if not media.series_name:
+            series, index = guess_series_from_name(path.stem)
+            media.series_name = series
+            media.series_from_filename = True
+            if media.series_index is None:
+                media.series_index = index
+        media.sort_title = media.sort_title or sort_title_for(media.title)
+        return media
 
 
 def guess_series_from_name(stem: str) -> tuple[str | None, float | None]:

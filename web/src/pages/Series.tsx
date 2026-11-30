@@ -1,0 +1,535 @@
+/**
+ * A series page in the style of Kavita: cover and details up top, a big
+ * Continue button, then the series' Volumes / Chapters / Specials with read
+ * state. Library-only (streamed) chapters can be downloaded from here.
+ */
+import {
+  ArrowDownNarrowWide,
+  ArrowUpNarrowWide,
+  BookOpen,
+  CheckCircle2,
+  Circle,
+  Download,
+  LayoutGrid,
+  List,
+  ListOrdered,
+  Pencil,
+  Search,
+} from "lucide-react";
+import { type FormEvent, useEffect, useState } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
+
+import {
+  ApiError,
+  api,
+  bustCovers,
+  coverUrl,
+  type MetadataMatch,
+  seriesCoverUrl,
+  type SeriesDetail,
+  type SeriesEntry,
+  type User,
+} from "../lib/api";
+
+type Tab = "volumes" | "chapters" | "specials";
+const MODE_LABEL = { none: "Library only (read online)", new: "Download new chapters", all: "Download everything" };
+
+const msg = (err: unknown, fallback: string) => (err instanceof ApiError ? err.message : fallback);
+
+function entryLabel(e: SeriesEntry): string {
+  const n = e.number != null ? `${e.number}` : "";
+  if (e.kind === "volume") return `Volume ${n}`;
+  if (e.kind === "chapter") return e.volume != null ? `Vol. ${e.volume} Ch. ${n}` : `Chapter ${n}`;
+  return e.title;
+}
+
+export default function SeriesPage({ user }: { user: User }) {
+  const { seriesId } = useParams();
+  const id = Number(seriesId);
+  const navigate = useNavigate();
+  const [s, setS] = useState<SeriesDetail | null>(null);
+  const [tab, setTab] = useState<Tab>("chapters");
+  const [view, setView] = useState<"list" | "grid">(() => (localStorage.getItem("trove.seriesview") as "list" | "grid") || "list");
+  const [desc, setDesc] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [dialog, setDialog] = useState<null | "find" | "edit">(null);
+  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [reverse, setReverse] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [allGenres, setAllGenres] = useState(false);
+
+  async function load(keepTab = false) {
+    try {
+      const d = await api.seriesDetail(id);
+      setS(d);
+      if (!keepTab) setTab(d.volumes.length && !d.chapters.length ? "volumes" : d.chapters.length ? "chapters" : d.volumes.length ? "volumes" : "specials");
+    } catch (err) {
+      setError(msg(err, "Couldn't load the series"));
+    }
+  }
+  useEffect(() => {
+    void load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id]);
+
+  if (error) return <div className="error">{error}</div>;
+  if (!s) return <p className="muted">Loading…</p>;
+
+  const lists: Record<Tab, SeriesEntry[]> = { volumes: s.volumes, chapters: s.chapters, specials: s.specials };
+  const entries = reverse ? [...lists[tab]].reverse() : lists[tab];
+  const allRead = s.item_count > 0 && s.read_count >= s.item_count;
+  const streamedCount = [...s.volumes, ...s.chapters, ...s.specials].filter((e) => e.streamed).length;
+
+  async function act(fn: () => Promise<unknown>, done?: string) {
+    try {
+      await fn();
+      if (done) setNote(done);
+      setSelected(new Set());
+      await load(true);
+    } catch (err) {
+      setNote(msg(err, "That didn't work"));
+    }
+  }
+
+  return (
+    <>
+      <div className="series-hero">
+        <div className="hero-backdrop" style={{ backgroundImage: `url("${seriesCoverUrl(s.id)}")` }} />
+        <img className="series-cover" src={seriesCoverUrl(s.id)} alt="" onError={(e) => ((e.target as HTMLImageElement).style.visibility = "hidden")} />
+        <div className="series-info">
+          <h2>{s.name}</h2>
+          <div className="muted small">
+            {[
+              s.writers.length ? s.writers.join(", ") : null,
+              s.artists.length ? `art by ${s.artists.join(", ")}` : null,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </div>
+          <div className="row small" style={{ margin: "8px 0", gap: 6 }}>
+            {s.status && <span className="badge">{s.status}</span>}
+            {s.year_start && <span className="badge">{s.year_start}{s.year_end && s.year_end !== s.year_start ? `–${s.year_end}` : ""}</span>}
+            {s.publisher && <span className="badge">{s.publisher}</span>}
+            {s.language && <span className="badge">{s.language}</span>}
+            <span className="badge">{s.item_count} {s.item_count === 1 ? "item" : "items"}</span>
+            {s.follow && <span className="badge processing">{MODE_LABEL[s.follow.download_mode]}</span>}
+          </div>
+          <div className="progress-bar" style={{ maxWidth: 420 }}>
+            <div style={{ width: `${s.percent}%` }} />
+          </div>
+          <div className="muted small">{s.read_count} of {s.item_count} read</div>
+
+          <div className="actions">
+            {s.continue_item_id && (
+              <button className="primary big" onClick={() => navigate(`/comic/${s.continue_item_id}`)}>
+                <BookOpen size={18} /> {s.read_count || s.in_progress ? "Continue" : "Start"} {s.continue_label}
+              </button>
+            )}
+            <button onClick={() => act(() => api.markSeriesRead(s.id, !allRead), allRead ? "Marked unread." : "Marked read.")}>
+              {allRead ? "Mark all unread" : "Mark all read"}
+            </button>
+            {user.is_admin && <button onClick={() => setDialog("find")}><Search size={16} /> Find metadata</button>}
+            {user.is_admin && <button onClick={() => setDialog("edit")}><Pencil size={16} /> Edit</button>}
+            {user.is_admin && <button onClick={() => setEditing(true)}><ListOrdered size={16} /> Edit chapters</button>}
+          </div>
+
+          {s.genres.length > 0 && (
+            <div className="row small" style={{ gap: 6 }}>
+              {(allGenres ? s.genres : s.genres.slice(0, 10)).map((g) => (
+                <Link key={g} className="chip" to={`/library/${s.library_id}?genre=${encodeURIComponent(g)}`}>{g}</Link>
+              ))}
+              {s.genres.length > 10 && (
+                <button className="chip" onClick={() => setAllGenres((v) => !v)}>
+                  {allGenres ? "Show less" : `+${s.genres.length - 10} more`}
+                </button>
+              )}
+            </div>
+          )}
+          {s.description && (
+            <p className={`series-desc${desc ? "" : " clamp3"}`} onClick={() => setDesc((d) => !d)}>
+              {s.description}
+            </p>
+          )}
+        </div>
+      </div>
+
+      {user.is_admin && s.follow && s.follow.source !== "mangadex" && (
+        <div className="panel row small">
+          <strong>From an extension source.</strong>
+          <label className="row">
+            Downloads:
+            <select
+              value={s.follow.download_mode}
+              onChange={(e) =>
+                act(
+                  () => api.updateFollow(s.follow!.id, { download_mode: e.target.value as "all" | "new" | "none" }),
+                  "Saved.",
+                )
+              }
+            >
+              {Object.entries(MODE_LABEL).map(([k, v]) => (
+                <option key={k} value={k}>{v}</option>
+              ))}
+            </select>
+          </label>
+          {streamedCount > 0 && (
+            <button onClick={() => act(() => api.downloadChapters(s.id), `Downloading ${streamedCount} chapter(s)…`)}>
+              <Download size={16} /> Download all {streamedCount} online chapters
+            </button>
+          )}
+          {selected.size > 0 && (
+            <button className="primary" onClick={() => act(() => api.downloadChapters(s.id, [...selected]), `Downloading ${selected.size} chapter(s)…`)}>
+              <Download size={16} /> Download {selected.size} selected
+            </button>
+          )}
+        </div>
+      )}
+      {note && <div className="notice">{note}</div>}
+
+      {editing && (
+        <ChapterEditor
+          s={s}
+          onCancel={() => setEditing(false)}
+          onSaved={(d) => {
+            setS(d);
+            setEditing(false);
+            setNote("Chapters updated.");
+          }}
+        />
+      )}
+
+      {!editing && <div className="tabs">
+        {(["volumes", "chapters", "specials"] as Tab[])
+          .filter((t) => lists[t].length > 0)
+          .map((t) => (
+            <button key={t} className={tab === t ? "tab active" : "tab"} onClick={() => setTab(t)}>
+              {t[0].toUpperCase() + t.slice(1)} <span className="muted">({lists[t].length})</span>
+            </button>
+          ))}
+        <span style={{ flex: 1 }} />
+        <button className="tab" onClick={() => setReverse((r) => !r)} title="Reverse order">{reverse ? <><ArrowUpNarrowWide size={15} /> Newest first</> : <><ArrowDownNarrowWide size={15} /> Oldest first</>}</button>
+        <button
+          className="tab"
+          onClick={() => {
+            const v = view === "list" ? "grid" : "list";
+            setView(v);
+            localStorage.setItem("trove.seriesview", v);
+          }}
+        >
+          {view === "list" ? <><LayoutGrid size={15} /> Grid</> : <><List size={15} /> List</>}
+        </button>
+      </div>}
+
+      {editing ? null : view === "grid" ? (
+        <div className="grid">
+          {entries.map((e) => (
+            <div key={e.id} className={`card${e.read ? " is-read" : ""}`}>
+              <Link to={`/comic/${e.id}`} className="card-link">
+                {coverUrl(e) ? <img className="cover" src={coverUrl(e)!} alt="" loading="lazy" /> : <div className="cover">{entryLabel(e)}</div>}
+                <div className="title">{entryLabel(e)}</div>
+                <div className="byline">{e.read ? "Read" : e.streamed ? "Online" : e.page_count ? `${e.page_count} pages` : ""}</div>
+              </Link>
+              {(e.progress?.percent ?? 0) > 0 && !e.read && (
+                <div className="progress-bar"><div style={{ width: `${e.progress!.percent}%` }} /></div>
+              )}
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="chapter-list">
+          {entries.map((e) => (
+            <div key={e.id} className={`chapter-row${e.read ? " is-read" : ""}`}>
+              {user.is_admin && e.streamed && (
+                <input
+                  type="checkbox"
+                  checked={selected.has(e.id)}
+                  onChange={(ev) =>
+                    setSelected((set) => {
+                      const n = new Set(set);
+                      if (ev.target.checked) n.add(e.id);
+                      else n.delete(e.id);
+                      return n;
+                    })
+                  }
+                  title="Select to download"
+                />
+              )}
+              <Link to={`/comic/${e.id}`} className="chapter-main">
+                <span className="chapter-title">{entryLabel(e)}</span>
+                {e.title && e.title !== entryLabel(e) && <span className="muted small"> {e.title}</span>}
+              </Link>
+              {e.streamed && <span className="badge" title="Read from the source; not downloaded">online</span>}
+              {!e.read && (e.progress?.percent ?? 0) > 0 && (
+                <span className="muted small">{Math.round(e.progress!.percent)}%</span>
+              )}
+              <span className="muted small">{new Date(e.added_at).toLocaleDateString()}</span>
+              <button
+                className="icon"
+                title={e.read ? "Mark unread" : "Mark read"}
+                onClick={() => act(() => api.markSeriesRead(s.id, !e.read, [e.id]))}
+              >
+                {e.read ? <CheckCircle2 size={18} color="var(--success)" /> : <Circle size={18} />}
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {dialog === "find" && (
+        <SeriesFindDialog
+          s={s}
+          onClose={() => setDialog(null)}
+          onApplied={() => {
+            setDialog(null);
+            bustCovers();
+            setNote("Metadata applied.");
+            void load(true);
+          }}
+        />
+      )}
+      {dialog === "edit" && (
+        <SeriesEditDialog
+          s={s}
+          onClose={() => setDialog(null)}
+          onSaved={() => {
+            setDialog(null);
+            bustCovers();
+            void load(true);
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+type Row = { id: number; file: string; title: string; kind: "volume" | "chapter" | "special"; volume: string; number: string };
+
+/** Rename / renumber / re-type files without touching them on disk. */
+function ChapterEditor({ s, onCancel, onSaved }: { s: SeriesDetail; onCancel: () => void; onSaved: (d: SeriesDetail) => void }) {
+  const [rows, setRows] = useState<Row[]>(() =>
+    [...s.volumes, ...s.chapters, ...s.specials].map((e) => ({
+      id: e.id,
+      file: e.title,
+      title: e.title,
+      kind: e.kind,
+      volume: e.volume != null ? String(e.volume) : "",
+      number: e.number != null ? String(e.number) : "",
+    })),
+  );
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const set = (i: number, patch: Partial<Row>) => setRows((r) => r.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+  const move = (i: number, d: number) =>
+    setRows((r) => {
+      const n = [...r];
+      const j = Math.max(0, Math.min(n.length - 1, i + d));
+      [n[i], n[j]] = [n[j], n[i]];
+      return n;
+    });
+
+  async function save() {
+    setBusy(true);
+    setError(null);
+    try {
+      const d = await api.editChapters(
+        s.id,
+        rows.map((r) => ({
+          id: r.id,
+          title: r.title,
+          kind: r.kind,
+          volume: r.volume.trim() === "" ? null : Number(r.volume),
+          number: r.number.trim() === "" ? null : Number(r.number),
+        })),
+      );
+      onSaved(d);
+    } catch (err) {
+      setError(msg(err, "Couldn't save"));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="panel">
+      <div className="row">
+        <strong>Edit chapters</strong>
+        <span className="muted small">
+          Names and numbers here only change how Trove shows and orders them; files on disk keep their names.
+          Order is: volumes, then chapters, then specials, each by number.
+        </span>
+      </div>
+      <div className="row" style={{ margin: "10px 0" }}>
+        <button
+          onClick={() => setRows((r) => r.map((x, i) => ({ ...x, kind: "chapter", number: String(i + 1) })))}
+          title="Make every row a chapter numbered 1, 2, 3… in the order shown"
+        >
+          Renumber in this order
+        </button>
+        <button
+          onClick={() => setRows((r) => r.map((x) => ({ ...x, title: x.kind === "volume" ? `Volume ${x.number}` : x.kind === "chapter" ? `Chapter ${x.number}` : x.title })))}
+          title="Set each title to 'Chapter N' / 'Volume N' from its number"
+        >
+          Titles from numbers
+        </button>
+        <span style={{ flex: 1 }} />
+        <button onClick={onCancel}>Cancel</button>
+        <button className="primary" disabled={busy} onClick={() => void save()}>{busy ? "Saving…" : "Save"}</button>
+      </div>
+      {error && <div className="error">{error}</div>}
+      <table className="table chapter-edit">
+        <thead>
+          <tr>
+            <th />
+            <th>Title shown</th>
+            <th>Type</th>
+            <th>Vol.</th>
+            <th>Number</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r, i) => (
+            <tr key={r.id}>
+              <td className="row" style={{ gap: 2, flexWrap: "nowrap" }}>
+                <button className="icon" disabled={i === 0} onClick={() => move(i, -1)} title="Move up">↑</button>
+                <button className="icon" disabled={i === rows.length - 1} onClick={() => move(i, 1)} title="Move down">↓</button>
+              </td>
+              <td>
+                <input value={r.title} onChange={(e) => set(i, { title: e.target.value })} style={{ width: "100%" }} />
+                {r.file !== r.title && <div className="muted small">was: {r.file}</div>}
+              </td>
+              <td>
+                <select value={r.kind} onChange={(e) => set(i, { kind: e.target.value as Row["kind"] })}>
+                  <option value="chapter">Chapter</option>
+                  <option value="volume">Volume</option>
+                  <option value="special">Special</option>
+                </select>
+              </td>
+              <td><input value={r.volume} onChange={(e) => set(i, { volume: e.target.value })} inputMode="decimal" style={{ width: 60 }} /></td>
+              <td><input value={r.number} onChange={(e) => set(i, { number: e.target.value })} inputMode="decimal" style={{ width: 80 }} /></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function SeriesFindDialog({ s, onClose, onApplied }: { s: SeriesDetail; onClose: () => void; onApplied: () => void }) {
+  const [q, setQ] = useState(s.name);
+  const [results, setResults] = useState<MetadataMatch[] | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function search(e?: FormEvent) {
+    e?.preventDefault();
+    setBusy("search");
+    setError(null);
+    try {
+      setResults(await api.seriesMatches(s.id, q));
+    } catch (err) {
+      setError(msg(err, "Search failed"));
+    } finally {
+      setBusy(null);
+    }
+  }
+  useEffect(() => {
+    void search();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal" style={{ width: "min(820px, 100%)" }} onClick={(e) => e.stopPropagation()}>
+        <h3>Find series metadata</h3>
+        <form className="row" onSubmit={search}>
+          <input value={q} onChange={(e) => setQ(e.target.value)} style={{ flex: 1 }} />
+          <button className="primary" disabled={busy !== null}>{busy === "search" ? "Searching…" : "Search"}</button>
+        </form>
+        {error && <div className="error">{error}</div>}
+        <div className="folder-list" style={{ maxHeight: "60vh" }}>
+          {results?.length === 0 && <p className="muted">No matches.</p>}
+          {results?.map((m) => (
+            <div key={m.provider + m.remote_id} className="match">
+              {m.cover_url ? <img src={m.cover_url} alt="" loading="lazy" /> : <div className="req-nocover" />}
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div className="title">{m.title}</div>
+                <div className="small">{[...m.authors, ...m.artists].join(", ")}</div>
+                <div className="muted small">{[m.published_at && new Date(m.published_at).getFullYear(), m.tags.slice(0, 5).join(", ")].filter(Boolean).join(" · ")}</div>
+                {m.description && <div className="muted small clamp3">{m.description}</div>}
+              </div>
+              <div className="stack" style={{ alignItems: "flex-end", gap: 6 }}>
+                <span className="badge">{m.provider_label ?? m.provider}</span>
+                <button
+                  className="primary"
+                  disabled={busy !== null}
+                  onClick={async () => {
+                    setBusy(m.remote_id);
+                    try {
+                      await api.seriesApply(s.id, m.provider, m.remote_id);
+                      onApplied();
+                    } catch (err) {
+                      setError(msg(err, "Couldn't apply"));
+                      setBusy(null);
+                    }
+                  }}
+                >
+                  {busy === m.remote_id ? "Applying…" : "Use this"}
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+        <div className="row" style={{ justifyContent: "flex-end" }}>
+          <button onClick={onClose}>Close</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function SeriesEditDialog({ s, onClose, onSaved }: { s: SeriesDetail; onClose: () => void; onSaved: () => void }) {
+  const [name, setName] = useState(s.name);
+  const [status, setStatus] = useState(s.status ?? "");
+  const [description, setDescription] = useState(s.description ?? "");
+  const [cover, setCover] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    try {
+      await api.updateSeries(s.id, { name, status: status || null, description: description || null });
+      if (cover) await api.setSeriesCover(s.id, cover);
+      onSaved();
+    } catch (err) {
+      setError(msg(err, "Couldn't save"));
+    }
+  }
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <form className="modal" onClick={(e) => e.stopPropagation()} onSubmit={save}>
+        <h3>Edit series</h3>
+        <div className="edit-grid">
+          <label className="wide">Name<input value={name} onChange={(e) => setName(e.target.value)} required /></label>
+          <label>
+            Status
+            <select value={status} onChange={(e) => setStatus(e.target.value)}>
+              <option value="">Unknown</option>
+              <option value="ongoing">Ongoing</option>
+              <option value="completed">Completed</option>
+              <option value="hiatus">Hiatus</option>
+              <option value="cancelled">Cancelled</option>
+            </select>
+          </label>
+          <label>Cover image URL<input value={cover} onChange={(e) => setCover(e.target.value)} placeholder="https://…" /></label>
+          <label className="wide">Summary<textarea rows={6} value={description} onChange={(e) => setDescription(e.target.value)} /></label>
+        </div>
+        {error && <div className="error">{error}</div>}
+        <div className="row" style={{ justifyContent: "flex-end" }}>
+          <button type="button" onClick={onClose}>Cancel</button>
+          <button className="primary">Save</button>
+        </div>
+      </form>
+    </div>
+  );
+}

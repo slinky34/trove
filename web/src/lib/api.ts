@@ -19,7 +19,7 @@ export interface User {
   is_admin: boolean;
 }
 
-export type MediaType = "book" | "audiobook" | "comic";
+export type MediaType = "book" | "audiobook" | "comic" | "podcast";
 
 export interface Progress {
   status: string;
@@ -48,6 +48,8 @@ export interface Item {
   added_at: string;
   formats: string[];
   progress: Progress | null;
+  /** Set when this card stands for a whole comic series (Browse all). */
+  series_item_count?: number | null;
 }
 
 export interface ItemDetail extends Item {
@@ -58,6 +60,264 @@ export interface ItemDetail extends Item {
   isbn13: string | null;
   tags: string[];
   metadata_locked: boolean;
+  chapters: Chapter[];
+  enclosure_url: string | null;
+  chapter_kind: "volume" | "chapter" | "special" | null;
+  volume_number: number | null;
+  files: { id: number; fmt: string; size_bytes: number; sequence: number; duration_seconds: number | null; missing: boolean }[];
+}
+
+export interface Chapter {
+  title: string;
+  start: number;
+}
+
+export interface AudioInfo {
+  item_id: number;
+  duration: number;
+  tracks: { sequence: number; fmt: string; start: number; duration: number }[];
+  chapters: Chapter[];
+  remote_url: string | null;
+}
+
+export interface Stats {
+  items: Partial<Record<MediaType, number>>;
+  libraries: number;
+  finished: number;
+  in_progress: number;
+  listened_seconds: number;
+  requests: Record<string, number>;
+}
+
+export type RequestKind = "book" | "audiobook" | "music" | "manga";
+
+export interface SearchHit {
+  id: string;
+  title: string;
+  creator: string;
+  year: string | null;
+  cover: string | null;
+  subtitle: string | null;
+  payload: Record<string, unknown>;
+}
+
+export interface MediaRequest {
+  id: number;
+  kind: RequestKind;
+  title: string;
+  creator: string | null;
+  cover_url: string | null;
+  year: string | null;
+  source: string | null;
+  status: "pending" | "approved" | "processing" | "available" | "failed" | "declined";
+  service: string | null;
+  note: string | null;
+  user_note: string | null;
+  user_id: number;
+  requested_by: string | null;
+  created_at: string;
+}
+
+export interface Service {
+  name: string;
+  label: string;
+  summary: string;
+  kinds: RequestKind[];
+  docs_url: string;
+  fields: { name: string; label: string; secret: boolean; required: boolean; placeholder: string; help: string }[];
+  connected: boolean;
+  enabled: boolean;
+  last_error: string | null;
+  account_label: string | null;
+  values: Record<string, string | boolean>;
+}
+
+export interface PodcastFeed {
+  id: number;
+  library_id: number;
+  series_id: number | null;
+  feed_url: string;
+  title: string;
+  author: string | null;
+  description: string | null;
+  image_url: string | null;
+  auto_download: boolean;
+  last_checked_at: string | null;
+  last_error: string | null;
+  episodes: number;
+}
+
+export interface PodcastPreview {
+  title: string;
+  author: string | null;
+  description: string;
+  image: string | null;
+  episode_count: number;
+  episodes: { title: string; published: string | null; duration: number | null; description: string }[];
+}
+
+export interface PodcastHit {
+  title: string;
+  author: string;
+  feed_url: string;
+  cover: string | null;
+  genre: string | null;
+  episodes: number | null;
+}
+
+export interface AdminUser {
+  id: number;
+  username: string;
+  display_name: string | null;
+  is_admin: boolean;
+  is_active: boolean;
+  auto_approve_requests: boolean;
+  kosync_username: string | null;
+}
+
+export interface KoreaderInfo {
+  kosync_url: string;
+  opds_url: string;
+  kosync_username: string | null;
+  configured: boolean;
+  plugin_url: string;
+}
+
+export type SourceSettings = Record<string, string | number | boolean | null>;
+
+export interface SourceFollow {
+  id: number;
+  title: string;
+  source: string;
+  source_id: string;
+  language: string;
+  cover_url: string | null;
+  folder: string;
+  auto_update: boolean;
+  downloaded: number;
+  total: number;
+  state: "idle" | "queued" | "downloading" | "error" | "reconcile";
+  download_mode: "all" | "new" | "none";
+  series_id: number | null;
+  last_checked_at: string | null;
+  last_error: string | null;
+  library_id: number;
+}
+
+export interface ExtStatus {
+  installed: boolean;
+  enabled: boolean;
+  running: boolean;
+  starting: boolean;
+  error: string | null;
+  suggested_repo: string;
+}
+
+export interface Extension {
+  pkgName: string;
+  name: string;
+  lang: string;
+  versionName: string;
+  isInstalled: boolean;
+  hasUpdate: boolean;
+  isObsolete: boolean;
+  storeIndexUrl: string | null;
+  contentWarning: string | null;
+}
+
+export function extIcon(pkg: string): string {
+  return `/api/v1/sources/extensions/icon/${encodeURIComponent(pkg)}?access_token=${auth.access ?? ""}`;
+}
+
+export interface MetadataMatch {
+  provider: string;
+  provider_label: string | null;
+  remote_id: string;
+  title: string;
+  subtitle: string | null;
+  confidence: number;
+  authors: string[];
+  narrators: string[];
+  artists: string[];
+  description: string | null;
+  cover_url: string | null;
+  published_at: string | null;
+  series_name: string | null;
+  series_index: number | null;
+  publisher: string | null;
+  page_count: number | null;
+  duration_seconds: number | null;
+  isbn13: string | null;
+  tags: string[];
+}
+
+export interface ItemEdit {
+  chapter_kind?: "volume" | "chapter" | "special" | null;
+  volume_number?: number | null;
+  title?: string;
+  subtitle?: string | null;
+  description?: string | null;
+  publisher?: string | null;
+  language?: string | null;
+  isbn13?: string | null;
+  series_index?: number | null;
+  series_name?: string | null;
+  authors?: string[];
+  narrators?: string[];
+  tags?: string[];
+  published_year?: number | null;
+  metadata_locked?: boolean;
+}
+
+export interface SeriesCard {
+  id: number;
+  library_id: number;
+  name: string;
+  status: string | null;
+  item_count: number;
+  read_count: number;
+  unread_count: number;
+  in_progress: boolean;
+  percent: number;
+  last_added: string | null;
+  has_cover: boolean;
+}
+
+export interface SeriesEntry extends Item {
+  kind: "volume" | "chapter" | "special";
+  volume: number | null;
+  number: number | null;
+  read: boolean;
+  streamed: boolean;
+}
+
+export interface SeriesDetail extends SeriesCard {
+  description: string | null;
+  writers: string[];
+  artists: string[];
+  genres: string[];
+  publisher: string | null;
+  year_start: number | null;
+  year_end: number | null;
+  language: string | null;
+  continue_item_id: number | null;
+  continue_label: string | null;
+  follow: { id: number; download_mode: "all" | "new" | "none"; source: string; state: string; auto_update: boolean } | null;
+  volumes: SeriesEntry[];
+  chapters: SeriesEntry[];
+  specials: SeriesEntry[];
+}
+
+export function seriesCoverUrl(id: number): string {
+  return `/api/v1/series/${id}/cover?access_token=${auth.access ?? ""}${coverVersion ? `&v=${coverVersion}` : ""}`;
+}
+
+export interface Highlight {
+  id: number;
+  text: string | null;
+  note: string | null;
+  chapter: string | null;
+  source: string;
 }
 
 export interface Library {
@@ -66,6 +326,7 @@ export interface Library {
   path: string;
   media_type: MediaType;
   enabled: boolean;
+  fetch_metadata: boolean;
   last_scan_at: string | null;
   item_count: number;
 }
@@ -194,6 +455,14 @@ export async function request<T>(
   return (await response.json()) as T;
 }
 
+function qs(params: Record<string, string | number | boolean | undefined | null>): string {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== null && value !== "") query.set(key, String(value));
+  }
+  return query.toString();
+}
+
 export const api = {
   login: (username: string, password: string) =>
     request<Tokens>("/auth/login", {
@@ -210,9 +479,16 @@ export const api = {
   libraries: () => request<Library[]>("/libraries"),
   createLibrary: (body: { name: string; path: string; media_type: MediaType }) =>
     request<Library>("/libraries", { method: "POST", body: JSON.stringify(body) }),
+  updateLibrary: (id: number, body: { name?: string; enabled?: boolean; fetch_metadata?: boolean }) =>
+    request<Library>(`/libraries/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
+  deleteLibrary: (id: number) => request<void>(`/libraries/${id}`, { method: "DELETE" }),
   scanLibrary: (id: number) => request<unknown>(`/libraries/${id}/scan`, { method: "POST" }),
   browse: (path: string) =>
-    request<{ path: string; parent: string | null; entries: { name: string; path: string }[] }>(
+    request<{
+      path: string;
+      parent: string | null;
+      entries: { name: string; path: string; media_file_count: number }[];
+    }>(
       `/libraries/browse/paths?path=${encodeURIComponent(path)}`,
     ),
 
@@ -263,6 +539,178 @@ export const api = {
     request<{ provider: string; remote_username: string | null; last_error: string | null }[]>(
       "/metadata/integrations",
     ),
+  // -- media ---------------------------------------------------------------
+  pageCount: (id: number) => request<{ count: number }>(`/items/${id}/pages`),
+  audio: (id: number) => request<AudioInfo>(`/items/${id}/audio`),
+  highlights: (id: number) => request<Highlight[]>(`/items/${id}/highlights`),
+  continueItems: (params: { media_type?: MediaType; library_id?: number; limit?: number }) =>
+    request<Item[]>(`/dashboard/continue?${qs(params)}`),
+  stats: () => request<Stats>("/dashboard/stats"),
+
+  // -- me ------------------------------------------------------------------
+  preferences: () => request<Record<string, unknown>>("/me/preferences"),
+  savePreferences: (body: Record<string, unknown>) =>
+    request<Record<string, unknown>>("/me/preferences", { method: "PUT", body: JSON.stringify(body) }),
+  koreader: () => request<KoreaderInfo>("/me/koreader"),
+  setKoreader: (username: string, password: string) =>
+    request<KoreaderInfo>("/me/koreader", { method: "PUT", body: JSON.stringify({ username, password }) }),
+  clearKoreader: () => request<void>("/me/koreader", { method: "DELETE" }),
+  changePassword: (current_password: string, new_password: string) =>
+    request<void>("/me/password", {
+      method: "PUT",
+      body: JSON.stringify({ current_password, new_password }),
+    }),
+
+  // -- users (admin) -------------------------------------------------------
+  users: () => request<AdminUser[]>("/users"),
+  createUser: (body: { username: string; password: string; is_admin?: boolean; auto_approve_requests?: boolean }) =>
+    request<AdminUser>("/users", { method: "POST", body: JSON.stringify(body) }),
+  updateUser: (id: number, body: Partial<AdminUser> & { password?: string }) =>
+    request<AdminUser>(`/users/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
+  deleteUser: (id: number) => request<void>(`/users/${id}`, { method: "DELETE" }),
+
+  // -- podcasts ------------------------------------------------------------
+  podcastSearch: (q: string) => request<PodcastHit[]>(`/podcasts/search?q=${encodeURIComponent(q)}`),
+  podcastFeeds: () => request<PodcastFeed[]>("/podcasts/feeds"),
+  podcastPreview: (feed_url: string) =>
+    request<PodcastPreview>(`/podcasts/preview?feed_url=${encodeURIComponent(feed_url)}`),
+  quickSetupInfo: () =>
+    request<{ root: string; root_exists: boolean; writable: boolean; folders: { folder: string; name: string; media_type: MediaType; exists: boolean }[] }>(
+      "/libraries/quick-setup",
+    ),
+  quickSetup: (folders?: string[]) =>
+    request<{ created: string[]; existing: string[]; problems: string[] }>("/libraries/quick-setup", {
+      method: "POST",
+      body: JSON.stringify(folders ? { folders } : {}),
+    }),
+  subscribe: (body: {
+    library_id?: number;
+    feed_url: string;
+    auto_download?: boolean;
+    download?: "none" | "latest" | "all";
+    download_count?: number;
+  }) =>
+    request<PodcastFeed>("/podcasts/feeds", { method: "POST", body: JSON.stringify(body) }),
+  updateFeed: (id: number, body: { auto_download: boolean }) =>
+    request<PodcastFeed>(`/podcasts/feeds/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
+  unsubscribe: (id: number) => request<void>(`/podcasts/feeds/${id}`, { method: "DELETE" }),
+  refreshFeed: (id: number) =>
+    request<PodcastFeed & { added: number }>(`/podcasts/feeds/${id}/refresh`, { method: "POST" }),
+  downloadEpisode: (id: number) =>
+    request<unknown>(`/podcasts/episodes/${id}/download`, { method: "POST" }),
+
+  // -- requests ------------------------------------------------------------
+  requestCapabilities: () =>
+    request<Record<RequestKind, { search: string | null; fulfil: boolean; services?: string[] }>>(
+      "/requests/capabilities",
+    ),
+  requestSearch: (kind: RequestKind, q: string, type?: string) =>
+    request<{ source: string; results: SearchHit[]; errors?: string[] }>(
+      `/requests/search?${qs({ kind, q, type })}`,
+    ),
+  requests: (params: { status?: string; kind?: string; mine?: boolean } = {}) =>
+    request<MediaRequest[]>(`/requests?${qs(params)}`),
+  createRequest: (body: {
+    kind: RequestKind;
+    title: string;
+    creator?: string | null;
+    cover_url?: string | null;
+    year?: string | null;
+    source?: string | null;
+    payload?: Record<string, unknown>;
+    user_note?: string;
+  }) => request<MediaRequest>("/requests", { method: "POST", body: JSON.stringify(body) }),
+  approveRequest: (id: number) => request<MediaRequest>(`/requests/${id}/approve`, { method: "POST" }),
+  declineRequest: (id: number, note?: string) =>
+    request<MediaRequest>(`/requests/${id}/decline`, { method: "POST", body: JSON.stringify({ note }) }),
+  setRequestStatus: (id: number, status: string) =>
+    request<MediaRequest>(`/requests/${id}/status`, { method: "POST", body: JSON.stringify({ status }) }),
+  deleteRequest: (id: number) => request<void>(`/requests/${id}`, { method: "DELETE" }),
+
+  // -- built-in sources ----------------------------------------------------
+  sourceSettings: () => request<SourceSettings>("/sources/settings"),
+  saveSourceSettings: (body: SourceSettings) =>
+    request<SourceSettings>("/sources/settings", { method: "PUT", body: JSON.stringify(body) }),
+  testSource: (name: string) =>
+    request<{ ok: boolean; detail: string }>(`/sources/test/${name}`, { method: "POST" }),
+  follows: () => request<SourceFollow[]>("/sources/follows"),
+  follow: (manga_id: string) =>
+    request<SourceFollow>("/sources/follows", { method: "POST", body: JSON.stringify({ manga_id }) }),
+  updateFollow: (id: number, body: { auto_update?: boolean; download_mode?: "all" | "new" | "none" }) =>
+    request<SourceFollow>(`/sources/follows/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
+  checkFollow: (id: number) => request<SourceFollow>(`/sources/follows/${id}/check`, { method: "POST" }),
+  unfollow: (id: number) => request<void>(`/sources/follows/${id}`, { method: "DELETE" }),
+
+  // -- series (Kavita-style) ---------------------------------------------------
+  seriesList: (params: { library_id?: number; q?: string; sort?: string; read?: string; genre?: string; status?: string; limit?: number; offset?: number }) =>
+    request<Paged<SeriesCard>>(`/series?${qs(params)}`),
+  seriesGenres: (library_id?: number) => request<string[]>(`/series/genres?${qs({ library_id })}`),
+  seriesDetail: (id: number) => request<SeriesDetail>(`/series/${id}`),
+  markSeriesRead: (id: number, read: boolean, item_ids?: number[]) =>
+    request<{ updated: number }>(`/series/${id}/read`, { method: "POST", body: JSON.stringify({ read, item_ids }) }),
+  updateSeries: (id: number, body: { name?: string; description?: string | null; status?: string | null }) =>
+    request<SeriesDetail>(`/series/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
+  setSeriesCover: (id: number, url: string) =>
+    request<{ ok: boolean }>(`/series/${id}/cover`, { method: "POST", body: JSON.stringify({ url }) }),
+  seriesMatches: (id: number, q?: string) => request<MetadataMatch[]>(`/series/${id}/matches?${qs({ q })}`),
+  seriesApply: (id: number, provider: string, remote_id: string) =>
+    request<SeriesDetail>(`/series/${id}/apply`, { method: "POST", body: JSON.stringify({ provider, remote_id }) }),
+  editChapters: (
+    id: number,
+    edits: { id: number; title?: string; kind?: "volume" | "chapter" | "special"; volume: number | null; number: number | null }[],
+  ) => request<SeriesDetail>(`/series/${id}/chapters`, { method: "PUT", body: JSON.stringify(edits) }),
+  downloadChapters: (id: number, item_ids?: number[]) =>
+    request<{ queued: number }>(`/series/${id}/download`, { method: "POST", body: JSON.stringify({ item_ids }) }),
+
+  // -- metadata -------------------------------------------------------------
+  itemMatches: (id: number, params: { q?: string; author?: string; provider?: string } = {}) =>
+    request<MetadataMatch[]>(`/metadata/items/${id}/matches?${qs(params)}`),
+  applyMatch: (id: number, provider: string, remote_id: string) =>
+    request<MetadataMatch>(`/metadata/items/${id}/apply`, {
+      method: "POST",
+      body: JSON.stringify({ provider, remote_id }),
+    }),
+  refreshItem: (id: number) => request<MetadataMatch>(`/metadata/items/${id}/refresh`, { method: "POST" }),
+  updateItem: (id: number, body: ItemEdit) =>
+    request<ItemDetail>(`/items/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
+  setCoverUrl: (id: number, url: string) =>
+    request<{ ok: boolean }>(`/items/${id}/cover`, { method: "POST", body: JSON.stringify({ url }) }),
+  uploadCover: (id: number, file: File) =>
+    request<{ ok: boolean }>(`/items/${id}/cover`, {
+      method: "POST",
+      body: file,
+      headers: { "Content-Type": file.type || "application/octet-stream" },
+    }),
+  refreshLibraryMetadata: (id: number, onlyMissing = false) =>
+    request<{ queued: boolean }>(`/metadata/libraries/${id}/refresh?only_missing=${onlyMissing}`, {
+      method: "POST",
+    }),
+
+  // -- manga extensions -----------------------------------------------------
+  extStatus: () => request<ExtStatus>("/sources/extensions/status"),
+  extEnable: (enabled: boolean) =>
+    request<{ enabled: boolean; running: boolean }>("/sources/extensions/enable", {
+      method: "POST",
+      body: JSON.stringify({ enabled }),
+    }),
+  extRepos: () => request<{ name: string; indexUrl: string }[]>("/sources/extensions/repos"),
+  extAddRepo: (url: string) =>
+    request<{ name: string; indexUrl: string }>("/sources/extensions/repos", {
+      method: "POST",
+      body: JSON.stringify({ url }),
+    }),
+  extRemoveRepo: (url: string) =>
+    request<void>(`/sources/extensions/repos?url=${encodeURIComponent(url)}`, { method: "DELETE" }),
+  extensions: (refresh = false) => request<Extension[]>(`/sources/extensions${refresh ? "?refresh=true" : ""}`),
+  extChange: (pkg: string, action: "install" | "update" | "uninstall") =>
+    request<Extension>(`/sources/extensions/${encodeURIComponent(pkg)}/${action}`, { method: "POST" }),
+
+  // -- services ------------------------------------------------------------
+  services: () => request<Service[]>("/services"),
+  saveService: (name: string, values: Record<string, string>, enabled = true) =>
+    request<Service>(`/services/${name}`, { method: "PUT", body: JSON.stringify({ values, enabled }) }),
+  removeService: (name: string) => request<void>(`/services/${name}`, { method: "DELETE" }),
+
   linkHardcover: (access_token: string) =>
     request<unknown>("/metadata/integrations", {
       method: "PUT",
@@ -272,13 +720,43 @@ export const api = {
 
 /** The reader and <img> tags cannot send an Authorization header, so authenticated
  *  binary endpoints take the token as a query parameter instead. */
+/** Bumped after a cover change so browsers drop the cached image. */
+let coverVersion = Number(sessionStorage.getItem("trove.coverv") || 0);
+export function bustCovers() {
+  coverVersion += 1;
+  sessionStorage.setItem("trove.coverv", String(coverVersion));
+}
+
 export function coverUrl(item: { id: number; has_cover: boolean }): string | null {
   if (!item.has_cover) return null;
-  return `/api/v1/items/${item.id}/cover?access_token=${auth.access ?? ""}`;
+  return `/api/v1/items/${item.id}/cover?access_token=${auth.access ?? ""}${coverVersion ? `&v=${coverVersion}` : ""}`;
 }
 
 export function fileUrl(itemId: number, fmt?: string): string {
   const query = new URLSearchParams({ access_token: auth.access ?? "" });
   if (fmt) query.set("fmt", fmt);
   return `/api/v1/items/${itemId}/file?${query}`;
+}
+
+export function pageUrl(itemId: number, index: number): string {
+  return `/api/v1/items/${itemId}/pages/${index}?access_token=${auth.access ?? ""}`;
+}
+
+/** Covers served by Trove itself need the token; external ones pass through. */
+export function hitCover(url: string | null): string | null {
+  if (!url) return null;
+  if (url.startsWith("/api/v1/")) return `${url}${url.includes("?") ? "&" : "?"}access_token=${auth.access ?? ""}`;
+  // MangaDex's image host refuses browser hotlinks; Trove proxies its covers.
+  if (url.startsWith("https://uploads.mangadex.org/")) {
+    return `/api/v1/sources/cover?url=${encodeURIComponent(url)}&access_token=${auth.access ?? ""}`;
+  }
+  return url;
+}
+
+export function formatDuration(seconds: number | null | undefined): string {
+  if (!seconds || seconds < 0) return "0:00";
+  const h = Math.floor(seconds / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  const s = Math.floor(seconds % 60);
+  return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}` : `${m}:${String(s).padStart(2, "0")}`;
 }

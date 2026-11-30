@@ -29,6 +29,12 @@ def main(argv: list[str] | None = None) -> int:
     create.add_argument("--email")
     create.add_argument("--admin", action="store_true")
 
+    reset = sub.add_parser(
+        "reset-password", help="Set a new password for an account (e.g. a locked-out admin)"
+    )
+    reset.add_argument("username")
+    reset.add_argument("--make-admin", action="store_true", help="Also make the account an admin")
+
     args = parser.parse_args(argv)
 
     if args.command == "serve":
@@ -51,6 +57,15 @@ def main(argv: list[str] | None = None) -> int:
             print("Passwords do not match", file=sys.stderr)
             return 1
         return asyncio.run(_create_user(args.username, password, args.email, args.admin))
+    if args.command == "reset-password":
+        password = getpass.getpass("New password: ")
+        if password != getpass.getpass("Confirm: "):
+            print("Passwords do not match", file=sys.stderr)
+            return 1
+        if len(password) < 8:
+            print("Use at least 8 characters", file=sys.stderr)
+            return 1
+        return asyncio.run(_reset_password(args.username, password, args.make_admin))
     return 1
 
 
@@ -154,6 +169,32 @@ async def _create_user(username: str, password: str, email: str | None, admin: b
             )
         )
     print(f"Created {'admin' if admin else 'user'} {username!r}")
+    return 0
+
+
+async def _reset_password(username: str, password: str, make_admin: bool) -> int:
+    from sqlalchemy import func, select
+
+    from trove.db import session_scope
+    from trove.models import User
+    from trove.security import hash_password
+
+    async with session_scope() as session:
+        user = await session.scalar(
+            select(User).where(func.lower(User.username) == username.lower())
+        )
+        if user is None:
+            names = (await session.execute(select(User.username))).scalars().all()
+            print(
+                f"No user {username!r}. Existing users: {', '.join(names) or 'none'}",
+                file=sys.stderr,
+            )
+            return 1
+        user.password_hash = hash_password(password)
+        user.is_active = True
+        if make_admin:
+            user.is_admin = True
+    print(f"Password reset for {username!r}" + (" (now an admin)" if make_admin else ""))
     return 0
 
 

@@ -42,6 +42,7 @@ class MediaType(str, enum.Enum):
     BOOK = "book"
     AUDIOBOOK = "audiobook"
     COMIC = "comic"  # covers comics, manga, manhwa, manhua
+    PODCAST = "podcast"
 
 
 class ReadStatus(str, enum.Enum):

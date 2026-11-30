@@ -1,0 +1,396 @@
+/**
+ * Home: a dashboard of shelves the user arranges themselves.
+ *
+ * The layout is per user and lives on the server (/me/preferences), so it
+ * follows them between browsers. A widget is a small config object; each kind
+ * knows how to fetch its own rows.
+ */
+import { ArrowDown, ArrowUp, Check, ChevronLeft, ChevronRight, SlidersHorizontal, X } from "lucide-react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { Link } from "react-router-dom";
+
+import ItemCard from "../components/ItemCard";
+import {
+  api,
+  formatDuration,
+  hitCover,
+  type Item,
+  type Library,
+  type MediaRequest,
+  type MediaType,
+  seriesCoverUrl,
+  type SeriesCard,
+  type Stats,
+  type User,
+} from "../lib/api";
+
+type WidgetType = "stats" | "continue" | "recent" | "library" | "requests" | "series";
+
+interface Widget {
+  id: string;
+  type: WidgetType;
+  title?: string;
+  media_type?: MediaType;
+  library_id?: number;
+}
+
+const TYPE_LABEL: Record<WidgetType, string> = {
+  stats: "Stats",
+  continue: "Continue",
+  recent: "Recently added",
+  library: "Library shelf (A–Z)",
+  requests: "My requests",
+  series: "Recently updated series (comics)",
+};
+
+const MEDIA_LABEL: Record<MediaType, string> = {
+  book: "reading",
+  audiobook: "listening",
+  comic: "comics",
+  podcast: "podcasts",
+};
+
+function uid() {
+  return Math.random().toString(36).slice(2, 10);
+}
+
+function defaultLayout(libraries: Library[]): Widget[] {
+  const types = new Set(libraries.map((l) => l.media_type));
+  const out: Widget[] = [{ id: uid(), type: "stats" }];
+  (["book", "audiobook", "comic", "podcast"] as MediaType[])
+    .filter((t) => types.has(t))
+    .forEach((t) => out.push({ id: uid(), type: "continue", media_type: t }));
+  libraries.forEach((l) =>
+    out.push({ id: uid(), type: l.media_type === "comic" ? "series" : "recent", library_id: l.id }),
+  );
+  out.push({ id: uid(), type: "requests" });
+  return out;
+}
+
+function titleOf(w: Widget, libraries: Library[]): string {
+  if (w.title) return w.title;
+  const lib = libraries.find((l) => l.id === w.library_id);
+  switch (w.type) {
+    case "continue":
+      return w.media_type ? `Continue ${MEDIA_LABEL[w.media_type]}` : "Continue";
+    case "recent":
+      return lib ? `Recently added · ${lib.name}` : "Recently added";
+    case "library":
+      return lib?.name ?? "Library";
+    case "series":
+      return lib ? `Recently updated · ${lib.name}` : "Recently updated series";
+    default:
+      return TYPE_LABEL[w.type];
+  }
+}
+
+function greeting(): string {
+  const h = new Date().getHours();
+  return h < 5 ? "Good night" : h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
+}
+
+/** A horizontally scrolling row with arrow buttons (BookOrbit-style). */
+function ShelfRow({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const scroll = (dir: number) => ref.current?.scrollBy({ left: dir * (ref.current.clientWidth * 0.85), behavior: "smooth" });
+  return (
+    <div className="shelf-wrap">
+      <button className="shelf-arrow left" onClick={() => scroll(-1)} aria-label="Scroll left"><ChevronLeft size={20} /></button>
+      <div className="shelf" ref={ref}>{children}</div>
+      <button className="shelf-arrow right" onClick={() => scroll(1)} aria-label="Scroll right"><ChevronRight size={20} /></button>
+    </div>
+  );
+}
+
+export default function Dashboard({ libraries, user }: { libraries: Library[]; user: User }) {
+  const [layout, setLayout] = useState<Widget[] | null>(null);
+  const [editing, setEditing] = useState(false);
+
+  useEffect(() => {
+    api
+      .preferences()
+      .then((prefs) => {
+        const saved = prefs.dashboard as Widget[] | undefined;
+        setLayout(Array.isArray(saved) && saved.length ? saved : defaultLayout(libraries));
+      })
+      .catch(() => setLayout(defaultLayout(libraries)));
+    // Only on mount: the default is a starting point, not kept in sync.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  async function persist(next: Widget[]) {
+    setLayout(next);
+    const prefs = await api.preferences().catch(() => ({}));
+    await api.savePreferences({ ...prefs, dashboard: next }).catch(() => undefined);
+  }
+
+  if (!layout) return <p className="muted">Loading…</p>;
+
+  function move(index: number, delta: number) {
+    const next = [...layout!];
+    const [w] = next.splice(index, 1);
+    next.splice(Math.max(0, Math.min(next.length, index + delta)), 0, w);
+    void persist(next);
+  }
+
+  return (
+    <>
+      <div className="page-head hero-greeting">
+        <div style={{ flex: 1 }}>
+          <h2>{greeting()}, {user.display_name ?? user.username}</h2>
+          <p>Pick up where you left off, or find something new.</p>
+        </div>
+        <button onClick={() => setEditing((e) => !e)}>
+          {editing ? <Check size={16} /> : <SlidersHorizontal size={16} />} {editing ? "Done" : "Customize"}
+        </button>
+      </div>
+
+      {editing && (
+        <AddWidget
+          libraries={libraries}
+          onAdd={(w) => void persist([...layout, w])}
+          onReset={() => void persist(defaultLayout(libraries))}
+        />
+      )}
+
+      {layout.length === 0 && <div className="notice">Your dashboard is empty. Customize it to add shelves.</div>}
+
+      {layout.map((w, i) => (
+        <section key={w.id} className="widget">
+          <div className="widget-head">
+            <h3>{titleOf(w, libraries)}</h3>
+            {!editing && w.library_id && (w.type === "recent" || w.type === "library" || w.type === "series") && (
+              <Link to={`/library/${w.library_id}`} className="small">See all</Link>
+            )}
+            {editing && (
+              <div className="row" style={{ gap: 4 }}>
+                <input
+                  placeholder="Rename…"
+                  defaultValue={w.title ?? ""}
+                  onBlur={(e) => {
+                    const next = [...layout];
+                    next[i] = { ...w, title: e.target.value || undefined };
+                    void persist(next);
+                  }}
+                  style={{ width: 160 }}
+                />
+                <button className="icon" disabled={i === 0} onClick={() => move(i, -1)}><ArrowUp size={16} /></button>
+                <button className="icon" disabled={i === layout.length - 1} onClick={() => move(i, 1)}><ArrowDown size={16} /></button>
+                <button className="icon danger" onClick={() => void persist(layout.filter((x) => x.id !== w.id))}><X size={16} /></button>
+              </div>
+            )}
+          </div>
+          <WidgetBody widget={w} libraries={libraries} />
+        </section>
+      ))}
+    </>
+  );
+}
+
+function AddWidget({
+  libraries,
+  onAdd,
+  onReset,
+}: {
+  libraries: Library[];
+  onAdd: (w: Widget) => void;
+  onReset: () => void;
+}) {
+  const [type, setType] = useState<WidgetType>("continue");
+  const [mediaType, setMediaType] = useState<string>("");
+  const [libraryId, setLibraryId] = useState<string>(libraries[0] ? String(libraries[0].id) : "");
+  const needsLibrary = type === "library";
+  const allowsLibrary = type === "recent" || type === "library" || type === "continue" || type === "series";
+  const allowsMedia = type === "continue" || type === "recent";
+
+  return (
+    <div className="panel row">
+      <strong>Add a shelf</strong>
+      <select value={type} onChange={(e) => setType(e.target.value as WidgetType)}>
+        {(Object.keys(TYPE_LABEL) as WidgetType[]).map((t) => (
+          <option key={t} value={t}>{TYPE_LABEL[t]}</option>
+        ))}
+      </select>
+      {allowsMedia && (
+        <select value={mediaType} onChange={(e) => setMediaType(e.target.value)}>
+          <option value="">Any media</option>
+          <option value="book">Books</option>
+          <option value="audiobook">Audiobooks</option>
+          <option value="comic">Comics / manga</option>
+          <option value="podcast">Podcasts</option>
+        </select>
+      )}
+      {allowsLibrary && (
+        <select value={libraryId} onChange={(e) => setLibraryId(e.target.value)}>
+          {!needsLibrary && <option value="">All libraries</option>}
+          {libraries.map((l) => (
+            <option key={l.id} value={l.id}>{l.name}</option>
+          ))}
+        </select>
+      )}
+      <button
+        className="primary"
+        disabled={needsLibrary && !libraryId}
+        onClick={() =>
+          onAdd({
+            id: uid(),
+            type,
+            media_type: allowsMedia && mediaType ? (mediaType as MediaType) : undefined,
+            library_id: allowsLibrary && libraryId ? Number(libraryId) : undefined,
+          })
+        }
+      >
+        Add
+      </button>
+      <span style={{ flex: 1 }} />
+      <button onClick={onReset}>Reset to default</button>
+    </div>
+  );
+}
+
+function WidgetBody({ widget }: { widget: Widget; libraries?: Library[] }) {
+  if (widget.type === "stats") return <StatsWidget />;
+  if (widget.type === "requests") return <RequestsWidget />;
+  if (widget.type === "series") return <SeriesShelf libraryId={widget.library_id} />;
+  return <Shelf widget={widget} />;
+}
+
+function Shelf({ widget }: { widget: Widget }) {
+  const [items, setItems] = useState<Item[] | null>(null);
+  const key = JSON.stringify([widget.type, widget.media_type, widget.library_id]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const load = async () => {
+      if (widget.type === "continue") {
+        const rows = await api.continueItems({ media_type: widget.media_type, library_id: widget.library_id, limit: 40 });
+        // One card per comic series: the most recently read chapter stands for it.
+        const seen = new Set<number>();
+        return rows.filter((i) => {
+          if (i.media_type !== "comic" || !i.series_id) return true;
+          if (seen.has(i.series_id)) return false;
+          seen.add(i.series_id);
+          return true;
+        }).slice(0, 24);
+      }
+      const page = await api.items({
+        library_id: widget.library_id,
+        media_type: widget.media_type,
+        sort: widget.type === "recent" ? "added" : "title",
+        order: widget.type === "recent" ? "desc" : undefined,
+        collapse_series: "true",
+        limit: 24,
+      });
+      return page.items;
+    };
+    load()
+      .then((rows) => !cancelled && setItems(rows))
+      .catch(() => !cancelled && setItems([]));
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+
+  if (!items) return <div className="shelf muted">Loading…</div>;
+  if (items.length === 0) {
+    return (
+      <div className="shelf-empty muted">
+        {widget.type === "continue" ? "Nothing in progress." : "Nothing here yet."}
+      </div>
+    );
+  }
+  return (
+    <ShelfRow>
+      {items.map((item) => (
+        <ItemCard key={item.id} item={item} />
+      ))}
+    </ShelfRow>
+  );
+}
+
+function StatsWidget() {
+  const [stats, setStats] = useState<Stats | null>(null);
+  useEffect(() => {
+    api.stats().then(setStats).catch(() => undefined);
+  }, []);
+  const tiles = useMemo(() => {
+    if (!stats) return [];
+    return [
+      { label: "Books", value: stats.items.book ?? 0 },
+      { label: "Audiobooks", value: stats.items.audiobook ?? 0 },
+      { label: "Comics & manga", value: stats.items.comic ?? 0 },
+      { label: "Podcast episodes", value: stats.items.podcast ?? 0 },
+      { label: "In progress", value: stats.in_progress },
+      { label: "Finished", value: stats.finished },
+      { label: "Listened", value: formatDuration(stats.listened_seconds) },
+      { label: "Open requests", value: (stats.requests.pending ?? 0) + (stats.requests.approved ?? 0) + (stats.requests.processing ?? 0) },
+    ];
+  }, [stats]);
+  if (!stats) return <div className="muted">Loading…</div>;
+  return (
+    <div className="stats">
+      {tiles.map((t) => (
+        <div key={t.label} className="stat">
+          <div className="stat-value">{t.value}</div>
+          <div className="stat-label">{t.label}</div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function RequestsWidget() {
+  const [rows, setRows] = useState<MediaRequest[] | null>(null);
+  useEffect(() => {
+    api.requests({ mine: true }).then((r) => setRows(r.slice(0, 8))).catch(() => setRows([]));
+  }, []);
+  if (!rows) return <div className="muted">Loading…</div>;
+  if (rows.length === 0)
+    return (
+      <div className="shelf-empty muted">
+        No requests yet. <Link to="/requests">Request something</Link>.
+      </div>
+    );
+  return (
+    <div className="request-list compact">
+      {rows.map((r) => (
+        <div key={r.id} className="request-row">
+          {r.cover_url ? <img src={hitCover(r.cover_url) ?? ""} alt="" /> : <div className="req-nocover" />}
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div className="title">{r.title}</div>
+            <div className="muted small">{r.creator} · {r.kind}</div>
+          </div>
+          <span className={`badge ${r.status}`}>{r.status}</span>
+        </div>
+      ))}
+      <Link to="/requests" className="small">All requests →</Link>
+    </div>
+  );
+}
+
+function SeriesShelf({ libraryId }: { libraryId?: number }) {
+  const [rows, setRows] = useState<SeriesCard[] | null>(null);
+  useEffect(() => {
+    api
+      .seriesList({ library_id: libraryId, sort: "added", limit: 24 })
+      .then((p) => setRows(p.items))
+      .catch(() => setRows([]));
+  }, [libraryId]);
+  if (!rows) return <div className="shelf muted">Loading…</div>;
+  if (rows.length === 0) return <div className="shelf-empty muted">No series yet.</div>;
+  return (
+    <ShelfRow>
+      {rows.map((s) => (
+        <Link key={s.id} to={`/series/${s.id}`} className="card series-card">
+          <div className="cover-wrap">
+            {s.has_cover ? <img className="cover" src={seriesCoverUrl(s.id)} alt="" loading="lazy" /> : <div className="cover">{s.name}</div>}
+            {s.unread_count > 0 && <span className="unread-badge">{s.unread_count}</span>}
+          </div>
+          <div className="title">{s.name}</div>
+          <div className="byline">{s.item_count} items</div>
+        </Link>
+      ))}
+    </ShelfRow>
+  );
+}

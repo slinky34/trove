@@ -15,6 +15,7 @@ _BY_TYPE: dict[MediaType, tuple[Parser, ...]] = {
     MediaType.BOOK: (EpubParser(), PdfParser()),
     MediaType.COMIC: (ComicParser(), RarComicParser(), PdfParser()),
     MediaType.AUDIOBOOK: (AudioParser(),),
+    MediaType.PODCAST: (AudioParser(),),
 }
 
 

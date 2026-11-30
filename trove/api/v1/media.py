@@ -1,0 +1,243 @@
+"""Reader/player support: comic pages, audio tracks and chapters, dashboard shelves."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import Response
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+
+from trove import comics
+from trove.api.deps import current_user, current_user_or_query_token
+from trove.api.v1.items import _progress_map, _to_out
+from trove.db import get_session
+from trove.models import (
+    Item,
+    ItemCredit,
+    Library,
+    MediaRequest,
+    MediaType,
+    ReadingProgress,
+    ReadStatus,
+    User,
+)
+from trove.schemas import ItemOut
+
+router = APIRouter(tags=["media"])
+
+_LIST_LOAD = (
+    selectinload(Item.credits).selectinload(ItemCredit.author),
+    selectinload(Item.files),
+    selectinload(Item.series),
+)
+ARCHIVE_FMTS = {"cbz", "zip", "cbr", "rar", "cb7", "7z"}
+
+
+async def _item(session: AsyncSession, item_id: int) -> Item:
+    item = await session.get(Item, item_id, options=[selectinload(Item.files)])
+    if item is None:
+        raise HTTPException(404, "Item not found")
+    return item
+
+
+def _archive(item: Item) -> Path:
+    f = next((f for f in item.files if not f.missing and f.fmt in ARCHIVE_FMTS), None)
+    if f is None:
+        raise HTTPException(404, "This item has no comic archive")
+    path = Path(f.path)
+    if not path.is_file():
+        raise HTTPException(410, "The file is no longer present on disk. Rescan the library.")
+    return path
+
+
+def _ext_chapter(item: Item) -> int | None:
+    """Chapter id for a library-only (streamed) chapter, if this is one."""
+    if (item.guid or "").startswith("ext:") and not any(not f.missing for f in item.files):
+        try:
+            return int(item.guid.split(":", 1)[1])
+        except ValueError:
+            return None
+    return None
+
+
+async def _ext_pages(chapter_id: int) -> list[str]:
+    from trove.extensions import client
+    from trove.extensions.runtime import EngineUnavailable
+
+    try:
+        return await client.chapter_pages(chapter_id)
+    except EngineUnavailable as exc:
+        raise HTTPException(503, f"{exc}. Turn manga extensions on to read this chapter.") from exc
+    except client.ExtensionError as exc:
+        raise HTTPException(502, f"The source couldn't provide this chapter: {exc}") from exc
+
+
+def _ext_chapter(item: Item) -> int | None:
+    """Chapter id for a library-only (streamed) chapter, if this is one."""
+    if (item.guid or "").startswith("ext:") and not any(not f.missing for f in item.files):
+        try:
+            return int(item.guid.split(":", 1)[1])
+        except ValueError:
+            return None
+    return None
+
+
+async def _ext_pages(chapter_id: int) -> list[str]:
+    from trove.extensions import client
+    from trove.extensions.runtime import EngineUnavailable
+
+    try:
+        return await client.chapter_pages(chapter_id)
+    except EngineUnavailable as exc:
+        raise HTTPException(503, f"{exc}. Turn manga extensions on to read this chapter.") from exc
+    except client.ExtensionError as exc:
+        raise HTTPException(502, f"The source couldn't provide this chapter: {exc}") from exc
+
+
+@router.get("/items/{item_id}/pages")
+async def page_count(
+    item_id: int, session: AsyncSession = Depends(get_session), _: User = Depends(current_user)
+) -> dict:
+    item = await _item(session, item_id)
+    chapter = _ext_chapter(item)
+    if chapter is not None:
+        return {"count": len(await _ext_pages(chapter)), "streamed": True}
+    path = _archive(item)
+    try:
+        names = await asyncio.to_thread(comics.pages, path)
+    except comics.ArchiveError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return {"count": len(names)}
+
+
+@router.get("/items/{item_id}/pages/{index}")
+async def page_image(
+    item_id: int,
+    index: int,
+    session: AsyncSession = Depends(get_session),
+    _: User = Depends(current_user_or_query_token),
+) -> Response:
+    item = await _item(session, item_id)
+    chapter = _ext_chapter(item)
+    if chapter is not None:
+        from trove.extensions import client
+
+        await _ext_pages(chapter)
+        try:
+            data, mime = await client.page_image(chapter, index)
+        except IndexError:
+            raise HTTPException(404, "No such page") from None
+        except Exception as exc:  # noqa: BLE001
+            raise HTTPException(502, str(exc)) from exc
+        return Response(data, media_type=mime, headers={"Cache-Control": "private, max-age=86400"})
+    path = _archive(item)
+    try:
+        data, mime = await asyncio.to_thread(comics.page, path, index)
+    except IndexError:
+        raise HTTPException(404, "No such page") from None
+    except comics.ArchiveError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return Response(data, media_type=mime, headers={"Cache-Control": "private, max-age=86400"})
+
+
+@router.get("/items/{item_id}/audio")
+async def audio(
+    item_id: int, session: AsyncSession = Depends(get_session), _: User = Depends(current_user)
+) -> dict:
+    """What the player needs: ordered tracks with offsets, and chapters."""
+    item = await _item(session, item_id)
+    files = sorted((f for f in item.files if not f.missing), key=lambda f: f.sequence)
+    tracks, offset = [], 0.0
+    for f in files:
+        duration = f.duration_seconds or 0.0
+        tracks.append({"sequence": f.sequence, "fmt": f.fmt, "start": offset, "duration": duration})
+        offset += duration
+    chapters = []
+    if item.chapters:
+        try:
+            chapters = json.loads(item.chapters)
+        except json.JSONDecodeError:
+            chapters = []
+    return {
+        "item_id": item.id,
+        "duration": item.duration_seconds or offset,
+        "tracks": tracks,
+        "chapters": chapters,
+        # A podcast episode not downloaded yet streams from the publisher.
+        "remote_url": item.enclosure_url if not tracks else None,
+    }
+
+
+@router.get("/dashboard/continue", response_model=list[ItemOut])
+async def continue_items(
+    media_type: MediaType | None = None,
+    library_id: int | None = None,
+    limit: int = Query(20, ge=1, le=60),
+    session: AsyncSession = Depends(get_session),
+    user: User = Depends(current_user),
+) -> list[ItemOut]:
+    stmt = (
+        select(Item)
+        .join(ReadingProgress, ReadingProgress.item_id == Item.id)
+        .where(ReadingProgress.user_id == user.id, ReadingProgress.status == ReadStatus.READING)
+        .order_by(ReadingProgress.last_read_at.desc())
+        .limit(limit)
+        .options(*_LIST_LOAD)
+    )
+    if media_type:
+        stmt = stmt.where(Item.media_type == media_type)
+    if library_id:
+        stmt = stmt.where(Item.library_id == library_id)
+    items = list((await session.execute(stmt)).scalars().unique())
+    progress = await _progress_map(session, user.id, [i.id for i in items])
+    return [_to_out(i, progress.get(i.id)) for i in items]
+
+
+@router.get("/dashboard/stats")
+async def stats(
+    session: AsyncSession = Depends(get_session), user: User = Depends(current_user)
+) -> dict:
+    by_type = dict(
+        (
+            await session.execute(
+                select(Item.media_type, func.count(Item.id)).group_by(Item.media_type)
+            )
+        ).all()
+    )
+    finished = await session.scalar(
+        select(func.count())
+        .select_from(ReadingProgress)
+        .where(ReadingProgress.user_id == user.id, ReadingProgress.status == ReadStatus.FINISHED)
+    )
+    in_progress = await session.scalar(
+        select(func.count())
+        .select_from(ReadingProgress)
+        .where(ReadingProgress.user_id == user.id, ReadingProgress.status == ReadStatus.READING)
+    )
+    listened = await session.scalar(
+        select(func.coalesce(func.sum(ReadingProgress.audio_position_seconds), 0)).where(
+            ReadingProgress.user_id == user.id
+        )
+    )
+    req = await _request_counts(session, user)
+    libraries = await session.scalar(select(func.count()).select_from(Library))
+    return {
+        "items": {k.value if hasattr(k, "value") else k: v for k, v in by_type.items()},
+        "libraries": libraries,
+        "finished": finished or 0,
+        "in_progress": in_progress or 0,
+        "listened_seconds": float(listened or 0),
+        "requests": req,
+    }
+
+
+async def _request_counts(session: AsyncSession, user: User) -> dict:
+    stmt = select(MediaRequest.status, func.count(MediaRequest.id)).group_by(MediaRequest.status)
+    if not user.is_admin:
+        stmt = stmt.where(MediaRequest.user_id == user.id)
+    return dict((await session.execute(stmt)).all())

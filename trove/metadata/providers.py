@@ -62,6 +62,9 @@ class ProviderSpec:
     supports_user_accounts: bool = False
     supports_reading_sync: bool = False
     notes: str = ""
+    # Public, keyless APIs are switched on out of the box; an admin can turn
+    # them off. Anything needing credentials stays off until connected.
+    default_enabled: bool = False
 
     @property
     def requires_credentials(self) -> bool:
@@ -109,7 +112,63 @@ MANGAUPDATES = ProviderSpec(
     ),
 )
 
-SPECS: tuple[ProviderSpec, ...] = (HARDCOVER, MANGAUPDATES)
+GOOGLEBOOKS = ProviderSpec(
+    name="googlebooks",
+    label="Google Books",
+    summary="Book descriptions, covers, ISBNs, publishers and categories.",
+    docs_url="https://developers.google.com/books/docs/v1/using#APIKey",
+    media_types=(MediaType.BOOK, MediaType.AUDIOBOOK),
+    fields=(
+        ProviderField(
+            name="api_key",
+            label="API key (optional)",
+            secret=True,
+            required=False,
+            help="Without a key Google often rate-limits (429). A free key from Google Cloud "
+            "Console → APIs → Books API removes that.",
+        ),
+    ),
+    default_enabled=True,
+)
+
+OPENLIBRARY = ProviderSpec(
+    name="openlibrary",
+    label="Open Library",
+    summary="Free, open book catalogue: covers, subjects, authors.",
+    docs_url="https://openlibrary.org/developers/api",
+    media_types=(MediaType.BOOK,),
+    default_enabled=True,
+)
+
+AUDIBLE = ProviderSpec(
+    name="audible",
+    label="Audible",
+    summary="Audiobook narrators, series and order, runtime, covers (like Audiobookshelf).",
+    docs_url="https://audible.com",
+    media_types=(MediaType.AUDIOBOOK,),
+    default_enabled=True,
+)
+
+ANILIST = ProviderSpec(
+    name="anilist",
+    label="AniList",
+    summary="Manga, manhwa and manhua: titles, synopsis, genres, staff, status, covers.",
+    docs_url="https://anilist.gitbook.io/anilist-apiv2-docs/",
+    media_types=(MediaType.COMIC,),
+    default_enabled=True,
+)
+
+SPECS: tuple[ProviderSpec, ...] = (
+    HARDCOVER, GOOGLEBOOKS, OPENLIBRARY, AUDIBLE, ANILIST, MANGAUPDATES,
+)
+
+# Order tried for each media type (best first). Disabled ones are skipped.
+ORDER: dict[MediaType, tuple[str, ...]] = {
+    MediaType.BOOK: ("hardcover", "googlebooks", "openlibrary"),
+    MediaType.AUDIOBOOK: ("audible", "hardcover", "googlebooks"),
+    MediaType.COMIC: ("anilist", "mangaupdates"),
+    MediaType.PODCAST: (),
+}
 _BY_NAME = {spec.name: spec for spec in SPECS}
 
 
@@ -122,6 +181,10 @@ def get_spec(name: str) -> ProviderSpec:
         return _BY_NAME[name]
     except KeyError:
         raise ProviderError(f"Unknown provider {name!r}") from None
+
+
+def specs_for_media(media_type: MediaType) -> list[ProviderSpec]:
+    return [_BY_NAME[n] for n in ORDER.get(media_type, ()) if n in _BY_NAME]
 
 
 def spec_for_media(media_type: MediaType) -> ProviderSpec | None:
@@ -180,6 +243,8 @@ class ProviderRegistry:
         spec = get_spec(name)
         row = await self._row(name)
         state = ConnectionState(spec=spec)
+        if row is None and spec.default_enabled:
+            state.connected = state.enabled = True
         if row is not None:
             creds = _load(row.credentials)
             unreadable = (
@@ -261,8 +326,10 @@ class ProviderRegistry:
         return row
 
     async def set_enabled(self, name: str, enabled: bool) -> ProviderConnection:
-        get_spec(name)
+        spec = get_spec(name)
         row = await self._row(name)
+        if row is None and spec.default_enabled:
+            row = ProviderConnection(provider=name, enabled=enabled)
         if row is None:
             raise ProviderNotConnected(f"{name} is not connected")
         row.enabled = enabled
@@ -349,6 +416,13 @@ async def verify(name: str, credentials: dict[str, Any]) -> str:
         if not profile:
             raise ProviderError("Token accepted but no Hardcover account was returned.")
         return str(profile.get("username") or profile.get("id"))
+
+    if spec.default_enabled:
+        from trove.metadata.free import client_for
+
+        async with client_for(spec.name, credentials) as client:
+            await client.search("dune", None, 1)
+        return "public API"
 
     if spec.name == MANGAUPDATES.name:
         from trove.metadata.mangaupdates import MangaUpdatesClient

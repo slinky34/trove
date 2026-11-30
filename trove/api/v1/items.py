@@ -6,7 +6,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import FileResponse, Response
-from sqlalchemy import func, or_, select
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -29,8 +29,6 @@ from trove.schemas import (
     ItemUpdate,
     MediaFileOut,
     ProgressOut,
-    SeriesOut,
-    SeriesPage,
 )
 
 router = APIRouter(tags=["catalog"])
@@ -60,6 +58,9 @@ async def list_items(
     sort: str = Query(default="title", pattern="^(title|added|published|series)$"),
     order: str = Query(default="asc", pattern="^(asc|desc)$"),
     unread_only: bool = False,
+    collapse_series: bool = Query(
+        default=False, description="Show each comic series once instead of every chapter"
+    ),
     session: AsyncSession = Depends(get_session),
     user: User = Depends(current_user),
 ) -> ItemPage:
@@ -78,18 +79,36 @@ async def list_items(
         # Author search goes through a subquery rather than a join so an item with
         # three authors is not returned three times.
         author_match = select(ItemCredit.item_id).join(Author).where(Author.name.ilike(pattern))
+        series_match = select(Series.id).where(Series.name.ilike(pattern))
         filters.append(
             or_(
                 Item.title.ilike(pattern),
                 Item.subtitle.ilike(pattern),
                 Item.id.in_(author_match),
+                Item.series_id.in_(series_match),
             )
         )
+    is_comic_in_series = (Item.media_type == MediaType.COMIC) & Item.series_id.is_not(None)
+    if collapse_series and series_id is None:
+        # One representative row (the lowest id) per comic series.
+        reps = (
+            select(func.min(Item.id))
+            .where(Item.media_type == MediaType.COMIC, Item.series_id.is_not(None))
+            .group_by(Item.series_id)
+        )
+        filters.append(or_(~is_comic_in_series, Item.id.in_(reps)))
     if filters:
         stmt = stmt.where(*filters)
         count_stmt = count_stmt.where(*filters)
 
     column = SORT_COLUMNS[sort]
+    if collapse_series and sort == "title":
+        # A series card sorts by the series name, not its first chapter's title.
+        stmt = stmt.outerjoin(Series, Series.id == Item.series_id)
+        column = case(
+            (is_comic_in_series, func.coalesce(Series.sort_name, Series.name)),
+            else_=Item.sort_title,
+        )
     stmt = stmt.order_by(column.desc() if order == "desc" else column.asc(), Item.id)
 
     total = await session.scalar(count_stmt) or 0
@@ -100,12 +119,23 @@ async def list_items(
     if unread_only:
         items = [i for i in items if i.id not in progress or progress[i.id].percent < 99.0]
 
-    return ItemPage(
-        total=total,
-        offset=pagination.offset,
-        limit=pagination.limit,
-        items=[_to_out(i, progress.get(i.id)) for i in items],
-    )
+    out = [_to_out(i, progress.get(i.id)) for i in items]
+    if collapse_series and series_id is None:
+        sids = [i.series_id for i in items if i.media_type == MediaType.COMIC and i.series_id]
+        if sids:
+            counts = dict(
+                (
+                    await session.execute(
+                        select(Item.series_id, func.count(Item.id))
+                        .where(Item.series_id.in_(sids))
+                        .group_by(Item.series_id)
+                    )
+                ).all()
+            )
+            for o in out:
+                if o.media_type == MediaType.COMIC and o.series_id in counts:
+                    o.series_item_count = counts[o.series_id]
+    return ItemPage(total=total, offset=pagination.offset, limit=pagination.limit, items=out)
 
 
 @router.get("/items/{item_id}", response_model=ItemDetail)
@@ -114,7 +144,7 @@ async def get_item(
     session: AsyncSession = Depends(get_session),
     user: User = Depends(current_user),
 ) -> ItemDetail:
-    item = await session.get(Item, item_id, options=list(_DETAIL_LOADERS))
+    item = await session.get(Item, item_id, options=list(_DETAIL_LOADERS), populate_existing=True)
     if item is None:
         raise HTTPException(status_code=404, detail="Item not found")
     progress = await _progress_map(session, user.id, [item.id])
@@ -131,7 +161,20 @@ async def get_item(
         metadata_locked=item.metadata_locked,
         tags=[t.name for t in item.tags],
         files=[MediaFileOut.model_validate(f) for f in item.files],
+        chapters=_chapters(item),
+        enclosure_url=item.enclosure_url,
+        chapter_kind=item.chapter_kind,
+        volume_number=item.volume_number,
     )
+
+
+def _chapters(item: Item) -> list[dict]:
+    import json
+
+    try:
+        return json.loads(item.chapters) if item.chapters else []
+    except json.JSONDecodeError:
+        return []
 
 
 @router.patch("/items/{item_id}", response_model=ItemDetail)
@@ -141,12 +184,26 @@ async def update_item(
     session: AsyncSession = Depends(get_session),
     user: User = Depends(current_user),
 ) -> ItemDetail:
-    item = await session.get(Item, item_id, options=list(_DETAIL_LOADERS))
+    item = await session.get(Item, item_id, options=list(_DETAIL_LOADERS), populate_existing=True)
     if item is None:
         raise HTTPException(status_code=404, detail="Item not found")
     changes = payload.model_dump(exclude_unset=True)
+    people = {k: changes.pop(k) for k in ("authors", "narrators") if k in changes}
+    series_name = changes.pop("series_name", None) if "series_name" in changes else ...
+    tags = changes.pop("tags", None)
+    year = changes.pop("published_year", None) if "published_year" in changes else ...
     for field, value in changes.items():
         setattr(item, field, value)
+    if people:
+        await _set_people(session, item, people)
+    if series_name is not ...:
+        await _set_series(session, item, series_name)
+    if tags is not None:
+        await _set_tags(session, item, tags)
+    if year is not ...:
+        import datetime as dt
+
+        item.published_at = dt.datetime(int(year), 1, 1, tzinfo=dt.UTC) if year else None
     # A manual edit implies the user wants it kept; otherwise the next scan would
     # helpfully undo their correction.
     if changes and "metadata_locked" not in changes:
@@ -154,6 +211,94 @@ async def update_item(
     session.add(item)
     await session.commit()
     return await get_item(item_id, session, user)
+
+
+async def _set_people(session: AsyncSession, item: Item, people: dict[str, list[str]]) -> None:
+    from trove.models import Author
+
+    roles = {"authors": ("author", "writer"), "narrators": ("narrator",)}
+    for key, names in people.items():
+        role_set = roles[key]
+        for credit in [c for c in item.credits if c.role in role_set]:
+            await session.delete(credit)
+            item.credits.remove(credit)
+        await session.flush()
+        for position, raw in enumerate(n.strip() for n in names):
+            if not raw:
+                continue
+            author = await session.scalar(select(Author).where(Author.name == raw[:255]))
+            if author is None:
+                author = Author(name=raw[:255])
+                session.add(author)
+                await session.flush()
+            if any(c.author_id == author.id and c.role == role_set[0] for c in item.credits):
+                continue
+            credit = ItemCredit(item_id=item.id, author_id=author.id, role=role_set[0], position=position)
+            session.add(credit)
+            item.credits.append(credit)
+
+
+async def _set_series(session: AsyncSession, item: Item, name: str | None) -> None:
+    name = (name or "").strip()[:512]
+    if not name:
+        item.series_id = None
+        return
+    series = await session.scalar(
+        select(Series).where(Series.library_id == item.library_id, Series.name == name)
+    )
+    if series is None:
+        from trove.scanner.parsers.base import sort_title_for
+
+        series = Series(library_id=item.library_id, name=name, sort_name=sort_title_for(name))
+        session.add(series)
+        await session.flush()
+    item.series_id = series.id
+
+
+async def _set_tags(session: AsyncSession, item: Item, names: list[str]) -> None:
+    from trove.models import Tag
+
+    item.tags.clear()
+    for raw in dict.fromkeys(n.strip()[:128] for n in names if n.strip()):
+        tag = await session.scalar(select(Tag).where(Tag.kind == "genre", Tag.name == raw))
+        if tag is None:
+            tag = Tag(name=raw, kind="genre")
+            session.add(tag)
+            await session.flush()
+        item.tags.append(tag)
+
+
+@router.post("/items/{item_id}/cover")
+async def set_cover(
+    item_id: int,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+    user: User = Depends(current_user),
+) -> dict:
+    """Replace the cover: an uploaded image (raw body) or {"url": "..."}."""
+    from trove.covers import store_cover
+    from trove.metadata.service import fetch_image
+
+    item = await session.get(Item, item_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail="Item not found")
+    ctype = request.headers.get("content-type", "")
+    if ctype.startswith("application/json"):
+        url = str((await request.json()).get("url") or "")
+        if not url.startswith(("http://", "https://")):
+            raise HTTPException(status_code=400, detail="Give an http(s) image URL")
+        data = await fetch_image(url)
+    else:
+        data = await request.body()
+    if not data or len(data) > 15 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="That isn't a usable image (max 15 MB)")
+    path = store_cover(f"{item.uuid}-{len(data)}", data, ".jpg")
+    if path is None:
+        raise HTTPException(status_code=400, detail="That isn't a valid image")
+    item.cover_path = path
+    item.metadata_locked = True
+    await session.commit()
+    return {"ok": True}
 
 
 @router.get("/items/{item_id}/cover")
@@ -225,54 +370,6 @@ async def download_file(
         media_type=MEDIA_TYPES.get(media_file.fmt, "application/octet-stream"),
         filename=filename,
         headers={"Accept-Ranges": "bytes"},
-    )
-
-
-@router.get("/series", response_model=SeriesPage)
-async def list_series(
-    pagination: Pagination = Depends(),
-    library_id: int | None = None,
-    q: str | None = None,
-    session: AsyncSession = Depends(get_session),
-    _: User = Depends(current_user),
-) -> SeriesPage:
-    stmt = select(Series)
-    count_stmt = select(func.count(Series.id))
-    filters = []
-    if library_id is not None:
-        filters.append(Series.library_id == library_id)
-    if q:
-        filters.append(Series.name.ilike(f"%{q.strip()}%"))
-    if filters:
-        stmt = stmt.where(*filters)
-        count_stmt = count_stmt.where(*filters)
-
-    total = await session.scalar(count_stmt) or 0
-    rows = await session.execute(
-        stmt.order_by(Series.sort_name, Series.name)
-        .limit(pagination.limit)
-        .offset(pagination.offset)
-    )
-    series_list = list(rows.scalars())
-    counts = dict(
-        (
-            await session.execute(
-                select(Item.series_id, func.count(Item.id))
-                .where(Item.series_id.in_([s.id for s in series_list] or [-1]))
-                .group_by(Item.series_id)
-            )
-        ).all()
-    )
-    return SeriesPage(
-        total=total,
-        offset=pagination.offset,
-        limit=pagination.limit,
-        items=[
-            SeriesOut.model_validate(s).model_copy(
-                update={"item_count": counts.get(s.id, 0), "has_cover": bool(s.cover_path)}
-            )
-            for s in series_list
-        ],
     )
 
 

@@ -44,14 +44,96 @@ async def periodic_scan_loop() -> None:
             log.exception("periodic rescan failed; will retry next interval")
 
 
+async def _every(minutes: float, fn, name: str, initial_delay: float = 60) -> None:
+    if minutes <= 0:
+        return
+    await asyncio.sleep(initial_delay)
+    while True:
+        try:
+            await fn()
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception("%s failed; will retry next interval", name)
+        await asyncio.sleep(minutes * 60)
+
+
+async def _podcasts() -> None:
+    from trove.podcasts import refresh_all
+
+    await refresh_all()
+
+
+async def _requests() -> None:
+    from trove.services.dispatch import check_requests
+
+    await check_requests()
+
+
+async def _manga_worker() -> None:
+    """Runs queued manga downloads as soon as they're queued (or every minute)."""
+    from trove.sources import manga
+
+    await asyncio.sleep(10)
+    while True:
+        try:
+            await manga.run_queue()
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception("manga download worker failed")
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(manga._wake.wait(), timeout=60)
+
+
+async def _manga_updates() -> None:
+    from trove.sources import manga
+
+    await manga.check_updates()
+
+
+async def _extension_downloads() -> None:
+    from trove.sources import manga
+
+    await manga.poll_extensions()
+
+
+async def _book_downloads() -> None:
+    from trove.sources import books
+
+    await books.poll_clients()
+
+
+async def _start_extensions() -> None:
+    from trove.extensions.runtime import start_if_enabled
+
+    await asyncio.sleep(5)
+    await start_if_enabled()
+
+
 def start(app_state) -> None:
-    app_state.scheduler_task = asyncio.create_task(periodic_scan_loop())
+    settings = get_settings()
+    app_state.scheduler_tasks = [
+        asyncio.create_task(_manga_worker()),
+        asyncio.create_task(
+            _every(settings.manga_update_minutes, _manga_updates, "manga updates", 300)
+        ),
+        asyncio.create_task(_every(2, _book_downloads, "download-client poll", 90)),
+        asyncio.create_task(_every(1, _extension_downloads, "extension download poll", 60)),
+        asyncio.create_task(_start_extensions()),
+        asyncio.create_task(periodic_scan_loop()),
+        asyncio.create_task(_every(settings.podcast_refresh_minutes, _podcasts, "podcast refresh")),
+        asyncio.create_task(
+            _every(settings.request_check_minutes, _requests, "request check", 120)
+        ),
+    ]
 
 
 async def stop(app_state) -> None:
-    task = getattr(app_state, "scheduler_task", None)
-    if task is None:
-        return
-    task.cancel()
-    with contextlib.suppress(asyncio.CancelledError):
-        await task
+    from trove.extensions.runtime import runtime
+
+    await runtime.stop()
+    for task in getattr(app_state, "scheduler_tasks", []):
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task

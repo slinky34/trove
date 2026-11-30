@@ -17,6 +17,8 @@ from trove.api.router import api_router
 from trove.config import get_settings
 from trove.db import dispose_engine, get_engine
 from trove.kobo.router import router as kobo_router
+from trove.kosync.router import router as kosync_router
+from trove.opds.router import router as opds_router
 from trove.workers import scheduler
 
 log = logging.getLogger(__name__)
@@ -151,7 +153,7 @@ def create_app() -> FastAPI:
     app = FastAPI(
         title=settings.app_name,
         version="0.1.0",
-        description="Self-hosted ebooks, audiobooks and comics with Kobo sync.",
+        description="Self-hosted books, audiobooks, podcasts and comics, with requests and KOReader/Kobo sync.",
         lifespan=lifespan,
     )
 
@@ -183,6 +185,8 @@ def create_app() -> FastAPI:
     app.include_router(api_router)
     if settings.kobo_enabled:
         app.include_router(kobo_router)
+    app.include_router(kosync_router)
+    app.include_router(opds_router)
 
     @app.get("/health", include_in_schema=False)
     async def health() -> JSONResponse:

@@ -1,0 +1,133 @@
+"""Instance settings for the built-in sources (where downloads go, keys, languages).
+
+Stored encrypted in provider_connections under one reserved name, like the
+service credentials, since some values (Anna's Archive key, download-client
+passwords) are secrets.
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from trove.models import ProviderConnection
+
+ROW = "cfg_sources"
+
+DEFAULTS: dict[str, Any] = {
+    # Destination libraries (ids). Their folders must be mounted read-write.
+    "book_library_id": None,
+    "audiobook_library_id": None,
+    "manga_library_id": None,
+    # Manga (MangaDex)
+    "manga_language": "en",
+    "manga_data_saver": False,
+    "manga_nsfw": False,
+    # Mihon/Tachiyomi extensions via the embedded engine (starts when enabled).
+    "extensions_enabled": False,
+    # Books
+    "book_languages": "en",
+    "book_formats": "epub,azw3,mobi,pdf",
+    # Comma-separated mirror base URLs, e.g. https://libgen.example. None ship by
+    # default; the operator chooses.
+    "libgen_mirrors": "",
+    # Anna's Archive member fast downloads (optional).
+    "annas_base_url": "",
+    "annas_key": "",
+    # Indexers + download clients (optional; mainly for audiobooks)
+    "prowlarr_url": "",
+    "prowlarr_api_key": "",
+    "qbittorrent_url": "",
+    "qbittorrent_username": "",
+    "qbittorrent_password": "",
+    "sabnzbd_url": "",
+    "sabnzbd_api_key": "",
+    # Where the download client writes, as seen from Trove (shared mount).
+    "client_download_path": "/downloads",
+}
+
+SECRETS = {"annas_key", "prowlarr_api_key", "qbittorrent_password", "sabnzbd_api_key"}
+
+
+async def _row(session: AsyncSession) -> ProviderConnection | None:
+    return await session.scalar(
+        select(ProviderConnection).where(ProviderConnection.provider == ROW)
+    )
+
+
+async def load(session: AsyncSession) -> dict[str, Any]:
+    row = await _row(session)
+    stored: dict[str, Any] = {}
+    if row and row.credentials:
+        try:
+            stored = json.loads(row.credentials) or {}
+        except json.JSONDecodeError:
+            stored = {}
+    return {**DEFAULTS, **{k: v for k, v in stored.items() if k in DEFAULTS}}
+
+
+def public(values: dict[str, Any]) -> dict[str, Any]:
+    """Secrets become True/False (stored or not), never their value."""
+    return {k: (bool(v) if k in SECRETS else v) for k, v in values.items()}
+
+
+async def save(session: AsyncSession, patch: dict[str, Any]) -> dict[str, Any]:
+    current = await load(session)
+    for key, value in patch.items():
+        if key not in DEFAULTS:
+            continue
+        if key in SECRETS and (value is None or value == "" or value is True):
+            continue  # blank / unchanged secret keeps the stored one
+        if key in SECRETS and value is False:
+            value = ""  # explicit clear
+        current[key] = value
+    row = await _row(session) or ProviderConnection(provider=ROW)
+    row.credentials = json.dumps(current)
+    row.enabled = True
+    session.add(row)
+    await session.flush()
+    return current
+
+
+async def manga_library(session: AsyncSession, create: bool = True):
+    """The library manga downloads go to.
+
+    Uses the configured one if it still exists; otherwise picks the comics
+    library at /library/manga (or the only comics library), and if there is
+    none, creates /library/manga. The choice is saved.
+    """
+    from pathlib import Path
+
+    from trove.models import Library, MediaType
+
+    cfg = await load(session)
+    library = await session.get(Library, cfg.get("manga_library_id") or 0)
+    if library is not None and library.media_type == MediaType.COMIC:
+        return library
+    comics = list((await session.execute(
+        select(Library).where(Library.media_type == MediaType.COMIC).order_by(Library.id)
+    )).scalars())
+    library = next((lib for lib in comics if Path(lib.path).name.lower() in ("manga", "manhwa")), None)
+    if library is None and len(comics) == 1:
+        library = comics[0]
+    if library is None and create:
+        root = Path("/library")
+        if root.is_dir():
+            folder = root / "manga"
+            try:
+                folder.mkdir(exist_ok=True)
+            except OSError:
+                folder = None
+            if folder is not None:
+                library = await session.scalar(select(Library).where(Library.path == str(folder.resolve())))
+                if library is None:
+                    library = Library(name="Manga & Manhwa", path=str(folder.resolve()),
+                                      media_type=MediaType.COMIC, fetch_metadata=True)
+                    session.add(library)
+                    await session.flush()
+    if library is not None:
+        await save(session, {"manga_library_id": library.id})
+    return library

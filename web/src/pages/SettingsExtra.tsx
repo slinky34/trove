@@ -1,0 +1,694 @@
+import { type FormEvent, useEffect, useState } from "react";
+
+import {
+  type AdminUser,
+  ApiError,
+  api,
+  type Extension,
+  type ExtStatus,
+  extIcon,
+  type KoreaderInfo,
+  type Service,
+  type User,
+} from "../lib/api";
+
+const msg = (err: unknown, fallback: string) => (err instanceof ApiError ? err.message : fallback);
+
+// -- Services ------------------------------------------------------------------
+
+export function ServicesPanel() {
+  const [services, setServices] = useState<Service[]>([]);
+  const refresh = () => api.services().then(setServices).catch(() => undefined);
+  useEffect(() => {
+    void refresh();
+  }, []);
+  return (
+    <div className="panel">
+      <h3>Music services</h3>
+      <p className="muted">
+        Music requests are passed to Lidarr (albums, artists) or deemix (songs, albums). URLs are as seen from
+        the Trove container. With <code>docker compose --profile music</code> that's the service name, e.g.{" "}
+        <code>http://lidarr:8686</code>.
+      </p>
+      {services.map((s) => (
+        <ServiceCard key={s.name} service={s} onChanged={refresh} />
+      ))}
+    </div>
+  );
+}
+
+function ServiceCard({ service, onChanged }: { service: Service; onChanged: () => void }) {
+  const [values, setValues] = useState<Record<string, string>>(() =>
+    Object.fromEntries(service.fields.map((f) => [f.name, f.secret ? "" : String(service.values[f.name] ?? "")])),
+  );
+  const [open, setOpen] = useState(!service.connected);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await api.saveService(service.name, values, true);
+      setOpen(false);
+    } catch (err) {
+      setError(msg(err, "Couldn't save"));
+    } finally {
+      setBusy(false);
+      onChanged();
+    }
+  }
+
+  return (
+    <div className="provider">
+      <div className="row">
+        <strong>{service.label}</strong>
+        <span className="muted small">{service.summary}</span>
+        <span style={{ flex: 1 }} />
+        {service.connected && !service.last_error && <span className="ok small">● {service.account_label || "connected"}</span>}
+        {service.last_error && <span className="error small">● {service.last_error}</span>}
+        <button onClick={() => setOpen((o) => !o)}>{open ? "Close" : service.connected ? "Edit" : "Connect"}</button>
+        {service.connected && (
+          <button className="danger" onClick={() => api.removeService(service.name).then(onChanged)}>
+            Disconnect
+          </button>
+        )}
+      </div>
+      {open && (
+        <form className="subpanel stack" onSubmit={save}>
+          {service.fields.map((f) => (
+            <label key={f.name} className="stack" style={{ gap: 4 }}>
+              <span className="small">
+                {f.label}
+                {!f.required && <span className="muted"> (optional)</span>}
+              </span>
+              <input
+                type={f.secret ? "password" : "text"}
+                value={values[f.name] ?? ""}
+                onChange={(e) => setValues((v) => ({ ...v, [f.name]: e.target.value }))}
+                placeholder={f.secret && service.values[f.name] ? "•••••• (stored, leave blank to keep)" : f.placeholder}
+                required={f.required && !(f.secret && service.values[f.name])}
+              />
+              {f.help && <span className="muted small">{f.help}</span>}
+            </label>
+          ))}
+          <div className="row">
+            <button className="primary" disabled={busy}>{busy ? "Testing…" : "Save and test"}</button>
+            <a href={service.docs_url} target="_blank" rel="noreferrer" className="small">Docs</a>
+          </div>
+          {error && <div className="error">{error}</div>}
+        </form>
+      )}
+    </div>
+  );
+}
+
+// -- Users -----------------------------------------------------------------------
+
+export function UsersPanel({ me }: { me: User }) {
+  const [users, setUsers] = useState<AdminUser[]>([]);
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [autoApprove, setAutoApprove] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const refresh = () => api.users().then(setUsers).catch(() => undefined);
+  useEffect(() => {
+    void refresh();
+  }, []);
+
+  async function add(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    try {
+      await api.createUser({ username, password, is_admin: isAdmin, auto_approve_requests: autoApprove });
+      setUsername("");
+      setPassword("");
+      await refresh();
+    } catch (err) {
+      setError(msg(err, "Couldn't create the user"));
+    }
+  }
+
+  const update = (id: number, body: Parameters<typeof api.updateUser>[1]) =>
+    api.updateUser(id, body).then(refresh).catch((err) => setError(msg(err, "Update failed")));
+
+  return (
+    <div className="panel">
+      <h3>Users</h3>
+      <table className="table">
+        <thead>
+          <tr>
+            <th>User</th>
+            <th>Admin</th>
+            <th>Requests skip approval</th>
+            <th>Active</th>
+            <th>KOReader</th>
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          {users.map((u) => (
+            <tr key={u.id}>
+              <td><strong>{u.display_name || u.username}</strong> <span className="muted small">{u.username}</span></td>
+              <td><input type="checkbox" checked={u.is_admin} disabled={u.id === me.id} onChange={(e) => update(u.id, { is_admin: e.target.checked })} /></td>
+              <td><input type="checkbox" checked={u.auto_approve_requests || u.is_admin} disabled={u.is_admin} onChange={(e) => update(u.id, { auto_approve_requests: e.target.checked })} /></td>
+              <td><input type="checkbox" checked={u.is_active} disabled={u.id === me.id} onChange={(e) => update(u.id, { is_active: e.target.checked })} /></td>
+              <td className="muted small">{u.kosync_username ?? "—"}</td>
+              <td className="row" style={{ gap: 4 }}>
+                <button
+                  onClick={() => {
+                    const pw = prompt(`New password for ${u.username} (8+ characters)`);
+                    if (pw) void update(u.id, { password: pw });
+                  }}
+                >
+                  Reset password
+                </button>
+                {u.id !== me.id && (
+                  <button
+                    className="danger"
+                    onClick={() => confirm(`Delete ${u.username}? Their progress and requests go too.`) && api.deleteUser(u.id).then(refresh)}
+                  >
+                    Delete
+                  </button>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <h4>Add a user</h4>
+      <form className="row" onSubmit={add}>
+        <input placeholder="Username" value={username} onChange={(e) => setUsername(e.target.value)} required />
+        <input placeholder="Password (8+)" type="password" value={password} onChange={(e) => setPassword(e.target.value)} minLength={8} required />
+        <label className="row small"><input type="checkbox" checked={isAdmin} onChange={(e) => setIsAdmin(e.target.checked)} /> Admin</label>
+        <label className="row small"><input type="checkbox" checked={autoApprove} onChange={(e) => setAutoApprove(e.target.checked)} /> Auto-approve requests</label>
+        <button className="primary">Add user</button>
+      </form>
+      {error && <div className="error">{error}</div>}
+    </div>
+  );
+}
+
+// -- KOReader --------------------------------------------------------------------
+
+export function KoreaderPanel() {
+  const [info, setInfo] = useState<KoreaderInfo | null>(null);
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+
+  useEffect(() => {
+    api
+      .koreader()
+      .then((i) => {
+        setInfo(i);
+        setUsername(i.kosync_username ?? "");
+      })
+      .catch(() => undefined);
+  }, []);
+
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    try {
+      setInfo(await api.setKoreader(username, password));
+      setPassword("");
+      setSaved(true);
+    } catch (err) {
+      setError(msg(err, "Couldn't save"));
+    }
+  }
+
+  if (!info) return null;
+  return (
+    <div className="panel">
+      <h3>KOReader</h3>
+      <p className="muted">
+        Trove works as a KOReader progress-sync server (kosync) and an OPDS catalog. The Trove plugin sets
+        both up in one step, and also sends reading status and highlights back to Trove.
+      </p>
+
+      <h4>1. Choose a sync login</h4>
+      <p className="muted small">
+        A separate login just for KOReader, because KOReader stores this password on the device.
+      </p>
+      <form className="row" onSubmit={save}>
+        <input placeholder="Sync username" value={username} onChange={(e) => setUsername(e.target.value)} required />
+        <input
+          type="password"
+          placeholder={info.configured ? "New sync password" : "Sync password"}
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          minLength={4}
+          required
+        />
+        <button className="primary">{info.configured ? "Update" : "Save"}</button>
+        {info.configured && (
+          <button type="button" className="danger" onClick={() => api.clearKoreader().then(() => setInfo({ ...info, configured: false, kosync_username: null }))}>
+            Turn off
+          </button>
+        )}
+      </form>
+      {saved && <div className="notice">Saved. Use these in KOReader.</div>}
+      {error && <div className="error">{error}</div>}
+
+      <h4>2. Install the plugin (recommended)</h4>
+      <ol className="small steps">
+        <li>
+          <a href={info.plugin_url} download>Download trove.koplugin.zip</a> and unzip it into KOReader's{" "}
+          <code>plugins/</code> folder (on a Kobo: <code>.adds/koreader/plugins/</code>), so you get{" "}
+          <code>plugins/trove.koplugin/main.lua</code>.
+        </li>
+        <li>Restart KOReader, then open the menu: <em>Tools → Trove → Connect to Trove</em>.</li>
+        <li>
+          Enter <code>{info.kosync_url.replace(/\/kosync$/, "")}</code>, your sync login and (optionally) your
+          Trove login for the catalog. Restart KOReader once more.
+        </li>
+      </ol>
+
+      <h4>Or set it up by hand</h4>
+      <ul className="small steps">
+        <li>
+          <strong>Progress sync:</strong> open a book, then <em>Tools → Progress sync → Custom sync server</em>:{" "}
+          <code>{info.kosync_url}</code>, then <em>Log in</em> with your sync login. Set <em>Document matching</em> to{" "}
+          <em>Binary</em> (the default) so Trove can match books in your library.
+        </li>
+        <li>
+          <strong>Catalog:</strong> <em>File browser → ☰ → OPDS catalog → +</em>: <code>{info.opds_url}</code> with your
+          Trove username and password.
+        </li>
+      </ul>
+    </div>
+  );
+}
+
+// -- Account ---------------------------------------------------------------------
+
+export function AccountPanel() {
+  const [current, setCurrent] = useState("");
+  const [next, setNext] = useState("");
+  const [note, setNote] = useState<string | null>(null);
+
+  async function change(e: FormEvent) {
+    e.preventDefault();
+    try {
+      await api.changePassword(current, next);
+      setCurrent("");
+      setNext("");
+      setNote("Password changed.");
+    } catch (err) {
+      setNote(msg(err, "Couldn't change password"));
+    }
+  }
+
+  return (
+    <div className="panel">
+      <h3>Password</h3>
+      <form className="row" onSubmit={change}>
+        <input type="password" placeholder="Current password" value={current} onChange={(e) => setCurrent(e.target.value)} required />
+        <input type="password" placeholder="New password (8+)" value={next} onChange={(e) => setNext(e.target.value)} minLength={8} required />
+        <button className="primary">Change</button>
+      </form>
+      {note && <div className="notice">{note}</div>}
+    </div>
+  );
+}
+
+// -- Built-in sources --------------------------------------------------------------
+
+type Field =
+  | { key: string; label: string; kind: "library"; media: string; help?: string }
+  | { key: string; label: string; kind: "text" | "secret"; placeholder?: string; help?: string }
+  | { key: string; label: string; kind: "bool"; help?: string };
+
+const SOURCE_SECTIONS: { title: string; intro: string; test?: string; fields: Field[] }[] = [
+  {
+    title: "Where downloads go",
+    intro:
+      "Requested items are saved into these libraries, so each must be a folder Trove can write to (the compose file mounts /books, /audiobooks and /manga read-write).",
+    fields: [
+      { key: "book_library_id", label: "Ebooks", kind: "library", media: "book" },
+      { key: "audiobook_library_id", label: "Audiobooks", kind: "library", media: "audiobook" },
+      { key: "manga_library_id", label: "Manga / manhwa / comics", kind: "library", media: "comic" },
+    ],
+  },
+  {
+    title: "Manga (MangaDex)",
+    intro: "Search and chapter downloads use MangaDex's public API. No account is needed.",
+    test: "mangadex",
+    fields: [
+      { key: "manga_language", label: "Chapter language", kind: "text", placeholder: "en", help: "MangaDex language code, e.g. en, es-la, pt-br, fr." },
+      { key: "manga_data_saver", label: "Data saver (smaller, lower-quality pages)", kind: "bool" },
+      { key: "manga_nsfw", label: "Include adult series in search", kind: "bool" },
+    ],
+  },
+  {
+    title: "Ebooks (direct download)",
+    intro:
+      "Trove searches Library Genesis and downloads the file directly. With an Anna's Archive membership, its fast-download API is used first for the same files.",
+    test: "direct",
+    fields: [
+      { key: "libgen_mirrors", label: "Libgen mirror URL(s)", kind: "text", placeholder: "https://libgen.example", help: "Comma-separated; tried in order. Trove ships no default mirror." },
+      { key: "annas_base_url", label: "Anna's Archive URL (optional)", kind: "text", placeholder: "https://annas-archive.example" },
+      { key: "annas_key", label: "Anna's Archive member key (optional)", kind: "secret", help: "Only used with the official fast_download API. Search still goes through Libgen." },
+      { key: "book_formats", label: "Preferred formats", kind: "text", placeholder: "epub,azw3,mobi,pdf" },
+      { key: "book_languages", label: "Languages", kind: "text", placeholder: "en", help: "Comma-separated ISO codes." },
+    ],
+  },
+  {
+    title: "Indexers & download clients (optional)",
+    intro:
+      "For audiobooks, and for ebooks that the direct sources don't have. Prowlarr searches your indexers, then qBittorrent or SABnzbd downloads. Trove files the finished download into the library above, so both containers must share the downloads folder.",
+    test: "prowlarr",
+    fields: [
+      { key: "prowlarr_url", label: "Prowlarr URL", kind: "text", placeholder: "http://prowlarr:9696" },
+      { key: "prowlarr_api_key", label: "Prowlarr API key", kind: "secret" },
+      { key: "qbittorrent_url", label: "qBittorrent URL", kind: "text", placeholder: "http://qbittorrent:8080" },
+      { key: "qbittorrent_username", label: "qBittorrent username", kind: "text" },
+      { key: "qbittorrent_password", label: "qBittorrent password", kind: "secret" },
+      { key: "sabnzbd_url", label: "SABnzbd URL", kind: "text", placeholder: "http://sabnzbd:8080" },
+      { key: "sabnzbd_api_key", label: "SABnzbd API key", kind: "secret" },
+      { key: "client_download_path", label: "Downloads folder, as Trove sees it", kind: "text", placeholder: "/downloads", help: "The download clients' completed folder, mounted into Trove at this path." },
+    ],
+  },
+];
+
+export function SourcesPanel() {
+  const [values, setValues] = useState<Record<string, string | number | boolean | null> | null>(null);
+  const [libraries, setLibraries] = useState<{ id: number; name: string; media_type: string }[]>([]);
+  const [secrets, setSecrets] = useState<Record<string, string>>({});
+  const [note, setNote] = useState<string | null>(null);
+  const [tests, setTests] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    api.sourceSettings().then(setValues).catch(() => undefined);
+    api.libraries().then(setLibraries).catch(() => undefined);
+  }, []);
+
+  if (!values) return null;
+  const set = (key: string, value: string | number | boolean | null) =>
+    setValues((v) => ({ ...(v ?? {}), [key]: value }));
+
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    try {
+      setValues(await api.saveSourceSettings({ ...values, ...secrets }));
+      setSecrets({});
+      setNote("Saved.");
+    } catch (err) {
+      setNote(msg(err, "Couldn't save"));
+    }
+  }
+
+  return (
+    <form className="panel" onSubmit={save}>
+      <h3>Sources</h3>
+      <p className="muted">
+        Trove finds and downloads requested books, audiobooks and manga itself, then files them into your
+        libraries.
+      </p>
+      {SOURCE_SECTIONS.map((section) => (
+        <div key={section.title} className="provider" style={{ marginBottom: 10 }}>
+          <div className="row">
+            <strong>{section.title}</strong>
+            <span style={{ flex: 1 }} />
+            {section.test && (
+              <>
+                {tests[section.test] && <span className="small muted">{tests[section.test]}</span>}
+                <button
+                  type="button"
+                  onClick={async () => {
+                    setTests((t) => ({ ...t, [section.test!]: "Testing…" }));
+                    const r = await api.testSource(section.test!).catch((err) => ({ ok: false, detail: msg(err, "failed") }));
+                    setTests((t) => ({ ...t, [section.test!]: `${r.ok ? "✓" : "✕"} ${r.detail}` }));
+                  }}
+                >
+                  Test
+                </button>
+              </>
+            )}
+          </div>
+          <p className="muted small">{section.intro}</p>
+          <div className="stack">
+            {section.fields.map((f) => {
+              if (f.kind === "bool") {
+                return (
+                  <label key={f.key} className="row small">
+                    <input type="checkbox" checked={Boolean(values[f.key])} onChange={(e) => set(f.key, e.target.checked)} />
+                    {f.label}
+                  </label>
+                );
+              }
+              if (f.kind === "library") {
+                const options = libraries.filter((l) => l.media_type === f.media);
+                return (
+                  <label key={f.key} className="row small">
+                    <span style={{ minWidth: 180 }}>{f.label}</span>
+                    <select
+                      value={values[f.key] ? String(values[f.key]) : ""}
+                      onChange={(e) => set(f.key, e.target.value ? Number(e.target.value) : null)}
+                    >
+                      <option value="">— not set (requests wait) —</option>
+                      {options.map((l) => (
+                        <option key={l.id} value={l.id}>{l.name}</option>
+                      ))}
+                    </select>
+                    {options.length === 0 && <span className="muted">Add a library of this type first.</span>}
+                  </label>
+                );
+              }
+              const stored = f.kind === "secret" && values[f.key] === true;
+              return (
+                <label key={f.key} className="stack" style={{ gap: 4 }}>
+                  <span className="small">{f.label}</span>
+                  <div className="row">
+                    <input
+                      type={f.kind === "secret" ? "password" : "text"}
+                      value={f.kind === "secret" ? (secrets[f.key] ?? "") : String(values[f.key] ?? "")}
+                      placeholder={stored ? "•••••• (stored, leave blank to keep)" : f.placeholder}
+                      onChange={(e) =>
+                        f.kind === "secret"
+                          ? setSecrets((s) => ({ ...s, [f.key]: e.target.value }))
+                          : set(f.key, e.target.value)
+                      }
+                      style={{ flex: 1, maxWidth: 420 }}
+                    />
+                    {stored && (
+                      <button type="button" className="danger" onClick={() => set(f.key, false)}>
+                        Clear
+                      </button>
+                    )}
+                  </div>
+                  {f.help && <span className="muted small">{f.help}</span>}
+                </label>
+              );
+            })}
+          </div>
+        </div>
+      ))}
+      <button className="primary">Save</button>
+      {note && <div className="notice">{note}</div>}
+    </form>
+  );
+}
+
+
+// -- Manga extensions (Mihon / Tachiyomi repositories) ------------------------------
+
+export function ExtensionsPanel() {
+  const [status, setStatus] = useState<ExtStatus | null>(null);
+  const [repos, setRepos] = useState<{ name: string; indexUrl: string }[]>([]);
+  const [exts, setExts] = useState<Extension[]>([]);
+  const [repoUrl, setRepoUrl] = useState("");
+  const [filter, setFilter] = useState("");
+  const [lang, setLang] = useState("en");
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const [comicLibs, setComicLibs] = useState<{ id: number; name: string; path: string }[]>([]);
+  const [mangaLib, setMangaLib] = useState<number | null>(null);
+  const loadStatus = () => api.extStatus().then(setStatus).catch(() => undefined);
+  useEffect(() => {
+    api.libraries().then((libs) => setComicLibs(libs.filter((l) => l.media_type === "comic"))).catch(() => undefined);
+    api.sourceSettings().then((c) => setMangaLib((c.manga_library_id as number | null) ?? null)).catch(() => undefined);
+  }, [status?.running]);
+  async function loadAll(refresh = false) {
+    try {
+      const [r, e] = await Promise.all([api.extRepos(), api.extensions(refresh)]);
+      setRepos(r);
+      setExts(e);
+    } catch (err) {
+      setError(msg(err, "Couldn't reach the extension engine"));
+    }
+  }
+  useEffect(() => {
+    void loadStatus();
+  }, []);
+  useEffect(() => {
+    if (status?.running) void loadAll();
+  }, [status?.running]);
+
+  async function run(label: string, fn: () => Promise<unknown>) {
+    setBusy(label);
+    setError(null);
+    try {
+      await fn();
+    } catch (err) {
+      setError(msg(err, "That didn't work"));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  if (!status) return null;
+  const langs = Array.from(new Set(exts.map((e) => e.lang))).sort();
+  const shown = exts
+    .filter((e) => !lang || e.lang === lang || e.lang === "all" || e.isInstalled)
+    .filter((e) => !filter || e.name.toLowerCase().includes(filter.toLowerCase()))
+    .sort((a, b) => Number(b.isInstalled) - Number(a.isInstalled) || a.name.localeCompare(b.name));
+
+  return (
+    <div className="panel">
+      <h3>Manga extensions</h3>
+      <p className="muted">
+        Add Mihon / Tachiyomi extension repositories (like Suwayomi) to search and download from many more
+        manga, manhwa and comic sites. Trove runs the extensions itself; nothing else to install.
+      </p>
+      {!status.installed && (
+        <div className="error">This Trove image was built without the extension engine.</div>
+      )}
+      {status.installed && (
+        <label className="row">
+          <input
+            type="checkbox"
+            checked={status.enabled}
+            disabled={busy !== null}
+            onChange={(e) =>
+              run("enable", async () => {
+                await api.extEnable(e.target.checked);
+                await loadStatus();
+              })
+            }
+          />
+          <strong>Enable manga extensions</strong>
+          {busy === "enable" && <span className="muted small">Starting the engine (first start takes up to a minute)…</span>}
+          {status.running && <span className="ok small">● running</span>}
+        </label>
+      )}
+      {status.installed && (
+        <label className="row small" style={{ marginTop: 6 }}>
+          Series go into:
+          <select
+            value={comicLibs.some((l) => l.id === mangaLib) ? String(mangaLib) : ""}
+            onChange={(e) =>
+              run("lib", async () => {
+                const id = e.target.value ? Number(e.target.value) : null;
+                await api.saveSourceSettings({ manga_library_id: id });
+                setMangaLib(id);
+                await loadStatus();
+              })
+            }
+          >
+            <option value="">{comicLibs.length ? "Automatic" : "Automatic (creates /library/manga)"}</option>
+            {comicLibs.map((l) => (
+              <option key={l.id} value={l.id}>{l.name} ({l.path})</option>
+            ))}
+          </select>
+        </label>
+      )}
+      {error && <div className="error">{error}</div>}
+      {status.error && !status.running && status.enabled && <div className="error">{status.error}</div>}
+
+      {status.running && (
+        <>
+          <h4>Repositories</h4>
+          {repos.length === 0 && <p className="muted small">No repositories yet.</p>}
+          {repos.map((r) => (
+            <div key={r.indexUrl} className="row small" style={{ marginBottom: 6 }}>
+              <strong>{r.name || "Repository"}</strong>
+              <code>{r.indexUrl}</code>
+              <button className="danger" onClick={() => run("repo", async () => { await api.extRemoveRepo(r.indexUrl); await loadAll(); })}>
+                Remove
+              </button>
+            </div>
+          ))}
+          <form
+            className="row"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void run("repo", async () => {
+                await api.extAddRepo(repoUrl);
+                setRepoUrl("");
+                await loadAll(true);
+              });
+            }}
+          >
+            <input
+              value={repoUrl}
+              onChange={(e) => setRepoUrl(e.target.value)}
+              placeholder="Repository URL (index.pb or index.min.json)"
+              style={{ flex: 1, minWidth: 280 }}
+              required
+            />
+            <button className="primary" disabled={busy !== null}>{busy === "repo" ? "Adding…" : "Add repository"}</button>
+            {repos.length === 0 && (
+              <button type="button" onClick={() => setRepoUrl(status.suggested_repo)}>
+                Use Keiyoushi
+              </button>
+            )}
+          </form>
+
+          <h4>Extensions</h4>
+          <div className="row">
+            <input placeholder="Filter…" value={filter} onChange={(e) => setFilter(e.target.value)} />
+            <select value={lang} onChange={(e) => setLang(e.target.value)}>
+              <option value="">All languages</option>
+              {langs.map((l) => (
+                <option key={l} value={l}>{l}</option>
+              ))}
+            </select>
+            <button onClick={() => run("refresh", () => loadAll(true))} disabled={busy !== null}>
+              {busy === "refresh" ? "Refreshing…" : "Refresh list"}
+            </button>
+            <span className="muted small">{exts.filter((e) => e.isInstalled).length} installed · {exts.length} available</span>
+          </div>
+          <div className="ext-list">
+            {shown.slice(0, 300).map((e) => (
+              <div key={e.pkgName} className="ext-row">
+                <img src={extIcon(e.pkgName)} alt="" loading="lazy" onError={(ev) => ((ev.target as HTMLImageElement).style.visibility = "hidden")} />
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div className="title">
+                    {e.name}{" "}
+                    {e.contentWarning && e.contentWarning !== "SAFE" && <span className="badge failed">18+</span>}
+                  </div>
+                  <div className="muted small">{e.lang} · v{e.versionName}{e.isObsolete ? " · obsolete" : ""}</div>
+                </div>
+                {e.isInstalled ? (
+                  <>
+                    {e.hasUpdate && (
+                      <button className="primary" disabled={busy !== null} onClick={() => run(e.pkgName, async () => { await api.extChange(e.pkgName, "update"); await loadAll(); })}>
+                        Update
+                      </button>
+                    )}
+                    <button className="danger" disabled={busy !== null} onClick={() => run(e.pkgName, async () => { await api.extChange(e.pkgName, "uninstall"); await loadAll(); })}>
+                      {busy === e.pkgName ? "…" : "Uninstall"}
+                    </button>
+                  </>
+                ) : (
+                  <button disabled={busy !== null} onClick={() => run(e.pkgName, async () => { await api.extChange(e.pkgName, "install"); await loadAll(); })}>
+                    {busy === e.pkgName ? "Installing…" : "Install"}
+                  </button>
+                )}
+              </div>
+            ))}
+            {shown.length > 300 && <p className="muted small">Showing 300 of {shown.length}; filter to narrow down.</p>}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}

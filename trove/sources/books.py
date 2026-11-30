@@ -1,0 +1,521 @@
+"""Built-in book and audiobook fetching (the Shelfmark replacement).
+
+Two routes:
+
+* Direct download (ebooks): Anna's Archive / Library Genesis, by MD5. The file
+  is streamed straight into the ebook library as `<Author>/<Title>.<ext>`.
+* Indexers (audiobooks, and ebooks the direct sources lack): Prowlarr search,
+  then qBittorrent or SABnzbd downloads it. A poller watches the client and,
+  when done, copies the files into the right library (copy, not move, so
+  torrents keep seeding).
+
+Either way the destination library is rescanned and the request becomes
+"available" once the scanner has the item.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import re
+import shutil
+from pathlib import Path
+from typing import Any
+
+import httpx
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from trove.models import Library, MediaRequest
+from trove.sources import direct
+
+log = logging.getLogger(__name__)
+UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
+TIMEOUT = httpx.Timeout(30.0, read=120.0)
+
+EBOOK_EXTS = {".epub", ".azw3", ".mobi", ".pdf", ".fb2", ".kepub", ".azw", ".djvu", ".cbz"}
+AUDIO_EXTS = {".m4b", ".mp3", ".m4a", ".flac", ".ogg", ".opus", ".aac"}
+# Newznab/Torznab categories.
+CAT_EBOOK = [7000, 7020]
+CAT_AUDIOBOOK = [3030]
+
+
+class BookSourceError(Exception):
+    pass
+
+
+def safe_name(name: str) -> str:
+    cleaned = re.sub(r'[\\/:*?"<>|\x00-\x1f]+', " ", name or "").strip(" .")
+    return re.sub(r"\s+", " ", cleaned)[:150] or "Unknown"
+
+
+def enabled_sources(cfg: dict[str, Any], kind: str | None = None) -> list[str]:
+    out = []
+    if kind != "audiobook" and (cfg.get("libgen_mirrors") or "").strip():
+        out.append("libgen")
+    if cfg.get("prowlarr_url") and cfg.get("prowlarr_api_key"):
+        out.append("prowlarr")
+    return out
+
+
+def _formats(cfg: dict[str, Any]) -> list[str]:
+    return [
+        f.strip().lower().lstrip(".")
+        for f in (cfg.get("book_formats") or "epub").split(",")
+        if f.strip()
+    ]
+
+
+def _languages(cfg: dict[str, Any]) -> list[str]:
+    return [x.strip().lower() for x in (cfg.get("book_languages") or "").split(",") if x.strip()]
+
+
+# -- search -----------------------------------------------------------------------
+
+
+async def search(cfg: dict[str, Any], kind: str, q: str) -> tuple[list[dict[str, Any]], list[str]]:
+    """Results from every enabled source, plus per-source error messages."""
+    tasks: dict[str, Any] = {}
+    for source in enabled_sources(cfg, kind):
+        if source == "libgen":
+            tasks[source] = direct.libgen_search(cfg, q, _formats(cfg), _languages(cfg))
+        elif source == "prowlarr":
+            tasks[source] = prowlarr_search(cfg, q, kind)
+    results: list[dict[str, Any]] = []
+    errors: list[str] = []
+    if not tasks:
+        # No download source yet: search the Open Library catalogue so a request
+        # can still be made. It is fetched once a source is configured.
+        try:
+            return await openlibrary_search(q, kind), []
+        except httpx.HTTPError as exc:
+            return [], [f"Open Library: {exc}"]
+    outcomes = await asyncio.gather(*tasks.values(), return_exceptions=True)
+    for source, outcome in zip(tasks, outcomes, strict=True):
+        if isinstance(outcome, Exception):
+            errors.append(f"{source}: {outcome}")
+            continue
+        results.extend(outcome)
+    return _rank(results, cfg), errors
+
+
+async def openlibrary_search(q: str, kind: str = "book", limit: int = 24) -> list[dict[str, Any]]:
+    """Catalogue-only results (no files): used to make requests before any
+    download source is set up."""
+    async with httpx.AsyncClient(timeout=TIMEOUT, headers={"User-Agent": "Trove/0.2"}) as client:
+        r = await client.get(
+            "https://openlibrary.org/search.json",
+            params={"q": q[:200], "limit": limit,
+                    "fields": "key,title,author_name,first_publish_year,cover_i"},
+        )
+        r.raise_for_status()
+        docs = r.json().get("docs", [])
+    return [
+        {
+            "id": f"openlibrary:{d.get('key')}",
+            "title": d.get("title", ""),
+            "creator": ", ".join((d.get("author_name") or [])[:3]),
+            "year": str(d.get("first_publish_year") or "") or None,
+            "cover": f"https://covers.openlibrary.org/b/id/{d['cover_i']}-M.jpg" if d.get("cover_i") else None,
+            "subtitle": "Open Library catalogue",
+            "payload": {"source": "openlibrary"},
+        }
+        for d in docs
+    ]
+
+
+def _rank(results: list[dict[str, Any]], cfg: dict[str, Any]) -> list[dict[str, Any]]:
+    formats = _formats(cfg)
+
+    def key(r: dict[str, Any]) -> tuple:
+        fmt = (r["payload"].get("format") or "").lower()
+        return (
+            formats.index(fmt) if fmt in formats else len(formats),
+            -(r["payload"].get("seeders") or 0),
+        )
+
+    return sorted(results, key=key)
+
+
+def _human(size: int | None) -> str:
+    if not size:
+        return ""
+    for unit in ("B", "KB", "MB", "GB"):
+        if size < 1024:
+            return f"{size:.0f} {unit}"
+        size /= 1024
+    return f"{size:.1f} TB"
+
+
+async def prowlarr_search(cfg: dict[str, Any], q: str, kind: str) -> list[dict[str, Any]]:
+    cats = CAT_AUDIOBOOK if kind == "audiobook" else CAT_EBOOK
+    params = [("query", q), ("type", "search"), ("limit", "100")] + [
+        ("categories", str(c)) for c in cats
+    ]
+    async with httpx.AsyncClient(timeout=TIMEOUT) as client:
+        try:
+            r = await client.get(
+                cfg["prowlarr_url"].rstrip("/") + "/api/v1/search",
+                params=params,
+                headers={"X-Api-Key": cfg["prowlarr_api_key"]},
+            )
+        except httpx.HTTPError as exc:
+            raise BookSourceError(f"Couldn't reach Prowlarr: {exc}") from exc
+    if r.status_code == 401:
+        raise BookSourceError("Prowlarr didn't accept the API key")
+    if r.status_code >= 400:
+        raise BookSourceError(f"Prowlarr said {r.status_code}")
+    out = []
+    for rel in r.json():
+        protocol = rel.get("protocol")
+        if protocol == "torrent" and not cfg.get("qbittorrent_url"):
+            continue
+        if protocol == "usenet" and not cfg.get("sabnzbd_url"):
+            continue
+        title = rel.get("title") or ""
+        fmt = next(
+            (e for e in ("m4b", "mp3", "epub", "azw3", "mobi", "pdf") if e in title.lower()), ""
+        )
+        out.append(
+            {
+                "id": f"prowlarr:{rel.get('indexerId')}:{rel.get('guid')}",
+                "title": title,
+                "creator": "",
+                "year": None,
+                "cover": None,
+                "subtitle": " · ".join(
+                    x
+                    for x in (
+                        rel.get("indexer"),
+                        protocol,
+                        _human(rel.get("size")),
+                        f"{rel.get('seeders')} seeders" if rel.get("seeders") is not None else None,
+                    )
+                    if x
+                ),
+                "payload": {
+                    "source": "prowlarr",
+                    "protocol": protocol,
+                    "format": fmt,
+                    "download_url": rel.get("downloadUrl"),
+                    "magnet": rel.get("magnetUrl"),
+                    "guid": rel.get("guid"),
+                    "indexer_id": rel.get("indexerId"),
+                    "seeders": rel.get("seeders") or 0,
+                    "size": rel.get("size"),
+                },
+            }
+        )
+    return out
+
+
+async def test(cfg: dict[str, Any], name: str) -> str:
+    if name == "mangadex":
+        from trove.sources import mangadex
+
+        hits = await mangadex.search("one piece", limit=1)
+        return "MangaDex reachable" if hits else "MangaDex reachable (no results)"
+    if name == "direct":
+        if "libgen" not in enabled_sources(cfg, "book"):
+            raise BookSourceError("Add a Libgen mirror first")
+        try:
+            found = await direct.libgen_search(cfg, "dune", [], [])
+        except direct.DirectError as exc:
+            raise BookSourceError(str(exc)) from exc
+        note = f"Libgen: {len(found)} results for a test search"
+        if cfg.get("annas_key") and cfg.get("annas_base_url"):
+            note += "; Anna's Archive key set (checked when downloading)"
+        return note
+    if name == "prowlarr":
+        if not cfg.get("prowlarr_url"):
+            raise BookSourceError("Prowlarr isn't set up")
+        await prowlarr_search(cfg, "test", "book")
+        parts = ["Prowlarr OK"]
+        if cfg.get("qbittorrent_url"):
+            async with _Qbit(cfg) as qb:
+                await qb.login()
+            parts.append("qBittorrent OK")
+        if cfg.get("sabnzbd_url"):
+            await _sab(cfg, {"mode": "version"})
+            parts.append("SABnzbd OK")
+        return ", ".join(parts)
+    raise BookSourceError(f"Unknown source {name}")
+
+
+# -- fetch ------------------------------------------------------------------------
+
+
+async def _destination(session: AsyncSession, cfg: dict[str, Any], kind: str) -> Library:
+    key = "audiobook_library_id" if kind == "audiobook" else "book_library_id"
+    library = await session.get(Library, cfg.get(key) or 0)
+    if library is None:
+        from trove.services.registry import ServiceNotConnected
+
+        raise ServiceNotConnected(
+            f"Approved. Pick an {'audiobook' if kind == 'audiobook' else 'ebook'} download library in Settings → Sources."
+        )
+    return library
+
+
+async def fetch(
+    session: AsyncSession, cfg: dict[str, Any], req: MediaRequest, payload: dict[str, Any]
+) -> None:
+    library = await _destination(session, cfg, req.kind)
+    source = payload.get("source")
+    if source == "libgen":
+        req.status, req.service, req.note = "processing", source, "Downloading…"
+        await session.commit()
+        try:
+            target = await direct.download(cfg, payload, Path(library.path), req.creator, req.title)
+        except direct.DirectError as exc:
+            raise BookSourceError(str(exc)) from exc
+        req.note = f"Saved {target.name}"
+        await session.commit()
+        await _rescan(library.id)
+        return
+    if source == "prowlarr":
+        protocol = payload.get("protocol")
+        if protocol == "torrent":
+            async with _Qbit(cfg) as qb:
+                await qb.add(payload, tag=f"trove-{req.id}")
+            req.service, req.external_ref = "qbittorrent", f"trove-{req.id}"
+        elif protocol == "usenet":
+            nzo = await _sab_add(cfg, payload, req.id)
+            req.service, req.external_ref = "sabnzbd", nzo
+        else:
+            raise BookSourceError(f"Unknown download protocol {protocol!r}")
+        req.status, req.note = "processing", f"Sent to {req.service}"
+        return
+    # A request without a picked file (typed in, or picked from the Open Library
+    # catalogue): search the download sources and take the best match.
+    from trove.services.registry import ServiceNotConnected
+
+    if not enabled_sources(cfg, req.kind):
+        raise ServiceNotConnected(
+            "Approved. Waiting for a download source (Settings → Sources); "
+            "it will be fetched automatically once one is set up."
+        )
+    query = f"{req.title} {req.creator or ''}".strip()
+    results, errors = await search(cfg, req.kind, query)
+    results = [r for r in results if r["payload"].get("source") != "openlibrary"]
+    if not results:
+        raise BookSourceError("No download found. " + "; ".join(errors))
+    await fetch(session, cfg, req, results[0]["payload"])
+
+
+async def _rescan(library_id: int) -> None:
+    from trove.api.v1.libraries import run_scan
+
+    asyncio.get_running_loop().create_task(run_scan(library_id))
+
+
+# -- qBittorrent --------------------------------------------------------------------
+
+
+class _Qbit:
+    def __init__(self, cfg: dict[str, Any]) -> None:
+        self.cfg = cfg
+        self.base = cfg["qbittorrent_url"].rstrip("/")
+        # qBittorrent's CSRF check wants a matching Referer/Origin.
+        self.client = httpx.AsyncClient(
+            timeout=TIMEOUT, headers={"Referer": self.base, "Origin": self.base}
+        )
+
+    async def __aenter__(self) -> _Qbit:
+        return self
+
+    async def __aexit__(self, *exc) -> None:
+        await self.client.aclose()
+
+    async def login(self) -> None:
+        try:
+            r = await self.client.post(
+                f"{self.base}/api/v2/auth/login",
+                data={
+                    "username": self.cfg.get("qbittorrent_username") or "",
+                    "password": self.cfg.get("qbittorrent_password") or "",
+                },
+            )
+        except httpx.HTTPError as exc:
+            raise BookSourceError(f"Couldn't reach qBittorrent: {exc}") from exc
+        if r.status_code >= 400 or r.text.strip() == "Fails.":
+            raise BookSourceError("qBittorrent rejected the login")
+
+    async def add(self, payload: dict[str, Any], tag: str) -> None:
+        await self.login()
+        # 409 = exists already; anything else surfaces on the add below.
+        await self.client.post(
+            f"{self.base}/api/v2/torrents/createCategory", data={"category": "trove"}
+        )
+        data = {"category": "trove", "tags": tag}
+        files = None
+        url = payload.get("magnet")
+        if not url and payload.get("download_url"):
+            # Fetch the .torrent ourselves: Prowlarr links may not be reachable
+            # from the client, and some redirect to a magnet link.
+            async with httpx.AsyncClient(timeout=TIMEOUT, follow_redirects=False) as c:
+                r = await c.get(payload["download_url"])
+            loc = r.headers.get("location", "")
+            if r.is_redirect and loc.startswith("magnet:"):
+                url = loc
+            elif r.is_success:
+                files = {"torrents": ("release.torrent", r.content, "application/x-bittorrent")}
+            else:
+                raise BookSourceError(f"Couldn't fetch the torrent ({r.status_code})")
+        if url:
+            data["urls"] = url
+        r = await self.client.post(f"{self.base}/api/v2/torrents/add", data=data, files=files)
+        if r.status_code >= 400 or r.text.strip() == "Fails.":
+            raise BookSourceError(f"qBittorrent refused the torrent: {r.text[:200]}")
+
+    async def by_tag(self, tag: str) -> list[dict[str, Any]]:
+        await self.login()
+        r = await self.client.get(f"{self.base}/api/v2/torrents/info", params={"tag": tag})
+        r.raise_for_status()
+        return r.json()
+
+
+# -- SABnzbd -------------------------------------------------------------------------
+
+
+async def _sab(cfg: dict[str, Any], params: dict[str, Any]) -> dict[str, Any]:
+    params = {**params, "apikey": cfg.get("sabnzbd_api_key") or "", "output": "json"}
+    try:
+        async with httpx.AsyncClient(timeout=TIMEOUT) as client:
+            r = await client.get(cfg["sabnzbd_url"].rstrip("/") + "/api", params=params)
+    except httpx.HTTPError as exc:
+        raise BookSourceError(f"Couldn't reach SABnzbd: {exc}") from exc
+    if r.status_code >= 400:
+        raise BookSourceError(f"SABnzbd said {r.status_code}")
+    data = r.json()
+    if isinstance(data, dict) and data.get("error"):
+        raise BookSourceError(f"SABnzbd: {data['error']}")
+    return data
+
+
+async def _sab_add(cfg: dict[str, Any], payload: dict[str, Any], request_id: int) -> str:
+    data = await _sab(
+        cfg,
+        {
+            "mode": "addurl",
+            "name": payload.get("download_url"),
+            "cat": "trove",
+            "nzbname": f"trove-{request_id}",
+        },
+    )
+    ids = data.get("nzo_ids") or []
+    if not data.get("status") or not ids:
+        raise BookSourceError("SABnzbd didn't accept the NZB")
+    return ids[0]
+
+
+# -- watching downloads ----------------------------------------------------------------
+
+
+def _local(cfg: dict[str, Any], client_path: str) -> Path | None:
+    """The client's path for a finished download, as Trove sees it."""
+    p = Path(client_path)
+    if p.exists():
+        return p
+    base = Path(cfg.get("client_download_path") or "/downloads")
+    for candidate in (base / p.name, base / "trove" / p.name):
+        if candidate.exists():
+            return candidate
+    return None
+
+
+def import_download(
+    source: Path, library: Library, kind: str, author: str | None, title: str
+) -> int:
+    """Copy the useful files of a finished download into the library."""
+    files = [source] if source.is_file() else [p for p in sorted(source.rglob("*")) if p.is_file()]
+    if kind == "audiobook":
+        wanted = [p for p in files if p.suffix.lower() in AUDIO_EXTS]
+        extras = [p for p in files if p.suffix.lower() in (".jpg", ".jpeg", ".png")]
+        dest = Path(library.path) / safe_name(author or "Unknown Author") / safe_name(title)
+    else:
+        by_ext = {p.suffix.lower(): p for p in files if p.suffix.lower() in EBOOK_EXTS}
+        best = next(
+            (by_ext[e] for e in (".epub", ".azw3", ".mobi", ".pdf", ".fb2") if e in by_ext), None
+        )
+        wanted, extras = ([best] if best else []), []
+        dest = Path(library.path) / safe_name(author or "Unknown Author")
+    if not wanted:
+        raise BookSourceError("The download finished but had no usable files")
+    dest.mkdir(parents=True, exist_ok=True)
+    for f in wanted + extras[:1]:
+        name = f.name if kind == "audiobook" else safe_name(title) + f.suffix.lower()
+        target = dest / name
+        if not target.exists():
+            shutil.copy2(f, target)
+    return len(wanted)
+
+
+async def poll_clients() -> None:
+    from trove.db import session_scope
+    from trove.sources import settings as source_settings
+
+    async with session_scope() as session:
+        cfg = await source_settings.load(session)
+        rows = await session.execute(
+            select(MediaRequest).where(
+                MediaRequest.status == "processing",
+                MediaRequest.service.in_(("qbittorrent", "sabnzbd")),
+            )
+        )
+        for req in list(rows.scalars()):
+            try:
+                done_path = await _finished_path(cfg, req)
+                if done_path is None:
+                    continue
+                local = _local(cfg, done_path)
+                if local is None:
+                    req.status = "failed"
+                    req.note = (
+                        f"Downloaded to {done_path}, but Trove can't see that path. Mount the "
+                        "client's download folder into Trove (Settings → Sources)."
+                    )
+                    continue
+                library = await _destination(session, cfg, req.kind)
+                count = await asyncio.to_thread(
+                    import_download, local, library, req.kind, req.creator, req.title
+                )
+                req.service = f"{req.service} (imported)"
+                req.note = f"Imported {count} file(s) into {library.name}"
+                await session.commit()
+                await _rescan(library.id)
+            except BookSourceError as exc:
+                req.status, req.note = "failed", str(exc)
+            except Exception:  # noqa: BLE001
+                log.exception("checking download for request %s failed", req.id)
+
+
+async def _finished_path(cfg: dict[str, Any], req: MediaRequest) -> str | None:
+    if req.service == "qbittorrent" and cfg.get("qbittorrent_url"):
+        async with _Qbit(cfg) as qb:
+            torrents = await qb.by_tag(req.external_ref or "")
+        if not torrents:
+            return None
+        t = torrents[0]
+        req.note = f"qBittorrent: {round((t.get('progress') or 0) * 100)}% ({t.get('state')})"
+        if (t.get("progress") or 0) >= 1.0:
+            return t.get("content_path") or str(Path(t.get("save_path", "")) / t.get("name", ""))
+        if t.get("state") in ("error", "missingFiles"):
+            raise BookSourceError(f"qBittorrent reports {t.get('state')}")
+        return None
+    if req.service == "sabnzbd" and cfg.get("sabnzbd_url"):
+        history = await _sab(cfg, {"mode": "history", "limit": 100})
+        for slot in (history.get("history") or {}).get("slots", []):
+            if slot.get("nzo_id") == req.external_ref:
+                if slot.get("status") == "Completed":
+                    return slot.get("storage")
+                if slot.get("status") == "Failed":
+                    raise BookSourceError(
+                        f"SABnzbd: {slot.get('fail_message') or 'download failed'}"
+                    )
+        queue = await _sab(cfg, {"mode": "queue"})
+        for slot in (queue.get("queue") or {}).get("slots", []):
+            if slot.get("nzo_id") == req.external_ref:
+                req.note = f"SABnzbd: {slot.get('percentage', '0')}%"
+        return None
+    return None

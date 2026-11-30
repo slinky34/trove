@@ -63,6 +63,14 @@ class Settings(BaseSettings):
 
     metadata_cache_ttl_days: int = 30
 
+    # --- Podcasts and requests -------------------------------------------
+    podcast_refresh_minutes: int = 60  # 0 disables feed polling
+    # How often to check whether approved requests have shown up in a library,
+    # and to poll Suwayomi/Shelfmark for finished downloads.
+    request_check_minutes: int = 10
+    # How often followed manga are checked for new chapters.
+    manga_update_minutes: int = 360
+
     # --- Kobo -------------------------------------------------------------
     kobo_enabled: bool = True
     # Forward requests Trove does not implement to the real Kobo store, so the

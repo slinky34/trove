@@ -22,6 +22,14 @@ class User(Base, TimestampMixin):
     is_admin: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     last_login_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    # JSON blob of per-user UI preferences: dashboard layout, player settings.
+    preferences: Mapped[str | None] = mapped_column(Text)
+    # KOReader sync. KOReader sends md5(password) as its key, so the key it will
+    # send is what gets hashed and stored (argon2), never the account password.
+    kosync_username: Mapped[str | None] = mapped_column(String(64), unique=True)
+    kosync_key_hash: Mapped[str | None] = mapped_column(Text)
+    # Requests: a non-admin's requests wait for approval unless this is set.
+    auto_approve_requests: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 
     integrations: Mapped[list[UserIntegration]] = relationship(
         back_populates="user", cascade="all, delete-orphan"

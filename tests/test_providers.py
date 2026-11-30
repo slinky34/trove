@@ -33,9 +33,12 @@ def test_registry_describes_every_provider_declaratively():
 
 
 def test_provider_selection_by_media_type():
+    from trove.metadata.providers import specs_for_media
+
+    assert [s.name for s in specs_for_media(MediaType.BOOK)] == ["hardcover", "googlebooks", "openlibrary"]
+    assert [s.name for s in specs_for_media(MediaType.AUDIOBOOK)] == ["audible", "hardcover", "googlebooks"]
+    assert [s.name for s in specs_for_media(MediaType.COMIC)] == ["anilist", "mangaupdates"]
     assert spec_for_media(MediaType.BOOK) is HARDCOVER
-    assert spec_for_media(MediaType.AUDIOBOOK) is HARDCOVER
-    assert spec_for_media(MediaType.COMIC) is MANGAUPDATES
 
 
 def test_hardcover_requires_credentials_mangaupdates_does_not():
@@ -52,8 +55,13 @@ async def test_nothing_is_connected_on_a_fresh_instance(session):
     registry = ProviderRegistry(session)
     states = await registry.states()
     assert states, "the registry should still advertise providers"
-    assert all(not s.connected for s in states)
-    assert all(not s.usable for s in states)
+    # Providers that need an account stay off until connected; keyless public
+    # catalogues are on by default and can be switched off.
+    for s in states:
+        if s.spec.default_enabled:
+            assert s.usable, s.spec.name
+        else:
+            assert not s.connected and not s.usable, s.spec.name
 
 
 async def test_using_an_unconnected_provider_raises(session):
@@ -198,6 +206,10 @@ async def test_enrich_refuses_when_no_provider_is_connected(session, tmp_path, m
     from trove.metadata import EnrichmentService
 
     library = await _library_with_one_book(session, tmp_path, make_epub)
+    registry = ProviderRegistry(session)
+    for name in ("googlebooks", "openlibrary"):
+        await registry.set_enabled(name, False)
+    await session.commit()
     with pytest.raises(ProviderNotConnected):
         await EnrichmentService(session).enrich_library(library.id)
 
@@ -215,7 +227,7 @@ async def test_enrich_loads_relationships_eagerly(session, tmp_path, make_epub, 
 
     seen: list[str] = []
 
-    async def fake_search(self, media_type, title, author=None, limit=5, user_id=None):
+    async def fake_search(self, provider, title, author=None, limit=5, user_id=None):
         # Reaching here at all proves item.authors resolved without a lazy load.
         seen.append(f"{title}|{author}")
         return [
@@ -234,7 +246,7 @@ async def test_enrich_loads_relationships_eagerly(session, tmp_path, make_epub, 
         # Stubbed so the test stays offline.
         return None
 
-    monkeypatch.setattr(EnrichmentService, "search", fake_search)
+    monkeypatch.setattr(EnrichmentService, "_search_one", fake_search)
     monkeypatch.setattr(EnrichmentService, "_by_isbn", no_isbn_match)
 
     applied = await EnrichmentService(session).enrich_library(library.id)

@@ -42,6 +42,12 @@ class ParsedMedia:
     duration_seconds: float | None = None
     cover_bytes: bytes | None = None
     cover_ext: str = ".jpg"
+    # Audio: per-file durations (same order as the candidate's files) and a
+    # chapter list of {"title", "start"} spanning all of them.
+    file_durations: list[float] = field(default_factory=list)
+    # Comics: the series name was guessed from the filename (no ComicInfo).
+    series_from_filename: bool = False
+    chapters: list[dict] = field(default_factory=list)
 
 
 class ParseError(Exception):

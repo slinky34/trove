@@ -111,6 +111,13 @@ async def refresh(
     return _issue(user)
 
 
+@router.get("/status")
+async def status_(session: AsyncSession = Depends(get_session)) -> dict:
+    """Public: lets the sign-in page offer "create account" only when it can work."""
+    users = await session.scalar(select(func.count()).select_from(User)) or 0
+    return {"setup_required": users == 0, "open_registration": get_settings().open_registration}
+
+
 @router.get("/me", response_model=UserOut)
 async def me(user: User = Depends(current_user)) -> User:
     return user

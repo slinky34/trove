@@ -1,0 +1,75 @@
+import { Check, Play } from "lucide-react";
+import { Link } from "react-router-dom";
+
+import { coverUrl, formatDuration, type Item, seriesCoverUrl } from "../lib/api";
+import { usePlayer } from "../lib/player";
+
+export const isAudio = (item: { media_type: string }) =>
+  item.media_type === "audiobook" || item.media_type === "podcast";
+
+export function openPath(item: Item): string | null {
+  if (item.media_type === "comic") return `/comic/${item.id}`;
+  if (item.media_type === "book" && (item.formats.includes("epub") || item.formats.includes("kepub")))
+    return `/read/${item.id}`;
+  if (item.media_type === "book" && item.formats.includes("cbz")) return `/comic/${item.id}`;
+  return null;
+}
+
+export default function ItemCard({ item, wide = false }: { item: Item; wide?: boolean }) {
+  const cover = coverUrl(item);
+  const percent = item.progress?.percent ?? 0;
+  const player = usePlayer();
+  const audio = isAudio(item);
+  const square = audio;
+  // Comics open their series page, like Kavita's On Deck.
+  const href = item.media_type === "comic" && item.series_id ? `/series/${item.series_id}` : `/item/${item.id}`;
+  const asSeries = item.series_item_count != null && item.series_id != null;
+  if (asSeries) {
+    return (
+      <div className="card">
+        <Link to={`/series/${item.series_id}`} className="card-link">
+          <div className="cover-wrap">
+            <img className="cover" src={seriesCoverUrl(item.series_id!)} alt="" loading="lazy" />
+          </div>
+          <div className="title">{item.series_name ?? item.title}</div>
+          <div className="byline">{item.series_item_count} {item.series_item_count === 1 ? "chapter" : "chapters"}</div>
+        </Link>
+      </div>
+    );
+  }
+  const finished = item.progress?.status === "finished";
+  const fmt = item.formats[0];
+  return (
+    <div className={`card${wide ? " wide" : ""}`}>
+      <Link to={href} className="card-link">
+        <div className="cover-wrap">
+          {cover ? (
+            <img className={`cover${square ? " square" : ""}`} src={cover} alt="" loading="lazy" />
+          ) : (
+            <div className={`cover${square ? " square" : ""}`}>{item.title}</div>
+          )}
+          {fmt && !audio && <span className="format-badge">{fmt}</span>}
+          {finished && <span className="read-badge" title="Finished"><Check size={14} /></span>}
+          {percent > 0 && !finished && (
+            <div className="cover-progress"><div style={{ width: `${Math.min(100, percent)}%` }} /></div>
+          )}
+        </div>
+      </Link>
+      {audio && (
+        <button className="card-play" title="Play" onClick={() => void player.play(item.id)}>
+          <Play size={18} fill="currentColor" />
+        </button>
+      )}
+      <Link to={href} className="card-link">
+        <div className="title">{item.media_type === "comic" && item.series_name ? item.series_name : item.title}</div>
+        <div className="byline">
+          {item.media_type === "podcast"
+            ? formatDuration(item.duration_seconds)
+            : item.media_type === "comic" && item.series_name
+              ? item.title
+              : item.authors.join(", ") || item.series_name || "Unknown"}
+        </div>
+      </Link>
+    </div>
+  );
+}

@@ -8,12 +8,13 @@ import os
 from pathlib import Path
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
+from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from trove.api.deps import current_admin, current_user
 from trove.db import get_session, session_scope
-from trove.models import Item, Library, ScanJob, User
+from trove.models import Item, Library, MediaType, ScanJob, User
 from trove.scanner import LibraryScanner
 from trove.schemas import (
     LibraryCreate,
@@ -44,6 +45,7 @@ _PREVIEW_EXTS = {
     ".flac",
     ".ogg",
     ".opus",
+    ".aac",
 }
 
 
@@ -136,10 +138,18 @@ async def delete_library(
     _: User = Depends(current_admin),
 ) -> None:
     """Removes the library from the catalog. Files on disk are never touched."""
+    from trove.sources import settings as source_settings
+
     library = await session.get(Library, library_id)
     if library is None:
         raise HTTPException(status_code=404, detail="Library not found")
     await session.delete(library)
+    # Don't leave download destinations pointing at a library that's gone.
+    cfg = await source_settings.load(session)
+    stale = {k: None for k in ("book_library_id", "audiobook_library_id", "manga_library_id")
+             if cfg.get(k) == library_id}
+    if stale:
+        await source_settings.save(session, stale)
     await session.commit()
 
 
@@ -257,6 +267,7 @@ async def run_scan(library_id: int, job_id: int | None = None) -> None:
         library = await session.get(Library, library_id)
         if library is None or not library.enabled:
             return
+        auto_metadata = library.fetch_metadata
         job = await session.get(ScanJob, job_id) if job_id else None
         scanner = LibraryScanner(session)
         try:
@@ -264,6 +275,12 @@ async def run_scan(library_id: int, job_id: int | None = None) -> None:
         except Exception:
             log.exception("scan failed for library %s", library_id)
             return
+
+    # Libraries with "auto-fetch metadata" on get new items matched right away.
+    if auto_metadata and stats.added:
+        from trove.api.v1.metadata import enrich_in_background
+
+        await enrich_in_background(library_id)
 
     log.info(
         "scan of %s complete: +%d ~%d -%d (%d errors)",
@@ -273,11 +290,8 @@ async def run_scan(library_id: int, job_id: int | None = None) -> None:
         stats.removed,
         stats.errors,
     )
-    # Scanning is deliberately offline. It reads files and nothing else — no
-    # metadata provider is contacted here, so a scan behaves identically on an
-    # instance with no integrations connected and on one that has them all.
-    # Enrichment is an explicit action: POST /api/v1/metadata/libraries/{id}/enrich,
-    # or the "Fetch metadata" button on a library.
+    # The scan itself reads files only. Metadata is fetched afterwards, and only
+    # for libraries with "auto-fetch metadata" switched on.
 
 
 async def scan_all_enabled() -> None:
@@ -288,3 +302,85 @@ async def scan_all_enabled() -> None:
     for library_id in library_ids:
         await run_scan(library_id)
         await asyncio.sleep(0)
+
+
+# -- quick setup ---------------------------------------------------------------
+
+# (folder, display name, media type, source-settings key it becomes the default for)
+STANDARD_LIBRARIES = (
+    ("books", "Books", MediaType.BOOK, "book_library_id"),
+    ("audiobooks", "Audiobooks", MediaType.AUDIOBOOK, "audiobook_library_id"),
+    ("comics", "Comics", MediaType.COMIC, None),
+    ("manga", "Manga & Manhwa", MediaType.COMIC, "manga_library_id"),
+    ("podcasts", "Podcasts", MediaType.PODCAST, None),
+)
+
+
+class QuickSetupIn(BaseModel):
+    root: str = "/library"
+    folders: list[str] = [f for f, *_ in STANDARD_LIBRARIES]
+
+
+@router.get("/quick-setup")
+async def quick_setup_info(_: User = Depends(current_admin)) -> dict:
+    root = Path("/library")
+    return {
+        "root": str(root),
+        "root_exists": root.is_dir(),
+        "writable": root.is_dir() and os.access(root, os.W_OK),
+        "folders": [
+            {"folder": f, "name": n, "media_type": t.value, "exists": (root / f).is_dir()}
+            for f, n, t, _ in STANDARD_LIBRARIES
+        ],
+    }
+
+
+@router.post("/quick-setup")
+async def quick_setup(
+    payload: QuickSetupIn,
+    background: BackgroundTasks,
+    session: AsyncSession = Depends(get_session),
+    _: User = Depends(current_admin),
+) -> dict:
+    """Create the standard sub-folders under one parent folder, add each as a
+    library, and make them the default download destinations."""
+    from trove.sources import settings as source_settings
+
+    root = Path(payload.root).expanduser()
+    if not root.is_dir():
+        raise HTTPException(
+            400,
+            f"{root} isn't mounted in the container. Set LIBRARY_PATH in .env "
+            "(it's mounted at /library) and restart.",
+        )
+    cfg = await source_settings.load(session)
+    defaults: dict = {}
+    created, existing, problems = [], [], []
+    for folder, name, media_type, setting in STANDARD_LIBRARIES:
+        if folder not in payload.folders:
+            continue
+        path = root / folder
+        try:
+            path.mkdir(exist_ok=True)
+        except OSError as exc:
+            problems.append(f"{path}: {exc.strerror or exc}")
+            continue
+        resolved = str(path.resolve())
+        library = await session.scalar(select(Library).where(Library.path == resolved))
+        if library is None:
+            library = Library(
+                name=name, path=resolved, media_type=media_type,
+                fetch_metadata=media_type != MediaType.PODCAST,
+            )
+            session.add(library)
+            await session.flush()
+            created.append(name)
+        else:
+            existing.append(library.name)
+        if setting and not cfg.get(setting):
+            defaults[setting] = library.id
+    if defaults:
+        await source_settings.save(session, defaults)
+    await session.commit()
+    background.add_task(scan_all_enabled)
+    return {"created": created, "existing": existing, "problems": problems}
