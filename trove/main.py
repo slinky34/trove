@@ -13,6 +13,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 
+from trove import __version__
 from trove.api.router import api_router
 from trove.config import get_settings
 from trove.db import dispose_engine, get_engine
@@ -152,7 +153,7 @@ def create_app() -> FastAPI:
     settings = get_settings()
     app = FastAPI(
         title=settings.app_name,
-        version="0.1.0",
+        version=__version__,
         description="Self-hosted books, audiobooks, podcasts and comics, with requests and KOReader/Kobo sync.",
         lifespan=lifespan,
     )
@@ -187,6 +188,10 @@ def create_app() -> FastAPI:
         app.include_router(kobo_router)
     app.include_router(kosync_router)
     app.include_router(opds_router)
+
+    @app.get("/api/v1/version", include_in_schema=False)
+    async def version() -> JSONResponse:
+        return JSONResponse({"version": __version__})
 
     @app.get("/health", include_in_schema=False)
     async def health() -> JSONResponse:
