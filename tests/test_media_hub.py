@@ -1436,3 +1436,107 @@ async def test_history_lists_recent_reading(client, session, make_epub, tmp_path
     await session.commit()
     rows = (await client.get("/api/v1/stats/history", headers=_auth(token))).json()
     assert rows[0]["title"] == "Alpha" and rows[0]["seconds"] == 600
+
+
+# -- 0.7.0: notifications, library health, shelf order -----------------------------
+
+
+async def test_notification_targets_are_formatted_per_service(monkeypatch):
+    import json as _json
+
+    from trove import notify
+
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(204)
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(notify.httpx, "AsyncClient",
+                        lambda *a, **k: real(*a, **{**k, "transport": httpx.MockTransport(handler)}))
+    errors = await notify.deliver(
+        ["https://discord.com/api/webhooks/1/abc", "https://ntfy.sh/trove-test", "ntfy://push.example.com/t?token=tk",
+         "https://hooks.example.com/x"],
+        "request", "Ready: Dune", "Your book request is in the library.", "http://trove.test/#/requests",
+    )
+    assert errors == []
+    discord, ntfy, ntfy2, generic = seen
+    assert _json.loads(discord.content)["embeds"][0]["title"] == "Ready: Dune"
+    assert ntfy.headers["Title"] == "Ready: Dune" and ntfy.content == b"Your book request is in the library."
+    assert ntfy.headers["Click"] == "http://trove.test/#/requests"
+    assert str(ntfy2.url) == "https://push.example.com/t" and ntfy2.headers["Authorization"] == "Bearer tk"
+    assert _json.loads(generic.content)["event"] == "request"
+
+
+async def test_request_status_change_triggers_notification(client, session, monkeypatch):
+    import asyncio
+
+    from trove import notify
+    from trove.models import MediaRequest
+
+    sent = []
+
+    async def fake_send(event, title, message, path):
+        sent.append((event, title))
+
+    monkeypatch.setattr(notify, "_send", fake_send)
+    await _register(client)
+    req = MediaRequest(user_id=1, kind="book", title="Dune", status="processing")
+    session.add(req)
+    await session.commit()
+    req.status = "available"
+    await session.commit()
+    await asyncio.sleep(0)
+    assert sent == [("request", "Ready: Dune")]
+    req.note = "unchanged status"
+    await session.commit()
+    await asyncio.sleep(0)
+    assert len(sent) == 1
+
+
+async def test_library_health_and_clean(client, session, make_epub, tmp_path):
+    from trove.models import Series
+
+    token = await _register(client)
+    root = tmp_path / "books"
+    make_epub(filename="a.epub", title="Alpha", directory=root, with_cover=False)
+    lib = Library(name="B", path=str(root), media_type=MediaType.BOOK)
+    session.add(lib)
+    await session.commit()
+    await LibraryScanner(session).scan(lib)
+    session.add(Series(library_id=lib.id, name="Ghost", sort_name="Ghost"))
+    item = (await session.execute(Item.__table__.select())).first()
+    session.add(MediaFile(item_id=item.id, path=str(root / "gone.pdf"), fmt="pdf", missing=True))
+    await session.commit()
+
+    h = (await client.get("/api/v1/library-health", headers=_auth(token))).json()
+    assert [m["title"] for m in h["missing_files"]] == ["Alpha"]
+    assert [m["title"] for m in h["no_cover"]] == ["Alpha"]
+    assert [s["name"] for s in h["empty_series"]] == ["Ghost"]
+    r = (await client.post("/api/v1/library-health/clean", headers=_auth(token),
+                           json={"missing_files": True, "empty_series": True})).json()
+    assert r == {"missing_files": 1, "empty_series": 1}
+    h = (await client.get("/api/v1/library-health", headers=_auth(token))).json()
+    assert h["missing_files"] == [] and h["empty_series"] == []
+    # The item itself (and its real file) is untouched.
+    assert (await client.get("/api/v1/items", headers=_auth(token))).json()["total"] == 1
+
+
+async def test_shelf_manual_order(client, session, make_epub, tmp_path):
+    token = await _register(client)
+    root = tmp_path / "books"
+    for t in ("Alpha", "Beta", "Gamma"):
+        make_epub(filename=f"{t}.epub", title=t, directory=root, isbn=None)
+    lib = Library(name="B", path=str(root), media_type=MediaType.BOOK)
+    session.add(lib)
+    await session.commit()
+    await LibraryScanner(session).scan(lib)
+    items = (await client.get("/api/v1/items?sort=title", headers=_auth(token))).json()["items"]
+    a, b, g = (i["id"] for i in items)
+    shelf = (await client.post("/api/v1/shelves", headers=_auth(token), json={"name": "List"})).json()
+    await client.post(f"/api/v1/shelves/{shelf['id']}/items", headers=_auth(token), json={"item_ids": [a, b, g]})
+    r = await client.put(f"/api/v1/shelves/{shelf['id']}/order", headers=_auth(token), json={"item_ids": [g, a]})
+    assert r.json()["ordered"] == 3
+    got = (await client.get(f"/api/v1/shelves/{shelf['id']}/items", headers=_auth(token))).json()
+    assert [i["id"] for i in got["items"]] == [g, a, b]

@@ -271,6 +271,13 @@ async def _apply(
                 await download_episode(session, item)
             except PodcastError as exc:
                 log.warning("auto-download failed for %s: %s", item.title, exc)
+    if new_items and not first:
+        from trove.notify import notify
+
+        latest = new_items[0].title
+        notify("episodes", f"New episode{'s' if len(new_items) != 1 else ''}: {feed.title}",
+               latest if len(new_items) == 1 else f"{latest} (+{len(new_items) - 1} more)",
+               f"/podcasts/{feed.id}")
     return len(new_items)
 
 

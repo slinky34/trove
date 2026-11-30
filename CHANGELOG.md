@@ -3,6 +3,21 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
+## 0.7.0
+
+Keeping people in the loop and the library tidy (inspired by Jellyseerr/Shelfmark
+notifications, Kavita reading lists and Grimmory's library tools).
+
+- **Notifications** (Settings → Email, backups & tools): Discord webhooks, ntfy (ntfy.sh or
+  self-hosted, with token) or any JSON webhook. Choose events: requests ready/failed, new
+  manga chapters downloaded, new podcast episodes, Bookdrop imports. "Save & send test"
+  checks the setup. Request notifications fire from every code path (downloads, Lidarr,
+  library arrival, manual changes).
+- **Library health**: lists missing files, books/audiobooks without a cover or metadata,
+  empty series and requests stuck downloading; one click forgets missing files or removes
+  empty series (nothing on disk is touched).
+- **Reorder shelves** (reading lists): drag cards, or use the arrows in Reorder mode.
+
 ## 0.6.0
 
 Family-friendly accounts and handy downloads (inspired by Kavita, Audiobookshelf and

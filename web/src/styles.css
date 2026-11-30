@@ -720,3 +720,9 @@ a.button.primary-link { background: var(--accent); color: var(--accent-ink); bor
 a.button.primary-link:hover { background: var(--accent-2); }
 .or-rule { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12px; }
 .or-rule::before, .or-rule::after { content: ""; flex: 1; height: 1px; background: var(--border); }
+.reorder-bar {
+  position: absolute; left: 6px; right: 6px; top: 6px; display: flex; align-items: center; justify-content: space-between;
+  background: color-mix(in srgb, var(--surface) 88%, transparent); border-radius: 8px; padding: 2px; z-index: 2;
+}
+.reorder-bar .icon { min-width: 28px; height: 28px; padding: 4px; }
+.health-list { max-height: 220px; overflow: auto; display: flex; flex-direction: column; gap: 2px; margin: 6px 0 10px; }

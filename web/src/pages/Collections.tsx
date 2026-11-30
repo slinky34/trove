@@ -1,5 +1,5 @@
 /** Shelves, Want to read, and author pages. */
-import { Bookmark, Pencil, RefreshCw, Sparkles, Trash2, UserRound } from "lucide-react";
+import { ArrowDownUp, Bookmark, ChevronLeft, ChevronRight, Pencil, RefreshCw, Sparkles, Trash2, UserRound } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 
@@ -24,6 +24,17 @@ export function ShelfPage({ user }: { user: User }) {
   const [items, setItems] = useState<Item[]>([]);
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [reorder, setReorder] = useState(false);
+  const [dragFrom, setDragFrom] = useState<number | null>(null);
+
+  function move(from: number, to: number) {
+    if (to < 0 || to >= items.length || from === to) return;
+    const next = [...items];
+    const [x] = next.splice(from, 1);
+    next.splice(to, 0, x);
+    setItems(next);
+    void api.reorderShelf(id, next.map((i) => i.id)).catch(() => void load());
+  }
 
   const load = () =>
     api
@@ -54,6 +65,11 @@ export function ShelfPage({ user }: { user: User }) {
         </div>
         {shelf.mine && (
           <>
+            {!shelf.smart && items.length > 1 && (
+              <button className={reorder ? "primary" : ""} onClick={() => setReorder((v) => !v)}>
+                <ArrowDownUp size={16} /> {reorder ? "Done" : "Reorder"}
+              </button>
+            )}
             <button onClick={() => setEditing(true)}><Pencil size={16} /> Edit</button>
             <button
               className="danger"
@@ -75,9 +91,28 @@ export function ShelfPage({ user }: { user: User }) {
         </div>
       )}
       <div className="grid">
-        {items.map((i) => (
-          <div key={i.id} style={{ position: "relative" }}>
+        {items.map((i, n) => (
+          <div
+            key={i.id}
+            style={{ position: "relative", opacity: dragFrom === n ? 0.4 : 1 }}
+            draggable={reorder}
+            onDragStart={() => setDragFrom(n)}
+            onDragEnd={() => setDragFrom(null)}
+            onDragOver={(e) => reorder && e.preventDefault()}
+            onDrop={(e) => {
+              e.preventDefault();
+              if (dragFrom !== null) move(dragFrom, n);
+              setDragFrom(null);
+            }}
+          >
             <ItemCard item={i} />
+            {reorder && (
+              <div className="reorder-bar">
+                <button className="icon" title="Move earlier" disabled={n === 0} onClick={() => move(n, n - 1)}><ChevronLeft size={16} /></button>
+                <span className="small">{n + 1}</span>
+                <button className="icon" title="Move later" disabled={n === items.length - 1} onClick={() => move(n, n + 1)}><ChevronRight size={16} /></button>
+              </div>
+            )}
             {!shelf.smart && shelf.mine && (
               <button
                 className="icon card-remove"

@@ -285,3 +285,98 @@ async def merge_duplicates(
     await session.commit()
     session.expunge_all()
     return {"kept": keep_id, "files_moved": moved, "removed": remove_ids}
+
+
+# -- library health ---------------------------------------------------------------
+
+
+@router.get("/library-health")
+async def library_health(
+    session: AsyncSession = Depends(get_session), _: User = Depends(current_admin)
+) -> dict[str, Any]:
+    """Things worth fixing: missing files, books without covers or metadata,
+    empty series and requests stuck in processing."""
+    from trove.models import MediaFile, MediaRequest, Series
+
+    missing = (
+        await session.execute(
+            select(MediaFile.path, Item.id, Item.title)
+            .join(Item, Item.id == MediaFile.item_id)
+            .where(MediaFile.missing.is_(True))
+            .order_by(Item.sort_title)
+            .limit(200)
+        )
+    ).all()
+    no_cover = (
+        await session.execute(
+            select(Item.id, Item.title)
+            .where(Item.media_type.in_((MediaType.BOOK, MediaType.AUDIOBOOK)), Item.cover_path.is_(None))
+            .order_by(Item.sort_title)
+            .limit(200)
+        )
+    ).all()
+    no_meta = (
+        await session.execute(
+            select(Item.id, Item.title)
+            .where(
+                Item.media_type.in_((MediaType.BOOK, MediaType.AUDIOBOOK)),
+                Item.metadata_source.is_(None),
+                Item.description.is_(None),
+            )
+            .order_by(Item.sort_title)
+            .limit(200)
+        )
+    ).all()
+    empty_series = (
+        await session.execute(
+            select(Series.id, Series.name)
+            .where(~Series.id.in_(select(Item.series_id).where(Item.series_id.is_not(None))))
+            .order_by(Series.name)
+            .limit(200)
+        )
+    ).all()
+    stuck_cutoff = dt.datetime.now(dt.UTC) - dt.timedelta(days=2)
+    stuck = (
+        await session.execute(
+            select(MediaRequest.id, MediaRequest.title, MediaRequest.updated_at)
+            .where(MediaRequest.status == "processing", MediaRequest.updated_at < stuck_cutoff)
+            .limit(100)
+        )
+    ).all()
+    return {
+        "missing_files": [{"path": p, "item_id": i, "title": t} for p, i, t in missing],
+        "no_cover": [{"item_id": i, "title": t} for i, t in no_cover],
+        "no_metadata": [{"item_id": i, "title": t} for i, t in no_meta],
+        "empty_series": [{"series_id": i, "name": n} for i, n in empty_series],
+        "stuck_requests": [{"id": i, "title": t, "since": u.isoformat() if u else None} for i, t, u in stuck],
+    }
+
+
+@router.post("/library-health/clean")
+async def library_health_clean(
+    body: dict[str, Any], session: AsyncSession = Depends(get_session), _: User = Depends(current_admin)
+) -> dict[str, int]:
+    """`{"missing_files": true}` forgets vanished files (the items keep their other
+    files); `{"empty_series": true}` deletes series with no items. Nothing on disk
+    is touched."""
+    from trove.models import MediaFile, Series
+
+    out = {"missing_files": 0, "empty_series": 0}
+    if body.get("missing_files"):
+        r = await session.execute(MediaFile.__table__.delete().where(MediaFile.missing.is_(True)))
+        out["missing_files"] = r.rowcount or 0
+    if body.get("empty_series"):
+        from trove.models import PodcastFeed, SourceFollow
+
+        keep = select(PodcastFeed.series_id).where(PodcastFeed.series_id.is_not(None)).union(
+            select(SourceFollow.series_id).where(SourceFollow.series_id.is_not(None))
+        )
+        r = await session.execute(
+            Series.__table__.delete().where(
+                ~Series.id.in_(select(Item.series_id).where(Item.series_id.is_not(None))),
+                ~Series.id.in_(keep),
+            )
+        )
+        out["empty_series"] = r.rowcount or 0
+    await session.commit()
+    return out

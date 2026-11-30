@@ -201,6 +201,26 @@ async def add_to_shelf(shelf_id: int, body: ShelfItemsIn, session: AsyncSession 
     return {"added": added}
 
 
+@router.put("/shelves/{shelf_id}/order")
+async def reorder_shelf(shelf_id: int, body: ShelfItemsIn, session: AsyncSession = Depends(get_session),
+                        user: User = Depends(current_user)) -> dict:
+    """Set the manual order (Kavita reading lists): `item_ids` first, in that
+    order; anything not listed keeps its relative order after them."""
+    c = await _visible(session, user, shelf_id, write=True)
+    if c.rules is not None:
+        raise HTTPException(400, "Smart shelves are ordered by their rules")
+    entries = list((await session.execute(
+        select(CollectionEntry).where(CollectionEntry.collection_id == c.id)
+        .order_by(CollectionEntry.position, CollectionEntry.id)
+    )).scalars())
+    rank = {iid: n for n, iid in enumerate(dict.fromkeys(body.item_ids))}
+    entries.sort(key=lambda e: rank.get(e.item_id, len(rank)))  # stable: unlisted keep order
+    for n, e in enumerate(entries, start=1):
+        e.position = n
+    await session.commit()
+    return {"ordered": len(entries)}
+
+
 @router.delete("/shelves/{shelf_id}/items")
 async def remove_from_shelf(shelf_id: int, body: ShelfItemsIn, session: AsyncSession = Depends(get_session),
                             user: User = Depends(current_user)) -> dict:

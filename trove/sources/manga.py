@@ -218,9 +218,15 @@ async def run_queue() -> None:
                                 else "This source lists no chapters for it. Still following it."
                             )
                 library_id = row.library_id
+                title, series_id = row.title, row.series_id
                 await session.commit()
             if added:
                 await run_scan(library_id)
+                from trove.notify import notify
+
+                notify("chapters", f"{added} new chapter{'s' if added != 1 else ''}: {title}",
+                       f"{title} has {added} new chapter{'s' if added != 1 else ''} ready to read.",
+                       f"/series/{series_id}" if series_id else None)
 
 
 async def _sync_extension(session: AsyncSession, row: SourceFollow) -> int:

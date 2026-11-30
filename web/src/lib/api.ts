@@ -865,6 +865,19 @@ export const api = {
       `/stats/history?limit=${limit}`,
     ),
   seriesZipUrl: (id: number) => `/api/v1/series/${id}/zip?access_token=${auth.access ?? ""}`,
+  reorderShelf: (id: number, item_ids: number[]) =>
+    request<{ ordered: number }>(`/shelves/${id}/order`, { method: "PUT", body: JSON.stringify({ item_ids }) }),
+  notificationsTest: () => request<{ ok: boolean; detail: string }>("/notifications/test", { method: "POST" }),
+  libraryHealth: () =>
+    request<{
+      missing_files: { path: string; item_id: number; title: string }[];
+      no_cover: { item_id: number; title: string }[];
+      no_metadata: { item_id: number; title: string }[];
+      empty_series: { series_id: number; name: string }[];
+      stuck_requests: { id: number; title: string; since: string | null }[];
+    }>("/library-health"),
+  cleanLibrary: (body: { missing_files?: boolean; empty_series?: boolean }) =>
+    request<{ missing_files: number; empty_series: number }>("/library-health/clean", { method: "POST", body: JSON.stringify(body) }),
   readingStats: (days = 365) => request<ReadingStats>(`/stats?days=${days}`),
   duplicates: () => request<DuplicateGroup[]>("/duplicates"),
   mergeDuplicates: (keep: number, remove: number[]) =>

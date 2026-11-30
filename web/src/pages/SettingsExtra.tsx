@@ -1024,3 +1024,108 @@ export function DuplicatesPanel() {
     </div>
   );
 }
+
+// -- Notifications -----------------------------------------------------------------
+
+const NOTIFY_EVENTS: [string, string][] = [
+  ["notify_requests", "A request is ready (or failed)"],
+  ["notify_new_chapters", "New manga/comic chapters downloaded"],
+  ["notify_new_episodes", "New podcast episodes"],
+  ["notify_imports", "Bookdrop imports finished"],
+];
+
+export function NotificationsPanel() {
+  const [cfg, setCfg] = useState<Record<string, string | number | boolean | null> | null>(null);
+  const [urls, setUrls] = useState("");
+  const [note, setNote] = useState<string | null>(null);
+  useEffect(() => {
+    api.sourceSettings().then(setCfg).catch(() => undefined);
+  }, []);
+  if (!cfg) return null;
+
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    const body: Record<string, string | number | boolean> = Object.fromEntries(NOTIFY_EVENTS.map(([k]) => [k, Boolean(cfg![k])]));
+    if (urls.trim()) body.notify_urls = urls;
+    setCfg(await api.saveSourceSettings(body));
+    setUrls("");
+    const t = await api.notificationsTest();
+    setNote(t.ok ? `Saved. Test sent: ${t.detail}` : `Saved, but: ${t.detail}`);
+  }
+  return (
+    <form className="panel" onSubmit={save}>
+      <h3>Notifications</h3>
+      <p className="muted small">
+        One URL per line. Discord webhook URLs post an embed, <code>https://ntfy.sh/your-topic</code> (or your own ntfy server,
+        <code>?token=</code> for auth) sends a push, any other URL gets a JSON POST <code>{"{event, title, message, url}"}</code>.
+      </p>
+      <textarea
+        rows={3}
+        value={urls}
+        onChange={(e) => setUrls(e.target.value)}
+        placeholder={cfg.notify_urls ? "•••••• (stored — type here to replace)" : "https://discord.com/api/webhooks/…\nhttps://ntfy.sh/my-trove"}
+        style={{ width: "100%" }}
+      />
+      <div className="stack" style={{ gap: 6, margin: "10px 0" }}>
+        {NOTIFY_EVENTS.map(([k, label]) => (
+          <label key={k} className="row small">
+            <input type="checkbox" checked={Boolean(cfg[k])} onChange={(e) => setCfg((c) => ({ ...c, [k]: e.target.checked }))} />
+            {label}
+          </label>
+        ))}
+      </div>
+      <div className="row">
+        <button className="primary">Save &amp; send test</button>
+        {cfg.notify_urls && (
+          <button type="button" onClick={async () => { setCfg(await api.saveSourceSettings({ notify_urls: false })); setNote("Notification URLs removed."); }}>
+            Remove URLs
+          </button>
+        )}
+      </div>
+      {note && <div className="notice">{note}</div>}
+    </form>
+  );
+}
+
+// -- Library health ----------------------------------------------------------------
+
+export function LibraryHealthPanel() {
+  const [h, setH] = useState<Awaited<ReturnType<typeof api.libraryHealth>> | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const load = () => api.libraryHealth().then(setH).catch((e) => setNote(msg(e, "Couldn't check")));
+  useEffect(() => {
+    void load();
+  }, []);
+  if (!h) return <div className="panel"><h3>Library health</h3><div className="muted">Checking…</div></div>;
+
+  const Section = ({ title, rows, action }: { title: string; rows: { key: string; node: JSX.Element }[]; action?: JSX.Element }) => (
+    <details open={rows.length > 0 && rows.length < 8}>
+      <summary className="row" style={{ cursor: "pointer" }}>
+        <strong style={{ flex: 1 }}>{title}</strong>
+        <span className={`badge${rows.length ? " processing" : ""}`}>{rows.length}{rows.length === 200 ? "+" : ""}</span>
+      </summary>
+      {rows.length > 0 && <div className="health-list small">{rows.map((r) => <div key={r.key}>{r.node}</div>)}</div>}
+      {rows.length > 0 && action}
+    </details>
+  );
+
+  return (
+    <div className="panel stack" style={{ gap: 10 }}>
+      <div className="row"><h3 style={{ margin: 0, flex: 1 }}>Library health</h3><button onClick={() => void load()}>Re-check</button></div>
+      <Section
+        title="Missing files"
+        rows={h.missing_files.map((m) => ({ key: m.path, node: <><Link to={`/item/${m.item_id}`}>{m.title}</Link> <span className="muted">{m.path}</span></> }))}
+        action={<button onClick={async () => { const r = await api.cleanLibrary({ missing_files: true }); setNote(`Forgot ${r.missing_files} missing file(s).`); void load(); }}>Forget missing files</button>}
+      />
+      <Section title="Books & audiobooks without a cover" rows={h.no_cover.map((m) => ({ key: String(m.item_id), node: <Link to={`/item/${m.item_id}`}>{m.title}</Link> }))} />
+      <Section title="Books & audiobooks without metadata" rows={h.no_metadata.map((m) => ({ key: String(m.item_id), node: <Link to={`/item/${m.item_id}`}>{m.title}</Link> }))} />
+      <Section
+        title="Empty series"
+        rows={h.empty_series.map((m) => ({ key: String(m.series_id), node: <span>{m.name}</span> }))}
+        action={<button onClick={async () => { const r = await api.cleanLibrary({ empty_series: true }); setNote(`Removed ${r.empty_series} empty series.`); void load(); }}>Remove empty series</button>}
+      />
+      <Section title="Requests stuck downloading for 2+ days" rows={h.stuck_requests.map((m) => ({ key: String(m.id), node: <Link to="/requests">{m.title}</Link> }))} />
+      {note && <div className="notice">{note}</div>}
+    </div>
+  );
+}

@@ -60,9 +60,16 @@ DEFAULTS: dict[str, Any] = {
     "backup_enabled": True,
     "backup_every_hours": 24,
     "backup_keep": 7,
+    # Notifications: one URL per line (Discord webhook, ntfy topic URL, or any
+    # webhook that accepts JSON). Event switches below.
+    "notify_urls": "",
+    "notify_requests": True,
+    "notify_new_chapters": True,
+    "notify_new_episodes": False,
+    "notify_imports": False,
 }
 
-SECRETS = {"annas_key", "prowlarr_api_key", "qbittorrent_password", "sabnzbd_api_key", "smtp_password"}
+SECRETS = {"annas_key", "prowlarr_api_key", "qbittorrent_password", "sabnzbd_api_key", "smtp_password", "notify_urls"}
 
 
 async def _row(session: AsyncSession) -> ProviderConnection | None:

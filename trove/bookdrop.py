@@ -208,6 +208,13 @@ async def process(only: list[str] | None = None, overrides: dict[str, dict] | No
                 log.warning("bookdrop: %s", exc)
     for lib in libraries:
         await run_scan(lib)
+    ok = [d for d in done if not d.get("error")]
+    if ok:
+        from trove.notify import notify
+
+        names = ", ".join(str(d.get("title") or d.get("file")) for d in ok[:5])
+        more = f" and {len(ok) - 5} more" if len(ok) > 5 else ""
+        notify("import", f"Imported {len(ok)} item{'s' if len(ok) != 1 else ''}", f"{names}{more}", "/")
     return done
 
 

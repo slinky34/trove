@@ -142,6 +142,22 @@ async def email_test(session: AsyncSession = Depends(get_session), _: User = Dep
         return {"ok": False, "detail": str(exc)}
 
 
+# -- notifications --------------------------------------------------------------------------
+
+
+@router.post("/notifications/test")
+async def notifications_test(session: AsyncSession = Depends(get_session), _: User = Depends(current_admin)) -> dict:
+    from trove import notify
+
+    cfg = await source_settings.load(session)
+    urls = notify._targets(str(cfg.get("notify_urls") or ""))
+    if not urls:
+        return {"ok": False, "detail": "Add at least one notification URL first"}
+    errors = await notify.deliver(urls, "test", "Trove test notification", "If you can read this, notifications work.",
+                                  notify._app_link("/"))
+    return {"ok": not errors, "detail": "; ".join(errors) or f"Sent to {len(urls)} target(s)"}
+
+
 # -- backups --------------------------------------------------------------------------------
 
 

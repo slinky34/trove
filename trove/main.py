@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 
-from trove import __version__
+from trove import __version__, notify  # noqa: F401 - installs the request hook
 from trove.api.router import api_router
 from trove.config import get_settings
 from trove.db import dispose_engine, get_engine

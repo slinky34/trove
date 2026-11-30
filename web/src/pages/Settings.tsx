@@ -7,6 +7,8 @@ import {
   AccountPanel,
   BackupsPanel,
   DuplicatesPanel,
+  LibraryHealthPanel,
+  NotificationsPanel,
   DeviceEmailPanel,
   EmailPanel,
   ExtensionsPanel,
@@ -78,7 +80,9 @@ export default function SettingsPage({
           {tab === "system" && (
             <>
               <EmailPanel />
+              <NotificationsPanel />
               <BackupsPanel />
+              <LibraryHealthPanel />
               <DuplicatesPanel />
             </>
           )}
