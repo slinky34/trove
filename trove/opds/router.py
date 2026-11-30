@@ -178,7 +178,7 @@ async def _items_feed(
 
 @router.get("")
 async def root(
-    session: AsyncSession = Depends(get_session), _: User = Depends(opds_user)
+    session: AsyncSession = Depends(get_session), user: User = Depends(opds_user)
 ) -> Response:
     b = _base()
     entries = [
@@ -211,17 +211,30 @@ async def opensearch() -> Response:
     return Response(body, media_type="application/opensearchdescription+xml")
 
 
-def _readable():
-    return select(Item).where(Item.media_type.in_(READABLE))
+def _limit(user: User) -> list:
+    from trove.api.access import library_condition
+
+    cond = library_condition(user)
+    return [] if cond is None else [cond]
+
+
+def _readable(user: User | None = None):
+    stmt = select(Item).where(Item.media_type.in_(READABLE))
+    if user is not None:
+        from trove.api.access import library_condition
+
+        if (cond := library_condition(user)) is not None:
+            stmt = stmt.where(cond)
+    return stmt
 
 
 @router.get("/recent")
 async def recent(
     offset: int = Query(0, ge=0),
     session: AsyncSession = Depends(get_session),
-    _: User = Depends(opds_user),
+    user: User = Depends(opds_user),
 ) -> Response:
-    stmt = _readable().order_by(Item.added_at.desc())
+    stmt = _readable(user).order_by(Item.added_at.desc())
     return await _items_feed(
         session, "recent", "Recently added", f"{_base()}/opds/recent", stmt, offset
     )
@@ -232,12 +245,12 @@ async def library(
     library_id: int,
     offset: int = Query(0, ge=0),
     session: AsyncSession = Depends(get_session),
-    _: User = Depends(opds_user),
+    user: User = Depends(opds_user),
 ) -> Response:
     lib = await session.get(Library, library_id)
     if lib is None:
         raise HTTPException(404)
-    stmt = _readable().where(Item.library_id == library_id).order_by(Item.sort_title)
+    stmt = _readable(user).where(Item.library_id == library_id).order_by(Item.sort_title)
     return await _items_feed(
         session, f"lib-{lib.id}", lib.name, f"{_base()}/opds/library/{lib.id}", stmt, offset
     )
@@ -247,13 +260,13 @@ async def library(
 async def series_list(
     offset: int = Query(0, ge=0),
     session: AsyncSession = Depends(get_session),
-    _: User = Depends(opds_user),
+    user: User = Depends(opds_user),
 ) -> Response:
     b = _base()
     rows = await session.execute(
         select(Series, func.count(Item.id))
         .join(Item, Item.series_id == Series.id)
-        .where(Item.media_type.in_(READABLE))
+        .where(Item.media_type.in_(READABLE), *_limit(user))
         .group_by(Series.id)
         .order_by(Series.sort_name)
         .offset(offset)
@@ -265,7 +278,7 @@ async def series_list(
     ]
     total = (
         await session.scalar(
-            select(func.count(func.distinct(Item.series_id))).where(Item.media_type.in_(READABLE))
+            select(func.count(func.distinct(Item.series_id))).where(Item.media_type.in_(READABLE), *_limit(user))
         )
         or 0
     )
@@ -277,13 +290,13 @@ async def series_items(
     series_id: int,
     offset: int = Query(0, ge=0),
     session: AsyncSession = Depends(get_session),
-    _: User = Depends(opds_user),
+    user: User = Depends(opds_user),
 ) -> Response:
     s = await session.get(Series, series_id)
     if s is None:
         raise HTTPException(404)
     stmt = (
-        _readable().where(Item.series_id == series_id).order_by(Item.series_index, Item.sort_title)
+        _readable(user).where(Item.series_id == series_id).order_by(Item.series_index, Item.sort_title)
     )
     return await _items_feed(
         session, f"series-{s.id}", s.name, f"{_base()}/opds/series/{s.id}", stmt, offset
@@ -295,11 +308,11 @@ async def search(
     q: str = Query("", max_length=200),
     offset: int = Query(0, ge=0),
     session: AsyncSession = Depends(get_session),
-    _: User = Depends(opds_user),
+    user: User = Depends(opds_user),
 ) -> Response:
     like = f"%{q.strip()}%"
     stmt = (
-        _readable()
+        _readable(user)
         .outerjoin(ItemCredit, ItemCredit.item_id == Item.id)
         .outerjoin(Author, Author.id == ItemCredit.author_id)
         .where(or_(Item.title.ilike(like), Author.name.ilike(like)))
@@ -314,9 +327,13 @@ async def search(
 
 @router.get("/cover/{item_id}")
 async def cover(
-    item_id: int, session: AsyncSession = Depends(get_session), _: User = Depends(opds_user)
+    item_id: int, session: AsyncSession = Depends(get_session), user: User = Depends(opds_user)
 ) -> Response:
     item = await session.get(Item, item_id)
+    if item is not None:
+        from trove.api.access import check_item_async
+
+        await check_item_async(session, user, item)
     path = cover_path(item.cover_path) if item else None
     if path is None:
         raise HTTPException(404)
@@ -328,11 +345,15 @@ async def download(
     item_id: int,
     fmt: str,
     session: AsyncSession = Depends(get_session),
-    _: User = Depends(opds_user),
+    user: User = Depends(opds_user),
 ) -> Response:
     item = await session.get(Item, item_id, options=[selectinload(Item.files)])
     if item is None or item.media_type not in READABLE:
         raise HTTPException(404)
+    from trove.api.access import check_item_async, require
+
+    await check_item_async(session, user, item)
+    require(user, "download")
     f = next((f for f in item.files if f.fmt == fmt and not f.missing), None)
     if f is None or not Path(f.path).is_file():
         raise HTTPException(404)

@@ -68,9 +68,9 @@ async def set_progress(
     user: User = Depends(current_user),
 ) -> ProgressOut:
     item = await session.get(Item, item_id)
-    from trove.api.access import check_item
+    from trove.api.access import check_item_async
 
-    check_item(user, item)
+    await check_item_async(session, user, item)
 
     now = dt.datetime.now(dt.UTC)
     progress = await _get(session, user.id, item_id)

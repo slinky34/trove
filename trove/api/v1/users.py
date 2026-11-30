@@ -30,6 +30,7 @@ class UserAdminOut(BaseModel):
     kosync_username: str | None
     library_ids: list[int] | None = None
     permissions: dict[str, bool] = {}
+    blocked_tags: list[str] = []
 
 
 class UserCreate(BaseModel):
@@ -49,6 +50,8 @@ class UserPatch(BaseModel):
     # [] or null = every library
     library_ids: list[int] | None = None
     permissions: dict[str, bool] | None = None
+    # Items with any of these genres/tags are hidden from the user (case-insensitive).
+    blocked_tags: list[str] | None = None
 
 
 def _out(u: User) -> UserAdminOut:
@@ -62,6 +65,7 @@ def _out(u: User) -> UserAdminOut:
         kosync_username=u.kosync_username,
         library_ids=_libs(u),
         permissions=_perms(u),
+        blocked_tags=_raw_perms(u).get("blocked_tags") or [],
     )
 
 
@@ -73,14 +77,19 @@ def _libs(u: User) -> list[int] | None:
     return ids or None
 
 
+def _raw_perms(u: User) -> dict[str, Any]:
+    try:
+        data = json.loads(u.permissions or "{}")
+    except json.JSONDecodeError:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
 def _perms(u: User) -> dict[str, bool]:
     from trove.api.access import DEFAULT_PERMS
 
     perms = dict(DEFAULT_PERMS)
-    try:
-        perms.update(json.loads(u.permissions or "{}"))
-    except json.JSONDecodeError:
-        pass
+    perms.update({k: bool(v) for k, v in _raw_perms(u).items() if k in DEFAULT_PERMS})
     return perms
 
 
@@ -137,10 +146,15 @@ async def update_user(
     fields = payload.model_fields_set
     if "library_ids" in fields:
         user.library_ids = json.dumps(sorted(set(payload.library_ids))) if payload.library_ids else None
-    if payload.permissions is not None:
+    if payload.permissions is not None or payload.blocked_tags is not None:
         from trove.api.access import DEFAULT_PERMS
 
-        user.permissions = json.dumps({k: bool(v) for k, v in payload.permissions.items() if k in DEFAULT_PERMS})
+        data = _raw_perms(user)
+        if payload.permissions is not None:
+            data.update({k: bool(v) for k, v in payload.permissions.items() if k in DEFAULT_PERMS})
+        if payload.blocked_tags is not None:
+            data["blocked_tags"] = sorted({t.strip() for t in payload.blocked_tags if t.strip()})[:200]
+        user.permissions = json.dumps(data)
     await session.commit()
     return _out(user)
 

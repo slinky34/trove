@@ -43,9 +43,9 @@ async def _item(session: AsyncSession, item_id: int, user: User | None = None) -
     if item is None:
         raise HTTPException(404, "Item not found")
     if user is not None:
-        from trove.api.access import check_item
+        from trove.api.access import check_item_async
 
-        check_item(user, item)
+        await check_item_async(session, user, item)
     return item
 
 

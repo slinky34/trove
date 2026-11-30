@@ -3,6 +3,22 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
+## 0.6.0
+
+Family-friendly accounts and handy downloads (inspired by Kavita, Audiobookshelf and
+Calibre-Web).
+
+- **Content restrictions**: in Settings → Users → Access, hide everything tagged with chosen
+  genres/tags (e.g. Adult, Mature, Horror) from a user. Applies to browsing, search,
+  series, shelves, want-to-read, item/file/cover/page/audio links and OPDS. Admins are
+  never restricted.
+- Access checks now also cover OPDS feeds, covers and downloads (library limits and the
+  download permission), manual shelves and want-to-read.
+- **Download a series as one ZIP** from its page: every downloaded volume/chapter, streamed
+  (no temp files, works for very large series). Needs the download permission.
+- **Podcasts**: mark episodes played / not played.
+- **Recent activity** on the Stats page: what you read or listened to, per day.
+
 ## 0.5.0
 
 Sign-in and listening (inspired by Audiobookshelf, Kavita and Grimmory).

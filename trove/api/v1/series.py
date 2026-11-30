@@ -164,6 +164,11 @@ async def list_series(
 
     if (allowed := allowed_libraries(user)) is not None:
         stmt = stmt.where(Series.library_id.in_(allowed or [-1]))
+    from trove.api.access import blocked_tags, library_condition
+
+    if blocked_tags(user):
+        # Only series with at least one item the user may see.
+        stmt = stmt.where(Series.id.in_(select(Item.series_id).where(library_condition(user))))
     if library_id is not None:
         stmt = stmt.where(Series.library_id == library_id)
     if q:
@@ -229,6 +234,14 @@ async def series_detail(series_id: int, session: AsyncSession = Depends(get_sess
     if s is None or (allowed is not None and s.library_id not in allowed):
         raise HTTPException(404, "Series not found")
     items = await _items(session, series_id)
+    from trove.api.access import blocked_tags, library_condition
+
+    if blocked_tags(user):
+        ok = set((await session.execute(
+            select(Item.id).where(Item.series_id == series_id, library_condition(user)))).scalars())
+        items = [i for i in items if i.id in ok]
+        if not items:
+            raise HTTPException(404, "Series not found")
     progress = await _progress_map(session, user.id, [i.id for i in items])
     entries = []
     for it in items:
@@ -503,3 +516,89 @@ async def edit_chapters(series_id: int, body: list[ChapterEdit], session: AsyncS
         item.metadata_locked = True
     await session.commit()
     return await series_detail(series_id, session, user)
+
+
+# -- download a whole series as one ZIP (Kavita / Calibre-Web style) -------------------
+
+
+class _Sink:
+    """Write-only, unseekable buffer: zipfile then streams with data descriptors."""
+
+    def __init__(self) -> None:
+        self.chunks: list[bytes] = []
+
+    def write(self, b: bytes) -> int:
+        self.chunks.append(bytes(b))
+        return len(b)
+
+    def flush(self) -> None:
+        pass
+
+    def drain(self) -> bytes:
+        out = b"".join(self.chunks)
+        self.chunks.clear()
+        return out
+
+
+def _zip_stream(files: list[tuple[str, str]]):
+    import zipfile
+
+    sink = _Sink()
+    with zipfile.ZipFile(sink, "w", zipfile.ZIP_STORED, allowZip64=True) as zf:
+        for path, arcname in files:
+            try:
+                with open(path, "rb") as src, zf.open(arcname, "w", force_zip64=True) as dst:
+                    while chunk := src.read(1 << 20):
+                        dst.write(chunk)
+                        yield sink.drain()
+            except OSError:
+                continue
+            yield sink.drain()
+    yield sink.drain()
+
+
+@router.get("/{series_id}/zip")
+async def series_zip(series_id: int, session: AsyncSession = Depends(get_session),
+                     user: User = Depends(current_user_or_query_token)):
+    """Every downloaded file of the series in reading order, as one ZIP."""
+    from urllib.parse import quote
+
+    from fastapi.responses import StreamingResponse
+
+    from trove.api.access import allowed_libraries, blocked_tags, library_condition, require
+
+    require(user, "download")
+    s = await session.get(Series, series_id)
+    allowed = allowed_libraries(user)
+    if s is None or (allowed is not None and s.library_id not in allowed):
+        raise HTTPException(404, "Series not found")
+    items = await _items(session, series_id)
+    if blocked_tags(user):
+        ok = set((await session.execute(
+            select(Item.id).where(Item.series_id == series_id, library_condition(user)))).scalars())
+        items = [i for i in items if i.id in ok]
+    from trove.models import MediaFile
+
+    files: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for it in items:
+        rows = (await session.execute(
+            select(MediaFile).where(MediaFile.item_id == it.id, MediaFile.missing.is_(False)).order_by(MediaFile.sequence)
+        )).scalars()
+        for f in rows:
+            if not Path(f.path).is_file():
+                continue
+            name = Path(f.path).name
+            arc, n = name, 2
+            while arc in seen:
+                arc, n = f"{Path(name).stem} ({n}){Path(name).suffix}", n + 1
+            seen.add(arc)
+            files.append((f.path, arc))
+    if not files:
+        raise HTTPException(404, "Nothing downloaded in this series yet")
+    filename = re.sub(r'[\\/:*?"<>|]+', " ", s.name).strip() or "series"
+    return StreamingResponse(
+        _zip_stream(files),
+        media_type="application/zip",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename)}.zip"},
+    )

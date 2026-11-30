@@ -179,9 +179,9 @@ async def get_item(
     user: User = Depends(current_user),
 ) -> ItemDetail:
     item = await session.get(Item, item_id, options=list(_DETAIL_LOADERS), populate_existing=True)
-    from trove.api.access import check_item
+    from trove.api.access import check_item_async
 
-    check_item(user, item)
+    await check_item_async(session, user, item)
     progress = await _progress_map(session, user.id, [item.id])
     base = _to_out(item, progress.get(item.id))
     return ItemDetail(
@@ -343,9 +343,9 @@ async def get_cover(
     user: User = Depends(current_user_or_query_token),
 ) -> Response:
     item = await session.get(Item, item_id)
-    from trove.api.access import check_item
+    from trove.api.access import check_item_async
 
-    check_item(user, item)
+    await check_item_async(session, user, item)
     path = cover_path(item.cover_path)
     if path is None:
         raise HTTPException(status_code=404, detail="No cover for this item")
@@ -377,9 +377,9 @@ async def download_file(
     and large PDFs both depend on.
     """
     item = await session.get(Item, item_id, options=[selectinload(Item.files)])
-    from trove.api.access import check_item, require
+    from trove.api.access import check_item_async, require
 
-    check_item(user, item)
+    await check_item_async(session, user, item)
     if download:
         require(user, "download")
 

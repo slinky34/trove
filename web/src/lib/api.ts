@@ -178,6 +178,7 @@ export interface AdminUser {
   kosync_username: string | null;
   library_ids: number[] | null;
   permissions: Record<string, boolean>;
+  blocked_tags: string[];
 }
 
 export interface BookmarkRow {
@@ -859,6 +860,11 @@ export const api = {
   editBookmark: (id: number, body: { title?: string; note?: string }) =>
     request<BookmarkRow>(`/bookmarks/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
   deleteBookmark: (id: number) => request<void>(`/bookmarks/${id}`, { method: "DELETE" }),
+  history: (limit = 60) =>
+    request<{ day: string; seconds: number; item_id: number; title: string; media_type: string; series_id: number | null; percent: number | null }[]>(
+      `/stats/history?limit=${limit}`,
+    ),
+  seriesZipUrl: (id: number) => `/api/v1/series/${id}/zip?access_token=${auth.access ?? ""}`,
   readingStats: (days = 365) => request<ReadingStats>(`/stats?days=${days}`),
   duplicates: () => request<DuplicateGroup[]>("/duplicates"),
   mergeDuplicates: (keep: number, remove: number[]) =>

@@ -146,6 +146,44 @@ async def my_stats(
     }
 
 
+@router.get("/stats/history")
+async def history(
+    limit: int = Query(default=60, ge=1, le=500),
+    session: AsyncSession = Depends(get_session),
+    user: User = Depends(current_user),
+) -> list[dict[str, Any]]:
+    """Recent reading/listening, one row per item per day (newest first)."""
+    rows = (
+        await session.execute(
+            select(ReadingDay, Item)
+            .join(Item, Item.id == ReadingDay.item_id)
+            .where(ReadingDay.user_id == user.id)
+            .order_by(ReadingDay.day.desc(), ReadingDay.seconds.desc())
+            .limit(limit)
+        )
+    ).all()
+    ids = [i.id for _, i in rows]
+    progress = {}
+    if ids:
+        progress = {
+            p.item_id: p for p in (await session.execute(
+                select(ReadingProgress).where(ReadingProgress.user_id == user.id, ReadingProgress.item_id.in_(ids))
+            )).scalars()
+        }
+    return [
+        {
+            "day": d.day.isoformat(),
+            "seconds": round(d.seconds or 0),
+            "item_id": i.id,
+            "title": i.title,
+            "media_type": getattr(i.media_type, "value", i.media_type),
+            "series_id": i.series_id,
+            "percent": progress[i.id].percent if i.id in progress else None,
+        }
+        for d, i in rows
+    ]
+
+
 # -- duplicates -------------------------------------------------------------------
 
 

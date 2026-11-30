@@ -1,4 +1,4 @@
-import { Check, ChevronLeft, ListPlus, Play } from "lucide-react";
+import { Check, CheckCheck, ChevronLeft, CircleCheck, ListPlus, Play } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
@@ -381,6 +381,15 @@ function Episodes({ feed, user, onChanged }: { feed: PodcastFeed; user: User; on
                   {downloaded ? " · downloaded" : " · streaming"}
                 </div>
               </div>
+              <button
+                className="icon"
+                title={ep.progress?.status === "finished" ? "Mark as not played" : "Mark as played"}
+                onClick={() =>
+                  api.setStatus([ep.id], { status: ep.progress?.status === "finished" ? "unread" : "finished" }).then(() => void load())
+                }
+              >
+                {ep.progress?.status === "finished" ? <CheckCheck size={16} color="var(--success)" /> : <CircleCheck size={16} />}
+              </button>
               <button
                 className="icon"
                 title={player.queue.some((q) => q.id === ep.id) ? "Queued (click to remove)" : "Add to queue"}

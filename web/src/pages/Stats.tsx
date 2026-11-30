@@ -131,6 +131,8 @@ export default function StatsPage() {
           ))}
         </div>
 
+        <HistoryPanel />
+
         <div className="panel">
           <h3 style={{ marginTop: 0 }}>Top authors</h3>
           {stats.top_authors.length === 0 && <div className="muted small">Nothing finished yet.</div>}
@@ -189,6 +191,29 @@ function GoalPanel({ goal, onSaved }: { goal: Stats["goal"]; onSaved: () => void
       ) : (
         <p className="muted small">Pick how many books and audiobooks you want to finish this year.</p>
       )}
+    </div>
+  );
+}
+
+function HistoryPanel() {
+  const [rows, setRows] = useState<Awaited<ReturnType<typeof api.history>>>([]);
+  useEffect(() => {
+    api.history(40).then(setRows).catch(() => undefined);
+  }, []);
+  return (
+    <div className="panel" style={{ gridRow: "span 2" }}>
+      <h3 style={{ marginTop: 0 }}>Recent activity</h3>
+      {rows.length === 0 && <div className="muted small">Nothing yet.</div>}
+      <div className="stack" style={{ gap: 6 }}>
+        {rows.map((r) => (
+          <div key={`${r.day}-${r.item_id}`} className="row small" style={{ gap: 8 }}>
+            <span className="muted" style={{ width: 82, flex: "none" }}>{new Date(`${r.day}T00:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" })}</span>
+            <span style={{ flex: "none" }}>{TYPE_LABEL[r.media_type]?.icon}</span>
+            <Link to={`/item/${r.item_id}`} style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.title}</Link>
+            <span className="muted">{fmtHours(r.seconds)}{r.percent != null ? ` · ${Math.round(r.percent)}%` : ""}</span>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

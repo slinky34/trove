@@ -222,11 +222,16 @@ function AccessDialog({ user, libraries, onClose, onSave }: {
   user: AdminUser;
   libraries: Library[];
   onClose: () => void;
-  onSave: (body: { library_ids: number[] | null; permissions: Record<string, boolean> }) => Promise<void>;
+  onSave: (body: { library_ids: number[] | null; permissions: Record<string, boolean>; blocked_tags: string[] }) => Promise<void>;
 }) {
   const [all, setAll] = useState(!user.library_ids?.length);
   const [ids, setIds] = useState<number[]>(user.library_ids ?? []);
   const [perms, setPerms] = useState<Record<string, boolean>>({ ...user.permissions });
+  const [blocked, setBlocked] = useState((user.blocked_tags ?? []).join(", "));
+  const [knownTags, setKnownTags] = useState<string[]>([]);
+  useEffect(() => {
+    api.facets().then((f) => setKnownTags(f.tags)).catch(() => undefined);
+  }, []);
   return createPortal(
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal" onClick={(e) => e.stopPropagation()}>
@@ -256,12 +261,32 @@ function AccessDialog({ user, libraries, onClose, onSave }: {
             </label>
           ))}
         </div>
+        <h4>Hide content tagged</h4>
+        <input
+          value={blocked}
+          onChange={(e) => setBlocked(e.target.value)}
+          placeholder="e.g. Adult, Mature, Hentai, Horror"
+          list="known-tags"
+          style={{ width: "100%" }}
+        />
+        <datalist id="known-tags">
+          {knownTags.map((t) => <option key={t} value={t} />)}
+        </datalist>
+        <p className="muted small" style={{ margin: "6px 0 0" }}>
+          Comma separated genres or tags. Items carrying any of them are hidden from this user everywhere, including OPDS.
+        </p>
         <div className="row" style={{ justifyContent: "flex-end", marginTop: 18 }}>
           <button onClick={onClose}>Cancel</button>
           <button
             className="primary"
             disabled={!all && ids.length === 0}
-            onClick={() => void onSave({ library_ids: all ? null : ids, permissions: perms })}
+            onClick={() =>
+              void onSave({
+                library_ids: all ? null : ids,
+                permissions: perms,
+                blocked_tags: blocked.split(",").map((t) => t.trim()).filter(Boolean),
+              })
+            }
           >
             Save
           </button>

@@ -160,7 +160,7 @@ async def shelf_items(
         stmt = (
             select(Item)
             .join(CollectionEntry, CollectionEntry.item_id == Item.id)
-            .where(CollectionEntry.collection_id == c.id)
+            .where(CollectionEntry.collection_id == c.id, *_conds(user, {}))
             .order_by(CollectionEntry.position, CollectionEntry.id)
             .options(*_DETAIL_LOADERS)
         )
@@ -303,7 +303,8 @@ async def want_to_read(session: AsyncSession = Depends(get_session), user: User 
     rows = await session.execute(
         select(Item)
         .join(ReadingProgress, ReadingProgress.item_id == Item.id)
-        .where(ReadingProgress.user_id == user.id, ReadingProgress.status == ReadStatus.WANT_TO_READ)
+        .where(ReadingProgress.user_id == user.id, ReadingProgress.status == ReadStatus.WANT_TO_READ,
+               *_conds(user, {}))
         .order_by(ReadingProgress.updated_at.desc())
         .options(selectinload(Item.credits), *_DETAIL_LOADERS)
         .limit(200)

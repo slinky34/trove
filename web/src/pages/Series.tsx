@@ -129,6 +129,11 @@ export default function SeriesPage({ user }: { user: User }) {
             <button onClick={() => act(() => api.markSeriesRead(s.id, !allRead), allRead ? "Marked unread." : "Marked read.")}>
               {allRead ? "Mark all unread" : "Mark all read"}
             </button>
+            {s.item_count > streamedCount && (
+              <a className="button" href={api.seriesZipUrl(s.id)} download title="Every downloaded volume/chapter in one ZIP">
+                <Download size={16} /> Download ZIP
+              </a>
+            )}
             {user.is_admin && <button onClick={() => setDialog("find")}><Search size={16} /> Find metadata</button>}
             {user.is_admin && <button onClick={() => setDialog("edit")}><Pencil size={16} /> Edit</button>}
             {user.is_admin && <button onClick={() => setEditing(true)}><ListOrdered size={16} /> Edit chapters</button>}

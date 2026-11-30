@@ -57,9 +57,9 @@ async def add_bookmark(
     item_id: int, payload: BookmarkIn,
     session: AsyncSession = Depends(get_session), user: User = Depends(current_user),
 ) -> dict[str, Any]:
-    from trove.api.access import check_item
+    from trove.api.access import check_item_async
 
-    check_item(user, await session.get(Item, item_id))
+    await check_item_async(session, user, await session.get(Item, item_id))
     b = Bookmark(user_id=user.id, item_id=item_id, locator=payload.locator, title=payload.title,
                  note=payload.note, percent=payload.percent, color="web")
     session.add(b)

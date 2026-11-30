@@ -1361,3 +1361,78 @@ async def test_reading_goal_in_stats(client, session, make_epub, tmp_path):
     await client.put(f"/api/v1/progress/{item_id}", headers=_auth(token), json={"percent": 100})
     goal = (await client.get("/api/v1/stats", headers=_auth(token))).json()["goal"]
     assert goal["target"] == 10 and goal["done"] == 1
+
+
+# -- 0.6.0: content restrictions, series zip, history ------------------------------
+
+
+async def test_blocked_tags_hide_items_everywhere(full_client, session, make_epub, tmp_path):
+    client = full_client
+    admin = await _register(client)
+    root = tmp_path / "books"
+    make_epub(filename="a.epub", title="Tagged", directory=root)  # subject "Computing"
+    lib = Library(name="B", path=str(root), media_type=MediaType.BOOK)
+    session.add(lib)
+    await session.commit()
+    await LibraryScanner(session).scan(lib)
+    uid, bob = await _second_user(client, admin)
+    item_id = (await client.get("/api/v1/items", headers=_auth(admin))).json()["items"][0]["id"]
+
+    r = await client.patch(f"/api/v1/users/{uid}", headers=_auth(admin),
+                           json={"blocked_tags": ["computing"], "permissions": {"upload": True}})
+    body = r.json()
+    assert body["blocked_tags"] == ["computing"] and body["permissions"]["upload"] is True
+    assert (await client.get("/api/v1/items", headers=_auth(bob))).json()["total"] == 0
+    assert (await client.get(f"/api/v1/items/{item_id}", headers=_auth(bob))).status_code == 404
+    assert (await client.get(f"/api/v1/items/{item_id}/file", headers=_auth(bob))).status_code == 404
+    # Admin is never restricted.
+    assert (await client.get("/api/v1/items", headers=_auth(admin))).json()["total"] == 1
+
+    # OPDS honours it too.
+    cred = base64.b64encode(b"bob:correct-horse-battery").decode()
+    feed = await client.get("/opds/recent", headers={"Authorization": f"Basic {cred}"})
+    assert feed.status_code == 200 and "Tagged" not in feed.text
+    acred = base64.b64encode(b"alice:correct-horse-battery").decode()
+    assert "Tagged" in (await client.get("/opds/recent", headers={"Authorization": f"Basic {acred}"})).text
+
+    # Saving permissions again keeps the tag list.
+    await client.patch(f"/api/v1/users/{uid}", headers=_auth(admin), json={"permissions": {"download": False}})
+    assert (await client.get("/api/v1/users", headers=_auth(admin))).json()[1]["blocked_tags"] == ["computing"]
+
+
+async def test_series_zip_streams_every_file(client, session, make_cbz, tmp_path):
+    token = await _register(client)
+    root = tmp_path / "comics"
+    (root / "Saga").mkdir(parents=True)
+    for n in (1, 2):
+        src = make_cbz(filename=f"Saga Vol. {n}.cbz")
+        src.rename(root / "Saga" / src.name)
+    lib = Library(name="C", path=str(root), media_type=MediaType.COMIC)
+    session.add(lib)
+    await session.commit()
+    await LibraryScanner(session).scan(lib)
+    series = (await client.get("/api/v1/series", headers=_auth(token))).json()["items"][0]
+    r = await client.get(f"/api/v1/series/{series['id']}/zip", headers=_auth(token))
+    assert r.status_code == 200 and r.headers["content-type"] == "application/zip"
+    with zipfile.ZipFile(io.BytesIO(r.content)) as zf:
+        assert sorted(zf.namelist()) == ["Saga Vol. 1.cbz", "Saga Vol. 2.cbz"]
+        assert zf.testzip() is None
+
+
+async def test_history_lists_recent_reading(client, session, make_epub, tmp_path):
+    import datetime as dt
+
+    from trove.models import ReadingDay
+
+    token = await _register(client)
+    root = tmp_path / "books"
+    make_epub(filename="a.epub", title="Alpha", directory=root)
+    lib = Library(name="B", path=str(root), media_type=MediaType.BOOK)
+    session.add(lib)
+    await session.commit()
+    await LibraryScanner(session).scan(lib)
+    item_id = (await client.get("/api/v1/items", headers=_auth(token))).json()["items"][0]["id"]
+    session.add(ReadingDay(user_id=1, item_id=item_id, day=dt.date.today(), seconds=600))
+    await session.commit()
+    rows = (await client.get("/api/v1/stats/history", headers=_auth(token))).json()
+    assert rows[0]["title"] == "Alpha" and rows[0]["seconds"] == 600
