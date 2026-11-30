@@ -3,6 +3,27 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
+## 0.3.0
+
+Shelves, ratings, authors and getting books in (inspired by Grimmory, BookOrbit,
+Kavita and Calibre-Web-Automated).
+
+- **Shelves**: make your own, add books from a book's page or in bulk. **Smart shelves** fill
+  themselves from rules (type, library, your status, genres, formats, author, rating, year,
+  recently added). Admins can share shelves with everyone.
+- **Reading status**: Want to read / Reading / Finished / Abandoned, plus a **Want to read** page.
+- **Ratings and reviews**: half-star ratings and a review on every book; see what others on the
+  server thought.
+- **Authors**: browse everyone in the library (authors, narrators, writers, artists), author pages
+  with bio and photo from Open Library, rename or merge duplicates.
+- **Library filters**: status, genre, format, rating, author. **Bulk select** to shelve or mark many.
+- **Upload & Bookdrop**: drag-and-drop upload in the browser, or drop files in `/library/bookdrop`.
+  Trove sorts them into the right library as `Author/Title`, optionally after review.
+- **Send to device**: email books to Kindle/Kobo/any e-reader address (Settings → Email & backups).
+- **Backups**: automatic database backups (configurable), back up now, download.
+- Comic series stay one card on smart shelves too.
+- CI runs the test suite against the source tree; the KOReader plugin ships with the package.
+
 ## 0.2.0
 
 The media-hub release: Trove now covers books, audiobooks, podcasts and

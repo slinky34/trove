@@ -23,7 +23,7 @@ jobs:
           python-version: '3.12'
       - run: pip install '.[dev]'
       - run: ruff check trove tests --ignore E501
-      - run: pytest -q
+      - run: python -m pytest -q
 
   web:
     runs-on: ubuntu-latest

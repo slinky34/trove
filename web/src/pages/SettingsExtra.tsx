@@ -4,6 +4,7 @@ import {
   type AdminUser,
   ApiError,
   api,
+  backupUrl,
   type Extension,
   type ExtStatus,
   extIcon,
@@ -689,6 +690,159 @@ export function ExtensionsPanel() {
           </div>
         </>
       )}
+    </div>
+  );
+}
+
+// -- 0.4.0: email, device address, backups ---------------------------------------------
+
+export function EmailPanel() {
+  const [cfg, setCfg] = useState<Record<string, string | number | boolean | null> | null>(null);
+  const [password, setPassword] = useState("");
+  const [note, setNote] = useState<string | null>(null);
+  useEffect(() => {
+    api.sourceSettings().then(setCfg).catch(() => undefined);
+  }, []);
+  if (!cfg) return null;
+  const set = (k: string) => (e: { target: { value: string } }) => setCfg((c) => ({ ...c, [k]: e.target.value }));
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    const body = { smtp_host: cfg!.smtp_host, smtp_port: cfg!.smtp_port, smtp_security: cfg!.smtp_security,
+      smtp_user: cfg!.smtp_user, smtp_from: cfg!.smtp_from, ...(password ? { smtp_password: password } : {}) };
+    setCfg(await api.saveSourceSettings(body));
+    setPassword("");
+    const t = await api.emailTest();
+    setNote(t.ok ? `Saved. ${t.detail}` : `Saved, but: ${t.detail}`);
+  }
+  return (
+    <form className="panel" onSubmit={save}>
+      <h3>Email (Send to device)</h3>
+      <p className="muted small">
+        Lets everyone email books to their Kindle, Kobo or any e-reader address from a book's page. For Kindle,
+        add the "From" address below to Amazon's <em>Approved Personal Document E-mail List</em>.
+      </p>
+      <div className="edit-grid">
+        <label>SMTP server<input value={String(cfg.smtp_host ?? "")} onChange={set("smtp_host")} placeholder="smtp.gmail.com" /></label>
+        <label>Port<input value={String(cfg.smtp_port ?? "")} onChange={set("smtp_port")} placeholder="587" inputMode="numeric" /></label>
+        <label>
+          Security
+          <select value={String(cfg.smtp_security ?? "starttls")} onChange={set("smtp_security")}>
+            <option value="starttls">STARTTLS (587)</option>
+            <option value="ssl">SSL/TLS (465)</option>
+            <option value="none">None</option>
+          </select>
+        </label>
+        <label>From address<input value={String(cfg.smtp_from ?? "")} onChange={set("smtp_from")} placeholder="you@gmail.com" /></label>
+        <label>Username<input value={String(cfg.smtp_user ?? "")} onChange={set("smtp_user")} /></label>
+        <label>
+          Password / app password
+          <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder={cfg.smtp_password ? "•••••• (stored)" : ""} />
+        </label>
+      </div>
+      <div className="row" style={{ marginTop: 12 }}>
+        <button className="primary">Save and test</button>
+      </div>
+      {note && <div className="notice">{note}</div>}
+    </form>
+  );
+}
+
+export function DeviceEmailPanel() {
+  const [email, setEmail] = useState("");
+  const [note, setNote] = useState<string | null>(null);
+  useEffect(() => {
+    api.preferences().then((p) => setEmail(String(p.ereader_email ?? ""))).catch(() => undefined);
+  }, []);
+  return (
+    <div className="panel">
+      <h3>Send to device</h3>
+      <p className="muted small">Your Kindle / Kobo / e-reader email address. “Send to device” on a book emails it here.</p>
+      <form
+        className="row"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          const prefs = await api.preferences().catch(() => ({}));
+          await api.savePreferences({ ...prefs, ereader_email: email.trim() });
+          setNote("Saved.");
+        }}
+      >
+        <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name_123@kindle.com" style={{ minWidth: 280 }} />
+        <button className="primary">Save</button>
+      </form>
+      {note && <div className="notice">{note}</div>}
+    </div>
+  );
+}
+
+export function BackupsPanel() {
+  const [list, setList] = useState<{ name: string; size: number; created: string }[]>([]);
+  const [cfg, setCfg] = useState<Record<string, string | number | boolean | null> | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const load = () => api.backups().then(setList).catch(() => undefined);
+  useEffect(() => {
+    void load();
+    api.sourceSettings().then(setCfg).catch(() => undefined);
+  }, []);
+  return (
+    <div className="panel">
+      <h3>Backups</h3>
+      <p className="muted small">
+        A backup holds the database (libraries, progress, shelves, ratings, settings) and its encryption key. Your
+        media files aren't included. Backups are kept in the data volume under <code>backups/</code>.
+      </p>
+      {cfg && (
+        <div className="row small" style={{ marginBottom: 12 }}>
+          <label className="row">
+            <input
+              type="checkbox"
+              checked={Boolean(cfg.backup_enabled)}
+              onChange={async (e) => setCfg(await api.saveSourceSettings({ backup_enabled: e.target.checked }))}
+            />
+            Automatic backups every
+          </label>
+          <select value={String(cfg.backup_every_hours ?? 24)} onChange={async (e) => setCfg(await api.saveSourceSettings({ backup_every_hours: Number(e.target.value) }))}>
+            <option value="6">6 hours</option>
+            <option value="12">12 hours</option>
+            <option value="24">day</option>
+            <option value="168">week</option>
+          </select>
+          keep
+          <select value={String(cfg.backup_keep ?? 7)} onChange={async (e) => setCfg(await api.saveSourceSettings({ backup_keep: Number(e.target.value) }))}>
+            {[3, 7, 14, 30].map((n) => <option key={n} value={n}>{n}</option>)}
+          </select>
+        </div>
+      )}
+      <button
+        className="primary"
+        onClick={async () => {
+          try {
+            const b = await api.createBackup();
+            setNote(`Created ${b.name}`);
+            void load();
+          } catch (err) {
+            setNote(msg(err, "Backup failed"));
+          }
+        }}
+      >
+        Back up now
+      </button>
+      {note && <div className="notice">{note}</div>}
+      <table className="table" style={{ marginTop: 12 }}>
+        <tbody>
+          {list.map((b) => (
+            <tr key={b.name}>
+              <td><code>{b.name}</code></td>
+              <td className="muted small">{new Date(b.created).toLocaleString()}</td>
+              <td className="muted small">{(b.size / 1048576).toFixed(1)} MB</td>
+              <td className="row" style={{ gap: 4, justifyContent: "flex-end" }}>
+                <a href={backupUrl(b.name)} download><button>Download</button></a>
+                <button className="danger" onClick={() => api.deleteBackup(b.name).then(load)}>Delete</button>
+              </td>
+            </tr>
+          ))}
+          {list.length === 0 && <tr><td className="muted">No backups yet.</td></tr>}
+        </tbody>
+      </table>
     </div>
   );
 }

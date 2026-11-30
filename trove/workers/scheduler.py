@@ -111,9 +111,23 @@ async def _start_extensions() -> None:
     await start_if_enabled()
 
 
+async def _bookdrop() -> None:
+    from trove import bookdrop
+
+    await bookdrop.scheduled()
+
+
+async def _backup() -> None:
+    from trove import tools
+
+    await tools.scheduled_backup()
+
+
 def start(app_state) -> None:
     settings = get_settings()
     app_state.scheduler_tasks = [
+        asyncio.create_task(_every(1, _bookdrop, "bookdrop", 45)),
+        asyncio.create_task(_every(30, _backup, "backup", 600)),
         asyncio.create_task(_manga_worker()),
         asyncio.create_task(
             _every(settings.manga_update_minutes, _manga_updates, "manga updates", 300)

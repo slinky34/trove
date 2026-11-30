@@ -47,9 +47,22 @@ DEFAULTS: dict[str, Any] = {
     "sabnzbd_api_key": "",
     # Where the download client writes, as seen from Trove (shared mount).
     "client_download_path": "/downloads",
+    # Bookdrop: hold dropped/uploaded files for review instead of importing at once.
+    "bookdrop_review": False,
+    # Email (send to Kindle / Kobo / any e-reader address)
+    "smtp_host": "",
+    "smtp_port": "",
+    "smtp_security": "starttls",
+    "smtp_user": "",
+    "smtp_password": "",
+    "smtp_from": "",
+    # Backups
+    "backup_enabled": True,
+    "backup_every_hours": 24,
+    "backup_keep": 7,
 }
 
-SECRETS = {"annas_key", "prowlarr_api_key", "qbittorrent_password", "sabnzbd_api_key"}
+SECRETS = {"annas_key", "prowlarr_api_key", "qbittorrent_password", "sabnzbd_api_key", "smtp_password"}
 
 
 async def _row(session: AsyncSession) -> ProviderConnection | None:

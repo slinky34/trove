@@ -646,3 +646,12 @@ div:hover > .card-remove { opacity: 1; }
 .author-card:hover .author-avatar { transform: translateY(-3px); }
 .author-avatar img { width: 100%; height: 100%; object-fit: cover; }
 .author-avatar.big { width: 190px; flex: none; font-size: 56px; }
+.dropzone {
+  border: 2px dashed var(--border-strong); border-radius: var(--radius-lg); padding: 44px 20px;
+  display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; cursor: pointer;
+  color: var(--text-2); background: var(--surface); transition: border-color 0.15s, background 0.15s;
+}
+.dropzone:hover, .dropzone.over { border-color: var(--accent); background: var(--accent-soft); }
+.upload-row { display: flex; align-items: center; gap: 10px; padding: 6px 0; }
+.spin { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }

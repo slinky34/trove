@@ -17,6 +17,7 @@ import {
   Settings,
   Sparkles,
   Sun,
+  UploadCloud,
   Users,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -50,6 +51,7 @@ import ReaderPage from "./pages/Reader";
 import RequestsPage from "./pages/Requests";
 import { AuthorPage, AuthorsPage, ShelfPage, WantToReadPage } from "./pages/Collections";
 import SeriesPage from "./pages/Series";
+import UploadPage from "./pages/Upload";
 import SettingsPage from "./pages/Settings";
 
 const ICON: Record<MediaType, typeof BookOpen> = {
@@ -163,6 +165,7 @@ function Shell({
                 <NavLink to="/want-to-read"><BookmarkPlus size={18} /> Want to read</NavLink>
                 <NavLink to="/authors"><Users size={18} /> Authors</NavLink>
                 <NavLink to="/requests"><Inbox size={18} /> Requests</NavLink>
+                {user.is_admin && <NavLink to="/upload"><UploadCloud size={18} /> Upload</NavLink>}
                 <NavLink to="/podcasts"><Mic size={18} /> Podcasts</NavLink>
               </nav>
 
@@ -217,6 +220,7 @@ function Shell({
                   <Route path="/series/:seriesId" element={<SeriesPage user={user} />} />
                   <Route path="/shelf/:shelfId" element={<ShelfPage user={user} />} />
                   <Route path="/want-to-read" element={<WantToReadPage />} />
+                  <Route path="/upload" element={<UploadPage />} />
                   <Route path="/authors" element={<AuthorsPage />} />
                   <Route path="/author/:authorId" element={<AuthorPage user={user} />} />
                   <Route path="/podcasts" element={<PodcastsPage user={user} libraries={libraries} onLibrariesChanged={reload} />} />

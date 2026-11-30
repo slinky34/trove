@@ -1,10 +1,13 @@
-import { DownloadCloud, FolderOpen, Music, Tablet, UserCog, Users } from "lucide-react";
+import { DownloadCloud, FolderOpen, HardDrive, Music, Tablet, UserCog, Users } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 
 import FolderPicker from "../components/FolderPicker";
 import { ApiError, api, type Library, type MediaType, type Provider, type User } from "../lib/api";
 import {
   AccountPanel,
+  BackupsPanel,
+  DeviceEmailPanel,
+  EmailPanel,
   ExtensionsPanel,
   KoreaderPanel,
   ServicesPanel,
@@ -13,7 +16,7 @@ import {
 } from "./SettingsExtra";
 
 
-type Tab = "libraries" | "sources" | "services" | "users" | "devices" | "account";
+type Tab = "libraries" | "sources" | "services" | "users" | "devices" | "account" | "system";
 
 export default function SettingsPage({
   user,
@@ -29,6 +32,7 @@ export default function SettingsPage({
     { id: "users", label: "Users", icon: Users, admin: true },
     { id: "devices", label: "KOReader & Kobo", icon: Tablet },
     { id: "account", label: "Account & metadata", icon: UserCog },
+    { id: "system", label: "Email & backups", icon: HardDrive, admin: true },
   ];
   const visible = tabs.filter((t) => !t.admin || user.is_admin);
   const [tab, setTab] = useState<Tab>(visible[0].id);
@@ -62,8 +66,15 @@ export default function SettingsPage({
           {tab === "users" && <UsersPanel me={user} />}
           {tab === "devices" && (
             <>
+              <DeviceEmailPanel />
               <KoreaderPanel />
               <KoboDevices />
+            </>
+          )}
+          {tab === "system" && (
+            <>
+              <EmailPanel />
+              <BackupsPanel />
             </>
           )}
           {tab === "account" && (

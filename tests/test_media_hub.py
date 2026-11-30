@@ -1013,3 +1013,81 @@ async def test_smart_shelf_shows_comic_series_once(client, session, make_cbz, tm
     assert shelf["count"] == 1
     got = (await client.get(f"/api/v1/shelves/{shelf['id']}/items", headers=_auth(token))).json()
     assert len(got["items"]) == 1 and got["items"][0]["series_item_count"] == 3
+
+
+# -- 0.4.0: bookdrop, upload, send to e-reader, backups ------------------------------
+
+
+async def test_bookdrop_upload_and_import(client, session, make_epub, tmp_path, monkeypatch):
+    import trove.api.v1.libraries as libs
+    from trove.sources import settings as source_settings
+
+    async def no_scan(library_id, job_id=None):
+        return None
+
+    monkeypatch.setattr(libs, "run_scan", no_scan)
+    drop = tmp_path / "bookdrop"
+    monkeypatch.setenv("TROVE_BOOKDROP_PATH", str(drop))
+    token = await _register(client)
+    books = Library(name="B", path=str(tmp_path / "books"), media_type=MediaType.BOOK)
+    audio = Library(name="A", path=str(tmp_path / "audio"), media_type=MediaType.AUDIOBOOK)
+    session.add_all([books, audio])
+    await session.flush()
+    await source_settings.save(session, {"book_library_id": books.id, "audiobook_library_id": audio.id,
+                                         "bookdrop_review": True})
+    await session.commit()
+
+    epub = make_epub(filename="whatever.epub", title="Dune", author="Frank Herbert")
+    r = await client.post("/api/v1/bookdrop/upload", headers={**_auth(token), "x-filename": "whatever.epub"},
+                          content=epub.read_bytes())
+    assert r.status_code == 200 and r.json()["queued"] is False
+    _wav(drop / "Some Audiobook" / "01.wav", 0.5)
+    listing = (await client.get("/api/v1/bookdrop", headers=_auth(token))).json()
+    kinds = {i["name"]: i["kind"] for i in listing["items"]}
+    assert kinds == {"whatever.epub": "book", "Some Audiobook": "audiobook"}
+    assert next(i for i in listing["items"] if i["kind"] == "book")["title"] == "Dune"
+
+    res = (await client.post("/api/v1/bookdrop/import", headers=_auth(token), json={
+        "overrides": {"Some Audiobook": {"author": "Ursula Le Guin", "title": "Earthsea"}}})).json()["results"]
+    assert all("error" not in x for x in res), res
+    assert (tmp_path / "books" / "Frank Herbert" / "Dune.epub").is_file()
+    assert (tmp_path / "audio" / "Ursula Le Guin" / "Earthsea" / "01.wav").is_file()
+    assert list(drop.iterdir()) == []
+
+
+async def test_backups_round_trip(client, settings):
+    token = await _register(client)
+    made = await client.post("/api/v1/backups", headers=_auth(token))
+    assert made.status_code == 201, made.text
+    name = made.json()["name"]
+    listing = (await client.get("/api/v1/backups", headers=_auth(token))).json()
+    assert listing[0]["name"] == name
+    dl = await client.get(f"/api/v1/backups/{name}", headers=_auth(token))
+    assert dl.status_code == 200 and dl.content[:2] == b"PK"
+    names = zipfile.ZipFile(io.BytesIO(dl.content)).namelist()
+    assert "trove.db" in names
+    bad = await client.get("/api/v1/backups/..%2Ftrove.db", headers=_auth(token))
+    assert bad.status_code == 404
+
+
+async def test_send_to_ereader_uses_smtp(client, session, make_epub, tmp_path, monkeypatch):
+    from trove import tools
+    from trove.sources import settings as source_settings
+
+    sent = {}
+
+    def fake_send(cfg, to, path, title):
+        sent.update(to=to, name=path.name, title=title)
+
+    monkeypatch.setattr(tools, "send_file", fake_send)
+    token = await _register(client)
+    item, _ = await _book_with_hash(session, make_epub, tmp_path)
+    await source_settings.save(session, {"smtp_host": "smtp.example.invalid"})
+    await session.commit()
+    missing = await client.post(f"/api/v1/items/{item.id}/send", headers=_auth(token), json={})
+    assert missing.status_code == 400
+    ok = await client.post(f"/api/v1/items/{item.id}/send", headers=_auth(token), json={"email": "me_kindle@kindle.com"})
+    assert ok.status_code == 200 and ok.json()["format"] == "epub"
+    assert sent["to"] == "me_kindle@kindle.com"
+    again = await client.post(f"/api/v1/items/{item.id}/send", headers=_auth(token), json={})
+    assert again.status_code == 200  # address remembered

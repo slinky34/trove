@@ -1,4 +1,4 @@
-import { BookOpen, Clock, Download, Lock, Pencil, Play, RefreshCw, Search } from "lucide-react";
+import { BookOpen, Clock, Download, Lock, Pencil, Play, RefreshCw, Search, Send } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
@@ -149,6 +149,31 @@ export default function ItemDetailPage({ user }: { user: User }) {
               {Object.entries(STATUS_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
             </select>
             <ShelfMenu itemIds={[item.id]} onDone={setNote} />
+            {(item.media_type === "book" || item.media_type === "comic") && item.formats.length > 0 && (
+              <button
+                title="Email this to your Kindle / Kobo / e-reader address"
+                onClick={async () => {
+                  setNote("Sending…");
+                  try {
+                    const r = await api.sendItem(item.id);
+                    setNote(`Sent ${r.format.toUpperCase()} to ${r.sent_to}.`);
+                  } catch (err) {
+                    if (err instanceof ApiError && err.message.includes("address")) {
+                      const email = prompt("Your e-reader's email address (e.g. name_123@kindle.com)");
+                      if (!email) return setNote(null);
+                      try {
+                        const r = await api.sendItem(item.id, email);
+                        setNote(`Sent ${r.format.toUpperCase()} to ${r.sent_to}. Address saved.`);
+                      } catch (e2) {
+                        setNote(e2 instanceof ApiError ? e2.message : "Couldn't send");
+                      }
+                    } else setNote(err instanceof ApiError ? err.message : "Couldn't send");
+                  }
+                }}
+              >
+                <Send size={16} /> Send to device
+              </button>
+            )}
             <button onClick={() => setDialog("edit")}><Pencil size={16} /> Edit</button>
             <button onClick={() => setDialog("find")}><Search size={16} /> Find metadata</button>
             <button className="icon" title="Refresh metadata from its source" onClick={() => void refresh()}><RefreshCw size={16} /></button>

@@ -1,6 +1,6 @@
 [project]
 name = "trove"
-version = "0.2.0"
+version = "0.3.0"
 description = "Self-hosted server for ebooks, audiobooks and comics/manga, with Kobo sync."
 requires-python = ">=3.11"
 dependencies = [
@@ -43,6 +43,9 @@ build-backend = "setuptools.build_meta"
 [tool.setuptools.packages.find]
 include = ["trove*"]
 
+[tool.setuptools.package-data]
+trove = ["koreader_plugin/**/*", "static/**/*"]
+
 [tool.ruff]
 line-length = 100
 target-version = "py311"
@@ -67,4 +70,5 @@ extend-immutable-calls = [
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]

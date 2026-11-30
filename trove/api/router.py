@@ -17,6 +17,7 @@ from trove.api.v1 import (
     series,
     shelves,
     sources,
+    tools,
     users,
 )
 
@@ -36,3 +37,4 @@ api_router.include_router(sources.router)
 api_router.include_router(series.router)
 api_router.include_router(shelves.router)
 api_router.include_router(authors.router)
+api_router.include_router(tools.router)

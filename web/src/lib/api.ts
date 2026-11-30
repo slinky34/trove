@@ -378,6 +378,26 @@ export function authorImageUrl(id: number): string {
   return `/api/v1/authors/${id}/image?access_token=${auth.access ?? ""}`;
 }
 
+export interface DropItem {
+  name: string;
+  kind: "book" | "audiobook" | "comic" | null;
+  size: number;
+  is_dir: boolean;
+  title?: string;
+  author?: string | null;
+  series?: string | null;
+}
+
+export interface BackupFile {
+  name: string;
+  size: number;
+  created: string;
+}
+
+export function backupUrl(name: string): string {
+  return `/api/v1/backups/${encodeURIComponent(name)}?access_token=${auth.access ?? ""}`;
+}
+
 export interface Highlight {
   id: number;
   text: string | null;
@@ -753,6 +773,42 @@ export const api = {
   updateAuthor: (id: number, body: { name?: string; biography?: string | null }) =>
     request<AuthorDetail>(`/authors/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
   fetchAuthor: (id: number) => request<AuthorDetail>(`/authors/${id}/fetch`, { method: "POST" }),
+
+  // -- bookdrop, send, backups ---------------------------------------------
+  bookdrop: () => request<{ path: string; exists: boolean; items: DropItem[] }>("/bookdrop"),
+  importBookdrop: (names?: string[], overrides?: Record<string, { title?: string; author?: string }>) =>
+    request<{ results: { file: string; error?: string }[] }>("/bookdrop/import", {
+      method: "POST",
+      body: JSON.stringify({ names, overrides }),
+    }),
+  deleteBookdrop: (name: string) => request<void>(`/bookdrop/${encodeURIComponent(name)}`, { method: "DELETE" }),
+  uploadToBookdrop: (file: File, onProgress?: (sent: number) => void) =>
+    new Promise<{ name: string; size: number; queued: boolean }>((resolve, reject) => {
+      // XHR rather than fetch: upload progress events.
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", "/api/v1/bookdrop/upload");
+      xhr.setRequestHeader("Authorization", `Bearer ${auth.access ?? ""}`);
+      xhr.setRequestHeader("X-Filename", encodeURIComponent(file.name));
+      xhr.upload.onprogress = (e) => onProgress?.(e.loaded);
+      xhr.onload = () => {
+        let body: { detail?: string } = {};
+        try {
+          body = JSON.parse(xhr.responseText);
+        } catch {
+          /* not JSON */
+        }
+        if (xhr.status >= 200 && xhr.status < 300) resolve(body as { name: string; size: number; queued: boolean });
+        else reject(new ApiError(xhr.status, body.detail ?? xhr.statusText));
+      };
+      xhr.onerror = () => reject(new ApiError(0, "Upload failed"));
+      xhr.send(file);
+    }),
+  sendItem: (id: number, email?: string) =>
+    request<{ sent_to: string; format: string }>(`/items/${id}/send`, { method: "POST", body: JSON.stringify({ email }) }),
+  emailTest: () => request<{ ok: boolean; detail: string }>("/email/test", { method: "POST" }),
+  backups: () => request<BackupFile[]>("/backups"),
+  createBackup: () => request<{ name: string; size: number }>("/backups", { method: "POST" }),
+  deleteBackup: (name: string) => request<void>(`/backups/${encodeURIComponent(name)}`, { method: "DELETE" }),
 
   // -- metadata -------------------------------------------------------------
   itemMatches: (id: number, params: { q?: string; author?: string; provider?: string } = {}) =>
