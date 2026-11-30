@@ -4,6 +4,7 @@ from fastapi import APIRouter
 
 from trove.api.v1 import (
     auth,
+    authors,
     devices,
     items,
     koreader,
@@ -14,6 +15,7 @@ from trove.api.v1 import (
     progress,
     requests,
     series,
+    shelves,
     sources,
     users,
 )
@@ -32,3 +34,5 @@ api_router.include_router(requests.router)
 api_router.include_router(koreader.router)
 api_router.include_router(sources.router)
 api_router.include_router(series.router)
+api_router.include_router(shelves.router)
+api_router.include_router(authors.router)

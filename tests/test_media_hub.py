@@ -938,3 +938,78 @@ async def test_browse_all_collapses_comic_series(client, session, make_cbz, make
     assert card["series_name"] == "Heat Stroke" and card["series_item_count"] == 3
     found = (await client.get("/api/v1/items?collapse_series=true&q=heat", headers=_auth(token))).json()
     assert found["total"] == 1
+
+
+# -- 0.3.0: shelves, ratings, authors, filters ------------------------------------------
+
+
+async def test_shelves_manual_and_smart_with_status_and_rating(client, session, make_epub, tmp_path):
+    token = await _register(client)
+    root = tmp_path / "books"
+    make_epub(filename="a.epub", title="Alpha", author="Ann Writer", directory=root)
+    make_epub(filename="b.epub", title="Beta", author="Bob Author", directory=root)
+    lib = Library(name="B", path=str(root), media_type=MediaType.BOOK)
+    session.add(lib)
+    await session.commit()
+    await LibraryScanner(session).scan(lib)
+    items = (await client.get("/api/v1/items?sort=title", headers=_auth(token))).json()["items"]
+    alpha, beta = items[0]["id"], items[1]["id"]
+
+    shelf = (await client.post("/api/v1/shelves", headers=_auth(token), json={"name": "Faves"})).json()
+    r = await client.post(f"/api/v1/shelves/{shelf['id']}/items", headers=_auth(token), json={"item_ids": [beta, beta]})
+    assert r.json()["added"] == 1
+    got = (await client.get(f"/api/v1/shelves/{shelf['id']}/items", headers=_auth(token))).json()
+    assert [i["id"] for i in got["items"]] == [beta]
+
+    await client.post("/api/v1/items/status", headers=_auth(token),
+                      json={"item_ids": [alpha], "status": "want_to_read", "rating": 4.5, "review": "Great"})
+    wtr = (await client.get("/api/v1/want-to-read", headers=_auth(token))).json()
+    assert [i["id"] for i in wtr] == [alpha]
+    rev = (await client.get(f"/api/v1/items/{alpha}/review", headers=_auth(token))).json()
+    assert rev["rating"] == 4.5 and rev["review"] == "Great" and rev["status"] == "want_to_read"
+
+    smart = (await client.post("/api/v1/shelves", headers=_auth(token),
+                               json={"name": "Loved", "rules": {"min_rating": 4}})).json()
+    assert smart["smart"] and smart["count"] == 1
+    got = (await client.get(f"/api/v1/shelves/{smart['id']}/items", headers=_auth(token))).json()
+    assert [i["id"] for i in got["items"]] == [alpha]
+    bad = await client.post(f"/api/v1/shelves/{smart['id']}/items", headers=_auth(token), json={"item_ids": [beta]})
+    assert bad.status_code == 400
+
+    filtered = (await client.get("/api/v1/items?statuses=want_to_read", headers=_auth(token))).json()
+    assert filtered["total"] == 1
+    unread = (await client.get("/api/v1/items?statuses=unread", headers=_auth(token))).json()
+    assert [i["id"] for i in unread["items"]] == [beta]
+    by_author = (await client.get("/api/v1/items?authors=Bob", headers=_auth(token))).json()
+    assert [i["id"] for i in by_author["items"]] == [beta]
+    f = (await client.get("/api/v1/facets", headers=_auth(token))).json()
+    assert "epub" in f["formats"] and "Computing" in f["tags"]
+
+    authors = (await client.get("/api/v1/authors", headers=_auth(token))).json()
+    assert {a["name"] for a in authors["items"]} >= {"Ann Writer", "Bob Author"}
+    ann = next(a for a in authors["items"] if a["name"] == "Ann Writer")
+    detail = (await client.get(f"/api/v1/authors/{ann['id']}", headers=_auth(token))).json()
+    assert [i["title"] for i in detail["items"]] == ["Alpha"]
+    bob = next(a for a in authors["items"] if a["name"] == "Bob Author")
+    merged = (await client.patch(f"/api/v1/authors/{bob['id']}", headers=_auth(token),
+                                 json={"name": "Ann Writer"})).json()
+    assert sorted(i["title"] for i in merged["items"]) == ["Alpha", "Beta"]
+
+
+async def test_smart_shelf_shows_comic_series_once(client, session, make_cbz, tmp_path):
+    token = await _register(client)
+    root = tmp_path / "manga"
+    folder = root / "Heat Stroke"
+    folder.mkdir(parents=True)
+    for n in (1, 2, 3):
+        cbz = make_cbz(f"Heat Stroke Ch. {n}.cbz", pages=1)
+        cbz.rename(folder / cbz.name)
+    lib = Library(name="M", path=str(root), media_type=MediaType.COMIC)
+    session.add(lib)
+    await session.commit()
+    await LibraryScanner(session).scan(lib)
+    shelf = (await client.post("/api/v1/shelves", headers=_auth(token),
+                               json={"name": "Comics", "rules": {"media_types": ["comic"]}})).json()
+    assert shelf["count"] == 1
+    got = (await client.get(f"/api/v1/shelves/{shelf['id']}/items", headers=_auth(token))).json()
+    assert len(got["items"]) == 1 and got["items"][0]["series_item_count"] == 3

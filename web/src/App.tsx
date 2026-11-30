@@ -1,4 +1,6 @@
 import {
+  Bookmark,
+  BookmarkPlus,
   BookOpen,
   Gem,
   Headphones,
@@ -11,13 +13,18 @@ import {
   Mic,
   Moon,
   Search,
+  Plus,
   Settings,
+  Sparkles,
   Sun,
+  Users,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { NavLink, Navigate, Route, Routes, useNavigate } from "react-router-dom";
 
 import PlayerBar from "./components/PlayerBar";
+import { ShelfDialog } from "./components/Shelves";
 import {
   AUTH_LOST_EVENT,
   api,
@@ -28,6 +35,7 @@ import {
   type MediaType,
   seriesCoverUrl,
   type SeriesCard,
+  type Shelf,
   type User,
 } from "./lib/api";
 import { ACCENTS, applyTheme, currentAccent, currentTheme } from "./lib/theme";
@@ -40,6 +48,7 @@ import LoginPage from "./pages/Login";
 import PodcastsPage from "./pages/Podcasts";
 import ReaderPage from "./pages/Reader";
 import RequestsPage from "./pages/Requests";
+import { AuthorPage, AuthorsPage, ShelfPage, WantToReadPage } from "./pages/Collections";
 import SeriesPage from "./pages/Series";
 import SettingsPage from "./pages/Settings";
 
@@ -151,9 +160,13 @@ function Shell({
               <nav>
                 <NavLink to="/" end><Home size={18} /> Home</NavLink>
                 <NavLink to="/all"><LibraryBig size={18} /> Browse all</NavLink>
+                <NavLink to="/want-to-read"><BookmarkPlus size={18} /> Want to read</NavLink>
+                <NavLink to="/authors"><Users size={18} /> Authors</NavLink>
                 <NavLink to="/requests"><Inbox size={18} /> Requests</NavLink>
                 <NavLink to="/podcasts"><Mic size={18} /> Podcasts</NavLink>
               </nav>
+
+              <ShelfNav user={user} />
 
               {GROUP.map(({ type, label }) => {
                 const libs = libraries.filter((l) => l.media_type === type && l.enabled);
@@ -202,6 +215,10 @@ function Shell({
                   <Route path="/library/:libraryId" element={<LibraryPage libraries={libraries} />} />
                   <Route path="/item/:itemId" element={<ItemDetailPage user={user} />} />
                   <Route path="/series/:seriesId" element={<SeriesPage user={user} />} />
+                  <Route path="/shelf/:shelfId" element={<ShelfPage user={user} />} />
+                  <Route path="/want-to-read" element={<WantToReadPage />} />
+                  <Route path="/authors" element={<AuthorsPage />} />
+                  <Route path="/author/:authorId" element={<AuthorPage user={user} />} />
                   <Route path="/podcasts" element={<PodcastsPage user={user} libraries={libraries} onLibrariesChanged={reload} />} />
                   <Route path="/podcasts/:feedId" element={<PodcastsPage user={user} libraries={libraries} onLibrariesChanged={reload} />} />
                   <Route path="/requests" element={<RequestsPage user={user} />} />
@@ -215,6 +232,51 @@ function Shell({
         }
       />
     </Routes>
+  );
+}
+
+function ShelfNav({ user }: { user: User }) {
+  const [shelves, setShelves] = useState<Shelf[]>([]);
+  const [creating, setCreating] = useState(false);
+  const navigate = useNavigate();
+  const load = () => api.shelves().then(setShelves).catch(() => undefined);
+  useEffect(() => {
+    void load();
+    window.addEventListener("trove:shelves-changed", load);
+    return () => window.removeEventListener("trove:shelves-changed", load);
+  }, []);
+  return (
+    <div>
+      <div className="section row" style={{ justifyContent: "space-between", flexWrap: "nowrap" }}>
+        <span>Shelves</span>
+        <button className="icon ghost" style={{ height: 22, minWidth: 22, padding: 0 }} title="New shelf" onClick={(e) => { e.stopPropagation(); setCreating(true); }}>
+          <Plus size={15} />
+        </button>
+      </div>
+      <nav>
+        {shelves.filter((s) => s.pinned).map((s) => (
+          <NavLink key={s.id} to={`/shelf/${s.id}`}>
+            {s.smart ? <Sparkles size={18} /> : <Bookmark size={18} />} <span>{s.name}</span>
+            <span className="count">{s.count}</span>
+          </NavLink>
+        ))}
+        {shelves.length === 0 && <span className="muted small" style={{ padding: "4px 10px" }}>Make shelves to group books, or smart shelves that fill themselves.</span>}
+      </nav>
+      {creating && createPortal(
+        <div onClick={(e) => e.stopPropagation()}>
+          <ShelfDialog
+            isAdmin={user.is_admin}
+            onClose={() => setCreating(false)}
+            onSaved={(s) => {
+              setCreating(false);
+              void load();
+              navigate(`/shelf/${s.id}`);
+            }}
+          />
+        </div>,
+        document.body,
+      )}
+    </div>
   );
 }
 

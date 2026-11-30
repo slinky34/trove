@@ -4,6 +4,7 @@ import { Link, useParams } from "react-router-dom";
 
 import { isAudio } from "../components/ItemCard";
 import { EditMetadataDialog, FindMetadataDialog } from "../components/MetadataDialogs";
+import { ShelfMenu, StarRating, STATUS_LABEL } from "../components/Shelves";
 import {
   ApiError,
   api,
@@ -13,6 +14,7 @@ import {
   formatDuration,
   type Highlight,
   type ItemDetail,
+  type ReviewInfo,
   type User,
 } from "../lib/api";
 import { usePlayer } from "../lib/player";
@@ -22,6 +24,7 @@ const COMIC_FORMATS = ["cbz", "cbr", "cb7", "zip", "rar", "7z"];
 export default function ItemDetailPage({ user }: { user: User }) {
   const player = usePlayer();
   const [highlights, setHighlights] = useState<Highlight[]>([]);
+  const [review, setReview] = useState<ReviewInfo | null>(null);
   const { itemId } = useParams();
   const [item, setItem] = useState<ItemDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -35,6 +38,7 @@ export default function ItemDetailPage({ user }: { user: User }) {
     api
       .item(Number(itemId))
       .then((data) => !cancelled && setItem(data))
+      .then(() => api.review(Number(itemId)).then((r) => !cancelled && setReview(r)).catch(() => undefined))
       .then(() => api.highlights(Number(itemId)))
       .then((rows) => !cancelled && rows && setHighlights(rows))
       .catch((err) => !cancelled && setError(err instanceof ApiError ? err.message : "Failed"));
@@ -87,8 +91,8 @@ export default function ItemDetailPage({ user }: { user: User }) {
           <h2>{item.title}</h2>
           {item.subtitle && <div className="detail-sub">{item.subtitle}</div>}
           <div className="people">
-            {item.authors.length ? <>by <strong>{item.authors.join(", ")}</strong></> : <span className="muted">Unknown author</span>}
-            {item.narrators.length > 0 && <> · narrated by <strong>{item.narrators.join(", ")}</strong></>}
+            {item.authors.length ? <>by <AuthorLinks names={item.authors} /></> : <span className="muted">Unknown author</span>}
+            {item.narrators.length > 0 && <> · narrated by <AuthorLinks names={item.narrators} /></>}
           </div>
           <div className="meta-chips">
             {year && <span className="badge">{year}</span>}
@@ -133,6 +137,18 @@ export default function ItemDetailPage({ user }: { user: User }) {
                 <button><Download size={16} /> {fmt.toUpperCase()}</button>
               </a>
             ))}
+            <select
+              value={review?.status ?? item.progress?.status ?? "unread"}
+              onChange={async (e) => {
+                await api.setStatus([item.id], { status: e.target.value });
+                setNote(`Marked as “${STATUS_LABEL[e.target.value]}”.`);
+                reload();
+              }}
+              title="Your reading status"
+            >
+              {Object.entries(STATUS_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+            </select>
+            <ShelfMenu itemIds={[item.id]} onDone={setNote} />
             <button onClick={() => setDialog("edit")}><Pencil size={16} /> Edit</button>
             <button onClick={() => setDialog("find")}><Search size={16} /> Find metadata</button>
             <button className="icon" title="Refresh metadata from its source" onClick={() => void refresh()}><RefreshCw size={16} /></button>
@@ -172,6 +188,50 @@ export default function ItemDetailPage({ user }: { user: User }) {
 
       <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(260px, 340px)", gap: 22, alignItems: "start" }} className="detail-body">
         <div>
+          {review && (
+            <div className="panel">
+              <div className="row" style={{ justifyContent: "space-between" }}>
+                <h3 style={{ margin: 0 }}>Your rating</h3>
+                {review.average != null && review.count > 1 && (
+                  <span className="muted small">Average {review.average} ★ from {review.count}</span>
+                )}
+              </div>
+              <div className="row" style={{ margin: "10px 0" }}>
+                <StarRating
+                  value={review.rating}
+                  size={26}
+                  onChange={async (v) => {
+                    await api.setStatus([item.id], v == null ? { clear_rating: true } : { rating: v });
+                    setReview({ ...review, rating: v });
+                  }}
+                />
+                {review.rating != null && <span className="muted">{review.rating} / 5</span>}
+              </div>
+              <textarea
+                rows={3}
+                style={{ width: "100%" }}
+                placeholder="Write a review or private notes…"
+                defaultValue={review.review ?? ""}
+                onBlur={async (e) => {
+                  if ((review.review ?? "") === e.target.value) return;
+                  await api.setStatus([item.id], { review: e.target.value });
+                  setReview({ ...review, review: e.target.value });
+                  setNote("Review saved.");
+                }}
+              />
+              {review.others.length > 0 && (
+                <>
+                  <h4>Others on this server</h4>
+                  {review.others.map((o, i) => (
+                    <div key={i} className="highlight">
+                      <div className="row small"><strong>{o.user}</strong>{o.rating != null && <StarRating value={o.rating} size={14} />}</div>
+                      {o.review && <div style={{ whiteSpace: "pre-wrap" }}>{o.review}</div>}
+                    </div>
+                  ))}
+                </>
+              )}
+            </div>
+          )}
           {description && (
             <div className="panel">
               <h3>About</h3>
@@ -236,4 +296,26 @@ export default function ItemDetailPage({ user }: { user: User }) {
       </div>
     </>
   );
+}
+
+/** Author names that link to their author pages (looked up by name). */
+function AuthorLinks({ names }: { names: string[] }) {
+  return (
+    <>
+      {names.map((n, i) => (
+        <span key={n}>
+          {i > 0 && ", "}
+          <AuthorLink name={n} />
+        </span>
+      ))}
+    </>
+  );
+}
+
+function AuthorLink({ name }: { name: string }) {
+  const [id, setId] = useState<number | null>(null);
+  useEffect(() => {
+    api.authors({ q: name, limit: 5 }).then((r) => setId(r.items.find((a) => a.name === name)?.id ?? null)).catch(() => undefined);
+  }, [name]);
+  return id ? <Link to={`/author/${id}`}><strong>{name}</strong></Link> : <strong>{name}</strong>;
 }

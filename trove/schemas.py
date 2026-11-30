@@ -145,6 +145,7 @@ class MediaFileOut(ORMModel):
 class ProgressOut(ORMModel):
     status: ReadStatus
     percent: float
+    rating: float | None = None
     locator: str | None = None
     page: int | None = None
     audio_position_seconds: float | None = None

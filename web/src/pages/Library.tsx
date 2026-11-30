@@ -1,9 +1,11 @@
+import { Check, CheckSquare, Filter, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 
 import ItemCard from "../components/ItemCard";
 import SeriesLibrary from "../components/SeriesLibrary";
-import { ApiError, api, coverUrl, type Item, type Library, request } from "../lib/api";
+import { ShelfMenu, STATUS_LABEL } from "../components/Shelves";
+import { ApiError, api, coverUrl, type Facets, type Item, type Library, request } from "../lib/api";
 
 const PAGE_SIZE = 60;
 
@@ -26,10 +28,28 @@ export default function LibraryPage({
   const [sort, setSort] = useState("title");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [filters, setFilters] = useState<{ statuses?: string; tags?: string; formats?: string; min_rating?: string; authors?: string }>({});
+  const [showFilters, setShowFilters] = useState(false);
+  const [facets, setFacets] = useState<Facets | null>(null);
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [note, setNote] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+  const activeFilters = Object.values(filters).filter(Boolean).length;
+
+  useEffect(() => {
+    if (showFilters && !facets) api.facets(library?.id).then(setFacets).catch(() => undefined);
+  }, [showFilters, facets, library?.id]);
+  useEffect(() => {
+    setFacets(null);
+    setFilters({});
+    setSelected(new Set());
+    setSelecting(false);
+  }, [libraryId]);
 
   // Reset paging when the library or filters change, otherwise page 3 of one
   // library carries over into a library that only has one page.
-  useEffect(() => setOffset(0), [libraryId, query, sort, readingOnly]);
+  useEffect(() => setOffset(0), [libraryId, query, sort, readingOnly, filters]);
 
   useEffect(() => {
     let cancelled = false;
@@ -48,6 +68,7 @@ export default function LibraryPage({
           collapse_series: library?.media_type === "comic" ? undefined : "true",
           limit: PAGE_SIZE,
           offset,
+          ...filters,
         });
         if (cancelled) return;
         const visible = readingOnly
@@ -67,7 +88,19 @@ export default function LibraryPage({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [libraryId, query, sort, offset, readingOnly]);
+  }, [libraryId, query, sort, offset, readingOnly, filters, reloadKey]);
+
+  async function bulk(fn: () => Promise<unknown>, done: string) {
+    try {
+      await fn();
+      setNote(done);
+      setSelected(new Set());
+      setReloadKey((k) => k + 1);
+    } catch (err) {
+      setNote(err instanceof ApiError ? err.message : "That didn't work");
+    }
+  }
+  const ids = [...selected];
 
   return (
     <>
@@ -93,9 +126,79 @@ export default function LibraryPage({
               <option value="published">Publication date</option>
               <option value="series">Series order</option>
             </select>}
+            {view !== "series" && (
+              <>
+                <button className={activeFilters ? "primary" : ""} onClick={() => setShowFilters((f) => !f)}>
+                  <Filter size={16} /> Filters{activeFilters ? ` · ${activeFilters}` : ""}
+                </button>
+                <button className={selecting ? "primary" : ""} onClick={() => { setSelecting((v) => !v); setSelected(new Set()); }}>
+                  <CheckSquare size={16} /> Select
+                </button>
+              </>
+            )}
           </>
         )}
       </div>
+
+      {showFilters && view !== "series" && (
+        <div className="panel filter-panel">
+          <label>
+            My status
+            <select value={filters.statuses ?? ""} onChange={(e) => setFilters((f) => ({ ...f, statuses: e.target.value || undefined }))}>
+              <option value="">Any</option>
+              {Object.entries(STATUS_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+            </select>
+          </label>
+          <label>
+            Genre
+            <select value={filters.tags ?? ""} onChange={(e) => setFilters((f) => ({ ...f, tags: e.target.value || undefined }))}>
+              <option value="">Any</option>
+              {facets?.tags.map((t) => <option key={t} value={t}>{t}</option>)}
+            </select>
+          </label>
+          <label>
+            Format
+            <select value={filters.formats ?? ""} onChange={(e) => setFilters((f) => ({ ...f, formats: e.target.value || undefined }))}>
+              <option value="">Any</option>
+              {facets?.formats.map((t) => <option key={t} value={t}>{t.toUpperCase()}</option>)}
+            </select>
+          </label>
+          <label>
+            My rating
+            <select value={filters.min_rating ?? ""} onChange={(e) => setFilters((f) => ({ ...f, min_rating: e.target.value || undefined }))}>
+              <option value="">Any</option>
+              {[3, 4, 4.5, 5].map((n) => <option key={n} value={n}>{n}★ and up</option>)}
+            </select>
+          </label>
+          <label>
+            Author
+            <input value={filters.authors ?? ""} onChange={(e) => setFilters((f) => ({ ...f, authors: e.target.value || undefined }))} placeholder="Name contains…" />
+          </label>
+          {activeFilters > 0 && <button onClick={() => setFilters({})}><X size={15} /> Clear</button>}
+        </div>
+      )}
+
+      {selecting && (
+        <div className="bulk-bar">
+          <strong>{selected.size} selected</strong>
+          <button onClick={() => setSelected(new Set(items.map((i) => i.id)))}>Select page</button>
+          <button onClick={() => setSelected(new Set())} disabled={!selected.size}>Clear</button>
+          <span className="spacer" />
+          {selected.size > 0 && (
+            <>
+              <ShelfMenu itemIds={ids} onDone={(m) => setNote(`${m} (${ids.length} items)`)} />
+              <select
+                value=""
+                onChange={(e) => e.target.value && bulk(() => api.setStatus(ids, { status: e.target.value }), `Marked ${ids.length} as “${STATUS_LABEL[e.target.value]}”.`)}
+              >
+                <option value="">Set status…</option>
+                {Object.entries(STATUS_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              </select>
+            </>
+          )}
+        </div>
+      )}
+      {note && <div className="notice">{note}</div>}
 
       {error && <div className="error">{error}</div>}
       {loading && <p className="muted">Loading…</p>}
@@ -116,9 +219,29 @@ export default function LibraryPage({
         <SeriesGrid libraryId={library.id} query={query} />
       ) : (
         <div className="grid">
-          {items.map((item) => (
-            <ItemCard key={item.id} item={item} />
-          ))}
+          {items.map((item) =>
+            selecting ? (
+              <div
+                key={item.id}
+                className={`selectable${selected.has(item.id) ? " selected" : ""}`}
+                onClickCapture={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setSelected((set) => {
+                    const n = new Set(set);
+                    if (n.has(item.id)) n.delete(item.id);
+                    else n.add(item.id);
+                    return n;
+                  });
+                }}
+              >
+                <span className="select-tick">{selected.has(item.id) && <Check size={14} />}</span>
+                <ItemCard item={item} />
+              </div>
+            ) : (
+              <ItemCard key={item.id} item={item} />
+            ),
+          )}
         </div>
       )}
 

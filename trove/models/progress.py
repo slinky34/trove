@@ -56,6 +56,9 @@ class ReadingProgress(Base, TimestampMixin):
     last_read_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), index=True)
     # Set after a successful push so we do not re-send unchanged progress and
     # burn the daily Hardcover quota.
+    # Personal rating (0.5–5 stars) and review.
+    rating: Mapped[float | None] = mapped_column(Float)
+    review: Mapped[str | None] = mapped_column(Text)
     synced_percent: Mapped[float | None] = mapped_column(Float)
     synced_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
 
@@ -135,6 +138,12 @@ class Collection(Base, TimestampMixin):
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     description: Mapped[str | None] = mapped_column(Text)
     uuid: Mapped[str] = mapped_column(String(36), unique=True, nullable=False)
+    # Smart shelves hold rules (JSON) instead of entries and fill themselves.
+    rules: Mapped[str | None] = mapped_column(Text)
+    icon: Mapped[str | None] = mapped_column(String(32))
+    # Shared shelves are visible (read-only) to every user.
+    shared: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    pinned: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
 
     entries: Mapped[list[CollectionEntry]] = relationship(
         back_populates="collection", cascade="all, delete-orphan"

@@ -24,6 +24,7 @@ export type MediaType = "book" | "audiobook" | "comic" | "podcast";
 export interface Progress {
   status: string;
   percent: number;
+  rating?: number | null;
   locator: string | null;
   page: number | null;
   audio_position_seconds: number | null;
@@ -310,6 +311,71 @@ export interface SeriesDetail extends SeriesCard {
 
 export function seriesCoverUrl(id: number): string {
   return `/api/v1/series/${id}/cover?access_token=${auth.access ?? ""}${coverVersion ? `&v=${coverVersion}` : ""}`;
+}
+
+export interface ShelfRules {
+  q?: string;
+  media_types?: MediaType[];
+  library_ids?: number[];
+  statuses?: string[];
+  tags?: string[];
+  authors?: string[];
+  formats?: string[];
+  added_within_days?: number;
+  min_rating?: number;
+  year_from?: number;
+  year_to?: number;
+  sort?: "added" | "title" | "published";
+  order?: "asc" | "desc";
+}
+
+export interface Shelf {
+  id: number;
+  name: string;
+  description: string | null;
+  icon: string | null;
+  smart: boolean;
+  rules: ShelfRules | null;
+  shared: boolean;
+  pinned: boolean;
+  mine: boolean;
+  count: number;
+}
+
+export interface ReviewInfo {
+  status: string;
+  rating: number | null;
+  review: string | null;
+  average: number | null;
+  count: number;
+  others: { user: string; rating: number | null; review: string | null; date: string }[];
+}
+
+export interface AuthorCard {
+  id: number;
+  name: string;
+  count: number;
+  has_image: boolean;
+}
+
+export interface AuthorDetail {
+  id: number;
+  name: string;
+  biography: string | null;
+  has_image: boolean;
+  roles: string[];
+  items: Item[];
+}
+
+export interface Facets {
+  tags: string[];
+  formats: string[];
+  year_min: number | null;
+  year_max: number | null;
+}
+
+export function authorImageUrl(id: number): string {
+  return `/api/v1/authors/${id}/image?access_token=${auth.access ?? ""}`;
 }
 
 export interface Highlight {
@@ -661,6 +727,32 @@ export const api = {
   ) => request<SeriesDetail>(`/series/${id}/chapters`, { method: "PUT", body: JSON.stringify(edits) }),
   downloadChapters: (id: number, item_ids?: number[]) =>
     request<{ queued: number }>(`/series/${id}/download`, { method: "POST", body: JSON.stringify({ item_ids }) }),
+
+  // -- shelves, status, ratings ---------------------------------------------
+  shelves: () => request<Shelf[]>("/shelves"),
+  createShelf: (body: { name: string; description?: string | null; icon?: string | null; rules?: ShelfRules | null; shared?: boolean; pinned?: boolean }) =>
+    request<Shelf>("/shelves", { method: "POST", body: JSON.stringify(body) }),
+  updateShelf: (id: number, body: { name: string; description?: string | null; icon?: string | null; rules?: ShelfRules | null; shared?: boolean; pinned?: boolean }) =>
+    request<Shelf>(`/shelves/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
+  deleteShelf: (id: number) => request<void>(`/shelves/${id}`, { method: "DELETE" }),
+  shelfItems: (id: number, offset = 0, limit = 60) =>
+    request<Paged<Item> & { shelf: Shelf }>(`/shelves/${id}/items?offset=${offset}&limit=${limit}`),
+  addToShelf: (id: number, item_ids: number[]) =>
+    request<{ added: number }>(`/shelves/${id}/items`, { method: "POST", body: JSON.stringify({ item_ids }) }),
+  removeFromShelf: (id: number, item_ids: number[]) =>
+    request<{ removed: number }>(`/shelves/${id}/items`, { method: "DELETE", body: JSON.stringify({ item_ids }) }),
+  itemShelves: (id: number) => request<number[]>(`/items/${id}/shelves`),
+  setStatus: (item_ids: number[], body: { status?: string; rating?: number; review?: string; clear_rating?: boolean }) =>
+    request<{ updated: number }>("/items/status", { method: "POST", body: JSON.stringify({ item_ids, ...body }) }),
+  review: (id: number) => request<ReviewInfo>(`/items/${id}/review`),
+  wantToRead: () => request<Item[]>("/want-to-read"),
+  facets: (library_id?: number) => request<Facets>(`/facets?${qs({ library_id })}`),
+  authors: (params: { q?: string; role?: string; limit?: number; offset?: number } = {}) =>
+    request<{ total: number; items: AuthorCard[] }>(`/authors?${qs(params)}`),
+  author: (id: number) => request<AuthorDetail>(`/authors/${id}`),
+  updateAuthor: (id: number, body: { name?: string; biography?: string | null }) =>
+    request<AuthorDetail>(`/authors/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
+  fetchAuthor: (id: number) => request<AuthorDetail>(`/authors/${id}/fetch`, { method: "POST" }),
 
   // -- metadata -------------------------------------------------------------
   itemMatches: (id: number, params: { q?: string; author?: string; provider?: string } = {}) =>

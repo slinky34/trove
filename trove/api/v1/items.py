@@ -48,6 +48,39 @@ SORT_COLUMNS = {
 }
 
 
+def collapse_condition(*conds):
+    """Keep one representative row (the lowest matching id) per comic series.
+
+    `conds` are the other filters: the representative must be chosen among the
+    rows that match them, or a filtered series could vanish."""
+    in_series = (Item.media_type == MediaType.COMIC) & Item.series_id.is_not(None)
+    reps = (
+        select(func.min(Item.id))
+        .where(Item.media_type == MediaType.COMIC, Item.series_id.is_not(None), *conds)
+        .group_by(Item.series_id)
+    )
+    return or_(~in_series, Item.id.in_(reps))
+
+
+async def annotate_series_counts(session: AsyncSession, out: list[ItemOut]) -> None:
+    """Mark representative comic rows as series cards, with their chapter count."""
+    sids = [o.series_id for o in out if o.media_type == MediaType.COMIC and o.series_id]
+    if not sids:
+        return
+    counts = dict(
+        (
+            await session.execute(
+                select(Item.series_id, func.count(Item.id))
+                .where(Item.series_id.in_(sids))
+                .group_by(Item.series_id)
+            )
+        ).all()
+    )
+    for o in out:
+        if o.media_type == MediaType.COMIC and o.series_id in counts:
+            o.series_item_count = counts[o.series_id]
+
+
 @router.get("/items", response_model=ItemPage)
 async def list_items(
     pagination: Pagination = Depends(),
@@ -61,6 +94,15 @@ async def list_items(
     collapse_series: bool = Query(
         default=False, description="Show each comic series once instead of every chapter"
     ),
+    tags: str | None = Query(default=None, description="Comma-separated genres/tags"),
+    authors: str | None = None,
+    author_id: int | None = None,
+    statuses: str | None = Query(default=None, description="unread,reading,finished,want_to_read,abandoned"),
+    formats: str | None = None,
+    min_rating: float | None = None,
+    year_from: int | None = None,
+    year_to: int | None = None,
+    added_within_days: int | None = None,
     session: AsyncSession = Depends(get_session),
     user: User = Depends(current_user),
 ) -> ItemPage:
@@ -88,15 +130,16 @@ async def list_items(
                 Item.series_id.in_(series_match),
             )
         )
+    from trove.api.v1.filters import conditions
+
+    filters.extend(conditions(user.id, {
+        "tags": tags, "authors": authors, "author_id": author_id, "statuses": statuses,
+        "formats": formats, "min_rating": min_rating, "year_from": year_from, "year_to": year_to,
+        "added_within_days": added_within_days,
+    }))
     is_comic_in_series = (Item.media_type == MediaType.COMIC) & Item.series_id.is_not(None)
     if collapse_series and series_id is None:
-        # One representative row (the lowest id) per comic series.
-        reps = (
-            select(func.min(Item.id))
-            .where(Item.media_type == MediaType.COMIC, Item.series_id.is_not(None))
-            .group_by(Item.series_id)
-        )
-        filters.append(or_(~is_comic_in_series, Item.id.in_(reps)))
+        filters.append(collapse_condition(*filters))
     if filters:
         stmt = stmt.where(*filters)
         count_stmt = count_stmt.where(*filters)
@@ -121,20 +164,7 @@ async def list_items(
 
     out = [_to_out(i, progress.get(i.id)) for i in items]
     if collapse_series and series_id is None:
-        sids = [i.series_id for i in items if i.media_type == MediaType.COMIC and i.series_id]
-        if sids:
-            counts = dict(
-                (
-                    await session.execute(
-                        select(Item.series_id, func.count(Item.id))
-                        .where(Item.series_id.in_(sids))
-                        .group_by(Item.series_id)
-                    )
-                ).all()
-            )
-            for o in out:
-                if o.media_type == MediaType.COMIC and o.series_id in counts:
-                    o.series_item_count = counts[o.series_id]
+        await annotate_series_counts(session, out)
     return ItemPage(total=total, offset=pagination.offset, limit=pagination.limit, items=out)
 
 
