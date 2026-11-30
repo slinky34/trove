@@ -42,7 +42,30 @@ export default function PodcastsPage({
   return (
     <>
       <div className="toolbar">
-        <h2>Podcasts</h2>
+        <h2 style={{ flex: 1 }}>Podcasts</h2>
+        {feeds.length > 0 && <a className="button" href={api.opmlUrl()} download>Export OPML</a>}
+        {user.is_admin && (
+          <label className="button">
+            Import OPML
+            <input
+              type="file"
+              accept=".opml,.xml,text/xml"
+              hidden
+              onChange={async (e) => {
+                const f = e.target.files?.[0];
+                if (!f) return;
+                try {
+                  const r = await api.importOpml(f);
+                  setError(null);
+                  alert(`Subscribing to ${r.queued} podcast(s) in the background. They appear here as they're added.`);
+                  setTimeout(() => void refresh(), 4000);
+                } catch (err) {
+                  setError(String(err));
+                }
+              }}
+            />
+          </label>
+        )}
       </div>
       {user.is_admin && (
         <AddPodcast
@@ -315,6 +338,16 @@ function Episodes({ feed, user, onChanged }: { feed: PodcastFeed; user: User; on
                 onChange={(e) => api.updateFeed(feed.id, { auto_download: e.target.checked }).then(onChanged)}
               />
               Auto-download new
+            </label>
+            <label className="row small" title="Older downloads are deleted from disk; the episodes stay listed for streaming">
+              Keep
+              <select
+                value={feed.keep_latest ?? 0}
+                onChange={(e) => api.updateFeed(feed.id, { keep_latest: Number(e.target.value) }).then(onChanged)}
+              >
+                <option value={0}>all downloads</option>
+                {[1, 3, 5, 10, 25, 50].map((n) => <option key={n} value={n}>newest {n}</option>)}
+              </select>
             </label>
             <button
               className="danger"

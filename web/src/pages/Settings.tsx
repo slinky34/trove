@@ -6,6 +6,7 @@ import { ApiError, api, type Library, type MediaType, type Provider, type User }
 import {
   AccountPanel,
   BackupsPanel,
+  DuplicatesPanel,
   DeviceEmailPanel,
   EmailPanel,
   ExtensionsPanel,
@@ -32,7 +33,7 @@ export default function SettingsPage({
     { id: "users", label: "Users", icon: Users, admin: true },
     { id: "devices", label: "KOReader & Kobo", icon: Tablet },
     { id: "account", label: "Account & metadata", icon: UserCog },
-    { id: "system", label: "Email & backups", icon: HardDrive, admin: true },
+    { id: "system", label: "Email, backups & tools", icon: HardDrive, admin: true },
   ];
   const visible = tabs.filter((t) => !t.admin || user.is_admin);
   const [tab, setTab] = useState<Tab>(visible[0].id);
@@ -75,6 +76,7 @@ export default function SettingsPage({
             <>
               <EmailPanel />
               <BackupsPanel />
+              <DuplicatesPanel />
             </>
           )}
           {tab === "account" && (

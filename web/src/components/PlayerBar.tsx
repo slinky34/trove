@@ -1,10 +1,64 @@
-import { Pause, Play, RotateCcw, RotateCw, SkipBack, SkipForward, X } from "lucide-react";
+import { Moon, Pause, Play, RotateCcw, RotateCw, SkipBack, SkipForward, X } from "lucide-react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 
 import { coverUrl, formatDuration } from "../lib/api";
 import { usePlayer } from "../lib/player";
 
 const RATES = [0.8, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5];
+
+type Sleep = { until: number } | { chapterEnd: number } | null;
+
+/** Sleep timer (Audiobookshelf style): pause after N minutes or at the end of the chapter. */
+function SleepTimer() {
+  const p = usePlayer();
+  const [sleep, setSleep] = useState<Sleep>(null);
+  const [open, setOpen] = useState(false);
+  const [now, setNow] = useState(Date.now());
+
+  useEffect(() => {
+    if (!sleep) return;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [sleep]);
+
+  useEffect(() => {
+    if (!sleep || !p.playing) return;
+    const hit = "until" in sleep ? now >= sleep.until : p.position >= sleep.chapterEnd - 0.5;
+    if (hit) {
+      p.toggle();
+      setSleep(null);
+    }
+  }, [now, p.position, sleep, p]);
+
+  const chapters = p.info?.chapters ?? [];
+  const nextStart = chapters.find((c) => c.start > p.position + 1)?.start ?? p.duration;
+  const left = sleep && "until" in sleep ? Math.max(0, Math.round((sleep.until - now) / 1000)) : null;
+
+  const pick = (s: Sleep) => {
+    setSleep(s);
+    setOpen(false);
+  };
+  return (
+    <div className="sleep-menu">
+      <button className="icon" title="Sleep timer" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+        <Moon size={18} fill={sleep ? "currentColor" : "none"} />
+      </button>
+      {sleep && (
+        <span className="sleep-badge">{left !== null ? formatDuration(left) : "ch. end"}</span>
+      )}
+      {open && (
+        <div className="pop">
+          {[5, 10, 15, 30, 45, 60, 90].map((m) => (
+            <button key={m} onClick={() => pick({ until: Date.now() + m * 60_000 })}>{m} minutes</button>
+          ))}
+          <button onClick={() => pick({ chapterEnd: nextStart })}>End of chapter</button>
+          {sleep && <button onClick={() => pick(null)}>Turn off</button>}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export default function PlayerBar() {
   const p = usePlayer();
@@ -73,6 +127,7 @@ export default function PlayerBar() {
             ))}
           </select>
         )}
+        <SleepTimer />
         <button className="icon" title="Close player" onClick={p.close}><X size={18} /></button>
       </div>
     </div>

@@ -1091,3 +1091,118 @@ async def test_send_to_ereader_uses_smtp(client, session, make_epub, tmp_path, m
     assert sent["to"] == "me_kindle@kindle.com"
     again = await client.post(f"/api/v1/items/{item.id}/send", headers=_auth(token), json={})
     assert again.status_code == 200  # address remembered
+
+
+# -- 0.4.0: access, stats, duplicates, OPML --------------------------------------
+
+
+async def _second_user(client, admin_token, username="bob"):
+    r = await client.post("/api/v1/users", headers=_auth(admin_token),
+                          json={"username": username, "password": "correct-horse-battery"})
+    assert r.status_code == 201, r.text
+    uid = r.json()["id"]
+    r = await client.post("/api/v1/auth/login", json={"username": username, "password": "correct-horse-battery"})
+    assert r.status_code == 200, r.text
+    return uid, r.json()["access_token"]
+
+
+async def test_library_access_and_permissions(client, session, make_epub, tmp_path):
+    admin = await _register(client)
+    a_root, b_root = tmp_path / "a", tmp_path / "b"
+    make_epub(filename="a.epub", title="Visible", author="Ann", directory=a_root)
+    make_epub(filename="b.epub", title="Hidden", author="Ann", directory=b_root)
+    lib_a = Library(name="A", path=str(a_root), media_type=MediaType.BOOK)
+    lib_b = Library(name="B", path=str(b_root), media_type=MediaType.BOOK)
+    session.add_all([lib_a, lib_b])
+    await session.commit()
+    await LibraryScanner(session).scan(lib_a)
+    await LibraryScanner(session).scan(lib_b)
+    uid, bob = await _second_user(client, admin)
+
+    # Default: everything visible, can download, can request, can't upload.
+    assert (await client.get("/api/v1/items", headers=_auth(bob))).json()["total"] == 2
+    perms = (await client.get("/api/v1/me/permissions", headers=_auth(bob))).json()
+    assert perms["permissions"] == {"download": True, "upload": False, "request": True}
+
+    r = await client.patch(f"/api/v1/users/{uid}", headers=_auth(admin),
+                           json={"library_ids": [lib_a.id], "permissions": {"download": False, "request": False}})
+    assert r.status_code == 200 and r.json()["library_ids"] == [lib_a.id]
+
+    items = (await client.get("/api/v1/items", headers=_auth(bob))).json()["items"]
+    assert [i["title"] for i in items] == ["Visible"]
+    libs = (await client.get("/api/v1/libraries", headers=_auth(bob))).json()
+    assert [lib["id"] for lib in libs] == [lib_a.id]
+    hidden = (await client.get("/api/v1/items?sort=title", headers=_auth(admin))).json()["items"]
+    hidden_id = next(i["id"] for i in hidden if i["title"] == "Hidden")
+    visible_id = items[0]["id"]
+    assert (await client.get(f"/api/v1/items/{hidden_id}", headers=_auth(bob))).status_code == 404
+    # Reading still works; a real download is refused.
+    assert (await client.get(f"/api/v1/items/{visible_id}/file", headers=_auth(bob))).status_code == 200
+    assert (await client.get(f"/api/v1/items/{visible_id}/file?download=true", headers=_auth(bob))).status_code == 403
+    r = await client.post("/api/v1/requests", headers=_auth(bob), json={"kind": "book", "title": "Anything"})
+    assert r.status_code == 403
+
+    # Clearing the list restores every library.
+    await client.patch(f"/api/v1/users/{uid}", headers=_auth(admin), json={"library_ids": None})
+    assert (await client.get("/api/v1/items", headers=_auth(bob))).json()["total"] == 2
+
+
+async def test_reading_time_and_stats(client, session, make_epub, tmp_path):
+    import datetime as dt
+
+    from trove.models import ReadingProgress
+
+    token = await _register(client)
+    root = tmp_path / "books"
+    make_epub(filename="a.epub", title="Alpha", author="Ann Writer", directory=root)
+    lib = Library(name="B", path=str(root), media_type=MediaType.BOOK)
+    session.add(lib)
+    await session.commit()
+    await LibraryScanner(session).scan(lib)
+    item_id = (await client.get("/api/v1/items", headers=_auth(token))).json()["items"][0]["id"]
+
+    await client.put(f"/api/v1/progress/{item_id}", headers=_auth(token), json={"percent": 10})
+    # Pretend the first update was two minutes ago.
+    prog = (await session.execute(
+        ReadingProgress.__table__.select().where(ReadingProgress.item_id == item_id))).first()
+    await session.execute(ReadingProgress.__table__.update().where(ReadingProgress.id == prog.id).values(
+        last_read_at=dt.datetime.now(dt.UTC) - dt.timedelta(seconds=120)))
+    await session.commit()
+    session.expunge_all()
+    await client.put(f"/api/v1/progress/{item_id}", headers=_auth(token), json={"percent": 100})
+
+    stats = (await client.get("/api/v1/stats", headers=_auth(token))).json()
+    assert 100 <= stats["total_seconds"] <= 140
+    assert stats["streak"]["current"] == 1
+    assert stats["finished_total"] == 1
+    assert stats["by_type_seconds"]["book"] >= 100
+    assert stats["top_authors"][0]["name"] == "Ann Writer"
+
+
+async def test_duplicates_found_and_merged(client, session, make_epub, tmp_path):
+    token = await _register(client)
+    root = tmp_path / "books"
+    make_epub(filename="one.epub", title="The Same Book", author="Ann Writer", directory=root, isbn=None)
+    make_epub(filename="two.epub", title="Same Book", author="Ann Writer", directory=root / "copy", isbn=None)
+    make_epub(filename="other.epub", title="Different", author="Ann Writer", directory=root, isbn=None)
+    lib = Library(name="B", path=str(root), media_type=MediaType.BOOK)
+    session.add(lib)
+    await session.commit()
+    await LibraryScanner(session).scan(lib)
+
+    groups = (await client.get("/api/v1/duplicates", headers=_auth(token))).json()
+    assert len(groups) == 1 and len(groups[0]["items"]) == 2
+    keep, drop = (i["id"] for i in groups[0]["items"])
+    r = await client.post("/api/v1/duplicates/merge", headers=_auth(token), json={"keep": keep, "remove": [drop]})
+    assert r.status_code == 200 and r.json()["files_moved"] == 1
+    assert (await client.get("/api/v1/items", headers=_auth(token))).json()["total"] == 2
+    assert (await client.get("/api/v1/duplicates", headers=_auth(token))).json() == []
+
+
+def test_opml_round_trip():
+    from trove import podcasts
+
+    data = podcasts.to_opml([("A & B", "https://example.com/a.xml"), ("C", "https://example.com/c.xml")])
+    assert podcasts.parse_opml(data) == ["https://example.com/a.xml", "https://example.com/c.xml"]
+    with pytest.raises(ValueError):
+        podcasts.parse_opml(b"<opml><body/></opml>")

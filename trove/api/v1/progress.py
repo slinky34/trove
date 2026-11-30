@@ -5,7 +5,7 @@ from __future__ import annotations
 import datetime as dt
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -34,6 +34,32 @@ async def get_progress(
     return ProgressOut.model_validate(progress)
 
 
+# Gaps longer than this between progress updates count as a break, not reading.
+SESSION_GAP = 300
+
+
+async def _record_time(session: AsyncSession, user_id: int, item_id: int,
+                       last: dt.datetime | None, now: dt.datetime) -> None:
+    """Add the time since the last progress update to today's reading log."""
+    from trove.models import ReadingDay
+
+    if last is None:
+        return
+    if last.tzinfo is None:
+        last = last.replace(tzinfo=dt.UTC)
+    gap = (now - last).total_seconds()
+    if gap <= 0 or gap > SESSION_GAP:
+        return
+    day = now.date()
+    row = await session.scalar(
+        select(ReadingDay).where(ReadingDay.user_id == user_id, ReadingDay.item_id == item_id, ReadingDay.day == day)
+    )
+    if row is None:
+        session.add(ReadingDay(user_id=user_id, item_id=item_id, day=day, seconds=gap))
+    else:
+        row.seconds = (row.seconds or 0) + gap
+
+
 @router.put("/{item_id}", response_model=ProgressOut)
 async def set_progress(
     item_id: int,
@@ -42,14 +68,17 @@ async def set_progress(
     user: User = Depends(current_user),
 ) -> ProgressOut:
     item = await session.get(Item, item_id)
-    if item is None:
-        raise HTTPException(status_code=404, detail="Item not found")
+    from trove.api.access import check_item
+
+    check_item(user, item)
 
     now = dt.datetime.now(dt.UTC)
     progress = await _get(session, user.id, item_id)
     if progress is None:
         progress = ReadingProgress(user_id=user.id, item_id=item_id, started_at=now)
         session.add(progress)
+    else:
+        await _record_time(session, user.id, item_id, progress.last_read_at, now)
 
     if payload.percent is not None:
         progress.percent = payload.percent

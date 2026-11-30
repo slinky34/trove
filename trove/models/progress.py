@@ -6,6 +6,7 @@ import datetime as dt
 
 from sqlalchemy import (
     Boolean,
+    Date,
     DateTime,
     Enum,
     Float,
@@ -164,3 +165,24 @@ class CollectionEntry(Base):
     position: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
 
     collection: Mapped[Collection] = relationship(back_populates="entries")
+
+
+class ReadingDay(Base):
+    """Seconds spent with one item on one day, for reading/listening stats.
+
+    Built from progress saves: the gap between two saves a few minutes apart
+    counts as active reading or listening.
+    """
+
+    __tablename__ = "reading_days"
+    __table_args__ = (UniqueConstraint("user_id", "item_id", "day"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    item_id: Mapped[int] = mapped_column(
+        ForeignKey("items.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    day: Mapped[dt.date] = mapped_column(Date, index=True, nullable=False)
+    seconds: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)

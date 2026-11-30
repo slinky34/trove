@@ -143,6 +143,7 @@ export interface PodcastFeed {
   description: string | null;
   image_url: string | null;
   auto_download: boolean;
+  keep_latest: number;
   last_checked_at: string | null;
   last_error: string | null;
   episodes: number;
@@ -174,6 +175,37 @@ export interface AdminUser {
   is_active: boolean;
   auto_approve_requests: boolean;
   kosync_username: string | null;
+  library_ids: number[] | null;
+  permissions: Record<string, boolean>;
+}
+
+export interface ReadingStats {
+  since: string;
+  days: { day: string; seconds: number }[];
+  total_seconds: number;
+  by_type_seconds: Record<string, number>;
+  streak: { current: number; longest: number; active_days: number };
+  finished_total: number;
+  finished_by_type: Record<string, number>;
+  finished_by_month: { month: string; count: number }[];
+  in_progress: number;
+  top_genres: { name: string; count: number }[];
+  top_authors: { id: number; name: string; count: number }[];
+}
+
+export interface DuplicateGroup {
+  reason: string;
+  items: {
+    id: number;
+    title: string;
+    library_id: number;
+    media_type: string;
+    authors: string[];
+    formats: string[];
+    size: number;
+    added_at: string | null;
+    has_cover: boolean;
+  }[];
 }
 
 export interface KoreaderInfo {
@@ -677,7 +709,7 @@ export const api = {
     download_count?: number;
   }) =>
     request<PodcastFeed>("/podcasts/feeds", { method: "POST", body: JSON.stringify(body) }),
-  updateFeed: (id: number, body: { auto_download: boolean }) =>
+  updateFeed: (id: number, body: { auto_download?: boolean; keep_latest?: number }) =>
     request<PodcastFeed>(`/podcasts/feeds/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
   unsubscribe: (id: number) => request<void>(`/podcasts/feeds/${id}`, { method: "DELETE" }),
   refreshFeed: (id: number) =>
@@ -803,6 +835,14 @@ export const api = {
       xhr.onerror = () => reject(new ApiError(0, "Upload failed"));
       xhr.send(file);
     }),
+  importOpml: (file: File) =>
+    request<{ queued: number }>("/podcasts/opml", { method: "POST", body: file, headers: { "Content-Type": "text/xml" } }),
+  opmlUrl: () => `/api/v1/podcasts/opml?access_token=${auth.access ?? ""}`,
+  readingStats: (days = 365) => request<ReadingStats>(`/stats?days=${days}`),
+  duplicates: () => request<DuplicateGroup[]>("/duplicates"),
+  mergeDuplicates: (keep: number, remove: number[]) =>
+    request<{ kept: number; files_moved: number }>("/duplicates/merge", { method: "POST", body: JSON.stringify({ keep, remove }) }),
+  myPermissions: () => request<{ permissions: Record<string, boolean>; library_ids: number[] | null }>("/me/permissions"),
   sendItem: (id: number, email?: string) =>
     request<{ sent_to: string; format: string }>(`/items/${id}/send`, { method: "POST", body: JSON.stringify({ email }) }),
   emailTest: () => request<{ ok: boolean; detail: string }>("/email/test", { method: "POST" }),

@@ -160,6 +160,10 @@ async def list_series(
     user: User = Depends(current_user),
 ) -> dict:
     stmt = select(Series)
+    from trove.api.access import allowed_libraries
+
+    if (allowed := allowed_libraries(user)) is not None:
+        stmt = stmt.where(Series.library_id.in_(allowed or [-1]))
     if library_id is not None:
         stmt = stmt.where(Series.library_id == library_id)
     if q:
@@ -219,7 +223,10 @@ async def genres(library_id: int | None = None, session: AsyncSession = Depends(
 async def series_detail(series_id: int, session: AsyncSession = Depends(get_session),
                         user: User = Depends(current_user)) -> dict:
     s = await session.get(Series, series_id)
-    if s is None:
+    from trove.api.access import allowed_libraries
+
+    allowed = allowed_libraries(user)
+    if s is None or (allowed is not None and s.library_id not in allowed):
         raise HTTPException(404, "Series not found")
     items = await _items(session, series_id)
     progress = await _progress_map(session, user.id, [i.id for i in items])

@@ -36,6 +36,15 @@ from trove.schemas import ItemOut
 router = APIRouter(tags=["shelves"])
 
 
+def _conds(user: User, rules: dict[str, Any]) -> list:
+    from trove.api.access import library_condition
+
+    out = conditions(user.id, rules)
+    if (limit_libs := library_condition(user)) is not None:
+        out.append(limit_libs)
+    return out
+
+
 class ShelfIn(BaseModel):
     name: str = Field(min_length=1, max_length=255)
     description: str | None = None
@@ -67,7 +76,7 @@ async def _count(session: AsyncSession, user: User, c: Collection) -> int:
     if rules is not None:
         return await session.scalar(
             select(func.count(Item.id)).where(
-                *conditions(user.id, rules), collapse_condition(*conditions(user.id, rules))
+                *_conds(user, rules), collapse_condition(*_conds(user, rules))
             )
         ) or 0
     return await session.scalar(
@@ -139,7 +148,7 @@ async def shelf_items(
     if rules is not None:
         stmt = (
             select(Item)
-            .where(*conditions(user.id, rules), collapse_condition(*conditions(user.id, rules)))
+            .where(*_conds(user, rules), collapse_condition(*_conds(user, rules)))
             .options(*_DETAIL_LOADERS)
         )
         order = rules.get("sort") or "added"

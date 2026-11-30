@@ -30,6 +30,10 @@ class User(Base, TimestampMixin):
     kosync_key_hash: Mapped[str | None] = mapped_column(Text)
     # Requests: a non-admin's requests wait for approval unless this is set.
     auto_approve_requests: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # JSON list of library ids this user may see; NULL = every library. Admins see all.
+    library_ids: Mapped[str | None] = mapped_column(Text)
+    # JSON {"download": bool, "upload": bool, "request": bool}.
+    permissions: Mapped[str | None] = mapped_column(Text)
 
     integrations: Mapped[list[UserIntegration]] = relationship(
         back_populates="user", cascade="all, delete-orphan"

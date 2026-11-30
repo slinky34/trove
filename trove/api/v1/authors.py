@@ -62,6 +62,10 @@ async def author_detail(author_id: int, session: AsyncSession = Depends(get_sess
         .order_by(Item.series_id.is_(None), Item.series_id, Item.series_index, Item.sort_title)
     )
     pairs = rows.all()
+    from trove.api.access import allowed_libraries
+
+    allowed = allowed_libraries(user)
+    pairs = [(i, r) for i, r in pairs if allowed is None or i.library_id in allowed]
     items = list(dict.fromkeys(i for i, _ in pairs))
     roles = sorted({ROLES.get(r, r) for _, r in pairs})
     progress = await _progress_map(session, user.id, [i.id for i in items])

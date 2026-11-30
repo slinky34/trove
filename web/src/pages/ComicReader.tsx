@@ -7,6 +7,7 @@ import { ChevronLeft, SkipBack, SkipForward } from "lucide-react";
  *   ltr     — western comics, one page at a time
  *   rtl     — manga: tapping/arrowing left goes forward
  *   webtoon — manhwa/manhua: one continuous vertical strip
+ * Paged modes can show two-page spreads (cover on its own, wide pages alone).
  * The mode is remembered per series (falling back to the last one used).
  */
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -31,6 +32,8 @@ export default function ComicReader() {
   const [mode, setMode] = useState<Mode>("ltr");
   const [fit, setFit] = useState<Fit>(() => (localStorage.getItem("trove.comicfit") as Fit) || "height");
   const [chrome, setChrome] = useState(true);
+  const [double, setDouble] = useState(() => localStorage.getItem("trove.comicdouble") === "1");
+  const [wide, setWide] = useState<Set<number>>(() => new Set());
   const [error, setError] = useState<string | null>(null);
   const strip = useRef<HTMLDivElement | null>(null);
   const [siblings, setSiblings] = useState<{ prev: number | null; next: number | null; nextLabel: string | null }>({
@@ -95,10 +98,21 @@ export default function ComicReader() {
     }, 600);
   }, [page, count, item, id]);
 
+  const isDouble = double && mode !== "webtoon";
+  // Pages on screen: the cover and wide (landscape) pages stand alone.
+  const canPair = (p: number) => p > 0 && p + 1 < count && !wide.has(p) && !wide.has(p + 1);
+  const shown = isDouble && canPair(page) ? 2 : 1;
+
   const go = useCallback(
-    (delta: number) => {
+    (rawDelta: number) => {
+      let delta = rawDelta;
+      if (isDouble) {
+        if (rawDelta > 0) delta = shown;
+        else delta = page - 2 >= 1 && canPair(page - 2) ? -2 : -1;
+      }
+      const last = page + shown - 1;
       // Kavita-style continuous reading: paging past the end opens the next chapter.
-      if (delta > 0 && page >= count - 1 && siblings.next) {
+      if (delta > 0 && last >= count - 1 && siblings.next) {
         navigate(`/comic/${siblings.next}`);
         return;
       }
@@ -108,7 +122,8 @@ export default function ComicReader() {
       }
       setPage((p) => Math.max(0, Math.min(count - 1, p + delta)));
     },
-    [count, page, siblings, navigate],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [count, page, siblings, navigate, isDouble, shown, wide],
   );
   const forward = useCallback(() => go(1), [go]);
   const back = useCallback(() => go(-1), [go]);
@@ -155,6 +170,18 @@ export default function ComicReader() {
     }
   }
 
+  function toggleDouble() {
+    setDouble((d) => {
+      localStorage.setItem("trove.comicdouble", d ? "0" : "1");
+      return !d;
+    });
+  }
+
+  const markWide = (i: number) => (e: React.SyntheticEvent<HTMLImageElement>) => {
+    const img = e.currentTarget;
+    if (img.naturalWidth > img.naturalHeight * 1.1 && !wide.has(i)) setWide((w) => new Set(w).add(i));
+  };
+
   function changeFit(next: Fit) {
     setFit(next);
     localStorage.setItem("trove.comicfit", next);
@@ -194,6 +221,11 @@ export default function ComicReader() {
             <option value="webtoon">Vertical (webtoon)</option>
           </select>
           {mode !== "webtoon" && (
+            <button className={double ? "primary" : ""} onClick={toggleDouble} title="Two-page spreads">
+              {double ? "Two pages" : "One page"}
+            </button>
+          )}
+          {mode !== "webtoon" && (
             <select value={fit} onChange={(e) => changeFit(e.target.value as Fit)} title="Fit">
               <option value="height">Fit height</option>
               <option value="width">Fit width</option>
@@ -222,7 +254,14 @@ export default function ComicReader() {
         </div>
       ) : (
         <div className={`comic-stage fit-${fit}`} onClick={onTap}>
-          {count > 0 && <img key={page} src={pageUrl(id, page)} alt={`Page ${page + 1}`} />}
+          {count > 0 && shown === 2 ? (
+            <div className="comic-spread" style={{ flexDirection: mode === "rtl" ? "row-reverse" : "row" }}>
+              <img key={page} src={pageUrl(id, page)} alt={`Page ${page + 1}`} onLoad={markWide(page)} />
+              <img key={page + 1} src={pageUrl(id, page + 1)} alt={`Page ${page + 2}`} onLoad={markWide(page + 1)} />
+            </div>
+          ) : (
+            count > 0 && <img key={page} src={pageUrl(id, page)} alt={`Page ${page + 1}`} onLoad={markWide(page)} />
+          )}
           {/* Preload the next pages so turning is instant. */}
           <div style={{ display: "none" }}>
             {[1, 2, 3].map((d) =>
@@ -235,7 +274,7 @@ export default function ComicReader() {
       {chrome && (
         <footer className="comic-bar">
           <span>
-            {page + 1} / {count}
+            {shown === 2 ? `${page + 1}–${page + 2}` : page + 1} / {count}
           </span>
           <input
             type="range"
@@ -245,7 +284,7 @@ export default function ComicReader() {
             onChange={(e) => setPage(Number(e.target.value))}
             style={{ flex: 1, direction: mode === "rtl" ? "rtl" : "ltr" }}
           />
-          {page >= count - 1 && siblings.next && (
+          {page + shown - 1 >= count - 1 && siblings.next && (
             <Link to={`/comic/${siblings.next}`}>
               <button className="primary">Next: {siblings.nextLabel} →</button>
             </Link>

@@ -3,6 +3,31 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
+## 0.4.0
+
+Accounts, stats and reading comfort (inspired by Kavita, Audiobookshelf, Grimmory
+and Calibre-Web-Automated).
+
+- **Per-user library access**: an admin can limit a user to some libraries (Settings → Users →
+  Access). Hidden libraries disappear from browsing, search, shelves, authors, series and
+  file/cover/page/audio links.
+- **Permissions**: per user, allow or deny downloading files, uploading books and making
+  requests. Users with upload permission get the Upload page.
+- **Reading stats**: Trove now records time spent reading and listening. A new **Stats** page
+  shows an activity heatmap, current and longest streak, time by media type, finished per
+  month, and top genres and authors.
+- **Sleep timer** in the audio player: 5–90 minutes or end of chapter.
+- **Two-page spreads** in the comic/manga reader (cover and wide pages shown alone; right-to-left
+  aware).
+- **PDF reading in the browser**, with a saved page.
+- **Duplicate finder** (Settings → Email, backups & tools): spots books/audiobooks with the same
+  ISBN or title and author, and merges them into one entry with several formats. Files on disk
+  are never deleted.
+- **Podcasts**: OPML import and export, and "keep the newest N downloads" per podcast (older
+  audio is deleted, episodes stay listed for streaming).
+
+Upgrading runs migration `0009` automatically on start.
+
 ## 0.3.0
 
 Shelves, ratings, authors and getting books in (inspired by Grimmory, BookOrbit,

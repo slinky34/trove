@@ -1,4 +1,6 @@
 import { type FormEvent, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
+import { Link } from "react-router-dom";
 
 import {
   type AdminUser,
@@ -8,7 +10,9 @@ import {
   type Extension,
   type ExtStatus,
   extIcon,
+  type DuplicateGroup,
   type KoreaderInfo,
+  type Library,
   type Service,
   type User,
 } from "../lib/api";
@@ -114,10 +118,13 @@ export function UsersPanel({ me }: { me: User }) {
   const [isAdmin, setIsAdmin] = useState(false);
   const [autoApprove, setAutoApprove] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [libs, setLibs] = useState<Library[]>([]);
+  const [access, setAccess] = useState<AdminUser | null>(null);
 
   const refresh = () => api.users().then(setUsers).catch(() => undefined);
   useEffect(() => {
     void refresh();
+    api.libraries().then(setLibs).catch(() => undefined);
   }, []);
 
   async function add(e: FormEvent) {
@@ -159,6 +166,7 @@ export function UsersPanel({ me }: { me: User }) {
               <td><input type="checkbox" checked={u.is_active} disabled={u.id === me.id} onChange={(e) => update(u.id, { is_active: e.target.checked })} /></td>
               <td className="muted small">{u.kosync_username ?? "—"}</td>
               <td className="row" style={{ gap: 4 }}>
+                {!u.is_admin && <button onClick={() => setAccess(u)}>Access</button>}
                 <button
                   onClick={() => {
                     const pw = prompt(`New password for ${u.username} (8+ characters)`);
@@ -189,7 +197,78 @@ export function UsersPanel({ me }: { me: User }) {
         <button className="primary">Add user</button>
       </form>
       {error && <div className="error">{error}</div>}
+      {access && (
+        <AccessDialog
+          user={access}
+          libraries={libs}
+          onClose={() => setAccess(null)}
+          onSave={async (body) => {
+            await update(access.id, body);
+            setAccess(null);
+          }}
+        />
+      )}
     </div>
+  );
+}
+
+const PERM_LABEL: Record<string, string> = {
+  download: "Download files",
+  upload: "Upload books",
+  request: "Make requests",
+};
+
+function AccessDialog({ user, libraries, onClose, onSave }: {
+  user: AdminUser;
+  libraries: Library[];
+  onClose: () => void;
+  onSave: (body: { library_ids: number[] | null; permissions: Record<string, boolean> }) => Promise<void>;
+}) {
+  const [all, setAll] = useState(!user.library_ids?.length);
+  const [ids, setIds] = useState<number[]>(user.library_ids ?? []);
+  const [perms, setPerms] = useState<Record<string, boolean>>({ ...user.permissions });
+  return createPortal(
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <h3 style={{ marginTop: 0 }}>Access for {user.display_name || user.username}</h3>
+        <h4>Libraries</h4>
+        <label className="row small"><input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} /> Every library (including new ones)</label>
+        {!all && (
+          <div className="stack" style={{ gap: 6, marginTop: 8 }}>
+            {libraries.map((l) => (
+              <label key={l.id} className="row small">
+                <input
+                  type="checkbox"
+                  checked={ids.includes(l.id)}
+                  onChange={(e) => setIds((x) => (e.target.checked ? [...x, l.id] : x.filter((i) => i !== l.id)))}
+                />
+                {l.name} <span className="muted">({l.media_type})</span>
+              </label>
+            ))}
+          </div>
+        )}
+        <h4>Can</h4>
+        <div className="stack" style={{ gap: 6 }}>
+          {Object.keys(PERM_LABEL).map((k) => (
+            <label key={k} className="row small">
+              <input type="checkbox" checked={Boolean(perms[k])} onChange={(e) => setPerms((p) => ({ ...p, [k]: e.target.checked }))} />
+              {PERM_LABEL[k]}
+            </label>
+          ))}
+        </div>
+        <div className="row" style={{ justifyContent: "flex-end", marginTop: 18 }}>
+          <button onClick={onClose}>Cancel</button>
+          <button
+            className="primary"
+            disabled={!all && ids.length === 0}
+            onClick={() => void onSave({ library_ids: all ? null : ids, permissions: perms })}
+          >
+            Save
+          </button>
+        </div>
+      </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -843,6 +922,52 @@ export function BackupsPanel() {
           {list.length === 0 && <tr><td className="muted">No backups yet.</td></tr>}
         </tbody>
       </table>
+    </div>
+  );
+}
+
+// -- Duplicates ------------------------------------------------------------------
+
+const size = (n: number) => (n > 1 << 20 ? `${(n / (1 << 20)).toFixed(1)} MB` : `${Math.ceil(n / 1024)} KB`);
+
+export function DuplicatesPanel() {
+  const [groups, setGroups] = useState<DuplicateGroup[] | null>(null);
+  const [keep, setKeep] = useState<Record<number, number>>({});
+  const [note, setNote] = useState<string | null>(null);
+  const load = () => api.duplicates().then(setGroups).catch((e) => setNote(msg(e, "Couldn't look for duplicates")));
+  useEffect(() => {
+    void load();
+  }, []);
+
+  async function merge(gi: number, g: DuplicateGroup) {
+    const keepId = keep[gi] ?? g.items[0].id;
+    const remove = g.items.map((i) => i.id).filter((i) => i !== keepId);
+    if (!confirm(`Merge ${remove.length} item(s) into #${keepId}? Their files become extra formats of the kept item; nothing is deleted from disk.`)) return;
+    const r = await api.mergeDuplicates(keepId, remove);
+    setNote(`Merged: ${r.files_moved} file(s) moved.`);
+    void load();
+  }
+
+  return (
+    <div className="panel">
+      <h3>Duplicates</h3>
+      <p className="muted small">Books and audiobooks that look like the same work (same ISBN, or same title and author). Merging keeps one entry and folds the other files into it as extra formats, like Calibre.</p>
+      {note && <div className="notice">{note}</div>}
+      {groups === null && <div className="muted">Looking…</div>}
+      {groups?.length === 0 && <div className="muted">No duplicates found.</div>}
+      {groups?.map((g, gi) => (
+        <div key={gi} className="dup-group">
+          <div className="muted small">{g.reason}</div>
+          {g.items.map((i) => (
+            <label key={i.id} className="row small" style={{ gap: 8 }}>
+              <input type="radio" name={`keep-${gi}`} checked={(keep[gi] ?? g.items[0].id) === i.id} onChange={() => setKeep((k) => ({ ...k, [gi]: i.id }))} />
+              <Link to={`/item/${i.id}`}>{i.title}</Link>
+              <span className="muted">{i.authors.join(", ")} · {i.media_type} · {i.formats.join("/") || "no files"} · {size(i.size)}</span>
+            </label>
+          ))}
+          <button style={{ marginTop: 6 }} onClick={() => void merge(gi, g)}>Merge into selected</button>
+        </div>
+      ))}
     </div>
   );
 }

@@ -12,6 +12,7 @@ export function openPath(item: Item): string | null {
   if (item.media_type === "book" && (item.formats.includes("epub") || item.formats.includes("kepub")))
     return `/read/${item.id}`;
   if (item.media_type === "book" && item.formats.includes("cbz")) return `/comic/${item.id}`;
+  if (item.media_type === "book" && item.formats.includes("pdf")) return `/pdf/${item.id}`;
   return null;
 }
 

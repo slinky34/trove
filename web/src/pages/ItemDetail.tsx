@@ -115,6 +115,13 @@ export default function ItemDetailPage({ user }: { user: User }) {
                 <button className="primary big"><BookOpen size={18} /> {percent > 0 && percent < 97 ? `Continue · ${Math.round(percent)}%` : "Read"}</button>
               </Link>
             )}
+            {!readable && !comic && item.formats.includes("pdf") && (
+              <Link to={`/pdf/${item.id}`}>
+                <button className="primary big">
+                  <BookOpen size={18} /> {item.progress?.page ? `Continue · page ${item.progress.page}` : "Read"}
+                </button>
+              </Link>
+            )}
             {comic && !readable && (
               <Link to={`/comic/${item.id}`}>
                 <button className="primary big">

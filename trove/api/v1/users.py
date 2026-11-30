@@ -28,6 +28,8 @@ class UserAdminOut(BaseModel):
     is_active: bool
     auto_approve_requests: bool
     kosync_username: str | None
+    library_ids: list[int] | None = None
+    permissions: dict[str, bool] = {}
 
 
 class UserCreate(BaseModel):
@@ -44,6 +46,9 @@ class UserPatch(BaseModel):
     is_admin: bool | None = None
     is_active: bool | None = None
     auto_approve_requests: bool | None = None
+    # [] or null = every library
+    library_ids: list[int] | None = None
+    permissions: dict[str, bool] | None = None
 
 
 def _out(u: User) -> UserAdminOut:
@@ -55,7 +60,28 @@ def _out(u: User) -> UserAdminOut:
         is_active=u.is_active,
         auto_approve_requests=u.auto_approve_requests,
         kosync_username=u.kosync_username,
+        library_ids=_libs(u),
+        permissions=_perms(u),
     )
+
+
+def _libs(u: User) -> list[int] | None:
+    try:
+        ids = json.loads(u.library_ids) if u.library_ids else None
+    except json.JSONDecodeError:
+        return None
+    return ids or None
+
+
+def _perms(u: User) -> dict[str, bool]:
+    from trove.api.access import DEFAULT_PERMS
+
+    perms = dict(DEFAULT_PERMS)
+    try:
+        perms.update(json.loads(u.permissions or "{}"))
+    except json.JSONDecodeError:
+        pass
+    return perms
 
 
 @router.get("/users", response_model=list[UserAdminOut])
@@ -108,6 +134,13 @@ async def update_user(
             setattr(user, field, value)
     if payload.password:
         user.password_hash = hash_password(payload.password)
+    fields = payload.model_fields_set
+    if "library_ids" in fields:
+        user.library_ids = json.dumps(sorted(set(payload.library_ids))) if payload.library_ids else None
+    if payload.permissions is not None:
+        from trove.api.access import DEFAULT_PERMS
+
+        user.permissions = json.dumps({k: bool(v) for k, v in payload.permissions.items() if k in DEFAULT_PERMS})
     await session.commit()
     return _out(user)
 
@@ -125,6 +158,13 @@ async def delete_user(
 
 
 # -- me -----------------------------------------------------------------------
+
+
+@router.get("/me/permissions")
+async def my_permissions(user: User = Depends(current_user)) -> dict[str, Any]:
+    from trove.api.access import allowed_libraries, permissions
+
+    return {"permissions": permissions(user), "library_ids": allowed_libraries(user)}
 
 
 @router.get("/me/preferences")

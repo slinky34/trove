@@ -38,10 +38,14 @@ _LIST_LOAD = (
 ARCHIVE_FMTS = {"cbz", "zip", "cbr", "rar", "cb7", "7z"}
 
 
-async def _item(session: AsyncSession, item_id: int) -> Item:
+async def _item(session: AsyncSession, item_id: int, user: User | None = None) -> Item:
     item = await session.get(Item, item_id, options=[selectinload(Item.files)])
     if item is None:
         raise HTTPException(404, "Item not found")
+    if user is not None:
+        from trove.api.access import check_item
+
+        check_item(user, item)
     return item
 
 
@@ -101,9 +105,9 @@ async def _ext_pages(chapter_id: int) -> list[str]:
 
 @router.get("/items/{item_id}/pages")
 async def page_count(
-    item_id: int, session: AsyncSession = Depends(get_session), _: User = Depends(current_user)
+    item_id: int, session: AsyncSession = Depends(get_session), user: User = Depends(current_user)
 ) -> dict:
-    item = await _item(session, item_id)
+    item = await _item(session, item_id, user)
     chapter = _ext_chapter(item)
     if chapter is not None:
         return {"count": len(await _ext_pages(chapter)), "streamed": True}
@@ -120,9 +124,9 @@ async def page_image(
     item_id: int,
     index: int,
     session: AsyncSession = Depends(get_session),
-    _: User = Depends(current_user_or_query_token),
+    user: User = Depends(current_user_or_query_token),
 ) -> Response:
-    item = await _item(session, item_id)
+    item = await _item(session, item_id, user)
     chapter = _ext_chapter(item)
     if chapter is not None:
         from trove.extensions import client
@@ -147,10 +151,10 @@ async def page_image(
 
 @router.get("/items/{item_id}/audio")
 async def audio(
-    item_id: int, session: AsyncSession = Depends(get_session), _: User = Depends(current_user)
+    item_id: int, session: AsyncSession = Depends(get_session), user: User = Depends(current_user)
 ) -> dict:
     """What the player needs: ordered tracks with offsets, and chapters."""
-    item = await _item(session, item_id)
+    item = await _item(session, item_id, user)
     files = sorted((f for f in item.files if not f.missing), key=lambda f: f.sequence)
     tracks, offset = [], 0.0
     for f in files:
@@ -193,6 +197,10 @@ async def continue_items(
         stmt = stmt.where(Item.media_type == media_type)
     if library_id:
         stmt = stmt.where(Item.library_id == library_id)
+    from trove.api.access import library_condition
+
+    if (limit_libs := library_condition(user)) is not None:
+        stmt = stmt.where(limit_libs)
     items = list((await session.execute(stmt)).scalars().unique())
     progress = await _progress_map(session, user.id, [i.id for i in items])
     return [_to_out(i, progress.get(i.id)) for i in items]

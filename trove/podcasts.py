@@ -329,6 +329,81 @@ async def download_episode(session: AsyncSession, item: Item) -> MediaFile:
     return media_file
 
 
+async def cleanup(session: AsyncSession, feed: PodcastFeed) -> int:
+    """Delete downloaded audio beyond the newest `keep_latest` episodes.
+
+    The episode stays listed (it can be streamed or downloaded again)."""
+    keep = feed.keep_latest or 0
+    if keep <= 0 or not feed.series_id:
+        return 0
+    rows = (
+        await session.execute(
+            select(MediaFile, Item)
+            .join(Item, Item.id == MediaFile.item_id)
+            .where(Item.series_id == feed.series_id)
+            .order_by(Item.published_at.desc().nulls_last(), Item.added_at.desc())
+        )
+    ).all()
+    removed = 0
+    for mf, _item in rows[keep:]:
+        try:
+            Path(mf.path).unlink(missing_ok=True)
+        except OSError as exc:
+            log.warning("couldn't delete %s: %s", mf.path, exc)
+            continue
+        await session.delete(mf)
+        removed += 1
+    if removed:
+        log.info("podcast %s: removed %d old download(s)", feed.title, removed)
+    return removed
+
+
+def to_opml(feeds: list[tuple[str, str]]) -> bytes:
+    from xml.sax.saxutils import quoteattr
+
+    lines = [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        '<opml version="2.0"><head><title>Trove podcasts</title></head><body>',
+    ]
+    for title, url in feeds:
+        lines.append(f'  <outline type="rss" text={quoteattr(title)} title={quoteattr(title)} xmlUrl={quoteattr(url)}/>')
+    lines.append("</body></opml>")
+    return "\n".join(lines).encode()
+
+
+def parse_opml(data: bytes) -> list[str]:
+    from defusedxml import ElementTree as SafeET
+
+    try:
+        root = SafeET.fromstring(data)
+    except Exception as exc:  # noqa: BLE001
+        raise ValueError(f"Not a valid OPML file: {exc}") from exc
+    urls = []
+    for el in root.iter("outline"):
+        url = el.get("xmlUrl") or el.get("xmlurl")
+        if url and url.startswith(("http://", "https://")) and url not in urls:
+            urls.append(url)
+    if not urls:
+        raise ValueError("No podcast feeds found in that file")
+    return urls[:1000]
+
+
+async def import_feeds(library_id: int, urls: list[str]) -> None:
+    from trove.db import session_scope
+
+    async with session_scope() as session:
+        library = await session.get(Library, library_id)
+        if library is None:
+            return
+        for url in urls:
+            try:
+                await subscribe(session, library, url)
+                await session.commit()
+            except Exception as exc:  # noqa: BLE001
+                await session.rollback()
+                log.warning("OPML import of %s failed: %s", url, exc)
+
+
 async def refresh_all() -> None:
     from trove.db import session_scope
 
@@ -340,6 +415,8 @@ async def refresh_all() -> None:
                 if added:
                     log.info("podcast %s: %d new episode(s)", feed.title, added)
                 await session.commit()
+                if await cleanup(session, feed):
+                    await session.commit()
             except Exception:  # noqa: BLE001
                 log.exception("refreshing podcast %s failed", feed.title)
                 await session.rollback()

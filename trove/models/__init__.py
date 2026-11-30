@@ -17,6 +17,7 @@ from trove.models.progress import (
     CollectionEntry,
     KoboSyncState,
     MetadataCache,
+    ReadingDay,
     ReadingProgress,
 )
 from trove.models.provider import ProviderConnection
@@ -42,6 +43,7 @@ __all__ = [
     "PodcastFeed",
     "ProviderConnection",
     "ReadStatus",
+    "ReadingDay",
     "ReadingProgress",
     "ScanJob",
     "ScanStatus",

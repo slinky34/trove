@@ -37,7 +37,10 @@ async def bookdrop_list(_: User = Depends(current_admin)) -> dict[str, Any]:
 
 @router.post("/bookdrop/upload")
 async def bookdrop_upload(request: Request, background: BackgroundTasks,
-                          session: AsyncSession = Depends(get_session), _: User = Depends(current_admin)) -> dict:
+                          session: AsyncSession = Depends(get_session), user: User = Depends(current_user)) -> dict:
+    from trove.api.access import require
+
+    require(user, "upload")
     """Upload one file (raw body, name in the X-Filename header) into the Bookdrop."""
     raw = request.headers.get("x-filename", "")
     from urllib.parse import unquote

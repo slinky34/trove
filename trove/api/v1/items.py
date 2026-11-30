@@ -110,6 +110,10 @@ async def list_items(
     count_stmt = select(func.count(Item.id))
 
     filters = []
+    from trove.api.access import library_condition
+
+    if (limit_libs := library_condition(user)) is not None:
+        filters.append(limit_libs)
     if library_id is not None:
         filters.append(Item.library_id == library_id)
     if series_id is not None:
@@ -175,8 +179,9 @@ async def get_item(
     user: User = Depends(current_user),
 ) -> ItemDetail:
     item = await session.get(Item, item_id, options=list(_DETAIL_LOADERS), populate_existing=True)
-    if item is None:
-        raise HTTPException(status_code=404, detail="Item not found")
+    from trove.api.access import check_item
+
+    check_item(user, item)
     progress = await _progress_map(session, user.id, [item.id])
     base = _to_out(item, progress.get(item.id))
     return ItemDetail(
@@ -338,8 +343,9 @@ async def get_cover(
     user: User = Depends(current_user_or_query_token),
 ) -> Response:
     item = await session.get(Item, item_id)
-    if item is None:
-        raise HTTPException(status_code=404, detail="Item not found")
+    from trove.api.access import check_item
+
+    check_item(user, item)
     path = cover_path(item.cover_path)
     if path is None:
         raise HTTPException(status_code=404, detail="No cover for this item")
@@ -360,6 +366,7 @@ async def download_file(
     request: Request,
     fmt: str | None = Query(default=None, description="epub, pdf, cbz, m4b..."),
     sequence: int = Query(default=0, ge=0),
+    download: bool = Query(default=False, description="True for a real download (vs. reading)"),
     session: AsyncSession = Depends(get_session),
     user: User = Depends(current_user_or_query_token),
 ) -> Response:
@@ -370,8 +377,11 @@ async def download_file(
     and large PDFs both depend on.
     """
     item = await session.get(Item, item_id, options=[selectinload(Item.files)])
-    if item is None:
-        raise HTTPException(status_code=404, detail="Item not found")
+    from trove.api.access import check_item, require
+
+    check_item(user, item)
+    if download:
+        require(user, "download")
 
     candidates = [f for f in item.files if not f.missing]
     if fmt:

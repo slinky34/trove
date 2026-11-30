@@ -51,10 +51,13 @@ _PREVIEW_EXTS = {
 
 @router.get("", response_model=list[LibraryOut])
 async def list_libraries(
-    session: AsyncSession = Depends(get_session), _: User = Depends(current_user)
+    session: AsyncSession = Depends(get_session), user: User = Depends(current_user)
 ) -> list[LibraryOut]:
+    from trove.api.access import allowed_libraries
+
     rows = await session.execute(select(Library).order_by(Library.name))
-    libraries = list(rows.scalars())
+    allowed = allowed_libraries(user)
+    libraries = [lib for lib in rows.scalars() if allowed is None or lib.id in allowed]
     counts = dict(
         (
             await session.execute(

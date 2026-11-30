@@ -118,6 +118,9 @@ async def create_request(
     session: AsyncSession = Depends(get_session),
     user: User = Depends(current_user),
 ):
+    from trove.api.access import require
+
+    require(user, "request")
     # Asking twice for the same thing is the most common duplicate.
     dup = await session.scalar(
         select(MediaRequest).where(

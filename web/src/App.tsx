@@ -1,4 +1,5 @@
 import {
+  BarChart3,
   Bookmark,
   BookmarkPlus,
   BookOpen,
@@ -46,6 +47,7 @@ import Dashboard from "./pages/Dashboard";
 import ItemDetailPage from "./pages/ItemDetail";
 import LibraryPage from "./pages/Library";
 import LoginPage from "./pages/Login";
+import PdfReader from "./pages/PdfReader";
 import PodcastsPage from "./pages/Podcasts";
 import ReaderPage from "./pages/Reader";
 import RequestsPage from "./pages/Requests";
@@ -53,6 +55,7 @@ import { AuthorPage, AuthorsPage, ShelfPage, WantToReadPage } from "./pages/Coll
 import SeriesPage from "./pages/Series";
 import UploadPage from "./pages/Upload";
 import SettingsPage from "./pages/Settings";
+import StatsPage from "./pages/Stats";
 
 const ICON: Record<MediaType, typeof BookOpen> = {
   book: BookOpen,
@@ -137,6 +140,10 @@ function Shell({
   const navigate = useNavigate();
   const player = usePlayer();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [perms, setPerms] = useState<Record<string, boolean>>({});
+  useEffect(() => {
+    api.myPermissions().then((p) => setPerms(p.permissions)).catch(() => undefined);
+  }, [user.id]);
 
   function signOut() {
     player.close();
@@ -150,6 +157,7 @@ function Shell({
       {/* Readers are full-screen, so they sit outside the app layout. */}
       <Route path="/read/:itemId" element={<ReaderPage />} />
       <Route path="/comic/:itemId" element={<ComicReader />} />
+      <Route path="/pdf/:itemId" element={<PdfReader />} />
       <Route
         path="*"
         element={
@@ -164,8 +172,9 @@ function Shell({
                 <NavLink to="/all"><LibraryBig size={18} /> Browse all</NavLink>
                 <NavLink to="/want-to-read"><BookmarkPlus size={18} /> Want to read</NavLink>
                 <NavLink to="/authors"><Users size={18} /> Authors</NavLink>
+                <NavLink to="/stats"><BarChart3 size={18} /> Stats</NavLink>
                 <NavLink to="/requests"><Inbox size={18} /> Requests</NavLink>
-                {user.is_admin && <NavLink to="/upload"><UploadCloud size={18} /> Upload</NavLink>}
+                {(user.is_admin || perms.upload) && <NavLink to="/upload"><UploadCloud size={18} /> Upload</NavLink>}
                 <NavLink to="/podcasts"><Mic size={18} /> Podcasts</NavLink>
               </nav>
 
@@ -222,6 +231,7 @@ function Shell({
                   <Route path="/want-to-read" element={<WantToReadPage />} />
                   <Route path="/upload" element={<UploadPage />} />
                   <Route path="/authors" element={<AuthorsPage />} />
+                  <Route path="/stats" element={<StatsPage />} />
                   <Route path="/author/:authorId" element={<AuthorPage user={user} />} />
                   <Route path="/podcasts" element={<PodcastsPage user={user} libraries={libraries} onLibrariesChanged={reload} />} />
                   <Route path="/podcasts/:feedId" element={<PodcastsPage user={user} libraries={libraries} onLibrariesChanged={reload} />} />
