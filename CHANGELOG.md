@@ -3,6 +3,10 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
+## 0.12.1
+
+- Back and forward buttons in the top bar, next to search (like Apple Music). Back is greyed out on the first page you opened; forward lights up after you go back.
+
 ## 0.12.0
 
 Security release, from a full review (dependency audits, a static scan and a manual

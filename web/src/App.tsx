@@ -3,6 +3,8 @@ import {
   Bookmark,
   BookmarkPlus,
   BookOpen,
+  ChevronLeft,
+  ChevronRight,
   Gem,
   Headphones,
   Home,
@@ -23,7 +25,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { NavLink, Navigate, Route, Routes, useNavigate } from "react-router-dom";
+import { NavLink, Navigate, Route, Routes, useLocation, useNavigate, useNavigationType } from "react-router-dom";
 
 import ActivityMenu from "./components/Activity";
 import PlayerBar from "./components/PlayerBar";
@@ -219,6 +221,7 @@ function Shell({
                 <button className="icon ghost menu-toggle" onClick={() => setMenuOpen((o) => !o)} aria-label="Menu">
                   <Menu size={20} />
                 </button>
+                <HistoryButtons />
                 <GlobalSearch />
                 <ActivityMenu />
                 <UserMenu user={user} onSignOut={signOut} />
@@ -441,5 +444,31 @@ function VersionLink() {
       <span>Trove {info.version}</span>
       {info.newer ? <span className="update-pill">Update v{info.newer}</span> : <span className="muted">What's new</span>}
     </NavLink>
+  );
+}
+
+/** Back / forward arrows (Apple Music style). React Router keeps the history
+ * position in history.state.idx, so Back is disabled on the first page. */
+function HistoryButtons() {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const navType = useNavigationType();
+  const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0;
+  const [maxIdx, setMaxIdx] = useState(idx);
+  useEffect(() => {
+    // Opening a new page drops anything you could go forward to.
+    setMaxIdx((m) => (navType === "PUSH" ? idx : Math.max(m, idx)));
+  }, [location.key, navType, idx]);
+  return (
+    <div className="history-nav">
+      <button className="icon ghost" aria-label="Back" title="Back" disabled={idx <= 0}
+        onClick={() => (idx > 0 ? navigate(-1) : navigate("/"))}>
+        <ChevronLeft size={20} />
+      </button>
+      <button className="icon ghost" aria-label="Forward" title="Forward" disabled={idx >= maxIdx}
+        onClick={() => navigate(1)}>
+        <ChevronRight size={20} />
+      </button>
+    </div>
   );
 }
