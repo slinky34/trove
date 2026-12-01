@@ -209,7 +209,9 @@ export default function LibraryPage({
             ? "Nothing in progress. Open a book and it will appear here."
             : query
               ? `No results for “${query}”.`
-              : "This library is empty. Add a library in Settings, then run a scan."}
+              : libraryId
+                ? "Nothing here yet. Run a scan from Settings → Libraries (progress shows in Activity, top right)."
+                : "Nothing here yet. Add a library in Settings → Libraries, then scan it."}
         </div>
       )}
 

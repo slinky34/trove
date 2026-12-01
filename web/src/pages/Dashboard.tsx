@@ -160,7 +160,7 @@ export default function Dashboard({ libraries, user }: { libraries: Library[]; u
           <div className="widget-head">
             <h3>{titleOf(w, libraries)}</h3>
             {!editing && w.library_id && (w.type === "recent" || w.type === "library" || w.type === "series") && (
-              <Link to={`/library/${w.library_id}`} className="small">See all</Link>
+              <Link to={`/library/${w.library_id}`} className="small">See All ›</Link>
             )}
             {editing && (
               <div className="row" style={{ gap: 4 }}>

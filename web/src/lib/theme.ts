@@ -1,7 +1,7 @@
 /** Theme and accent colour, remembered per browser. */
 export type Theme = "dark" | "light";
-export type Accent = "violet" | "blue" | "teal" | "green" | "amber" | "rose";
-export const ACCENTS: Accent[] = ["violet", "blue", "teal", "green", "amber", "rose"];
+export type Accent = "red" | "violet" | "blue" | "teal" | "green" | "amber" | "rose";
+export const ACCENTS: Accent[] = ["red", "violet", "blue", "teal", "green", "amber", "rose"];
 
 function read(key: string): string | null {
   try {
@@ -19,7 +19,7 @@ export function currentTheme(): Theme {
 
 export function currentAccent(): Accent {
   const saved = read("trove.accent") as Accent | null;
-  return saved && ACCENTS.includes(saved) ? saved : "violet";
+  return saved && ACCENTS.includes(saved) ? saved : "red";
 }
 
 export function applyTheme(theme = currentTheme(), accent = currentAccent()) {

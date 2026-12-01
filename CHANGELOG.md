@@ -3,6 +3,20 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
+## 0.11.0
+
+A visual refresh modelled on Apple Music and BookOrbit.
+
+- System typography (San Francisco on Apple devices), larger bold page titles.
+- Translucent sidebar and top bar, sentence-case sections, accent-coloured icons.
+- New default accent: Apple Music red (the other accents are still in the user menu).
+- Calmer surfaces in light and dark: hairline borders, no heavy shadows.
+- Segmented-control tabs, pill-style buttons.
+- Album-style detail pages with large artwork.
+- Home rows with "See All ›".
+- Compact stat tiles, quieter empty states, a glass player bar.
+- Clearer empty-library message (points to scanning and the Activity panel).
+
 ## 0.10.0
 
 ### Fixed

@@ -335,7 +335,7 @@ function UserMenu({ user, onSignOut }: { user: User; onSignOut: () => void }) {
 }
 
 const SWATCH: Record<string, string> = {
-  violet: "#8b7cf6", blue: "#5b9cff", teal: "#2dd4bf", green: "#4ade80", amber: "#f5a524", rose: "#f472b6",
+  red: "#fa2d48", violet: "#8b7cf6", blue: "#5b9cff", teal: "#2dd4bf", green: "#4ade80", amber: "#f5a524", rose: "#f472b6",
 };
 
 /** Top-bar search across items and series, with keyboard navigation. */
