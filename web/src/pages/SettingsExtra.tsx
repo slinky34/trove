@@ -1,3 +1,4 @@
+import { ChevronDown, ChevronUp } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
@@ -564,6 +565,19 @@ const SOURCE_SECTIONS: { title: string; intro: string; test?: string; fields: Fi
       { key: "annas_key", label: "Anna's Archive member key (optional)", kind: "secret", help: "Only used with the official fast_download API. Search still goes through Libgen." },
       { key: "book_formats", label: "Preferred formats", kind: "text", placeholder: "epub,azw3,mobi,pdf" },
       { key: "book_languages", label: "Languages", kind: "text", placeholder: "en", help: "Comma-separated ISO codes." },
+      { key: "detect_language_from_path", label: "Detect language from release names", kind: "bool", help: "When a source gives no language, read tags like [EN] or [BD FR] in the release name/path, and drop results tagged with a language you didn't list." },
+    ],
+  },
+  {
+    title: "AudiobookBay (audiobooks)",
+    intro:
+      "Searches AudiobookBay for audiobook releases and sends the chosen one to qBittorrent (set up below). Trove ships no default domain.",
+    test: "audiobookbay",
+    fields: [
+      { key: "abb_hostname", label: "Hostname", kind: "text", placeholder: "https://audiobookbay.example", help: "The AudiobookBay domain you use. Required to enable searches." },
+      { key: "abb_max_pages", label: "Max pages to search (1-10)", kind: "text", placeholder: "3" },
+      { key: "abb_exact_phrase", label: "Prefer exact-phrase search (quotes; retried without if nothing is found)", kind: "bool" },
+      { key: "abb_rate_limit", label: "Delay between page requests (seconds)", kind: "text", placeholder: "1" },
     ],
   },
   {
@@ -618,6 +632,7 @@ export function SourcesPanel() {
         Trove finds and downloads requested books, audiobooks and manga itself, then files them into your
         libraries.
       </p>
+      <SourceOrder values={values} set={set} />
       {SOURCE_SECTIONS.map((section) => (
         <div key={section.title} className="provider" style={{ marginBottom: 10 }}>
           <div className="row">
@@ -1200,6 +1215,60 @@ export function LibraryHealthPanel() {
       />
       <Section title="Requests stuck downloading for 2+ days" rows={h.stuck_requests.map((m) => ({ key: String(m.id), node: <Link to="/requests">{m.title}</Link> }))} />
       {note && <div className="notice">{note}</div>}
+    </div>
+  );
+}
+
+// -- release source priority (Shelfmark style) ---------------------------------------
+
+const SOURCE_INFO: Record<string, { name: string; desc: string }> = {
+  annas_fast: { name: "Anna's Archive fast downloads", desc: "Member API (needs your key); used for ebook files found by MD5" },
+  libgen: { name: "Library Genesis", desc: "Ebook search + direct download from your mirrors" },
+  prowlarr: { name: "Prowlarr", desc: "Your indexers → qBittorrent / SABnzbd (ebooks and audiobooks)" },
+  audiobookbay: { name: "AudiobookBay", desc: "Audiobook releases → qBittorrent" },
+};
+
+function SourceOrder({ values, set }: {
+  values: Record<string, string | number | boolean | null>;
+  set: (key: string, value: string | number | boolean | null) => void;
+}) {
+  const all = Object.keys(SOURCE_INFO);
+  const listed = String(values.source_order ?? "").split(",").map((x) => x.trim()).filter((x) => all.includes(x));
+  const order = [...new Set([...listed, ...all])];
+  const off = new Set(String(values.source_disabled ?? "").split(",").map((x) => x.trim()).filter(Boolean));
+  const move = (i: number, d: number) => {
+    const next = [...order];
+    [next[i], next[i + d]] = [next[i + d], next[i]];
+    set("source_order", next.join(","));
+  };
+  const toggle = (id: string) => {
+    const next = new Set(off);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    set("source_disabled", [...next].join(","));
+  };
+  return (
+    <div className="provider" style={{ marginBottom: 10 }}>
+      <strong>Download sources</strong>
+      <p className="muted small">Top is tried first: it decides which result is picked automatically and which mirror serves a file. Switch off any you don't want used. Remember to Save.</p>
+      <div className="stack" style={{ gap: 6 }}>
+        {order.map((id, i) => (
+          <div key={id} className="source-row">
+            <div className="stack" style={{ gap: 0 }}>
+              <button type="button" className="icon ghost" disabled={i === 0} onClick={() => move(i, -1)} title="Higher priority"><ChevronUp size={16} /></button>
+              <button type="button" className="icon ghost" disabled={i === order.length - 1} onClick={() => move(i, 1)} title="Lower priority"><ChevronDown size={16} /></button>
+            </div>
+            <div style={{ flex: 1 }}>
+              <div style={{ fontWeight: 600 }}>{SOURCE_INFO[id].name}</div>
+              <div className="muted small">{SOURCE_INFO[id].desc}</div>
+            </div>
+            <label className="switch" title={off.has(id) ? "Off" : "On"}>
+              <input type="checkbox" checked={!off.has(id)} onChange={() => toggle(id)} />
+              <span />
+            </label>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

@@ -27,7 +27,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from trove.models import Library, MediaRequest
-from trove.sources import direct
+from trove.sources import audiobookbay, direct
 
 log = logging.getLogger(__name__)
 UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
@@ -49,13 +49,49 @@ def safe_name(name: str) -> str:
     return re.sub(r"\s+", " ", cleaned)[:150] or "Unknown"
 
 
+SOURCE_IDS = ["annas_fast", "libgen", "prowlarr", "audiobookbay"]
+
+
+def source_order(cfg: dict[str, Any]) -> list[str]:
+    """Every source id in the operator's priority order (unknown ids dropped,
+    missing ones appended)."""
+    listed = [x.strip() for x in str(cfg.get("source_order") or "").split(",") if x.strip() in SOURCE_IDS]
+    return list(dict.fromkeys(listed + SOURCE_IDS))
+
+
+def source_on(cfg: dict[str, Any], sid: str) -> bool:
+    return sid not in {x.strip() for x in str(cfg.get("source_disabled") or "").split(",")}
+
+
 def enabled_sources(cfg: dict[str, Any], kind: str | None = None) -> list[str]:
-    out = []
-    if kind != "audiobook" and (cfg.get("libgen_mirrors") or "").strip():
-        out.append("libgen")
-    if cfg.get("prowlarr_url") and cfg.get("prowlarr_api_key"):
-        out.append("prowlarr")
-    return out
+    """Search sources usable for this kind, in priority order."""
+    ready = {
+        "libgen": kind != "audiobook" and bool((cfg.get("libgen_mirrors") or "").strip()),
+        "prowlarr": bool(cfg.get("prowlarr_url") and cfg.get("prowlarr_api_key")),
+        "audiobookbay": kind in (None, "audiobook") and bool((cfg.get("abb_hostname") or "").strip())
+        and bool(cfg.get("qbittorrent_url")),
+    }
+    return [sid for sid in source_order(cfg) if ready.get(sid) and source_on(cfg, sid)]
+
+
+# "[EN]", "[BD FR]", "(German)", "- ITA -" style hints in release names.
+_LANG_TAGS = {
+    "en": ("en", "eng", "english"), "de": ("de", "ger", "deu", "german", "deutsch"),
+    "fr": ("fr", "fre", "fra", "french", "francais"), "es": ("es", "spa", "spanish", "espanol"),
+    "it": ("it", "ita", "italian", "italiano"), "pt": ("pt", "por", "portuguese"),
+    "nl": ("nl", "dut", "nld", "dutch"), "ru": ("ru", "rus", "russian"), "pl": ("pl", "pol", "polish"),
+    "ja": ("ja", "jpn", "japanese"), "zh": ("zh", "chi", "zho", "chinese"), "sv": ("sv", "swe", "swedish"),
+}
+
+
+def language_from_name(name: str) -> str | None:
+    """ISO code from bracketed tags in a release/file path, or None."""
+    for group in re.findall(r"[\[(]([^\])]{1,30})[\])]", name or ""):
+        words = {w.lower() for w in re.split(r"[\s,/_.-]+", group) if w}
+        for code, names in _LANG_TAGS.items():
+            if words & set(names):
+                return code
+    return None
 
 
 def _formats(cfg: dict[str, Any]) -> list[str]:
@@ -81,6 +117,8 @@ async def search(cfg: dict[str, Any], kind: str, q: str) -> tuple[list[dict[str,
             tasks[source] = direct.libgen_search(cfg, q, _formats(cfg), _languages(cfg))
         elif source == "prowlarr":
             tasks[source] = prowlarr_search(cfg, q, kind)
+        elif source == "audiobookbay":
+            tasks[source] = abb_search(cfg, q)
     results: list[dict[str, Any]] = []
     errors: list[str] = []
     if not tasks:
@@ -96,7 +134,55 @@ async def search(cfg: dict[str, Any], kind: str, q: str) -> tuple[list[dict[str,
             errors.append(f"{source}: {outcome}")
             continue
         results.extend(outcome)
+    if cfg.get("detect_language_from_path"):
+        results = _filter_language(results, cfg)
     return _rank(results, cfg), errors
+
+
+def _filter_language(results: list[dict[str, Any]], cfg: dict[str, Any]) -> list[dict[str, Any]]:
+    """Drop results whose name carries a language tag that isn't wanted.
+    Results with no language and no tag are kept (benefit of the doubt)."""
+    wanted = set(_languages(cfg))
+    if not wanted:
+        return results
+    out = []
+    for r in results:
+        lang = (r["payload"].get("language") or "").lower()
+        code = next((c for c, names in _LANG_TAGS.items() if lang and (lang == c or lang in names)), None)
+        if code is None:
+            code = language_from_name(r.get("title") or "") or language_from_name(r["payload"].get("path") or "")
+            if code:
+                r["payload"]["language"] = code
+        if code is None or code in wanted:
+            out.append(r)
+    return out
+
+
+async def abb_search(cfg: dict[str, Any], q: str) -> list[dict[str, Any]]:
+    try:
+        rows = await audiobookbay.search(cfg, q)
+    except audiobookbay.AbbError as exc:
+        raise BookSourceError(str(exc)) from exc
+    return [
+        {
+            "id": f"abb:{row['detail_url']}",
+            "title": row["title"],
+            "creator": "",
+            "year": None,
+            "cover": row["cover"],
+            "subtitle": " · ".join(x for x in (
+                "AudiobookBay", row["format"].upper(), row["bitrate"], row["size"], row["language"], row["posted"]) if x),
+            "payload": {
+                "source": "audiobookbay",
+                "protocol": "torrent",
+                "detail_url": row["detail_url"],
+                "format": row["format"],
+                "language": row["language"],
+                "title": row["title"],
+            },
+        }
+        for row in rows
+    ]
 
 
 async def openlibrary_search(q: str, kind: str = "book", limit: int = 24) -> list[dict[str, Any]]:
@@ -127,9 +213,13 @@ async def openlibrary_search(q: str, kind: str = "book", limit: int = 24) -> lis
 def _rank(results: list[dict[str, Any]], cfg: dict[str, Any]) -> list[dict[str, Any]]:
     formats = _formats(cfg)
 
+    order = source_order(cfg)
+
     def key(r: dict[str, Any]) -> tuple:
         fmt = (r["payload"].get("format") or "").lower()
+        src = r["payload"].get("source") or ""
         return (
+            order.index(src) if src in order else len(order),
             formats.index(fmt) if fmt in formats else len(formats),
             -(r["payload"].get("seeders") or 0),
         )
@@ -226,6 +316,15 @@ async def test(cfg: dict[str, Any], name: str) -> str:
         if cfg.get("annas_key") and cfg.get("annas_base_url"):
             note += "; Anna's Archive key set (checked when downloading)"
         return note
+    if name == "audiobookbay":
+        try:
+            found = await audiobookbay.search({**cfg, "abb_max_pages": 1}, "dune")
+        except audiobookbay.AbbError as exc:
+            raise BookSourceError(str(exc)) from exc
+        note = f"AudiobookBay: {len(found)} results for a test search"
+        if not cfg.get("qbittorrent_url"):
+            note += " (add qBittorrent below to download them)"
+        return note
     if name == "prowlarr":
         if not cfg.get("prowlarr_url"):
             raise BookSourceError("Prowlarr isn't set up")
@@ -272,6 +371,18 @@ async def fetch(
         req.note = f"Saved {target.name}"
         await session.commit()
         await _rescan(library.id)
+        return
+    if source == "audiobookbay":
+        if not cfg.get("qbittorrent_url"):
+            raise BookSourceError("AudiobookBay releases need qBittorrent (Settings → Sources)")
+        try:
+            magnet = await audiobookbay.magnet_for(cfg, payload.get("detail_url") or "", payload.get("title") or req.title)
+        except audiobookbay.AbbError as exc:
+            raise BookSourceError(str(exc)) from exc
+        async with _Qbit(cfg) as qb:
+            await qb.add({"magnet": magnet}, tag=f"trove-{req.id}")
+        req.service, req.external_ref = "qbittorrent", f"trove-{req.id}"
+        req.status, req.note = "processing", "Sent to qbittorrent (AudiobookBay)"
         return
     if source == "prowlarr":
         protocol = payload.get("protocol")

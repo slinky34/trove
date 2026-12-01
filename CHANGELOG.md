@@ -3,6 +3,22 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
+## 0.9.0
+
+More download sources, Shelfmark style.
+
+- **Download source priority** (Settings → Sources & downloads): Anna's Archive fast
+  downloads, Library Genesis, Prowlarr and AudiobookBay in one list. Move them up/down
+  and switch each on/off. Order decides which result is picked automatically for a
+  request and which source serves an ebook file first.
+- **AudiobookBay** as an audiobook source: hostname (you choose the domain), max pages
+  (1-10), exact-phrase search (retried without quotes), delay between requests, and a
+  Test button. Releases go to qBittorrent and are filed into the audiobook library like
+  Prowlarr torrents. If the site answers with a bot challenge, Trove says so and stops.
+- **Detect language from release names**: tags like `[EN]` or `[BD FR]` in release
+  names/paths are read when a source gives no language, and results tagged with a
+  language you didn't list are dropped.
+
 ## 0.8.0
 
 Take your library with you (inspired by Kavita+ scrobbling and Audiobookshelf's RSS feeds).

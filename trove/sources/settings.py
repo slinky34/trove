@@ -37,6 +37,18 @@ DEFAULTS: dict[str, Any] = {
     # Anna's Archive member fast downloads (optional).
     "annas_base_url": "",
     "annas_key": "",
+    # Release sources, in priority order (top = tried / ranked first), and the
+    # ones switched off. ids: annas_fast, libgen, prowlarr, audiobookbay.
+    "source_order": "annas_fast,libgen,prowlarr,audiobookbay",
+    "source_disabled": "",
+    # Read language tags like [EN] / [BD FR] from release names when a source
+    # gives no language, so they can be filtered.
+    "detect_language_from_path": False,
+    # AudiobookBay (audiobooks via qBittorrent)
+    "abb_hostname": "",
+    "abb_max_pages": 3,
+    "abb_exact_phrase": False,
+    "abb_rate_limit": 1.0,
     # Indexers + download clients (optional; mainly for audiobooks)
     "prowlarr_url": "",
     "prowlarr_api_key": "",

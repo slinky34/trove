@@ -149,6 +149,7 @@ async def libgen_search(
                     "format": row["format"],
                     "author": row["author"],
                     "title": row["title"],
+                    "language": row["language"],
                 },
             }
         )
@@ -202,17 +203,20 @@ async def download(
     if not md5 or not re.fullmatch(r"[0-9a-f]{32}", md5):
         raise DirectError("This result has no file id")
     fmt = re.sub(r"[^a-z0-9]", "", (payload.get("format") or "epub").lower())[:8] or "epub"
+    from trove.sources.books import source_on, source_order
+
     url = None
     errors = []
-    try:
-        url = await _annas_url(cfg, md5)
-    except (httpx.HTTPError, DirectError) as exc:
-        errors.append(str(exc))
-    if url is None:
+    resolvers = {"annas_fast": _annas_url, "libgen": _libgen_url}
+    for sid in source_order(cfg):
+        if url is not None:
+            break
+        if sid not in resolvers or not source_on(cfg, sid):
+            continue
         try:
-            url = await _libgen_url(cfg, md5)
-        except DirectError as exc:
-            errors.append(str(exc))
+            url = await resolvers[sid](cfg, md5)
+        except (httpx.HTTPError, DirectError) as exc:
+            errors.append(f"{sid}: {exc}")
     if url is None:
         raise DirectError("; ".join(errors) or "No source could provide this file")
 

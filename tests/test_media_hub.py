@@ -1664,3 +1664,100 @@ async def test_multi_file_audiobook_tracks_survive_rescans(client, session, tmp_
     item_id = files[0].item_id
     audio = (await client.get(f"/api/v1/items/{item_id}/audio", headers=_auth(token))).json()
     assert len(audio["tracks"]) == 3
+
+
+# -- 0.9.0: download source order, AudiobookBay, language from path ----------------
+
+_ABB_SEARCH = """
+<div id="content">
+<div class="post"><div class="postTitle"><h2><a href="/abss/dune-frank-herbert/" rel="bookmark">Dune - Frank Herbert</a></h2></div>
+<div class="postInfo">Category: Sci-Fi Language: English Keywords: dune</div>
+<div class="postContent"><p><img src="/images/dune.jpg"></p><p>Posted: 12 Mar 2021<br>Format: <span>M4B</span> / Bitrate: <span>64 Kbps</span><br>File Size: <span>1.1</span> GBs</p></div>
+</div>
+<div class="post"><div class="postTitle"><h2><a href="/abss/dune-fr/">Dune [FR] - Frank Herbert</a></h2></div>
+<div class="postInfo">Category: Sci-Fi Language: Keywords: dune</div>
+<div class="postContent"><p>Format: <span>MP3</span></p></div>
+</div>
+</div>"""
+
+_ABB_DETAIL = """<table><tr><td>Tracker:</td><td>udp://tracker.example.org:1337/announce</td></tr>
+<tr><td>Info Hash:</td><td>ABCDEF0123456789ABCDEF0123456789ABCDEF01</td></tr></table>"""
+
+
+def _abb_transport(monkeypatch, seen=None):
+    from trove.sources import audiobookbay
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if seen is not None:
+            seen.append(str(request.url))
+        if request.url.path.startswith("/abss/"):
+            return httpx.Response(200, text=_ABB_DETAIL)
+        if request.url.path == "/" and request.url.params.get("s"):
+            return httpx.Response(200, text=_ABB_SEARCH)
+        return httpx.Response(404, text="")
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(audiobookbay.httpx, "AsyncClient",
+                        lambda *a, **k: real(*a, **{**k, "transport": httpx.MockTransport(handler)}))
+
+
+async def test_audiobookbay_search_parse_and_magnet(monkeypatch):
+    from trove.sources import audiobookbay, books
+
+    seen: list[str] = []
+    _abb_transport(monkeypatch, seen)
+    cfg = {"abb_hostname": "audiobookbay.test", "abb_max_pages": 2, "abb_rate_limit": 0,
+           "qbittorrent_url": "http://qb:8080", "book_languages": "en", "detect_language_from_path": True}
+    results, errors = await books.search(cfg, "audiobook", "dune")
+    assert errors == []
+    # The [FR]-tagged release is dropped by the language filter.
+    assert [r["title"] for r in results] == ["Dune - Frank Herbert"]
+    hit = results[0]
+    assert "M4B" in hit["subtitle"] and "1.1 GB" in hit["subtitle"] and hit["cover"].endswith("/images/dune.jpg")
+    magnet = await audiobookbay.magnet_for(cfg, hit["payload"]["detail_url"], hit["title"])
+    assert magnet.startswith("magnet:?xt=urn:btih:abcdef0123456789abcdef0123456789abcdef01")
+    assert "tracker.example.org" in magnet
+    with pytest.raises(audiobookbay.AbbError):
+        await audiobookbay.magnet_for(cfg, "https://elsewhere.test/abss/x/", "x")
+
+
+def test_source_order_and_toggles():
+    from trove.sources import books
+
+    cfg = {"libgen_mirrors": "https://lg.test", "prowlarr_url": "http://p", "prowlarr_api_key": "k",
+           "abb_hostname": "abb.test", "qbittorrent_url": "http://qb"}
+    assert books.enabled_sources(cfg, "book") == ["libgen", "prowlarr"]
+    assert books.enabled_sources(cfg, "audiobook") == ["prowlarr", "audiobookbay"]
+    cfg["source_order"] = "audiobookbay,prowlarr"
+    assert books.enabled_sources(cfg, "audiobook") == ["audiobookbay", "prowlarr"]
+    cfg["source_disabled"] = "prowlarr"
+    assert books.enabled_sources(cfg, "audiobook") == ["audiobookbay"]
+    ranked = books._rank([
+        {"title": "a", "payload": {"source": "prowlarr", "format": "epub"}},
+        {"title": "b", "payload": {"source": "audiobookbay", "format": "m4b"}},
+    ], cfg)
+    assert [r["title"] for r in ranked] == ["b", "a"]
+    assert books.language_from_name("Dune [BD FR] (2020)") == "fr"
+    assert books.language_from_name("Book [En].epub") == "en"
+    assert books.language_from_name("Plain title") is None
+
+
+async def test_direct_download_skips_disabled_annas(monkeypatch, tmp_path):
+    from trove.sources import direct
+
+    called = []
+
+    async def annas(cfg, md5):
+        called.append("annas")
+        return "https://aa.test/file"
+
+    async def libgen(cfg, md5):
+        called.append("libgen")
+        raise direct.DirectError("no mirror")
+
+    monkeypatch.setattr(direct, "_annas_url", annas)
+    monkeypatch.setattr(direct, "_libgen_url", libgen)
+    cfg = {"source_order": "libgen,annas_fast", "source_disabled": "annas_fast"}
+    with pytest.raises(direct.DirectError):
+        await direct.download(cfg, {"md5": "a" * 32, "format": "epub"}, tmp_path, "A", "T")
+    assert called == ["libgen"]
