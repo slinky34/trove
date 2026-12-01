@@ -3,6 +3,14 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
+## 0.9.1
+
+- **Default port is now 11881** (was 8080, which clashes with qBittorrent, SABnzbd and
+  many other containers). Compose and Portainer stacks publish `${TROVE_PORT:-11881}:8080`
+  and `TROVE_EXTERNAL_URL` defaults to `http://localhost:11881`. Inside the container Trove
+  still listens on 8080. If you set `TROVE_PORT` / `TROVE_EXTERNAL_URL` yourself, nothing
+  changes; otherwise update KOReader, Kobo and OPDS clients to the new port.
+
 ## 0.9.0
 
 More download sources, Shelfmark style.

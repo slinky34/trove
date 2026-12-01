@@ -5,7 +5,7 @@
 #   1. cp .env.example .env  &&  edit the paths and TROVE_SECRET_KEY
 #   2. docker compose up -d                       # Trove (books, manga, podcasts...)
 #      docker compose --profile music up -d       # + Lidarr and deemix for music requests
-#   3. open http://localhost:8080. The first account you create is the admin.
+#   3. open http://localhost:11881. The first account you create is the admin.
 #   4. Settings → Libraries → Quick setup: creates books/, audiobooks/, comics/,
 #      manga/ and podcasts/ inside LIBRARY_PATH and adds them all.
 #
@@ -29,12 +29,12 @@ services:
     container_name: trove
     restart: unless-stopped
     ports:
-      - "${TROVE_PORT:-8080}:8080"
+      - "${TROVE_PORT:-11881}:8080"
     environment:
       <<: *common-env
       # Must be the URL your devices actually reach. Kobo sync, KOReader sync and
       # OPDS links all use it, so a wrong value breaks them silently.
-      TROVE_EXTERNAL_URL: "${TROVE_EXTERNAL_URL:-http://localhost:8080}"
+      TROVE_EXTERNAL_URL: "${TROVE_EXTERNAL_URL:-http://localhost:11881}"
       TROVE_SECRET_KEY: "${TROVE_SECRET_KEY:?set TROVE_SECRET_KEY in .env}"
       # Encrypts stored service credentials. Optional: if unset, Trove manages
       # a key file inside the data volume. Setting it keeps key and database apart.

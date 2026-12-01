@@ -115,7 +115,7 @@ function Trove:showConnectDialog()
     dialog = MultiInputDialog:new{
         title = _("Connect to Trove"),
         fields = {
-            { text = self.settings:readSetting("server") or "", hint = "http://192.168.1.10:8080" },
+            { text = self.settings:readSetting("server") or "", hint = "http://192.168.1.10:11881" },
             { text = self.settings:readSetting("username") or "", hint = _("Sync username (Trove → Settings → KOReader)") },
             { text = "", hint = _("Sync password"), text_type = "password" },
             { text = self.settings:readSetting("opds_username") or "", hint = _("Trove username (for the OPDS catalog, optional)") },

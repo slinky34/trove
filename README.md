@@ -58,7 +58,7 @@ openssl rand -base64 48   # paste into TROVE_SECRET_KEY
 docker compose up -d
 ```
 
-Open <http://localhost:8080>. **The first account you create becomes the
+Open <http://localhost:11881>. **The first account you create becomes the
 administrator**, after which registration closes unless you set
 `TROVE_OPEN_REGISTRATION=true`.
 
@@ -102,7 +102,7 @@ Every setting is an environment variable prefixed `TROVE_`.
 |---|---|---|
 | `TROVE_SECRET_KEY` | random per boot | **Set this.** A random default invalidates all sessions on restart. Minimum 32 bytes |
 | `TROVE_ENCRYPTION_KEYS` | key file in data dir | Encrypts stored provider credentials. Ordered list; first encrypts, all decrypt. See [Credential storage](#how-credentials-are-stored) |
-| `TROVE_EXTERNAL_URL` | `http://localhost:8080` | The URL clients actually reach. **Kobo sync breaks silently if wrong** |
+| `TROVE_EXTERNAL_URL` | `http://localhost:11881` | The URL clients actually reach. **Kobo sync breaks silently if wrong** |
 | `TROVE_DATABASE_URL` | SQLite in the data dir | Set to `postgresql+asyncpg://…` for Postgres |
 | `TROVE_DATA_DIR` | `/data` | Database, covers, caches |
 | `TROVE_OPEN_REGISTRATION` | `false` | First account is always allowed regardless |
@@ -155,7 +155,7 @@ their credentials live in the database — there are no API tokens in
 Connect one in **Settings → Integrations**, or over the API:
 
 ```bash
-curl -X PUT http://localhost:8080/api/v1/metadata/providers/hardcover \
+curl -X PUT http://localhost:11881/api/v1/metadata/providers/hardcover \
   -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' \
   -d '{"credentials": {"access_token": "..."}, "enabled": true}'
 ```
