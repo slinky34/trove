@@ -52,6 +52,7 @@ async def get_activity(session: AsyncSession = Depends(get_session), user: User 
             "progress": [job.files_seen, total] if total else None,
             "state": getattr(job.status, "value", job.status),
             "started": _iso(job.started_at), "link": f"/library/{job.library_id}",
+            "cancel": f"/libraries/{job.library_id}/scan/cancel" if user.is_admin else None,
         })
 
     follows = (await session.execute(

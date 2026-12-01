@@ -2038,3 +2038,54 @@ async def test_about_changelog_and_update_check(monkeypatch):
     # Cached: a second call doesn't hit the network.
     monkeypatch.setattr(about.httpx, "AsyncClient", None)
     assert (await about.latest_release())["version"] == "999.0.0"
+
+
+async def test_scan_can_be_cancelled_and_library_removed(client, session, make_epub, tmp_path, monkeypatch):
+    import asyncio as _asyncio
+
+    from trove.api.v1 import libraries as libs_api
+    from trove.scanner import service as scan_service
+    from trove.scanner.parsers.epub import EpubParser
+
+    token = await _register(client)
+    root = tmp_path / "books"
+    for n in range(30):
+        make_epub(filename=f"b{n:02}.epub", title=f"Book {n:02}", directory=root, isbn=None, with_cover=False)
+    lib = Library(name="B", path=str(root), media_type=MediaType.BOOK)
+    session.add(lib)
+    await session.commit()
+    real = EpubParser.parse
+
+    def slow(self, path):
+        import time as _t
+
+        _t.sleep(0.05)
+        return real(self, path)
+
+    monkeypatch.setattr(EpubParser, "parse", slow)
+    from contextlib import asynccontextmanager
+
+    from trove.db import get_sessionmaker
+
+    @asynccontextmanager
+    async def own_session():
+        async with get_sessionmaker()() as s:
+            yield s
+
+    monkeypatch.setattr(libs_api, "session_scope", own_session)
+    task = _asyncio.create_task(libs_api.run_scan(lib.id))
+    for _ in range(100):
+        if lib.id in libs_api.ACTIVE_SCANS and scan_service.CURRENT.get(lib.id):
+            break
+        await _asyncio.sleep(0.02)
+    listed = (await client.get("/api/v1/libraries", headers=_auth(token))).json()
+    assert listed[0]["scanning"] is True
+    r = await client.post(f"/api/v1/libraries/{lib.id}/scan/cancel", headers=_auth(token))
+    assert r.json()["cancelling"] is True
+    await _asyncio.wait_for(task, 10)
+    count = (await client.get("/api/v1/items", headers=_auth(token))).json()["total"]
+    assert 0 < count < 30  # stopped part-way; what was found stays
+    jobs = (await client.get(f"/api/v1/libraries/{lib.id}/scans", headers=_auth(token))).json()
+    assert jobs[0]["status"] == "failed"
+    assert (await client.delete(f"/api/v1/libraries/{lib.id}", headers=_auth(token))).status_code == 204
+    assert root.is_dir() and len(list(root.glob("*.epub"))) == 30  # files untouched

@@ -3,6 +3,24 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
+## 0.11.2
+
+### Fixed
+- **App freezing during scans** (metadata search stuck on "Searching…", libraries that
+  couldn't be added or removed): scans and metadata lookups held the database's write lock
+  for long stretches, so every other change waited. Scans now save after each file and
+  lookups release the lock right after caching.
+- Metadata searches give up on a provider after 25 seconds and say which one didn't answer.
+- The Calibre image variant is amd64-only and optional in CI, so it can't block the
+  standard image or the GitHub Release (v0.11.0's release was missing because of this).
+
+### Added
+- **Cancel a scan**: "Cancel scan" on the library in Settings → Libraries, or "Cancel" in
+  Activity. It stops after the current file; whatever was already found stays.
+- Removing a library while it is scanning stops the scan first. (Removing a library only
+  removes it from Trove; files on disk are never touched.)
+- The library list refreshes while scans run.
+
 ## 0.11.1
 
 - **Version in the interface**: the sidebar shows the running version, and it turns into an

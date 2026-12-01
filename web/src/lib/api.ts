@@ -217,6 +217,7 @@ export interface ActivityState {
     started: string | null;
     link: string | null;
     cover?: string | null;
+    cancel?: string | null;
   }[];
   recent: { kind: string; title: string; detail: string | null; ok: boolean; finished: string | null }[];
 }
@@ -490,6 +491,7 @@ export interface Library {
   fetch_metadata: boolean;
   last_scan_at: string | null;
   item_count: number;
+  scanning?: boolean;
 }
 
 export interface Paged<T> {
@@ -930,6 +932,8 @@ export const api = {
       repo: string;
       latest: { version: string; url: string | null; published_at: string | null; newer: boolean } | null;
     }>("/about"),
+  cancelScan: (libraryId: number) => request<{ cancelling: boolean }>(`/libraries/${libraryId}/scan/cancel`, { method: "POST" }),
+  cancelActivity: (path: string) => request<{ cancelling: boolean }>(path, { method: "POST" }),
   findMissingCovers: () => request<{ started: boolean }>("/library-health/covers", { method: "POST" }),
   readingStats: (days = 365) => request<ReadingStats>(`/stats?days=${days}`),
   duplicates: () => request<DuplicateGroup[]>("/duplicates"),

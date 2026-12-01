@@ -67,7 +67,9 @@ async def list_libraries(
         ).all()
     )
     return [
-        LibraryOut.model_validate(lib).model_copy(update={"item_count": counts.get(lib.id, 0)})
+        LibraryOut.model_validate(lib).model_copy(
+            update={"item_count": counts.get(lib.id, 0), "scanning": lib.id in ACTIVE_SCANS}
+        )
         for lib in libraries
     ]
 
@@ -147,6 +149,16 @@ async def delete_library(
     library = await session.get(Library, library_id)
     if library is None:
         raise HTTPException(status_code=404, detail="Library not found")
+    if library_id in ACTIVE_SCANS:
+        # Stop the scan first; it would otherwise keep writing into a library
+        # that no longer exists.
+        from trove.scanner.service import CANCEL
+
+        CANCEL.add(library_id)
+        for _ in range(100):
+            if library_id not in ACTIVE_SCANS:
+                break
+            await asyncio.sleep(0.1)
     await session.delete(library)
     # Don't leave download destinations pointing at a library that's gone.
     cfg = await source_settings.load(session)
@@ -155,6 +167,27 @@ async def delete_library(
     if stale:
         await source_settings.save(session, stale)
     await session.commit()
+
+
+@router.post("/{library_id}/scan/cancel")
+async def cancel_scan(library_id: int, session: AsyncSession = Depends(get_session),
+                      _: User = Depends(current_admin)) -> dict:
+    """Stop a running scan after the file it is on. Items already found stay."""
+    from trove.scanner.service import CANCEL
+
+    if library_id in ACTIVE_SCANS:
+        CANCEL.add(library_id)
+        return {"cancelling": True}
+    # Nothing running here: close any leftover "running" record.
+    running = await session.scalar(
+        select(ScanJob).where(ScanJob.library_id == library_id, ScanJob.status.in_(("queued", "running")))
+    )
+    if running is not None:
+        running.status = ScanStatus.FAILED
+        running.message = "Cancelled"
+        running.finished_at = dt.datetime.now(dt.UTC)
+        await session.commit()
+    return {"cancelling": False}
 
 
 @router.post("/{library_id}/scan", response_model=ScanJobOut, status_code=status.HTTP_202_ACCEPTED)

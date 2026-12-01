@@ -209,6 +209,14 @@ function Libraries({ onChanged }: { onChanged: () => void }) {
   useEffect(() => {
     void refresh();
   }, []);
+  // While a scan runs, keep counts and the Scan/Cancel button current.
+  const anyScanning = libraries.some((l) => l.scanning);
+  useEffect(() => {
+    if (!anyScanning) return;
+    const t = setInterval(() => void refresh(), 3000);
+    return () => clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [anyScanning]);
 
   function fail(err: unknown, fallback: string) {
     setError(err instanceof ApiError ? err.message : fallback);
@@ -288,7 +296,22 @@ function Libraries({ onChanged }: { onChanged: () => void }) {
               />
               Enabled
             </label>
-            <button onClick={() => change(() => api.scanLibrary(library.id), "Scan failed")}>Scan</button>
+            {library.scanning ? (
+              <button className="danger" onClick={() => change(() => api.cancelScan(library.id), "Couldn't cancel")}>
+                Cancel scan
+              </button>
+            ) : (
+              <button
+                onClick={() =>
+                  change(async () => {
+                    await api.scanLibrary(library.id);
+                    setNotice(`Scanning ${library.name}… progress is in Activity (top right).`);
+                  }, "Scan failed")
+                }
+              >
+                Scan
+              </button>
+            )}
             <button
               title="Re-match every unlocked item with the metadata providers"
               onClick={() =>

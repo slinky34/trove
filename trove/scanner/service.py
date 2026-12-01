@@ -56,6 +56,12 @@ def _fmt(path: Path) -> str:
 PARSE_TIMEOUT = 90
 # library id -> file being read right now (for the Activity panel).
 CURRENT: dict[int, str] = {}
+# Library ids whose scan should stop at the next file.
+CANCEL: set[int] = set()
+
+
+class ScanCancelled(Exception):
+    pass
 
 
 @dataclass
@@ -102,12 +108,13 @@ class LibraryScanner:
                 except Exception as exc:  # noqa: BLE001 - one bad file must not stop a scan
                     stats.errors += 1
                     log.warning("scan error on %s: %s", candidate.primary, exc)
-                # Commit in batches so a long scan is visible in the UI as it runs
-                # and a crash does not discard everything.
-                if stats.files_seen % 50 == 0:
-                    job.files_seen = stats.files_seen
-                    self.session.add(job)
-                    await self.session.commit()
+                # Commit after every file: SQLite has one writer, and holding the
+                # lock while the next file is parsed blocked the rest of the app.
+                job.files_seen = stats.files_seen
+                self.session.add(job)
+                await self.session.commit()
+                if library.id in CANCEL:
+                    raise ScanCancelled()
 
             await self.session.commit()
             stats.removed = await self._reap_missing(library.id, known, seen)
@@ -115,6 +122,10 @@ class LibraryScanner:
 
             job.status = ScanStatus.SUCCEEDED
             job.message = None
+        except ScanCancelled:
+            log.info("scan of library %s cancelled after %d files", library.name, stats.files_seen)
+            job.status = ScanStatus.FAILED
+            job.message = f"Cancelled after {stats.files_seen} files"
         except Exception as exc:  # noqa: BLE001
             log.exception("scan of library %s failed", library.name)
             job.status = ScanStatus.FAILED
@@ -122,6 +133,7 @@ class LibraryScanner:
             raise
         finally:
             CURRENT.pop(library.id, None)
+            CANCEL.discard(library.id)
             job.finished_at = dt.datetime.now(dt.UTC)
             job.files_seen = stats.files_seen
             job.items_added = stats.added

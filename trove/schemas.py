@@ -84,6 +84,7 @@ class LibraryOut(ORMModel):
     fetch_metadata: bool
     last_scan_at: dt.datetime | None
     item_count: int = 0
+    scanning: bool = False
 
 
 class ScanJobOut(ORMModel):

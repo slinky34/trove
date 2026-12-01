@@ -16,6 +16,7 @@ calls is the binding constraint, not the number of items.
 
 from __future__ import annotations
 
+import asyncio
 import datetime as dt
 import logging
 
@@ -115,6 +116,10 @@ class EnrichmentService:
         await cache.put(
             self.session, provider, key, [_as_dict(m) for m in matches] if matches else None
         )
+        # Commit now: holding SQLite's write lock across the next provider's
+        # network call blocked every other write (adding/removing libraries,
+        # other searches) for as long as the lookups took.
+        await self.session.commit()
         return matches
 
     async def get(self, provider: str, remote_id: str, user_id: int | None = None) -> MetadataMatch | None:
@@ -146,7 +151,11 @@ class EnrichmentService:
             names = [n for n in names if n == provider]
         out: list[MetadataMatch] = []
         for name in names:
-            out.extend(await self._search_one(name, title, author, limit, user_id))
+            try:
+                out.extend(await asyncio.wait_for(self._search_one(name, title, author, limit, user_id), SEARCH_TIMEOUT))
+            except TimeoutError:
+                await self.session.rollback()
+                self.errors.append(f"{_PROVIDER_NAMES.get(name, name)} didn't answer within {SEARCH_TIMEOUT}s")
         # Stable sort keeps provider priority among equally good matches.
         return sorted(out, key=lambda m: -m.confidence)
 
@@ -205,6 +214,7 @@ class EnrichmentService:
                 await self.registry.record_error(provider, str(exc))
                 continue
             await cache.put(self.session, provider, key, _as_dict(match) if match else None)
+            await self.session.commit()
             if match:
                 match.confidence = 1.0
                 return match
@@ -463,6 +473,9 @@ class EnrichmentService:
             await self.session.commit()
         return applied
 
+
+# Seconds one provider may take to answer a search before it's skipped.
+SEARCH_TIMEOUT = 25
 
 _PROVIDER_NAMES = {"googlebooks": "Google Books", "openlibrary": "Open Library", "audible": "Audible",
                    "anilist": "AniList", "hardcover": "Hardcover", "mangaupdates": "MangaUpdates"}

@@ -65,6 +65,18 @@ export default function ActivityMenu() {
                 <div className="activity-text">
                   <div className="activity-title">{it.title}</div>
                   <div className="muted small">{it.detail}</div>
+                  {it.cancel && (
+                    <button
+                      className="linklike small activity-cancel"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        void api.cancelActivity(it.cancel!);
+                      }}
+                    >
+                      Cancel
+                    </button>
+                  )}
                   <div className={`activity-bar${pct === null ? " indeterminate" : ""}`}>
                     <div style={pct === null ? undefined : { width: `${pct}%` }} />
                   </div>
