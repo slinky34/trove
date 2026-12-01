@@ -22,13 +22,16 @@ export function FindMetadataDialog({
   const [provider, setProvider] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [warnings, setWarnings] = useState<string[]>([]);
 
   async function search(e?: FormEvent) {
     e?.preventDefault();
     setBusy("search");
     setError(null);
     try {
-      setResults(await api.itemMatches(item.id, { q: title, author: author || "", provider: provider || undefined }));
+      const r = await api.itemMatches(item.id, { q: title, author: author || "", provider: provider || undefined });
+      setResults(r.matches);
+      setWarnings(r.errors);
     } catch (err) {
       setError(msg(err, "Search failed"));
     } finally {
@@ -78,8 +81,14 @@ export function FindMetadataDialog({
           </div>
         )}
         {error && <div className="error">{error}</div>}
+        {warnings.map((w) => <div key={w} className="notice small">{w}</div>)}
         <div className="folder-list" style={{ maxHeight: "60vh" }}>
-          {results?.length === 0 && <p className="muted">No matches. Try a shorter title, or drop the author.</p>}
+          {results?.length === 0 && (
+            <p className="muted">
+              No matches{warnings.length ? " from the providers that answered" : ""}. Try a shorter title, or drop the author.
+              {" "}Indie and Kindle-only books are often only on Google Books (with an API key) or Hardcover.
+            </p>
+          )}
           {(results ?? [])
             .filter((r) => !provider || r.provider === provider)
             .map((m) => (

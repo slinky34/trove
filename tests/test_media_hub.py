@@ -508,7 +508,7 @@ async def test_manga_follow_downloads_chapters_as_cbz(session, tmp_path, monkeyp
     assert req.status == "processing" and req.service == "mangadex"
     await manga_dl.run_queue()
 
-    files = sorted(p.name for p in (root / "Solo Thing").glob("*.cbz"))
+    files = sorted(p.name for p in (root / "MangaDex (EN)" / "Solo Thing").glob("*.cbz"))
     assert files == ["Solo Thing Ch. 0001.cbz", "Solo Thing Ch. 0002.5 (Vol. 1).cbz"]
     from sqlalchemy import select
 
@@ -520,7 +520,7 @@ async def test_manga_follow_downloads_chapters_as_cbz(session, tmp_path, monkeyp
     row.state = "queued"
     await session.commit()
     await manga_dl.run_queue()
-    assert len(list((root / "Solo Thing").glob("*.cbz"))) == 2
+    assert len(list((root / "MangaDex (EN)" / "Solo Thing").glob("*.cbz"))) == 2
 
 
 # -- built-in book sources -----------------------------------------------------------
@@ -1761,3 +1761,260 @@ async def test_direct_download_skips_disabled_annas(monkeypatch, tmp_path):
     with pytest.raises(direct.DirectError):
         await direct.download(cfg, {"md5": "a" * 32, "format": "epub"}, tmp_path, "A", "T")
     assert called == ["libgen"]
+
+
+async def test_scan_handles_hundreds_of_books(client, session, make_epub, tmp_path):
+    """Regression: scans must not stop part-way (reported stopping at 150 books)."""
+    from sqlalchemy import func as _func
+    from sqlalchemy import select as _select
+
+    from trove.models import ScanJob
+
+    root = tmp_path / "many"
+    for n in range(260):
+        make_epub(filename=f"b{n:03}.epub", title=f"Book {n:03}", author=f"Author {n % 17}",
+                  directory=root / f"Author {n % 17}", isbn=None, with_cover=False)
+    lib = Library(name="Many", path=str(root), media_type=MediaType.BOOK)
+    session.add(lib)
+    await session.commit()
+    stats = await LibraryScanner(session).scan(lib)
+    assert stats.errors == 0
+    count = await session.scalar(_select(_func.count()).select_from(Item).where(Item.library_id == lib.id))
+    assert count == 260
+    job = (await session.execute(_select(ScanJob).order_by(ScanJob.id.desc()))).scalars().first()
+    assert job.files_seen == 260 and job.items_added == 260
+
+
+async def test_pdf_gets_cover_from_first_page(client, session, tmp_path):
+    from pypdf import PdfWriter
+
+    token = await _register(client)
+    root = tmp_path / "pdfs"
+    root.mkdir()
+    w = PdfWriter()
+    w.add_blank_page(width=300, height=450)
+    w.add_metadata({"/Title": "Microsoft Word - draft.docx", "/Author": "Lexi Rose"})
+    with open(root / "Babysitter For A Biker.pdf", "wb") as fh:
+        w.write(fh)
+    lib = Library(name="P", path=str(root), media_type=MediaType.BOOK)
+    session.add(lib)
+    await session.commit()
+    await LibraryScanner(session).scan(lib)
+    item = (await client.get("/api/v1/items", headers=_auth(token))).json()["items"][0]
+    assert item["title"] == "Babysitter For A Biker"  # junk "Microsoft Word" title ignored
+    cover = await client.get(f"/api/v1/items/{item['id']}/cover", headers=_auth(token))
+    assert cover.status_code == 200 and cover.content[:2] == b"\xff\xd8"
+
+
+async def test_scan_skips_a_file_that_hangs(session, make_epub, tmp_path, monkeypatch):
+    import time as _time
+
+    from trove.scanner import service as scan_service
+    from trove.scanner.parsers.epub import EpubParser
+
+    root = tmp_path / "books"
+    make_epub(filename="ok.epub", title="Fine", directory=root, isbn=None)
+    make_epub(filename="stuck.epub", title="Stuck", directory=root, isbn=None)
+    real = EpubParser.parse
+
+    def slow(self, path):
+        if path.name == "stuck.epub":
+            _time.sleep(1.5)
+        return real(self, path)
+
+    monkeypatch.setattr(EpubParser, "parse", slow)
+    monkeypatch.setattr(scan_service, "PARSE_TIMEOUT", 0.3)
+    lib = Library(name="B", path=str(root), media_type=MediaType.BOOK)
+    session.add(lib)
+    await session.commit()
+    stats = await LibraryScanner(session).scan(lib)
+    assert stats.added == 2 and stats.errors == 1
+
+
+async def test_activity_lists_running_work(client, session):
+    from trove import activity
+    from trove.models import SourceFollow
+
+    token = await _register(client)
+    lib = Library(name="M", path="/tmp/m", media_type=MediaType.COMIC)
+    session.add(lib)
+    await session.commit()
+    session.add(SourceFollow(library_id=lib.id, source="mangadex", source_id="x", title="Solo Run",
+                             folder="/tmp/m/x", state="downloading", total_chapters=10, downloaded="[1,2,3]"))
+    await session.commit()
+    with activity.task("metadata", "Fetching metadata", "Books") as t:
+        t["progress"] = (2, 8)
+        data = (await client.get("/api/v1/activity", headers=_auth(token))).json()
+    kinds = {i["kind"]: i for i in data["items"]}
+    assert kinds["manga"]["progress"] == [3, 10]
+    assert kinds["metadata"]["progress"] == [2, 8]
+    after = (await client.get("/api/v1/activity", headers=_auth(token))).json()
+    assert "metadata" not in {i["kind"] for i in after["items"]}
+    assert any(r["title"] == "Fetching metadata" for r in after["recent"])
+
+
+def test_amazon_parsers():
+    from trove.metadata.amazon import _big_image, parse_product, parse_search
+
+    search = """<div data-asin="B0ABCDEF12" data-index="1" data-component-type="s-search-result" class="s-result-item">
+      <img class="s-image" src="https://m.media-amazon.com/images/I/81abc._AC_UY218_.jpg">
+      <h2 class="a-size-mini"><a><span>The Gift</span></a></h2>
+      <div class="a-row"><span class="a-size-base">by </span><a class="a-size-base" href="/x">Shay Violet</a></div>
+    </div>"""
+    hits = parse_search(search, "com", "The Gift", "Shay Violet")
+    assert hits[0].remote_id == "B0ABCDEF12" and hits[0].authors == ["Shay Violet"]
+    assert hits[0].cover_url == "https://m.media-amazon.com/images/I/81abc.jpg"
+    assert hits[0].confidence >= 0.75
+
+    product = """<span id="productTitle" class="a-size-extra-large"> The Gift </span>
+      <span class="author notFaded"><a class="a-link-normal" href="/a">Shay Violet</a><span class="contribution"><span>(Author)</span></span></span>
+      <div id="bookDescription_feature_div"><noscript><div>A <b>sweet</b> story.</div></noscript></div>
+      <img id="landingImage" data-a-dynamic-image="{&quot;https://m.media-amazon.com/images/I/71x._SY466_.jpg&quot;:[466,311],&quot;https://m.media-amazon.com/images/I/71x._SY522_.jpg&quot;:[522,348]}">
+      <div id="rpi-attribute-book_details-isbn13"><div class="rpi-attribute-value"><span>978-1234567897</span></div></div>
+      <div id="rpi-attribute-book_details-publisher"><div class="rpi-attribute-value"><span>Indie Press</span></div></div>
+      <div id="rpi-attribute-book_details-publication_date"><div class="rpi-attribute-value"><span>March 3, 2023</span></div></div>
+      <div id="rpi-attribute-book_details-fiona_pages"></div>
+      <ul><li><span class="a-text-bold">Print length &rlm; : &lrm;</span><span>212 pages</span></li></ul>"""
+    m = parse_product(product, "B0ABCDEF12", "com")
+    assert m.title == "The Gift" and m.authors == ["Shay Violet"]
+    assert m.description == "A sweet story." or "sweet" in m.description
+    assert m.isbn13 == "9781234567897" and m.publisher == "Indie Press" and m.page_count == 212
+    assert m.published_at.year == 2023 and m.cover_url == "https://m.media-amazon.com/images/I/71x.jpg"
+    assert _big_image(None) is None
+
+
+async def test_extension_layout_moves_old_mangas_folder(session, tmp_path):
+    from trove.extensions import runtime
+    from trove.models import SourceFollow
+
+    root = tmp_path / "manga"
+    old = root / "mangas" / "Qtoon (unoriginal) (EN)" / "Heat Stroke"
+    old.mkdir(parents=True)
+    (old / "Episode 1.cbz").write_bytes(b"x")
+    lib = Library(name="M", path=str(root), media_type=MediaType.COMIC)
+    session.add(lib)
+    await session.commit()
+    item = Item(library_id=lib.id, media_type=MediaType.COMIC, title="Ep 1", sort_title="Ep 1", uuid="u-1")
+    session.add(item)
+    await session.flush()
+    session.add(MediaFile(item_id=item.id, path=str(old / "Episode 1.cbz"), fmt="cbz"))
+    session.add(SourceFollow(library_id=lib.id, source="suwayomi:1", source_id="7", title="Heat Stroke",
+                             folder=str(root / "mangas")))
+    await session.commit()
+
+    downloads = await runtime.prepare_layout(session, lib.id, root)
+    assert downloads == root / ".trove-engine"
+    # The engine's <downloads>/mangas/<Source>/<Series> is <library>/<Source>/<Series>.
+    assert (downloads / "mangas" / "Qtoon (unoriginal) (EN)" / "Heat Stroke" / "Episode 1.cbz").is_file()
+    assert (root / "Qtoon (unoriginal) (EN)" / "Heat Stroke" / "Episode 1.cbz").is_file()
+    assert not (root / "mangas").exists()
+    f = (await session.execute(MediaFile.__table__.select())).first()
+    assert f.path == str(root / "Qtoon (unoriginal) (EN)" / "Heat Stroke" / "Episode 1.cbz")
+    # Scanning the library doesn't wander into the engine's folder.
+    from trove.scanner.walker import walk
+
+    found = [c.primary.name for c in walk(root, MediaType.COMIC, None)]
+    assert found == ["Episode 1.cbz"]
+
+
+async def test_book_formats_group_and_txt_converts_to_epub(client, session, make_epub, tmp_path, monkeypatch):
+    import asyncio as _asyncio
+
+    from trove import convert
+
+    token = await _register(client)
+    root = tmp_path / "books"
+    make_epub(filename="Dune.epub", title="Dune", directory=root, isbn=None)
+    (root / "Dune.pdf").write_bytes(b"%PDF-1.4 not really")
+    (root / "Notes.txt").write_text("First paragraph.\n\nSecond one.", encoding="utf-8")
+    lib = Library(name="B", path=str(root), media_type=MediaType.BOOK)
+    session.add(lib)
+    await session.commit()
+    await LibraryScanner(session).scan(lib)
+    items = (await client.get("/api/v1/items?sort=title", headers=_auth(token))).json()["items"]
+    by_title = {i["title"]: i for i in items}
+    assert sorted(by_title["Dune"]["formats"]) == ["epub", "pdf"]  # one book, two formats
+
+    monkeypatch.setattr(convert, "calibre_bin", lambda: None)
+    monkeypatch.setattr(convert, "kepubify_bin", lambda: None)
+    notes = next(i for i in items if i["title"] == "Notes")
+    opts = (await client.get(f"/api/v1/items/{notes['id']}/convert", headers=_auth(token))).json()
+    assert opts["targets"] == ["epub"]
+    from contextlib import asynccontextmanager
+
+    @asynccontextmanager
+    async def same_session():
+        yield session
+
+    monkeypatch.setattr("trove.db.session_scope", same_session)
+    r = await client.post(f"/api/v1/items/{notes['id']}/convert", headers=_auth(token), json={"to": "epub"})
+    assert r.status_code == 202
+    await _asyncio.sleep(0.1)
+    assert (root / "Notes.epub").is_file()
+    session.expunge_all()
+    detail = (await client.get(f"/api/v1/items/{notes['id']}", headers=_auth(token))).json()
+    assert "epub" in detail["formats"]
+    import zipfile as _zip
+
+    with _zip.ZipFile(root / "Notes.epub") as zf:
+        assert zf.namelist()[0] == "mimetype" and "Second one." in zf.read("OEBPS/text.xhtml").decode()
+    # Not possible without Calibre:
+    bad = await client.post(f"/api/v1/items/{by_title['Dune']['id']}/convert", headers=_auth(token), json={"to": "kepub"})
+    assert bad.status_code == 400
+
+
+def test_fb2_parser_reads_metadata_and_cover(tmp_path):
+    import base64 as _b64
+
+    from trove.scanner.parsers.ebook import OtherEbookParser
+
+    jpeg = b"\xff\xd8\xff\xe0" + b"0" * 40
+    fb2 = f"""<?xml version="1.0" encoding="utf-8"?>
+<FictionBook xmlns="http://www.gribuser.ru/xml/fictionbook/2.0" xmlns:l="http://www.w3.org/1999/xlink">
+ <description><title-info>
+  <author><first-name>Lexi</first-name><last-name>Rose</last-name></author>
+  <book-title>Babysitter For A Biker</book-title>
+  <annotation><p>A short romance.</p></annotation>
+  <coverpage><image l:href="#cover.jpg"/></coverpage>
+  <lang>en</lang><sequence name="Curvy Babysitters" number="4"/>
+ </title-info></description>
+ <body><section><p>Hello</p></section></body>
+ <binary id="cover.jpg" content-type="image/jpeg">{_b64.b64encode(jpeg).decode()}</binary>
+</FictionBook>"""
+    path = tmp_path / "book.fb2"
+    path.write_text(fb2, encoding="utf-8")
+    m = OtherEbookParser().parse(path)
+    assert m.title == "Babysitter For A Biker" and [c.name for c in m.credits] == ["Lexi Rose"]
+    assert m.series_name == "Curvy Babysitters" and m.series_index == 4.0
+    assert m.description == "A short romance." and m.cover_bytes == jpeg and m.language == "en"
+
+
+async def test_startup_closes_interrupted_scans(session, tmp_path):
+    """Regression: a misplaced decorator made startup crash on this step."""
+    from trove import main
+    from trove.models import ScanJob, ScanStatus
+
+    lib = Library(name="X", path=str(tmp_path), media_type=MediaType.BOOK)
+    session.add(lib)
+    await session.commit()
+    session.add(ScanJob(library_id=lib.id, status=ScanStatus.RUNNING))
+    await session.commit()
+    await main._close_interrupted_scans()
+    session.expunge_all()
+    job = (await session.execute(ScanJob.__table__.select())).first()
+    assert job.status in (ScanStatus.FAILED, "failed") and job.message == "Interrupted by a restart"
+
+
+async def test_scan_button_recovers_from_stuck_job(client, session, tmp_path):
+    from trove.models import ScanJob, ScanStatus
+
+    token = await _register(client)
+    lib = Library(name="Pods", path=str(tmp_path), media_type=MediaType.PODCAST)
+    session.add(lib)
+    await session.commit()
+    session.add(ScanJob(library_id=lib.id, status=ScanStatus.RUNNING))
+    await session.commit()
+    r = await client.post(f"/api/v1/libraries/{lib.id}/scan", headers=_auth(token))
+    assert r.status_code in (200, 201, 202)
+    jobs = (await client.get(f"/api/v1/libraries/{lib.id}/scans", headers=_auth(token))).json()
+    assert len(jobs) == 2 and jobs[1]["status"] == "failed"

@@ -430,7 +430,9 @@ function SeriesFindDialog({ s, onClose, onApplied }: { s: SeriesDetail; onClose:
     setBusy("search");
     setError(null);
     try {
-      setResults(await api.seriesMatches(s.id, q));
+      const r = await api.seriesMatches(s.id, q);
+      setResults(r.matches);
+      setError(r.errors.length ? r.errors.join(" ") : null);
     } catch (err) {
       setError(msg(err, "Search failed"));
     } finally {

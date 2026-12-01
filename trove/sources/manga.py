@@ -100,11 +100,13 @@ async def follow(
             info = await mangadex.manga(manga_id)
         except mangadex.MangaDexError as exc:
             raise MangaError(str(exc)) from exc
-        folder = Path(library.path) / safe_name(info["title"])
+        # Same layout as extension sources: <library>/<Source (LANG)>/<Series>/.
+        folder = Path(library.path) / f"MangaDex ({language.upper()})" / safe_name(info["title"])
     else:
-        # Extension downloads land in <library>/mangas/<Source (LANG)>/<Title>/.
+        # Extension downloads land in <library>/<Source (LANG)>/<Title>/ (see
+        # extensions.runtime.prepare_layout).
         info = {"title": title or "Untitled", "cover": f"/api/v1/sources/extensions/thumbnail/{manga_id}"}
-        folder = Path(library.path) / "mangas"
+        folder = Path(library.path)
     row = SourceFollow(
         library_id=library.id,
         source=source,

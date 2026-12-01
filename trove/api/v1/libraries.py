@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import datetime as dt
 import logging
 import os
 from pathlib import Path
@@ -14,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from trove.api.deps import current_admin, current_user
 from trove.db import get_session, session_scope
-from trove.models import Item, Library, MediaType, ScanJob, User
+from trove.models import Item, Library, MediaType, ScanJob, ScanStatus, User
 from trove.scanner import LibraryScanner
 from trove.schemas import (
     LibraryCreate,
@@ -172,9 +173,15 @@ async def trigger_scan(
             ScanJob.library_id == library_id, ScanJob.status.in_(("queued", "running"))
         )
     )
-    if running is not None:
+    if running is not None and library_id in ACTIVE_SCANS:
         # Returning the in-flight job rather than 409 keeps the UI's poll loop simple.
         return ScanJobOut.model_validate(running)
+    if running is not None:
+        # A "running" record with no scan behind it (hung, or cut off by a
+        # restart): close it, otherwise this button would do nothing forever.
+        running.status = ScanStatus.FAILED
+        running.message = "Abandoned (no scan was running); started a new one"
+        running.finished_at = dt.datetime.now(dt.UTC)
 
     job = ScanJob(library_id=library_id)
     session.add(job)
@@ -264,8 +271,22 @@ def _count_media(directory: Path, cap: int = 200) -> int:
     return count
 
 
+# Library ids with a scan actually running in this process.
+ACTIVE_SCANS: set[int] = set()
+
+
 async def run_scan(library_id: int, job_id: int | None = None) -> None:
     """Background entry point. Owns its own session — the request's is long gone."""
+    if library_id in ACTIVE_SCANS:
+        return
+    ACTIVE_SCANS.add(library_id)
+    try:
+        await _run_scan(library_id, job_id)
+    finally:
+        ACTIVE_SCANS.discard(library_id)
+
+
+async def _run_scan(library_id: int, job_id: int | None = None) -> None:
     async with session_scope() as session:
         library = await session.get(Library, library_id)
         if library is None or not library.enabled:
@@ -279,11 +300,11 @@ async def run_scan(library_id: int, job_id: int | None = None) -> None:
             log.exception("scan failed for library %s", library_id)
             return
 
-    # Libraries with "auto-fetch metadata" on get new items matched right away.
+    # Libraries with "auto-fetch metadata" on get new items matched right away —
+    # in the background, so the next library's scan doesn't wait for hundreds
+    # of provider lookups (that made later libraries look like they never scanned).
     if auto_metadata and stats.added:
-        from trove.api.v1.metadata import enrich_in_background
-
-        await enrich_in_background(library_id)
+        _start_enrichment(library_id)
 
     log.info(
         "scan of %s complete: +%d ~%d -%d (%d errors)",
@@ -295,6 +316,23 @@ async def run_scan(library_id: int, job_id: int | None = None) -> None:
     )
     # The scan itself reads files only. Metadata is fetched afterwards, and only
     # for libraries with "auto-fetch metadata" switched on.
+
+
+_enrich_tasks: set[asyncio.Task] = set()
+_enrich_lock = asyncio.Lock()
+
+
+def _start_enrichment(library_id: int) -> None:
+    from trove.api.v1.metadata import enrich_in_background
+
+    async def one_at_a_time() -> None:
+        # One library's metadata at a time: providers rate-limit per server.
+        async with _enrich_lock:
+            await enrich_in_background(library_id)
+
+    task = asyncio.create_task(one_at_a_time())
+    _enrich_tasks.add(task)
+    task.add_done_callback(_enrich_tasks.discard)
 
 
 async def scan_all_enabled() -> None:

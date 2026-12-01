@@ -3,6 +3,7 @@
 from fastapi import APIRouter
 
 from trove.api.v1 import (
+    activity,
     auth,
     authors,
     bookmarks,
@@ -46,3 +47,4 @@ api_router.include_router(tools.router)
 api_router.include_router(stats.router)
 api_router.include_router(bookmarks.router)
 api_router.include_router(feeds.router)
+api_router.include_router(activity.router)

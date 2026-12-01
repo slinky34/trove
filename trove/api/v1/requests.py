@@ -77,6 +77,22 @@ async def search(
         raise HTTPException(409, str(exc)) from exc
 
 
+@router.get("/music/artist/{artist_id}")
+async def music_artist(artist_id: int, _: User = Depends(current_user)) -> dict:
+    """Deezer artist page: profile, top tracks and every album/single/EP."""
+    import httpx
+
+    from trove.services.music import deezer_artist
+    from trove.services.registry import ServiceError
+
+    try:
+        return await deezer_artist(artist_id)
+    except ServiceError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except httpx.HTTPError as exc:
+        raise HTTPException(502, f"Couldn't reach Deezer: {exc}") from exc
+
+
 @router.get("/requests/capabilities")
 async def capabilities(
     session: AsyncSession = Depends(get_session), _: User = Depends(current_user)

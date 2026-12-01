@@ -67,8 +67,36 @@ def walk(
     exts = extensions_for(media_type) | (extra_extensions or set())
     if media_type == MediaType.AUDIOBOOK:
         yield from _walk_grouped(root, exts)
+    elif media_type == MediaType.BOOK:
+        yield from _walk_books(root, exts)
     else:
         yield from _walk_flat(root, exts)
+
+
+# Which file is read for metadata when one book has several formats.
+BOOK_PREFERENCE = (".epub", ".kepub", ".azw3", ".mobi", ".azw", ".fb2", ".pdf", ".docx", ".rtf", ".txt", ".djvu", ".cbz")
+
+
+def _walk_books(root: Path, exts: set[str]) -> Iterator[Candidate]:
+    """Like Calibre: `Title.epub`, `Title.kepub.epub` and `Title.pdf` side by side
+    are one book with three formats, not three books."""
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+        dirnames[:] = [d for d in dirnames if _keep_dir(d)]
+        here = Path(dirpath)
+        sidecar = _find_sidecar_cover(here, filenames)
+        groups: dict[str, list[Path]] = {}
+        for name in sorted(filenames):
+            if not _keep_file(name):
+                continue
+            path = here / name
+            suffix = _suffix_of(path)
+            if suffix not in exts:
+                continue
+            stem = name[: -len(".kepub.epub")] if name.lower().endswith(".kepub.epub") else path.stem
+            groups.setdefault(stem.casefold(), []).append(path)
+        for files in groups.values():
+            files.sort(key=lambda f: BOOK_PREFERENCE.index(_suffix_of(f)) if _suffix_of(f) in BOOK_PREFERENCE else 99)
+            yield Candidate(primary=files[0], files=files, parent=here, sidecar_cover=sidecar)
 
 
 def _walk_flat(root: Path, exts: set[str]) -> Iterator[Candidate]:

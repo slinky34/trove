@@ -180,12 +180,22 @@ async def import_one(session, cfg: dict[str, Any], path: Path, overrides: dict[s
 
 async def process(only: list[str] | None = None, overrides: dict[str, dict] | None = None) -> list[dict[str, Any]]:
     """Import pending drops (all, or the named ones), then rescan what changed."""
+    from trove import activity
+
+    done: list[dict[str, Any]] = []
+    libraries: set[int] = set()
+    waiting = [p for p in pending() if only is None or p.name in only]
+    if not waiting:
+        return done
+    with activity.task("import", "Importing from Bookdrop", f"{len(waiting)} file(s)") as t:
+        return await _process(only, overrides, done, libraries, t, len(waiting))
+
+
+async def _process(only, overrides, done, libraries, t, total) -> list[dict[str, Any]]:
     from trove.api.v1.libraries import run_scan
     from trove.db import session_scope
     from trove.sources import settings as source_settings
 
-    done: list[dict[str, Any]] = []
-    libraries: set[int] = set()
     async with session_scope() as session:
         cfg = await source_settings.load(session)
         for path in pending():
@@ -199,6 +209,7 @@ async def process(only: list[str] | None = None, overrides: dict[str, dict] | No
                     continue
             except OSError:
                 continue
+            t["progress"] = (len(done), total)
             try:
                 result = await import_one(session, cfg, path, (overrides or {}).get(path.name))
                 done.append(result)

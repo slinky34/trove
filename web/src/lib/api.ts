@@ -103,6 +103,21 @@ export interface SearchHit {
   payload: Record<string, unknown>;
 }
 
+export interface MusicHit {
+  type: "artist" | "album" | "track";
+  id: number;
+  title: string;
+  artist: string;
+  artist_id?: number | null;
+  album?: string;
+  cover: string | null;
+  link: string | null;
+  subtitle: string | null;
+  record_type?: string;
+  year?: string | null;
+  duration?: number | null;
+}
+
 export interface MediaRequest {
   id: number;
   kind: RequestKind;
@@ -189,6 +204,21 @@ export interface BookmarkRow {
   note: string | null;
   percent: number | null;
   created_at: string;
+}
+
+export interface ActivityState {
+  active: number;
+  items: {
+    kind: string;
+    title: string;
+    detail: string | null;
+    progress: [number, number] | null;
+    state: string;
+    started: string | null;
+    link: string | null;
+    cover?: string | null;
+  }[];
+  recent: { kind: string; title: string; detail: string | null; ok: boolean; finished: string | null }[];
 }
 
 export interface ReadingStats {
@@ -783,7 +813,8 @@ export const api = {
     request<SeriesDetail>(`/series/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
   setSeriesCover: (id: number, url: string) =>
     request<{ ok: boolean }>(`/series/${id}/cover`, { method: "POST", body: JSON.stringify({ url }) }),
-  seriesMatches: (id: number, q?: string) => request<MetadataMatch[]>(`/series/${id}/matches?${qs({ q })}`),
+  seriesMatches: (id: number, q?: string) =>
+    request<{ matches: MetadataMatch[]; errors: string[] }>(`/series/${id}/matches?${qs({ q, with_errors: true })}`),
   seriesApply: (id: number, provider: string, remote_id: string) =>
     request<SeriesDetail>(`/series/${id}/apply`, { method: "POST", body: JSON.stringify({ provider, remote_id }) }),
   editChapters: (
@@ -885,6 +916,14 @@ export const api = {
   deleteAnilist: () => request<void>("/me/anilist", { method: "DELETE" }),
   feedLink: (itemId: number) => request<{ url: string }>(`/items/${itemId}/feed-link`),
   resetFeeds: () => request<{ reset: boolean }>("/me/feeds/reset", { method: "POST" }),
+  activity: () => request<ActivityState>("/activity"),
+  convertOptions: (id: number) =>
+    request<{ targets: string[]; capabilities: Record<string, boolean> }>(`/items/${id}/convert`),
+  convertItem: (id: number, to: string) =>
+    request<{ started: boolean }>(`/items/${id}/convert`, { method: "POST", body: JSON.stringify({ to }) }),
+  musicArtist: (id: number) =>
+    request<{ artist: MusicHit; fans: number | null; top: MusicHit[]; albums: MusicHit[] }>(`/music/artist/${id}`),
+  findMissingCovers: () => request<{ started: boolean }>("/library-health/covers", { method: "POST" }),
   readingStats: (days = 365) => request<ReadingStats>(`/stats?days=${days}`),
   duplicates: () => request<DuplicateGroup[]>("/duplicates"),
   mergeDuplicates: (keep: number, remove: number[]) =>
@@ -899,7 +938,7 @@ export const api = {
 
   // -- metadata -------------------------------------------------------------
   itemMatches: (id: number, params: { q?: string; author?: string; provider?: string } = {}) =>
-    request<MetadataMatch[]>(`/metadata/items/${id}/matches?${qs(params)}`),
+    request<{ matches: MetadataMatch[]; errors: string[] }>(`/metadata/items/${id}/matches?${qs({ ...params, with_errors: true })}`),
   applyMatch: (id: number, provider: string, remote_id: string) =>
     request<MetadataMatch>(`/metadata/items/${id}/apply`, {
       method: "POST",

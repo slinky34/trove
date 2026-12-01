@@ -143,11 +143,15 @@ async def connect_provider(
         raise HTTPException(status_code=400, detail=f"{spec.label} needs: {', '.join(missing)}")
 
     label: str | None = None
+    busy: str | None = None
     if payload.enabled:
         try:
             label = await verify(spec.name, credentials)
         except ProviderUnavailable as exc:
-            raise HTTPException(status_code=400, detail=f"Could not connect: {exc}") from exc
+            # Rate limits and outages are temporary (Google Books answers 429 to
+            # key-less servers on shared IPs): save the settings and say why
+            # the check couldn't finish, rather than refusing to connect.
+            busy = f"Saved, but the check couldn't finish: {exc}"
         except ProviderError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -155,6 +159,8 @@ async def connect_provider(
         await registry.connect(spec.name, credentials, enabled=payload.enabled, account_label=label)
     except ProviderError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if busy:
+        await registry.record_error(spec.name, busy)
     await session.commit()
     return await _one(session, spec.name, user.id)
 
@@ -221,15 +227,16 @@ async def search_metadata(
     return [MatchOut(**_match_fields(m)) for m in matches]
 
 
-@router.get("/items/{item_id}/matches", response_model=list[MatchOut])
+@router.get("/items/{item_id}/matches")
 async def item_matches(
     item_id: int,
     q: str | None = Query(default=None, max_length=300),
     author: str | None = Query(default=None, max_length=200),
     provider: str | None = None,
+    with_errors: bool = Query(default=False, description="Return {matches, errors} instead of a list"),
     session: AsyncSession = Depends(get_session),
     user: User = Depends(current_user),
-) -> list[MatchOut]:
+):
     """Search every enabled provider for this item (or a custom title/author)."""
     item = await _load_item(session, item_id)
     service = EnrichmentService(session)
@@ -244,7 +251,10 @@ async def item_matches(
     except ProviderNotConnected as exc:
         raise _not_connected(exc) from exc
     await session.commit()
-    return [MatchOut(**_match_fields(m)) for m in matches[:40]]
+    out = [MatchOut(**_match_fields(m)) for m in matches[:40]]
+    if with_errors:
+        return {"matches": out, "errors": list(dict.fromkeys(service.errors))}
+    return out
 
 
 @router.post("/items/{item_id}/apply", response_model=MatchOut)
@@ -324,13 +334,17 @@ async def refresh_library(
 
 
 async def enrich_in_background(library_id: int, refresh: bool = False) -> None:
+    from trove import activity
     from trove.db import session_scope
+    from trove.models import Library
 
     try:
         async with session_scope() as session:
-            applied = await EnrichmentService(session).enrich_library(
-                library_id, None, limit=5000, refresh=refresh
-            )
+            lib = await session.get(Library, library_id)
+            with activity.task("metadata", "Fetching metadata", lib.name if lib else None):
+                applied = await EnrichmentService(session).enrich_library(
+                    library_id, None, limit=5000, refresh=refresh
+                )
         log.info("metadata for library %s: %d item(s) updated", library_id, applied)
     except ProviderNotConnected as exc:
         log.info("metadata for library %s skipped: %s", library_id, exc)

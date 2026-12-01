@@ -9,7 +9,7 @@ import unicodedata
 from collections import Counter, defaultdict
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -380,3 +380,26 @@ async def library_health_clean(
         out["empty_series"] = r.rowcount or 0
     await session.commit()
     return out
+
+
+async def _fill_covers_bg() -> None:
+    import logging
+
+    from trove import activity
+    from trove.db import session_scope
+    from trove.metadata import EnrichmentService
+
+    with activity.task("covers", "Finding missing covers"):
+        try:
+            async with session_scope() as session:
+                found = await EnrichmentService(session).fill_missing_covers()
+            logging.getLogger(__name__).info("cover search: %d found", found)
+        except Exception:  # noqa: BLE001
+            logging.getLogger(__name__).exception("cover search failed")
+
+
+@router.post("/library-health/covers", status_code=202)
+async def find_missing_covers(background: BackgroundTasks, _: User = Depends(current_admin)) -> dict[str, bool]:
+    """Look for covers for books/audiobooks without one (runs in the background)."""
+    background.add_task(_fill_covers_bg)
+    return {"started": True}

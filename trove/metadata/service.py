@@ -52,6 +52,9 @@ class EnrichmentService:
         self.session = session
         self.settings = get_settings()
         self.registry = ProviderRegistry(session)
+        # Provider failures during the last searches, for the UI ("Google Books
+        # is rate-limiting: add an API key") instead of a silent "no matches".
+        self.errors: list[str] = []
 
     # -- providers ---------------------------------------------------------
 
@@ -102,10 +105,12 @@ class EnrichmentService:
             # transport failure as "no such book" would poison the library.
             log.warning("%s unavailable: %s", provider, exc)
             await self.registry.record_error(provider, str(exc))
+            self.errors.append(_friendly(provider, str(exc)))
             return []
         except ProviderError as exc:
             log.warning("%s error: %s", provider, exc)
             await self.registry.record_error(provider, str(exc))
+            self.errors.append(_friendly(provider, str(exc)))
             return []
         await cache.put(
             self.session, provider, key, [_as_dict(m) for m in matches] if matches else None
@@ -166,7 +171,7 @@ class EnrichmentService:
             if top.confidence >= AUTO_APPLY_THRESHOLD:
                 # A confident hit from a higher-priority provider wins; fetch the
                 # full record where the search result is thin.
-                if name in ("openlibrary",):
+                if name in ("openlibrary", "amazon"):
                     full = await self.get(name, top.remote_id, user_id)
                     if full:
                         full.confidence = top.confidence
@@ -258,10 +263,71 @@ class EnrichmentService:
             data = await fetch_image(match.cover_url)
             if data:
                 item.cover_path = store_cover(item.uuid, data, ".jpg")
+        if fetch_cover and not item.cover_path:
+            # The best match often has no artwork (common with Google Books and
+            # Open Library); look elsewhere rather than leave a blank card.
+            await self.find_cover(item, exclude=match.provider)
 
         item.metadata_fetched_at = dt.datetime.now(dt.UTC)
         self.session.add(item)
         return True
+
+    async def find_cover(self, item: Item, user_id: int | None = None, exclude: str | None = None) -> bool:
+        """Give an item without a cover one: Open Library by ISBN first (free,
+        exact), then a confident match from any other provider that has artwork."""
+        if item.cover_path:
+            return True
+        isbn = item.isbn13
+        if isbn and item.media_type != MediaType.COMIC:
+            data = await fetch_image(f"https://covers.openlibrary.org/b/isbn/{isbn}-L.jpg?default=false")
+            if data:
+                item.cover_path = store_cover(item.uuid, data, ".jpg")
+                self.session.add(item)
+                return True
+        title = item.series.name if (item.series and item.media_type == MediaType.COMIC) else item.title
+        author = next((a.name for a in item.authors), None)
+        try:
+            providers = await self.providers_for(item.media_type, user_id)
+        except ProviderNotConnected:
+            return False
+        for name in providers:
+            if name == exclude:
+                continue
+            try:
+                matches = await self._search_one(name, title, author, 5, user_id)
+            except (ProviderNotConnected, ProviderUnavailable):
+                continue
+            for m in sorted(matches or [], key=lambda m: m.confidence, reverse=True):
+                if m.confidence < AUTO_APPLY_THRESHOLD or not m.cover_url:
+                    continue
+                data = await fetch_image(m.cover_url)
+                if data:
+                    item.cover_path = store_cover(item.uuid, data, ".jpg")
+                    self.session.add(item)
+                    return True
+        return False
+
+    async def fill_missing_covers(self, library_id: int | None = None, limit: int = 500) -> int:
+        """Find covers for books/audiobooks that still have none (e.g. matched
+        before cover fallback existed). Returns how many got one."""
+        where = [Item.cover_path.is_(None), Item.media_type.in_((MediaType.BOOK, MediaType.AUDIOBOOK))]
+        if library_id is not None:
+            where.append(Item.library_id == library_id)
+        rows = await self.session.execute(
+            select(Item).where(*where)
+            .options(selectinload(Item.credits).selectinload(ItemCredit.author), selectinload(Item.series))
+            .limit(limit)
+        )
+        found = 0
+        for item in rows.scalars():
+            try:
+                if await self.find_cover(item):
+                    found += 1
+                    await self.session.commit()
+            except ProviderUnavailable as exc:
+                log.warning("stopping cover search early: %s", exc)
+                break
+        return found
 
     async def _apply_credits(self, item: Item, match: MetadataMatch, replace: bool = False) -> None:
         wanted = (
@@ -396,6 +462,20 @@ class EnrichmentService:
                 self.session.add(item)
             await self.session.commit()
         return applied
+
+
+_PROVIDER_NAMES = {"googlebooks": "Google Books", "openlibrary": "Open Library", "audible": "Audible",
+                   "anilist": "AniList", "hardcover": "Hardcover", "mangaupdates": "MangaUpdates"}
+
+
+def _friendly(provider: str, error: str) -> str:
+    name = _PROVIDER_NAMES.get(provider, provider)
+    if "429" in error:
+        if provider == "googlebooks":
+            return (f"{name} is rate-limiting this server. Add a free Google Books API key in "
+                    "Settings → Account & metadata to fix it.")
+        return f"{name} is rate-limiting this server; try again in a few minutes."
+    return f"{name} couldn't be searched: {error}"
 
 
 async def fetch_image(url: str, timeout: float = 20.0) -> bytes | None:

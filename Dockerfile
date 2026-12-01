@@ -58,11 +58,30 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # kepubify converts EPUB -> KEPUB so Kobo devices report per-chapter progress.
 ARG KEPUBIFY_VERSION=v4.0.4
-ARG TARGETARCH=amd64
-RUN curl -fsSL -o /usr/local/bin/kepubify \
-      "https://github.com/pgaskin/kepubify/releases/download/${KEPUBIFY_VERSION}/kepubify-linux-${TARGETARCH}" \
-    && chmod +x /usr/local/bin/kepubify \
-    || echo "kepubify unavailable for ${TARGETARCH}; KEPUB conversion will be disabled"
+# Set by BuildKit for the platform being built (no default: a default would
+# override it and fetch the wrong binary on ARM).
+ARG TARGETARCH
+RUN case "${TARGETARCH:-$(dpkg --print-architecture)}" in \
+        amd64) asset=kepubify-linux-64bit ;; \
+        arm64) asset=kepubify-linux-arm64 ;; \
+        arm*)  asset=kepubify-linux-arm ;; \
+        386)   asset=kepubify-linux-32bit ;; \
+        *)     asset="" ;; \
+    esac; \
+    if [ -n "$asset" ]; then \
+        curl -fsSL -o /usr/local/bin/kepubify \
+          "https://github.com/pgaskin/kepubify/releases/download/${KEPUBIFY_VERSION}/${asset}" \
+        && chmod +x /usr/local/bin/kepubify && /usr/local/bin/kepubify --version; \
+    else echo "no kepubify build for this platform; KEPUB conversion disabled"; fi
+
+# Optional Calibre (ebook-convert) for converting MOBI/AZW3/FB2/PDF/DOCX → EPUB.
+# Large (~600 MB), so it's a separate image tag: ghcr.io/<owner>/trove:latest-calibre
+ARG WITH_CALIBRE=false
+RUN if [ "$WITH_CALIBRE" = "true" ]; then \
+        apt-get update && apt-get install -y --no-install-recommends calibre \
+        && rm -rf /var/lib/apt/lists/*; \
+    fi
+ENV QT_QPA_PLATFORM=offscreen
 
 # Runs as a non-root user. PUID/PGID are remapped by the entrypoint so the
 # container can read library folders owned by the host user.

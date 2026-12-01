@@ -8,6 +8,7 @@ request in Lidarr monitors the whole artist.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 from difflib import SequenceMatcher
@@ -63,6 +64,7 @@ async def deezer_search(q: str, kind: str = "album", limit: int = 20) -> list[di
                     "id": d.get("id"),
                     "title": d.get("title", ""),
                     "artist": (d.get("artist") or {}).get("name", ""),
+                    "artist_id": (d.get("artist") or {}).get("id"),
                     "cover": d.get("cover_medium"),
                     "link": d.get("link"),
                     "subtitle": f"{d.get('nb_tracks', '?')} tracks · {d.get('record_type', 'album')}",
@@ -76,6 +78,7 @@ async def deezer_search(q: str, kind: str = "album", limit: int = 20) -> list[di
                     "id": d.get("id"),
                     "title": d.get("title", ""),
                     "artist": (d.get("artist") or {}).get("name", ""),
+                    "artist_id": (d.get("artist") or {}).get("id"),
                     "album": album.get("title", ""),
                     "cover": album.get("cover_medium"),
                     "link": d.get("link"),
@@ -83,6 +86,40 @@ async def deezer_search(q: str, kind: str = "album", limit: int = 20) -> list[di
                 }
             )
     return out
+
+
+async def deezer_artist(artist_id: int) -> dict[str, Any]:
+    """Artist page: profile, top tracks and discography, as request-shaped hits."""
+    async with httpx.AsyncClient(timeout=TIMEOUT) as client:
+        a, top, albums = await asyncio.gather(
+            client.get(f"{DEEZER}/artist/{artist_id}"),
+            client.get(f"{DEEZER}/artist/{artist_id}/top", params={"limit": 10}),
+            client.get(f"{DEEZER}/artist/{artist_id}/albums", params={"limit": 200}),
+        )
+    for r in (a, top, albums):
+        r.raise_for_status()
+    info = a.json()
+    if info.get("error"):
+        raise ServiceError("Deezer has no such artist")
+    name = info.get("name", "")
+    artist_hit = {"type": "artist", "id": info.get("id"), "title": name, "artist": name,
+                  "cover": info.get("picture_xl") or info.get("picture_big"), "link": info.get("link"),
+                  "subtitle": f"{info.get('nb_album', 0)} albums"}
+    tracks = []
+    for d in top.json().get("data", []):
+        album = d.get("album") or {}
+        tracks.append({"type": "track", "id": d.get("id"), "title": d.get("title", ""), "artist": name,
+                       "album": album.get("title", ""), "cover": album.get("cover_medium"), "link": d.get("link"),
+                       "subtitle": album.get("title", ""), "duration": d.get("duration")})
+    discography = []
+    for d in albums.json().get("data", []):
+        kind = (d.get("record_type") or "album").lower()
+        discography.append({"type": "album", "id": d.get("id"), "title": d.get("title", ""), "artist": name,
+                            "cover": d.get("cover_big") or d.get("cover_medium"), "link": d.get("link"),
+                            "subtitle": f"{kind} · {(d.get('release_date') or '')[:4]}".strip(" ·"),
+                            "record_type": kind, "year": (d.get("release_date") or "")[:4] or None})
+    discography.sort(key=lambda x: x.get("year") or "", reverse=True)
+    return {"artist": artist_hit, "fans": info.get("nb_fan"), "top": tracks, "albums": discography}
 
 
 # -- deemix ------------------------------------------------------------------

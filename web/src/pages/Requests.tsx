@@ -182,9 +182,20 @@ function Search({ kind, caps, onRequested }: { kind: RequestKind; caps: Caps | n
               <div key={hit.id} className="hit">
                 {hit.cover ? <img src={hitCover(hit.cover) ?? ""} alt="" loading="lazy" /> : <div className="req-nocover" />}
                 <div className="hit-body">
-                  <div className="title">{hit.title}</div>
+                  {kind === "music" && hit.payload.type === "artist" ? (
+                    <Link className="title" to={`/music/artist/${String(hit.payload.id)}`}>{hit.title}</Link>
+                  ) : (
+                    <div className="title">{hit.title}</div>
+                  )}
                   <div className="muted small">
-                    {[hit.creator, hit.year, hit.subtitle].filter(Boolean).join(" · ")}
+                    {kind === "music" && hit.payload.artist_id ? (
+                      <>
+                        <Link to={`/music/artist/${String(hit.payload.artist_id)}`}>{hit.creator}</Link>
+                        {[hit.year, hit.subtitle].filter(Boolean).map((x) => ` · ${x}`).join("")}
+                      </>
+                    ) : (
+                      [hit.creator, hit.year, hit.subtitle].filter(Boolean).join(" · ")
+                    )}
                   </div>
                 </div>
                 {done[hit.id] ? (

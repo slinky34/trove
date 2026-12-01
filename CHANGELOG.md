@@ -3,6 +3,47 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
+## 0.10.0
+
+### Fixed
+- **Scans that stop or never start**: a file that hangs the parser (often a damaged or
+  huge PDF/CBZ) is now skipped after 90 seconds instead of stalling the scan, and
+  metadata fetching after a scan runs in the background, so the next library no longer
+  waits behind hundreds of lookups (that's why some libraries looked like they never
+  scanned). Scans cut off by a restart are closed on startup.
+- **Scan button doing nothing**: a scan left "running" by a hang or restart made the
+  button silently return the dead scan. Trove now knows which scans are really running,
+  closes abandoned ones and starts a fresh scan.
+- **Missing covers**: PDFs get a cover rendered from page 1 (also for PDFs already in your
+  library, on the next scan). When a metadata match has no artwork, Trove now looks for a
+  cover by ISBN (Open Library) and from the other providers. "Find missing covers" in
+  Library health fills in books matched earlier.
+- **Manga covers** from extension sources show even when the extension engine is stopped.
+- **Metadata search** shows why a provider failed (e.g. Google Books rate-limiting without
+  an API key) instead of a silent "No matches"; connecting Google Books no longer fails
+  just because it's rate-limited at that moment.
+
+### Added
+- **Activity** (top bar): scans with progress and the file being read, manga downloads,
+  book/audiobook downloads, metadata fetching, imports, conversions, backups, and what
+  finished recently.
+- **Amazon metadata provider** (off until enabled; pick your store): descriptions,
+  high-resolution covers, ISBNs, series and page counts, good for indie/Kindle-only books.
+  Pauses if Amazon shows a robot check.
+- **More ebook formats**: MOBI, AZW3, AZW, FB2, TXT, RTF, DOCX and DJVU are now scanned
+  (title, author, description and cover read from MOBI/AZW3/FB2 files). Formats of the
+  same book in one folder (`Title.epub`, `Title.pdf`, `Title.kepub.epub`) are one item.
+- **Convert to EPUB / KEPUB** from a book's page (admins). KEPUB via kepubify (built in);
+  EPUB from TXT built in, and from MOBI/AZW3/FB2/PDF/DOCX with the new
+  `ghcr.io/slinky34/trove:latest-calibre` image (includes Calibre).
+- **Music artist pages**: click an artist in Music search (or an album's artist) for their
+  top songs, albums and singles, each requestable.
+- **Manga download folders** follow Suwayomi's layout:
+  `<manga library>/<Source (LANG)>/<Series>/<chapter>.cbz`. Existing downloads under
+  `mangas/` are moved up a level automatically, keeping reading progress.
+- **Podcasts** live in Requests as a tab.
+- Settings sections (Account, Integrations) are collapsible.
+
 ## 0.9.1
 
 - **Default port is now 11881** (was 8080, which clashes with qBittorrent, SABnzbd and

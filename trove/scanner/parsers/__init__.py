@@ -8,11 +8,12 @@ from trove.models.base import MediaType
 from trove.scanner.parsers.audio import AudioParser
 from trove.scanner.parsers.base import Credit, ParsedMedia, ParseError, Parser
 from trove.scanner.parsers.comic import ComicParser, RarComicParser, guess_series_from_name
+from trove.scanner.parsers.ebook import OtherEbookParser
 from trove.scanner.parsers.epub import EpubParser
 from trove.scanner.parsers.pdf import PdfParser
 
 _BY_TYPE: dict[MediaType, tuple[Parser, ...]] = {
-    MediaType.BOOK: (EpubParser(), PdfParser()),
+    MediaType.BOOK: (EpubParser(), PdfParser(), OtherEbookParser()),
     MediaType.COMIC: (ComicParser(), RarComicParser(), PdfParser()),
     MediaType.AUDIOBOOK: (AudioParser(),),
     MediaType.PODCAST: (AudioParser(),),

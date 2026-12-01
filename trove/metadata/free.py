@@ -326,6 +326,10 @@ class AniListClient(_Client):
 def client_for(name: str, credentials: dict | None = None):
     if name == "googlebooks":
         return GoogleBooksClient((credentials or {}).get("api_key"))
+    if name == "amazon":
+        from trove.metadata.amazon import AmazonClient
+
+        return AmazonClient((credentials or {}).get("domain"))
     return {
         "openlibrary": OpenLibraryClient,
         "audible": AudibleClient,

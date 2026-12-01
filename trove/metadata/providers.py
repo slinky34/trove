@@ -158,14 +158,33 @@ ANILIST = ProviderSpec(
     default_enabled=True,
 )
 
+AMAZON = ProviderSpec(
+    name="amazon",
+    label="Amazon",
+    summary="Descriptions, high-resolution covers, ISBNs, series and page counts from Amazon's "
+    "book pages (like Calibre's Amazon source). Good for indie and Kindle-only books.",
+    docs_url="https://www.amazon.com/books",
+    media_types=(MediaType.BOOK, MediaType.AUDIOBOOK),
+    fields=(
+        ProviderField(
+            name="domain",
+            label="Store (optional)",
+            secret=False,
+            required=False,
+            help="com, co.uk, ca, com.au, de, fr, es, it, in, co.jp or nl. Default: com.",
+        ),
+    ),
+    notes="Off until you enable it. If Amazon shows a robot check, lookups pause until it clears.",
+)
+
 SPECS: tuple[ProviderSpec, ...] = (
-    HARDCOVER, GOOGLEBOOKS, OPENLIBRARY, AUDIBLE, ANILIST, MANGAUPDATES,
+    HARDCOVER, GOOGLEBOOKS, OPENLIBRARY, AMAZON, AUDIBLE, ANILIST, MANGAUPDATES,
 )
 
 # Order tried for each media type (best first). Disabled ones are skipped.
 ORDER: dict[MediaType, tuple[str, ...]] = {
-    MediaType.BOOK: ("hardcover", "googlebooks", "openlibrary"),
-    MediaType.AUDIOBOOK: ("audible", "hardcover", "googlebooks"),
+    MediaType.BOOK: ("hardcover", "googlebooks", "amazon", "openlibrary"),
+    MediaType.AUDIOBOOK: ("audible", "hardcover", "googlebooks", "amazon"),
     MediaType.COMIC: ("anilist", "mangaupdates"),
     MediaType.PODCAST: (),
 }
@@ -416,6 +435,13 @@ async def verify(name: str, credentials: dict[str, Any]) -> str:
         if not profile:
             raise ProviderError("Token accepted but no Hardcover account was returned.")
         return str(profile.get("username") or profile.get("id"))
+
+    if spec.name == "amazon":
+        from trove.metadata.amazon import AmazonClient
+
+        async with AmazonClient(credentials.get("domain")) as client:
+            await client.search("dune", "frank herbert", 1)
+        return f"amazon.{client.domain}"
 
     if spec.default_enabled:
         from trove.metadata.free import client_for

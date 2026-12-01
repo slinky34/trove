@@ -35,8 +35,8 @@ def test_registry_describes_every_provider_declaratively():
 def test_provider_selection_by_media_type():
     from trove.metadata.providers import specs_for_media
 
-    assert [s.name for s in specs_for_media(MediaType.BOOK)] == ["hardcover", "googlebooks", "openlibrary"]
-    assert [s.name for s in specs_for_media(MediaType.AUDIOBOOK)] == ["audible", "hardcover", "googlebooks"]
+    assert [s.name for s in specs_for_media(MediaType.BOOK)] == ["hardcover", "googlebooks", "amazon", "openlibrary"]
+    assert [s.name for s in specs_for_media(MediaType.AUDIOBOOK)] == ["audible", "hardcover", "googlebooks", "amazon"]
     assert [s.name for s in specs_for_media(MediaType.COMIC)] == ["anilist", "mangaupdates"]
     assert spec_for_media(MediaType.BOOK) is HARDCOVER
 

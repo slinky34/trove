@@ -472,9 +472,13 @@ async def download_initial(feed_id: int, mode: str, count: int) -> None:
         if mode == "latest":
             stmt = stmt.limit(max(1, min(count, 500)))
         items = list((await session.execute(stmt)).scalars())
-        for item in items:
-            try:
-                await download_episode(session, item)
-                await session.commit()
-            except PodcastError as exc:
-                log.warning("download of %s failed: %s", item.title, exc)
+        from trove import activity
+
+        with activity.task("episode", f"Downloading {feed.title}", f"{len(items)} episode(s)") as t:
+            for n, item in enumerate(items):
+                t["progress"] = (n, len(items))
+                try:
+                    await download_episode(session, item)
+                    await session.commit()
+                except PodcastError as exc:
+                    log.warning("download of %s failed: %s", item.title, exc)

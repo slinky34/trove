@@ -1,6 +1,8 @@
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
+
+import Fold from "../components/Fold";
 import { Link } from "react-router-dom";
 
 import {
@@ -412,23 +414,25 @@ export function AccountPanel() {
   }
 
   return (
-    <div className="panel">
-      <h3>Password</h3>
-      <form className="row" onSubmit={change}>
-        <input type="password" placeholder="Current password" value={current} onChange={(e) => setCurrent(e.target.value)} required />
-        <input type="password" placeholder="New password (8+)" value={next} onChange={(e) => setNext(e.target.value)} minLength={8} required />
-        <button className="primary">Change</button>
-      </form>
+    <div className="panel" style={{ paddingTop: 6, paddingBottom: 6 }}>
       {note && <div className="notice">{note}</div>}
+      <Fold id="account.password" title="Password">
+        <form className="row" onSubmit={change}>
+          <input type="password" placeholder="Current password" value={current} onChange={(e) => setCurrent(e.target.value)} required />
+          <input type="password" placeholder="New password (8+)" value={next} onChange={(e) => setNext(e.target.value)} minLength={8} required />
+          <button className="primary">Change</button>
+        </form>
+      </Fold>
       <SsoSection />
       <AniListSection />
-      <h3>Podcast-app feeds</h3>
-      <div className="row">
-        <span className="muted small" style={{ flex: 1 }}>
-          Audiobook pages can give you a private feed link for any podcast app. Resetting breaks every link you've shared.
-        </span>
-        <button onClick={() => confirm("Invalidate all your feed links?") && api.resetFeeds().then(() => setNote("Feed links reset."))}>Reset feed links</button>
-      </div>
+      <Fold id="account.feeds" title="Podcast-app feeds">
+        <div className="row">
+          <span className="muted small" style={{ flex: 1 }}>
+            Audiobook pages can give you a private feed link for any podcast app. Resetting breaks every link you've shared.
+          </span>
+          <button onClick={() => confirm("Invalidate all your feed links?") && api.resetFeeds().then(() => setNote("Feed links reset."))}>Reset feed links</button>
+        </div>
+      </Fold>
     </div>
   );
 }
@@ -443,8 +447,7 @@ function AniListSection() {
   }, []);
   if (!info) return null;
   return (
-    <>
-      <h3>AniList</h3>
+    <Fold id="account.anilist" title="AniList" meta={info.connected ? <span className="ok">Connected as {info.username}</span> : "Not connected"}>
       {info.connected ? (
         <div className="row">
           <span className="small" style={{ flex: 1 }}>
@@ -495,7 +498,7 @@ function AniListSection() {
           {err && <div className="error">{err}</div>}
         </div>
       )}
-    </>
+    </Fold>
   );
 }
 
@@ -509,8 +512,7 @@ function SsoSection() {
   }, []);
   if (!cfg?.enabled) return null;
   return (
-    <>
-      <h3>Single sign-on</h3>
+    <Fold id="account.sso" title="Single sign-on" meta={linked ? `Linked to ${cfg.name}` : "Not linked"} defaultOpen={justLinked}>
       {justLinked && <div className="notice">Linked. You can now sign in with {cfg.name}.</div>}
       <div className="row">
         <span className="muted small" style={{ flex: 1 }}>
@@ -522,7 +524,7 @@ function SsoSection() {
           <button className="primary" onClick={() => api.ssoLink().then((r) => (window.location.href = r.url))}>Link {cfg.name}</button>
         )}
       </div>
-    </>
+    </Fold>
   );
 }
 
@@ -1206,7 +1208,11 @@ export function LibraryHealthPanel() {
         rows={h.missing_files.map((m) => ({ key: m.path, node: <><Link to={`/item/${m.item_id}`}>{m.title}</Link> <span className="muted">{m.path}</span></> }))}
         action={<button onClick={async () => { const r = await api.cleanLibrary({ missing_files: true }); setNote(`Forgot ${r.missing_files} missing file(s).`); void load(); }}>Forget missing files</button>}
       />
-      <Section title="Books & audiobooks without a cover" rows={h.no_cover.map((m) => ({ key: String(m.item_id), node: <Link to={`/item/${m.item_id}`}>{m.title}</Link> }))} />
+      <Section
+        title="Books & audiobooks without a cover"
+        rows={h.no_cover.map((m) => ({ key: String(m.item_id), node: <Link to={`/item/${m.item_id}`}>{m.title}</Link> }))}
+        action={<button onClick={async () => { await api.findMissingCovers(); setNote("Looking for covers in the background; follow it in Activity (top bar)."); }}>Find missing covers</button>}
+      />
       <Section title="Books & audiobooks without metadata" rows={h.no_metadata.map((m) => ({ key: String(m.item_id), node: <Link to={`/item/${m.item_id}`}>{m.title}</Link> }))} />
       <Section
         title="Empty series"

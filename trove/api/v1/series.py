@@ -403,8 +403,9 @@ async def set_series_cover(series_id: int, body: dict[str, str], session: AsyncS
 
 
 @router.get("/{series_id}/matches")
-async def series_matches(series_id: int, q: str | None = None, session: AsyncSession = Depends(get_session),
-                         user: User = Depends(current_user)) -> list[dict]:
+async def series_matches(series_id: int, q: str | None = None, with_errors: bool = False,
+                         session: AsyncSession = Depends(get_session),
+                         user: User = Depends(current_user)):
     from trove.api.v1.metadata import _match_fields, _not_connected
     from trove.metadata import EnrichmentService
     from trove.metadata.providers import ProviderNotConnected
@@ -414,12 +415,16 @@ async def series_matches(series_id: int, q: str | None = None, session: AsyncSes
     if s is None:
         raise HTTPException(404)
     library = await session.get(Library, s.library_id)
+    service = EnrichmentService(session)
     try:
-        matches = await EnrichmentService(session).search(library.media_type, q or s.name, None, 10, user.id)
+        matches = await service.search(library.media_type, q or s.name, None, 10, user.id)
     except ProviderNotConnected as exc:
         raise _not_connected(exc) from exc
     await session.commit()
-    return [_match_fields(m) for m in matches[:30]]
+    out = [_match_fields(m) for m in matches[:30]]
+    if with_errors:
+        return {"matches": out, "errors": list(dict.fromkeys(service.errors))}
+    return out
 
 
 class SeriesApply(BaseModel):

@@ -156,7 +156,92 @@ async def ensure_running(session) -> None:
             "(Quick setup creates /library/manga)."
         )
     await session.commit()
-    await runtime.start(Path(library.path))
+    root = Path(library.path)
+    downloads = await prepare_layout(session, library.id, root)
+    await runtime.start(downloads)
+
+
+ENGINE_DIR = ".trove-engine"
+
+
+def _link_layout(root: Path) -> Path | None:
+    """Make <root>/.trove-engine/mangas a link to <root>, so the engine's
+    <downloads>/mangas/<Source>/<Series>/ is really <root>/<Source>/<Series>/.
+    Returns the downloads path to give the engine, or None if links can't be
+    made on this filesystem."""
+    engine = root / ENGINE_DIR
+    link = engine / "mangas"
+    try:
+        engine.mkdir(parents=True, exist_ok=True)
+        if link.is_symlink():
+            if link.resolve() == root.resolve():
+                return engine
+            link.unlink()
+        elif link.exists():
+            return None  # a real folder in the way; leave it alone
+        link.symlink_to("..", target_is_directory=True)
+        if link.resolve() != root.resolve():
+            link.unlink()
+            return None
+        return engine
+    except OSError as exc:
+        log.info("can't use the <Source>/<Series> layout here (%s); keeping mangas/", exc)
+        return None
+
+
+async def prepare_layout(session, library_id: int, root: Path) -> Path:
+    """Downloads go to <library>/<Source (LANG)>/<Series>/<chapter>.cbz (no
+    'mangas' level). Older downloads under <library>/mangas/ are moved up, and
+    their database paths rewritten, so reading progress is kept."""
+
+    from sqlalchemy import update
+
+    from trove.models import MediaFile, SourceFollow
+
+    engine = await asyncio.to_thread(_link_layout, root)
+    if engine is None:
+        return root
+    old = root / "mangas"
+    if old.is_dir() and not old.is_symlink():
+        await runtime._stop()  # the engine must not be writing while files move
+        moved = 0
+        for src in sorted(old.iterdir()):
+            dest = root / src.name
+            try:
+                if dest.exists():
+                    # Merge series folders into an existing source folder.
+                    for child in src.iterdir():
+                        target = dest / child.name
+                        if not target.exists():
+                            shutil.move(str(child), str(target))
+                    if not any(src.iterdir()):
+                        src.rmdir()
+                else:
+                    shutil.move(str(src), str(dest))
+                moved += 1
+            except OSError as exc:
+                log.warning("couldn't move %s: %s", src, exc)
+        old_prefix, new_prefix = f"{old}/", f"{root}/"
+        rows = (await session.execute(
+            MediaFile.__table__.select().where(MediaFile.path.like(f"{old_prefix}%"))
+        )).all()
+        for r in rows:
+            new_path = new_prefix + r.path[len(old_prefix):]
+            if Path(new_path).exists():
+                await session.execute(
+                    update(MediaFile).where(MediaFile.id == r.id).values(path=new_path)
+                )
+        await session.execute(
+            update(SourceFollow).where(SourceFollow.folder == str(old)).values(folder=str(root))
+        )
+        await session.commit()
+        try:
+            if not any(old.iterdir()):
+                old.rmdir()
+        except OSError:
+            pass
+        log.info("moved %d manga source folder(s) out of %s", moved, old)
+    return engine
 
 
 async def start_if_enabled() -> None:

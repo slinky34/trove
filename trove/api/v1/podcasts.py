@@ -162,11 +162,14 @@ async def refresh_feed(
 
 
 async def _download(item_id: int) -> None:
+    from trove import activity
+
     async with session_scope() as session:
         item = await session.get(Item, item_id)
         if item is not None:
             try:
-                await podcasts.download_episode(session, item)
+                with activity.task("episode", "Downloading episode", item.title):
+                    await podcasts.download_episode(session, item)
             except podcasts.PodcastError:
                 import logging
 

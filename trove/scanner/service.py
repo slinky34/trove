@@ -47,6 +47,17 @@ from trove.scanner.walker import Candidate, walk
 log = logging.getLogger(__name__)
 
 
+def _fmt(path: Path) -> str:
+    """File format id: `.kepub.epub` is "kepub", otherwise the extension."""
+    return "kepub" if path.name.lower().endswith(".kepub.epub") else path.suffix.lower().lstrip(".")
+
+
+# Seconds allowed to read one file before it is skipped (filename metadata).
+PARSE_TIMEOUT = 90
+# library id -> file being read right now (for the Activity panel).
+CURRENT: dict[int, str] = {}
+
+
 @dataclass
 class ScanStats:
     files_seen: int = 0
@@ -79,6 +90,9 @@ class LibraryScanner:
                 lambda: list(walk(root, library.media_type, extra))
             )
             log.info("scan %s: %d candidate(s) under %s", library.name, len(candidates), root)
+            job.message = f"of {len(candidates)}"  # read by the Activity panel
+            self.session.add(job)
+            await self.session.commit()
 
             semaphore = asyncio.Semaphore(max(1, self.settings.scan_workers))
             for candidate in candidates:
@@ -91,6 +105,8 @@ class LibraryScanner:
                 # Commit in batches so a long scan is visible in the UI as it runs
                 # and a crash does not discard everything.
                 if stats.files_seen % 50 == 0:
+                    job.files_seen = stats.files_seen
+                    self.session.add(job)
                     await self.session.commit()
 
             await self.session.commit()
@@ -98,12 +114,14 @@ class LibraryScanner:
             await self.session.commit()
 
             job.status = ScanStatus.SUCCEEDED
+            job.message = None
         except Exception as exc:  # noqa: BLE001
             log.exception("scan of library %s failed", library.name)
             job.status = ScanStatus.FAILED
             job.message = str(exc)[:2000]
             raise
         finally:
+            CURRENT.pop(library.id, None)
             job.finished_at = dt.datetime.now(dt.UTC)
             job.files_seen = stats.files_seen
             job.items_added = stats.added
@@ -153,6 +171,7 @@ class LibraryScanner:
             if other is not None and other.missing and track_key != key:
                 other.missing = False
                 self.session.add(other)
+        CURRENT[library.id] = primary.name
         existing = known.get(key)
         # Tracks added to an existing audiobook folder (or whose rows were lost)
         # force a re-parse so they get attached below.
@@ -161,6 +180,8 @@ class LibraryScanner:
             if existing.missing:
                 existing.missing = False
                 self.session.add(existing)
+            if primary.suffix.lower() == ".pdf":
+                await self._backfill_pdf_cover(existing.item_id, primary)
             if existing.koreader_hash is None and koreader_readable(primary):
                 existing.koreader_hash = await asyncio.to_thread(koreader_hash_for, primary)
                 self.session.add(existing)
@@ -173,11 +194,18 @@ class LibraryScanner:
         async with semaphore:
             try:
                 if library.media_type == MediaType.AUDIOBOOK and hasattr(parser, "parse_group"):
-                    parsed = await asyncio.to_thread(parser.parse_group, candidate.files)
+                    job = asyncio.to_thread(parser.parse_group, candidate.files)
                 elif library.media_type == MediaType.PODCAST and hasattr(parser, "parse_episode"):
-                    parsed = await asyncio.to_thread(parser.parse_episode, primary)
+                    job = asyncio.to_thread(parser.parse_episode, primary)
                 else:
-                    parsed = await asyncio.to_thread(parser.parse, primary)
+                    job = asyncio.to_thread(parser.parse, primary)
+                # A damaged or enormous file must not stall the whole scan
+                # (reported as "scan stops at 150 books").
+                parsed = await asyncio.wait_for(job, timeout=PARSE_TIMEOUT)
+            except TimeoutError:
+                stats.errors += 1
+                log.warning("gave up reading %s after %ss; using the file name", primary, PARSE_TIMEOUT)
+                parsed = _fallback_metadata(primary, library.media_type)
             except ParseError as exc:
                 stats.errors += 1
                 log.info("unparsed, using filename: %s", exc)
@@ -312,7 +340,7 @@ class LibraryScanner:
                 MediaFile(
                     item_id=item.id,
                     path=str(path),
-                    fmt=path.suffix.lower().lstrip("."),
+                    fmt=_fmt(path),
                     size_bytes=fstat.st_size,
                     mtime=fstat.st_mtime,
                     sequence=index,
@@ -325,6 +353,21 @@ class LibraryScanner:
                     koreader_hash=koreader_hash_for(path),
                 )
             )
+
+    async def _backfill_pdf_cover(self, item_id: int, path: Path) -> None:
+        """PDFs scanned before covers were rendered get one on the next scan."""
+        item = await self.session.get(Item, item_id)
+        if item is None or item.cover_path or item.metadata_locked:
+            return
+        from trove.scanner.parsers.pdf import render_cover
+
+        try:
+            data = await asyncio.wait_for(asyncio.to_thread(render_cover, path), timeout=PARSE_TIMEOUT)
+        except TimeoutError:
+            return
+        if data:
+            item.cover_path = store_cover(item.uuid, data, ".jpg")
+            self.session.add(item)
 
     def _attach_tracks(self, item_id: int, candidate: Candidate, parsed: ParsedMedia, only: set[str]) -> None:
         """Add MediaFile rows for the given track paths of an existing item."""
@@ -340,7 +383,7 @@ class LibraryScanner:
                 MediaFile(
                     item_id=item_id,
                     path=str(path),
-                    fmt=path.suffix.lower().lstrip("."),
+                    fmt=_fmt(path),
                     size_bytes=fstat.st_size,
                     mtime=fstat.st_mtime,
                     sequence=index,

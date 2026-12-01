@@ -735,3 +735,81 @@ a.button.primary-link:hover { background: var(--accent-2); }
 .switch input:checked + span { background: var(--accent); }
 .switch input:checked + span::after { transform: translateX(20px); }
 .switch input:focus-visible + span { box-shadow: 0 0 0 3px var(--accent-soft); }
+
+/* Activity (top bar) */
+.activity { position: relative; }
+.activity-btn { position: relative; }
+.activity-btn.busy { color: var(--accent); }
+.activity-count {
+  position: absolute; top: -2px; right: -2px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 99px;
+  background: var(--accent); color: var(--accent-ink); font-size: 10px; font-weight: 700; line-height: 16px; text-align: center;
+}
+.activity-pop {
+  position: absolute; right: 0; top: 44px; z-index: 80; width: min(380px, calc(100vw - 24px)); max-height: 70vh; overflow: auto;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--shadow); padding: 8px;
+}
+.activity-head { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); padding: 6px 8px; }
+.activity-empty { padding: 4px 8px 10px; }
+.activity-row { display: flex; gap: 10px; align-items: center; padding: 8px; border-radius: 10px; color: var(--text); }
+a.activity-row:hover { background: var(--surface-2); }
+.activity-row img { width: 36px; height: 48px; object-fit: cover; border-radius: 6px; flex: none; }
+.activity-ico { width: 36px; display: grid; place-items: center; flex: none; color: var(--muted); }
+.activity-text { flex: 1; min-width: 0; }
+.activity-title { font-weight: 600; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.activity-bar { height: 4px; border-radius: 99px; background: var(--surface-3); margin-top: 6px; overflow: hidden; position: relative; }
+.activity-bar > div { height: 100%; background: var(--accent); border-radius: 99px; transition: width .4s var(--ease); }
+.activity-bar.indeterminate > div { position: absolute; width: 35%; animation: indet 1.3s var(--ease) infinite; }
+@keyframes indet { from { left: -35%; } to { left: 100%; } }
+
+/* Collapsible sections */
+.fold { border-bottom: 1px solid var(--border); }
+.fold:last-child { border-bottom: none; }
+.fold-head {
+  width: 100%; display: flex; align-items: center; gap: 10px; padding: 14px 4px; background: none; border: none;
+  border-radius: 0; text-align: left; font-size: 15px; font-weight: 600; color: var(--text); justify-content: flex-start;
+}
+.fold-head:hover:not(:disabled) { background: none; color: var(--accent-2); }
+.fold-chev { color: var(--muted); transition: transform .18s var(--ease); flex: none; }
+.fold.open .fold-chev { transform: rotate(90deg); }
+.fold-title { flex: 1; min-width: 0; }
+.fold-meta { font-size: 12.5px; font-weight: 500; color: var(--muted); }
+.fold-meta.ok { color: var(--success); }
+.fold-body { padding: 0 4px 16px 32px; display: flex; flex-direction: column; gap: 10px; }
+@media (max-width: 640px) { .fold-body { padding-left: 4px; } }
+.provider.foldable .provider-head { cursor: pointer; gap: 10px; align-items: flex-start; }
+.provider.foldable .provider-head .fold-chev { margin-top: 2px; }
+.provider.foldable.open .fold-chev { transform: rotate(90deg); }
+.provider.foldable:not(.open) { padding-bottom: 12px; }
+
+/* Music artist page (Apple Music style) */
+.am-hero { position: relative; border-radius: 22px; overflow: hidden; margin-bottom: 26px; background: var(--surface-2); }
+.am-hero-bg { position: absolute; inset: -40px; background-size: cover; background-position: center; filter: blur(48px) saturate(1.4); opacity: .55; transform: scale(1.1); }
+.am-hero-inner { position: relative; display: flex; align-items: center; gap: 28px; padding: 34px; flex-wrap: wrap; }
+.am-hero h1 { font-size: clamp(30px, 5vw, 52px); line-height: 1.05; margin: 0; letter-spacing: -0.02em; }
+.am-meta { color: var(--text-2); margin-top: 6px; }
+.am-avatar { width: 180px; height: 180px; border-radius: 50%; object-fit: cover; box-shadow: 0 18px 40px rgba(0,0,0,.35); background: var(--surface-3); flex: none; }
+.am-section { margin: 26px 0; }
+.am-section h3 { font-size: 22px; letter-spacing: -0.01em; margin: 0 0 12px; }
+.am-tracks { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); column-gap: 28px; }
+.am-track { display: flex; align-items: center; gap: 12px; padding: 8px 4px; border-bottom: 1px solid var(--border); }
+.am-track img, .am-track-art { width: 44px; height: 44px; border-radius: 6px; object-fit: cover; background: var(--surface-3); flex: none; }
+.am-track-n { width: 18px; color: var(--muted); font-variant-numeric: tabular-nums; text-align: right; flex: none; }
+.am-track-text { flex: 1; min-width: 0; }
+.am-track-title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.am-track-sub { color: var(--muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.am-track-dur { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.am-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 22px 18px; }
+.am-album { min-width: 0; }
+.am-art { position: relative; aspect-ratio: 1; border-radius: 10px; overflow: hidden; background: var(--surface-3); box-shadow: 0 6px 18px rgba(0,0,0,.18); }
+.am-art img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform .25s var(--ease); }
+.am-album:hover .am-art img { transform: scale(1.03); }
+.am-art-action { position: absolute; right: 8px; bottom: 8px; opacity: 0; transition: opacity .15s; }
+.am-album:hover .am-art-action, .am-art-action:focus-within { opacity: 1; }
+.am-art-action .icon { background: rgba(0,0,0,.6); color: #fff; border-radius: 99px; backdrop-filter: blur(6px); }
+.am-art-action .req-done { background: rgba(0,0,0,.6); color: #fff; padding: 4px 8px; border-radius: 99px; }
+@media (hover: none) { .am-art-action { opacity: 1; } }
+.am-album-title { font-weight: 600; font-size: 14px; margin-top: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.am-album-sub { color: var(--muted); font-size: 13px; }
+.req-done { display: inline-flex; align-items: center; gap: 4px; color: var(--success); font-size: 13px; font-weight: 600; }
+.req-done.small { font-size: 12px; }
+@media (max-width: 640px) { .am-avatar { width: 120px; height: 120px; } .am-hero-inner { padding: 22px; gap: 18px; } }

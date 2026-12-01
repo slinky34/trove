@@ -1,4 +1,4 @@
-import { DownloadCloud, FolderOpen, HardDrive, Music, Tablet, UserCog, Users } from "lucide-react";
+import { ChevronRight, DownloadCloud, FolderOpen, HardDrive, Music, Tablet, UserCog, Users } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 
 import FolderPicker from "../components/FolderPicker";
@@ -410,6 +410,7 @@ function ProviderCard({
   const [values, setValues] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
   const [result, setResult] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
 
   function fail(err: unknown) {
     onError(err instanceof ApiError ? err.message : "Something went wrong");
@@ -455,9 +456,10 @@ function ProviderCard({
       : "Connected (disabled)";
 
   return (
-    <div className="provider">
-      <div className="row" style={{ justifyContent: "space-between" }}>
-        <div>
+    <div className={`provider foldable${open ? " open" : ""}`}>
+      <div className="row provider-head" style={{ justifyContent: "space-between" }} onClick={() => setOpen((o) => !o)} role="button" aria-expanded={open}>
+        <ChevronRight size={18} className="fold-chev" />
+        <div style={{ flex: 1, minWidth: 0 }}>
           <strong>{provider.label}</strong>{" "}
           <span
             className={
@@ -474,11 +476,12 @@ function ProviderCard({
             {provider.summary}
           </div>
         </div>
-        <a href={provider.docs_url} target="_blank" rel="noreferrer">
+        <a href={provider.docs_url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>
           Docs
         </a>
       </div>
 
+      {open && (<>
       {provider.notes && (
         <p className="muted" style={{ fontSize: 13, marginBottom: 8 }}>
           {provider.notes}
@@ -559,6 +562,7 @@ function ProviderCard({
       )}
 
       {provider.supports_user_accounts && <PersonalAccount provider={provider} />}
+      </>)}
     </div>
   );
 }

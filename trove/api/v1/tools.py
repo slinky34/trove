@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import re
 import shutil
 from pathlib import Path
@@ -20,6 +21,8 @@ from trove.api.deps import current_admin, current_user
 from trove.db import get_session
 from trove.models import Item, User
 from trove.sources import settings as source_settings
+
+log = logging.getLogger(__name__)
 
 router = APIRouter(tags=["tools"])
 UPLOAD_LIMIT = 2 * 1024 * 1024 * 1024  # 2 GB per file
@@ -191,3 +194,81 @@ async def download_backup(name: str, _: User = Depends(current_admin)) -> FileRe
 @router.delete("/backups/{name}", status_code=204)
 async def delete_backup(name: str, _: User = Depends(current_admin)) -> None:
     _backup(name).unlink()
+
+
+# -- format conversion ------------------------------------------------------------------
+
+
+@router.get("/items/{item_id}/convert")
+async def convert_options(item_id: int, session: AsyncSession = Depends(get_session),
+                          user: User = Depends(current_user)) -> dict:
+    from trove import convert
+    from trove.api.access import check_item_async
+
+    item = await session.get(Item, item_id, options=[selectinload(Item.files)])
+    await check_item_async(session, user, item)
+    formats = [f.fmt for f in item.files if not f.missing]
+    return {"targets": convert.targets(formats), "capabilities": convert.capabilities()}
+
+
+async def _convert_bg(item_id: int, to: str) -> None:
+    import datetime as dt
+
+    from sqlalchemy import func, select
+
+    from trove import activity, convert
+    from trove.db import session_scope
+    from trove.models import ItemCredit, MediaFile
+    from trove.scanner.service import koreader_hash_for
+
+    async with session_scope() as session:
+        item = await session.get(
+            Item, item_id, options=[selectinload(Item.files), selectinload(Item.credits).selectinload(ItemCredit.author)]
+        )
+        if item is None:
+            return
+        files = [(f.fmt, Path(f.path)) for f in item.files if not f.missing]
+        author = next((c.author.name for c in item.credits if c.role in ("author", "writer")), None)
+        with activity.task("convert", f"Converting to {to.upper()}", item.title):
+            try:
+                made = await convert.convert(files, to, item.title, author)
+            except convert.ConvertError as exc:
+                log.warning("conversion of %s failed: %s", item.title, exc)
+                raise
+        # Record every new file (a KEPUB from a non-EPUB also leaves an EPUB).
+        known = {Path(f.path) for f in item.files}
+        candidates = [made]
+        if to == "kepub":
+            sibling = made.with_name(made.name[: -len(".kepub.epub")] + ".epub")
+            candidates.append(sibling)
+        seq = (await session.scalar(select(func.max(MediaFile.sequence)).where(MediaFile.item_id == item.id))) or 0
+        for path in candidates:
+            if path in known or not path.is_file():
+                continue
+            seq += 1
+            st = path.stat()
+            session.add(MediaFile(
+                item_id=item.id, path=str(path),
+                fmt="kepub" if path.name.lower().endswith(".kepub.epub") else path.suffix.lower().lstrip("."),
+                size_bytes=st.st_size, mtime=st.st_mtime, sequence=seq,
+                koreader_hash=await asyncio.to_thread(koreader_hash_for, path),
+            ))
+        item.updated_at = dt.datetime.now(dt.UTC)
+        await session.commit()
+
+
+@router.post("/items/{item_id}/convert", status_code=202)
+async def convert_item(item_id: int, body: dict, background: BackgroundTasks,
+                       session: AsyncSession = Depends(get_session), user: User = Depends(current_user)) -> dict:
+    from trove import convert
+    from trove.api.access import check_item_async, require
+
+    if not user.is_admin:
+        require(user, "upload")
+    to = str(body.get("to") or "").lower()
+    item = await session.get(Item, item_id, options=[selectinload(Item.files)])
+    await check_item_async(session, user, item)
+    if to not in convert.targets([f.fmt for f in item.files if not f.missing]):
+        raise HTTPException(400, f"Can't convert this item to {to or '?'} here")
+    background.add_task(_convert_bg, item_id, to)
+    return {"started": True, "to": to}

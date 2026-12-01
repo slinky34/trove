@@ -154,6 +154,9 @@ async def scheduled_backup() -> None:
     hours = int(cfg.get("backup_every_hours") or 24)
     if newest and (dt.datetime.now().timestamp() - newest.stat().st_mtime) < hours * 3600:
         return
-    path = await asyncio.to_thread(make_backup, "auto")
+    from trove import activity
+
+    with activity.task("backup", "Backing up the database"):
+        path = await asyncio.to_thread(make_backup, "auto")
     await asyncio.to_thread(prune, int(cfg.get("backup_keep") or 7))
     log.info("backup written: %s", path.name)

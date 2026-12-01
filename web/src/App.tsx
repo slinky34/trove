@@ -25,6 +25,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { NavLink, Navigate, Route, Routes, useNavigate } from "react-router-dom";
 
+import ActivityMenu from "./components/Activity";
 import PlayerBar from "./components/PlayerBar";
 import { ShelfDialog } from "./components/Shelves";
 import {
@@ -56,6 +57,7 @@ import SeriesPage from "./pages/Series";
 import UploadPage from "./pages/Upload";
 import SettingsPage from "./pages/Settings";
 import StatsPage from "./pages/Stats";
+import ArtistPage from "./pages/Artist";
 
 const ICON: Record<MediaType, typeof BookOpen> = {
   book: BookOpen,
@@ -216,6 +218,7 @@ function Shell({
                   <Menu size={20} />
                 </button>
                 <GlobalSearch />
+                <ActivityMenu />
                 <UserMenu user={user} onSignOut={signOut} />
               </header>
               <main className="main">
@@ -231,6 +234,7 @@ function Shell({
                   <Route path="/upload" element={<UploadPage />} />
                   <Route path="/authors" element={<AuthorsPage />} />
                   <Route path="/stats" element={<StatsPage />} />
+                  <Route path="/music/artist/:artistId" element={<ArtistPage />} />
                   <Route path="/author/:authorId" element={<AuthorPage user={user} />} />
                   <Route path="/podcasts" element={<Navigate to="/requests?tab=podcasts" replace />} />
                   <Route path="/podcasts/:feedId" element={<PodcastsPage user={user} libraries={libraries} onLibrariesChanged={reload} />} />

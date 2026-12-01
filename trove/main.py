@@ -29,6 +29,28 @@ log = logging.getLogger(__name__)
 STATIC_DIR = Path(__file__).parent / "static"
 
 
+async def _close_interrupted_scans() -> None:
+    """Scans still marked running at startup were cut off by a restart."""
+    import datetime as dt
+
+    from sqlalchemy import update
+
+    from trove.db import session_scope
+    from trove.models import ScanJob, ScanStatus
+
+    try:
+        async with session_scope() as session:
+            await session.execute(
+                update(ScanJob)
+                .where(ScanJob.status.in_((ScanStatus.RUNNING, ScanStatus.QUEUED)))
+                .values(status=ScanStatus.FAILED, message="Interrupted by a restart",
+                        finished_at=dt.datetime.now(dt.UTC))
+            )
+            await session.commit()
+    except Exception:  # noqa: BLE001 - never block startup on housekeeping
+        log.warning("couldn't tidy interrupted scans", exc_info=True)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings = get_settings()
@@ -46,6 +68,7 @@ async def lifespan(app: FastAPI):
 
     await _wait_for_database()
     await _run_migrations()
+    await _close_interrupted_scans()
 
     if settings.scan_on_startup:
         from trove.api.v1.libraries import scan_all_enabled

@@ -328,13 +328,42 @@ async def extension_icon(pkg: str, _: User = Depends(current_user_or_query_token
 
 
 @router.get("/extensions/thumbnail/{manga_id}")
-async def extension_thumbnail(manga_id: int, _: User = Depends(current_user_or_query_token)):
-    from fastapi.responses import Response
+async def extension_thumbnail(manga_id: int, session: AsyncSession = Depends(get_session),
+                              _: User = Depends(current_user_or_query_token)):
+    """Cover of a manga from the extension engine.
 
+    Fetched thumbnails are kept on disk, so covers still show when the engine is
+    stopped (or extensions are switched off); failing that, the cover stored on
+    the library series that follows this manga is used."""
+    from fastapi.responses import FileResponse, Response
+
+    from trove.config import get_settings
+    from trove.covers import cover_path
     from trove.extensions import client
+    from trove.models import Series
 
+    cache = get_settings().covers_dir / "ext-thumbs" / f"{manga_id}.img"
     try:
         data, mime = await client.thumbnail(manga_id)
-    except Exception as exc:  # noqa: BLE001
-        raise HTTPException(404, "No thumbnail") from exc
-    return Response(data, media_type=mime, headers={"Cache-Control": "private, max-age=604800"})
+        try:
+            cache.parent.mkdir(parents=True, exist_ok=True)
+            cache.write_bytes(data)
+            cache.with_suffix(".mime").write_text(mime or "image/jpeg")
+        except OSError:
+            pass
+        return Response(data, media_type=mime, headers={"Cache-Control": "private, max-age=604800"})
+    except Exception:  # noqa: BLE001 - engine off or source down: use what we have
+        pass
+    if cache.is_file():
+        mime_file = cache.with_suffix(".mime")
+        mime = mime_file.read_text().strip() if mime_file.is_file() else "image/jpeg"
+        return FileResponse(cache, media_type=mime, headers={"Cache-Control": "private, max-age=86400"})
+    follow = await session.scalar(
+        select(SourceFollow).where(SourceFollow.cover_url == f"/api/v1/sources/extensions/thumbnail/{manga_id}")
+    )
+    if follow is not None and follow.series_id:
+        series = await session.get(Series, follow.series_id)
+        path = cover_path(series.cover_path) if series else None
+        if path is not None:
+            return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
+    raise HTTPException(404, "No thumbnail")

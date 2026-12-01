@@ -1,4 +1,4 @@
-import { BookOpen, Clock, Download, Lock, Pencil, Play, RefreshCw, Search, Send, ListPlus, Rss } from "lucide-react";
+import { BookOpen, Clock, Download, Lock, Pencil, Play, RefreshCw, Search, Send, FileOutput, ListPlus, Rss } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
@@ -30,6 +30,7 @@ export default function ItemDetailPage({ user }: { user: User }) {
   const [error, setError] = useState<string | null>(null);
   const [dialog, setDialog] = useState<null | "edit" | "find">(null);
   const [note, setNote] = useState<string | null>(null);
+  const [convertTo, setConvertTo] = useState<string[]>([]);
   const [version, setVersion] = useState(0);
   const reload = () => setVersion((v) => v + 1);
 
@@ -46,6 +47,11 @@ export default function ItemDetailPage({ user }: { user: User }) {
       cancelled = true;
     };
   }, [itemId, version]);
+
+  useEffect(() => {
+    if (!user.is_admin) return;
+    api.convertOptions(Number(itemId)).then((o) => setConvertTo(o.targets)).catch(() => setConvertTo([]));
+  }, [itemId, version, user.is_admin]);
 
   if (error) return <div className="error">{error}</div>;
   if (!item) return <p className="muted">Loading…</p>;
@@ -145,6 +151,19 @@ export default function ItemDetailPage({ user }: { user: User }) {
                 <ListPlus size={16} /> {player.queue.some((q) => q.id === item.id) ? "Queued" : "Add to queue"}
               </button>
             )}
+            {item.media_type === "book" && convertTo.map((to) => (
+              <button
+                key={to}
+                title={to === "kepub" ? "Kobo-friendly EPUB (page counts and per-chapter progress on Kobo)" : "Make an EPUB copy for any reader"}
+                onClick={async () => {
+                  await api.convertItem(item.id, to);
+                  setConvertTo((c) => c.filter((x) => x !== to));
+                  setNote(`Converting to ${to.toUpperCase()} in the background (see Activity). The new format appears here when done.`);
+                }}
+              >
+                <FileOutput size={16} /> Convert to {to.toUpperCase()}
+              </button>
+            ))}
             {item.media_type === "audiobook" && item.formats.length > 0 && (
               <button
                 title="A private feed for Overcast, Pocket Casts, AntennaPod…"
