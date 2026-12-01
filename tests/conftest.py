@@ -32,6 +32,12 @@ def settings(tmp_path: Path, data_dir: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("TROVE_DATABASE_URL", f"sqlite+aiosqlite:///{tmp_path / 'test.db'}")
     monkeypatch.setenv("TROVE_SCAN_ON_STARTUP", "false")
     monkeypatch.setenv("TROVE_SCAN_INTERVAL_MINUTES", "0")
+    # Tests talk to fake hosts through mock transports; SSRF checks are
+    # exercised explicitly in test_security.py.
+    monkeypatch.setenv("TROVE_ALLOW_PRIVATE_URLS", "true")
+    from trove import ratelimit
+
+    ratelimit._failures.clear()
     get_settings.cache_clear()
     resolved = get_settings()
     resolved.ensure_dirs()

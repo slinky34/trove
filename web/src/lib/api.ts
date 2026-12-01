@@ -719,7 +719,7 @@ export const api = {
     request<KoreaderInfo>("/me/koreader", { method: "PUT", body: JSON.stringify({ username, password }) }),
   clearKoreader: () => request<void>("/me/koreader", { method: "DELETE" }),
   changePassword: (current_password: string, new_password: string) =>
-    request<void>("/me/password", {
+    request<Tokens>("/me/password", {
       method: "PUT",
       body: JSON.stringify({ current_password, new_password }),
     }),

@@ -106,6 +106,9 @@ async def item_feed(item_id: int, t: str = Query(...), session: AsyncSession = D
         Item, item_id, options=[selectinload(Item.files), selectinload(Item.credits).selectinload(ItemCredit.author)]
     )
     await check_item_async(session, user, item)
+    from trove.api.access import require
+
+    require(user, "download")  # revoking download stops feed links too
     files = sorted((f for f in item.files if not f.missing), key=lambda f: f.sequence)
     author = ", ".join(c.author.name for c in item.credits if c.role in ("author", "writer")) if item.credits else ""
     base = _base()
@@ -155,6 +158,9 @@ async def feed_file(item_id: int, sequence: int, t: str = Query(...),
     user = await _feed_user(session, t, item_id)
     item = await session.get(Item, item_id, options=[selectinload(Item.files)])
     await check_item_async(session, user, item)
+    from trove.api.access import require
+
+    require(user, "download")  # revoking download stops feed links too
     f = next((f for f in item.files if f.sequence == sequence and not f.missing), None)
     if f is None or not Path(f.path).is_file():
         raise HTTPException(404)
@@ -170,6 +176,9 @@ async def feed_cover(item_id: int, t: str = Query(...), session: AsyncSession = 
     from trove.api.access import check_item_async
 
     await check_item_async(session, user, item)
+    from trove.api.access import require
+
+    require(user, "download")  # revoking download stops feed links too
     path = cover_path(item.cover_path)
     if path is None:
         raise HTTPException(404)

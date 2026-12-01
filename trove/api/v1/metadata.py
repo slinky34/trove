@@ -262,7 +262,7 @@ async def apply_match(
     item_id: int,
     payload: ApplyMatchRequest,
     session: AsyncSession = Depends(get_session),
-    user: User = Depends(current_user),
+    user: User = Depends(current_admin),
 ) -> MatchOut:
     """Apply a specific provider record the user picked.
 
@@ -292,7 +292,7 @@ async def apply_match(
 async def refresh_item(
     item_id: int,
     session: AsyncSession = Depends(get_session),
-    user: User = Depends(current_user),
+    user: User = Depends(current_admin),
 ) -> MatchOut | None:
     """Re-pull metadata: from the record it was matched to, else a fresh match."""
     item = await _load_item(session, item_id)
@@ -357,7 +357,7 @@ async def enrich_library(
     library_id: int,
     limit: int = Query(default=200, ge=1, le=1000),
     session: AsyncSession = Depends(get_session),
-    user: User = Depends(current_user),
+    user: User = Depends(current_admin),
 ) -> dict:
     try:
         applied = await EnrichmentService(session).enrich_library(library_id, user.id, limit)

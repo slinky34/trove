@@ -3,8 +3,9 @@
 # ---- frontend build ------------------------------------------------------
 FROM node:22-alpine AS web
 WORKDIR /web
-COPY web/package.json web/package-lock.json* ./
-RUN npm install --no-audit --no-fund
+COPY web/package.json web/package-lock.json ./
+# Exact versions from the lockfile (reproducible, no surprise upgrades).
+RUN npm ci --no-audit --no-fund
 COPY web/ ./
 RUN npm run build
 
@@ -32,9 +33,12 @@ FROM eclipse-temurin:21-jre AS jre
 FROM python:3.12-slim AS suwayomi
 ARG WITH_EXTENSIONS=true
 ARG SUWAYOMI_VERSION=v2.4.2373
+# Update together with SUWAYOMI_VERSION (sha256sum of the release jar).
+ARG SUWAYOMI_SHA256=dd05d523cc785b7acf90c9feac0bc84c53d5fb3af5ab2a33653646e2076e5217
 COPY --from=jre /opt/java/openjdk /opt/java/openjdk
 RUN mkdir -p /opt/suwayomi && if [ "$WITH_EXTENSIONS" = "true" ]; then \
-      python -c "import urllib.request; urllib.request.urlretrieve('https://github.com/Suwayomi/Suwayomi-Server/releases/download/${SUWAYOMI_VERSION}/Suwayomi-Server-${SUWAYOMI_VERSION}.jar', '/opt/suwayomi/Suwayomi-Server.jar')"; \
+      python -c "import urllib.request; urllib.request.urlretrieve('https://github.com/Suwayomi/Suwayomi-Server/releases/download/${SUWAYOMI_VERSION}/Suwayomi-Server-${SUWAYOMI_VERSION}.jar', '/opt/suwayomi/Suwayomi-Server.jar')" \
+      && echo "${SUWAYOMI_SHA256}  /opt/suwayomi/Suwayomi-Server.jar" | sha256sum -c -; \
     else rm -rf /opt/java/openjdk; mkdir -p /opt/java; fi
 
 # ---- runtime -------------------------------------------------------------
@@ -55,6 +59,8 @@ ENV PYTHONUNBUFFERED=1 \
 RUN apt-get update && apt-get install -y --no-install-recommends \
         tini unar curl passwd util-linux \
     && rm -rf /var/lib/apt/lists/*
+# The base image's own pip is unused at runtime, but keep it patched.
+RUN python -m pip install --no-cache-dir --upgrade pip
 
 # kepubify converts EPUB -> KEPUB so Kobo devices report per-chapter progress.
 ARG KEPUBIFY_VERSION=v4.0.4
@@ -62,15 +68,16 @@ ARG KEPUBIFY_VERSION=v4.0.4
 # override it and fetch the wrong binary on ARM).
 ARG TARGETARCH
 RUN case "${TARGETARCH:-$(dpkg --print-architecture)}" in \
-        amd64) asset=kepubify-linux-64bit ;; \
-        arm64) asset=kepubify-linux-arm64 ;; \
-        arm*)  asset=kepubify-linux-arm ;; \
-        386)   asset=kepubify-linux-32bit ;; \
+        amd64) asset=kepubify-linux-64bit; sum=37d7628d26c5c906f607f24b36f781f306075e7073a6fe7820a751bb60431fc5 ;; \
+        arm64) asset=kepubify-linux-arm64; sum=5a15b8f6f6a96216c69330601bca29638cfee50f7bf48712795cff88ae2d03a3 ;; \
+        arm*)  asset=kepubify-linux-arm;   sum=07f23275c4e674093443f01a591aa0980b0b87dbb0a10986d5001e9d56b0e1e7 ;; \
+        386)   asset=kepubify-linux-32bit; sum=3365a848ce06d43fca8f1999eb69c6c8e0e20a56b6b8658a8466b9726adef0f5 ;; \
         *)     asset="" ;; \
     esac; \
     if [ -n "$asset" ]; then \
         curl -fsSL -o /usr/local/bin/kepubify \
           "https://github.com/pgaskin/kepubify/releases/download/${KEPUBIFY_VERSION}/${asset}" \
+        && echo "${sum}  /usr/local/bin/kepubify" | sha256sum -c - \
         && chmod +x /usr/local/bin/kepubify && /usr/local/bin/kepubify --version; \
     else echo "no kepubify build for this platform; KEPUB conversion disabled"; fi
 
@@ -98,7 +105,10 @@ COPY trove/ ./trove/
 COPY CHANGELOG.md ./CHANGELOG.md
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 COPY --from=web /web/dist ./trove/static
-RUN chmod +x /usr/local/bin/docker-entrypoint.sh && mkdir -p /data && chown -R trove:trove /app /data
+# App code stays root-owned (read-only to the app user), so nothing running as
+# the app can rewrite Trove itself; only /data is writable.
+RUN chmod +x /usr/local/bin/docker-entrypoint.sh && chmod -R a+rX,go-w /app \
+    && mkdir -p /data && chown -R trove:trove /data
 
 VOLUME ["/data"]
 EXPOSE 8080

@@ -26,6 +26,7 @@ from trove.models import (
     ReadStatus,
     User,
 )
+from trove.safety import UNTRUSTED_MEDIA_HEADERS, image_type
 from trove.schemas import ItemOut
 
 router = APIRouter(tags=["media"])
@@ -138,7 +139,7 @@ async def page_image(
             raise HTTPException(404, "No such page") from None
         except Exception as exc:  # noqa: BLE001
             raise HTTPException(502, str(exc)) from exc
-        return Response(data, media_type=mime, headers={"Cache-Control": "private, max-age=86400"})
+        return Response(data, media_type=image_type(mime, data), headers={"Cache-Control": "private, max-age=86400", **UNTRUSTED_MEDIA_HEADERS})
     path = _archive(item)
     try:
         data, mime = await asyncio.to_thread(comics.page, path, index)
@@ -146,7 +147,7 @@ async def page_image(
         raise HTTPException(404, "No such page") from None
     except comics.ArchiveError as exc:
         raise HTTPException(422, str(exc)) from exc
-    return Response(data, media_type=mime, headers={"Cache-Control": "private, max-age=86400"})
+    return Response(data, media_type=image_type(mime, data), headers={"Cache-Control": "private, max-age=86400", **UNTRUSTED_MEDIA_HEADERS})
 
 
 @router.get("/items/{item_id}/audio")

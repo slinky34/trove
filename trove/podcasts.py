@@ -149,13 +149,19 @@ def _parse_duration(value: str | None) -> float | None:
     return total or None
 
 
+MAX_FEED_BYTES = 25 * 1024 * 1024
+MAX_EPISODE_BYTES = 4 * 1024 * 1024 * 1024
+
+
 async def _fetch(url: str) -> bytes:
-    async with httpx.AsyncClient(
-        timeout=TIMEOUT, follow_redirects=True, headers={"User-Agent": UA}
-    ) as client:
-        r = await client.get(url)
-        r.raise_for_status()
-        return r.content
+    """Feeds and artwork: public addresses only, size-capped."""
+    from trove.safety import UnsafeURL, stream_public
+
+    async with httpx.AsyncClient(timeout=TIMEOUT, headers={"User-Agent": UA}) as client:
+        try:
+            return await stream_public(client, url, MAX_FEED_BYTES)
+        except UnsafeURL as exc:
+            raise PodcastError(str(exc)) from exc
 
 
 async def subscribe(
@@ -296,14 +302,15 @@ async def download_episode(session: AsyncSession, item: Item) -> MediaFile:
     try:
         folder.mkdir(parents=True, exist_ok=True)
         tmp = target.with_suffix(target.suffix + ".part")
-        async with httpx.AsyncClient(
-            timeout=TIMEOUT, follow_redirects=True, headers={"User-Agent": UA}
-        ) as client:
-            async with client.stream("GET", url) as r:
-                r.raise_for_status()
+        from trove.safety import UnsafeURL, stream_public
+
+        async with httpx.AsyncClient(timeout=TIMEOUT, headers={"User-Agent": UA}) as client:
+            try:
                 with tmp.open("wb") as fh:
-                    async for chunk in r.aiter_bytes(1 << 16):
-                        fh.write(chunk)
+                    await stream_public(client, url, MAX_EPISODE_BYTES, sink=fh)
+            except UnsafeURL as exc:
+                tmp.unlink(missing_ok=True)
+                raise PodcastError(f"Download refused: {exc}") from exc
         await asyncio.to_thread(tmp.replace, target)
     except PermissionError as exc:
         raise PodcastError(

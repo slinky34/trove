@@ -72,6 +72,12 @@ async def kobo_device(
         # 401 rather than 404: a wrong token is an auth failure, and the device
         # handles it by prompting the user to re-authenticate.
         raise HTTPException(status_code=401, detail="Unknown sync token")
+    from trove.models import User
+
+    owner = await session.get(User, device.user_id)
+    if owner is None or not owner.is_active:
+        # A disabled account's devices stop syncing too.
+        raise HTTPException(status_code=401, detail="Account disabled")
     device.last_seen_at = dt.datetime.now(dt.UTC)
     session.add(device)
     await session.commit()
@@ -140,6 +146,12 @@ async def library_sync(
         .order_by(Item.id)
         .limit(SYNC_PAGE_SIZE)
     )
+    from trove.api.access import library_condition
+    from trove.models import User
+
+    owner = await session.get(User, device.user_id)
+    if owner is not None and (limit := library_condition(owner)) is not None:
+        stmt = stmt.where(limit)
     if since is not None:
         # Changed since last time, OR never sent to this device at all.
         stmt = stmt.where((Item.updated_at > since) | (Item.id.notin_(synced or [-1])))
@@ -183,7 +195,7 @@ async def item_metadata(
     device: KoboDevice = Depends(kobo_device),
     session: AsyncSession = Depends(get_session),
 ) -> JSONResponse:
-    item = await _by_uuid(session, item_uuid)
+    item = await _by_uuid(session, item_uuid, device)
     return JSONResponse([_metadata(sync_token, item)])
 
 
@@ -193,7 +205,7 @@ async def get_state(
     device: KoboDevice = Depends(kobo_device),
     session: AsyncSession = Depends(get_session),
 ) -> JSONResponse:
-    item = await _by_uuid(session, item_uuid)
+    item = await _by_uuid(session, item_uuid, device)
     progress = await session.scalar(
         select(ReadingProgress).where(
             ReadingProgress.user_id == device.user_id, ReadingProgress.item_id == item.id
@@ -217,7 +229,7 @@ async def put_state(
     """
     body = await request.json()
     states = body.get("ReadingStates") or []
-    item = await _by_uuid(session, item_uuid)
+    item = await _by_uuid(session, item_uuid, device)
 
     now = dt.datetime.now(dt.UTC)
     for state in states:
@@ -276,7 +288,7 @@ async def download(
     and serve that instead. KEPUB is what makes a Kobo report per-chapter
     progress; a plain EPUB syncs only whole-book status.
     """
-    item = await _by_uuid(session, item_uuid)
+    item = await _by_uuid(session, item_uuid, device)
     settings = get_settings()
     base = settings.external_url.rstrip("/")
     return RedirectResponse(f"{base}/api/v1/items/{item.id}/file?fmt=epub")
@@ -385,7 +397,7 @@ def _reading_state(item: Item, progress: ReadingProgress | None) -> dict:
     }
 
 
-async def _by_uuid(session: AsyncSession, item_uuid: str) -> Item:
+async def _by_uuid(session: AsyncSession, item_uuid: str, device: KoboDevice) -> Item:
     item = await session.scalar(
         select(Item)
         .where(Item.uuid == item_uuid)
@@ -395,6 +407,16 @@ async def _by_uuid(session: AsyncSession, item_uuid: str) -> Item:
     )
     if item is None:
         raise HTTPException(status_code=404, detail="Unknown entitlement")
+    from trove.api.access import check_item_async
+    from trove.models import User
+
+    owner = await session.get(User, device.user_id)
+    if owner is None:
+        raise HTTPException(status_code=404, detail="Unknown entitlement")
+    try:
+        await check_item_async(session, owner, item)
+    except HTTPException:
+        raise HTTPException(status_code=404, detail="Unknown entitlement") from None
     return item
 
 

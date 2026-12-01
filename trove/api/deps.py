@@ -39,7 +39,7 @@ async def current_user(
         raise CREDENTIALS_ERROR from exc
 
     user = await session.get(User, int(payload["sub"]))
-    if user is None or not user.is_active:
+    if user is None or not user.is_active or int(payload.get("ver", 0)) != (user.token_version or 0):
         raise CREDENTIALS_ERROR
     return user
 
@@ -69,7 +69,7 @@ async def current_user_or_query_token(
     except jwt.PyJWTError as exc:
         raise CREDENTIALS_ERROR from exc
     user = await session.get(User, int(payload["sub"]))
-    if user is None or not user.is_active:
+    if user is None or not user.is_active or int(payload.get("ver", 0)) != (user.token_version or 0):
         raise CREDENTIALS_ERROR
     return user
 

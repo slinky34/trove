@@ -45,7 +45,7 @@ MIME = {
 
 # Basic auth means argon2 on every request; KOReader fires several per page.
 # Remember a successful (user, password) briefly to keep browsing snappy.
-_auth_cache: dict[str, tuple[int, float]] = {}
+_auth_cache: dict[str, tuple[int, float, str]] = {}
 _AUTH_TTL = 300.0
 
 
@@ -65,17 +65,24 @@ async def opds_user(request: Request, session: AsyncSession = Depends(get_sessio
         username, _, password = base64.b64decode(header[6:]).decode("utf-8").partition(":")
     except (binascii.Error, UnicodeDecodeError):
         raise _challenge() from None
+    from trove import ratelimit
+
     now = dt.datetime.now().timestamp()
     cached = _auth_cache.get(header)
     if cached and now - cached[1] < _AUTH_TTL:
         user = await session.get(User, cached[0])
-        if user is not None and user.is_active:
+        # The cache is only valid for the password it was made with.
+        if user is not None and user.is_active and user.password_hash == cached[2]:
             return user
+    keys = (ratelimit.client_ip(request), f"user:{username.lower()}")
+    ratelimit.check(*keys)
     user = await session.scalar(select(User).where(func.lower(User.username) == username.lower()))
     if user is None or not user.is_active or not verify_password(password, user.password_hash):
         _auth_cache.pop(header, None)
+        ratelimit.failed(*keys)
         raise _challenge()
-    _auth_cache[header] = (user.id, now)
+    ratelimit.succeeded(*keys)
+    _auth_cache[header] = (user.id, now, user.password_hash)
     return user
 
 

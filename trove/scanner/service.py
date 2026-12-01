@@ -445,6 +445,13 @@ class LibraryScanner:
         found = await self.session.scalar(
             select(Series).where(Series.library_id == library.id, Series.name == name)
         )
+        if found is None and candidate.parent is not None and candidate.parent != Path(library.path):
+            # A series renamed (e.g. to its metadata title) is still the series
+            # for files in its folder.
+            found = await self.session.scalar(
+                select(Series).where(Series.library_id == library.id,
+                                     Series.folder_path == str(candidate.parent)).limit(1)
+            )
         if found is not None:
             return found
         series = Series(

@@ -36,7 +36,7 @@ def needs_rehash(hashed: str) -> bool:
         return True
 
 
-def create_token(subject: str | int, token_type: TokenType = "access") -> str:
+def create_token(subject: str | int, token_type: TokenType = "access", version: int = 0) -> str:
     settings = get_settings()
     now = dt.datetime.now(dt.UTC)
     if token_type == "access":
@@ -49,6 +49,7 @@ def create_token(subject: str | int, token_type: TokenType = "access") -> str:
         "iat": int(now.timestamp()),
         "exp": int(expires.timestamp()),
         "jti": secrets.token_urlsafe(12),
+        "ver": int(version or 0),
     }
     return jwt.encode(payload, settings.secret_key, algorithm=ALGORITHM)
 

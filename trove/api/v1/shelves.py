@@ -295,6 +295,9 @@ async def set_status(body: StatusIn, session: AsyncSession = Depends(get_session
 @router.get("/items/{item_id}/review")
 async def my_review(item_id: int, session: AsyncSession = Depends(get_session),
                     user: User = Depends(current_user)) -> dict:
+    from trove.api.access import check_item_async
+
+    await check_item_async(session, user, await session.get(Item, item_id))
     p = (await _progress_map(session, user.id, [item_id])).get(item_id)
     reviews = await session.execute(
         select(ReadingProgress, User)

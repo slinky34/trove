@@ -103,7 +103,7 @@ def _detail(page: str, label: str) -> str | None:
     m = re.search(rf'id="rpi-attribute-book_details-{key}".*?class="rpi-attribute-value"[^>]*>(.*?)</div>', page, re.S)
     if m:
         return _text(m.group(1)) or None
-    m = re.search(rf"{re.escape(label)}\s*(?:&rlm;|‏)?\s*:?\s*(?:&lrm;|‎)?\s*</span>\s*<span[^>]*>(.*?)</span>", page, re.S | re.I)
+    m = re.search(rf"{re.escape(label)}\s*(?:&rlm;|\u200f)?\s*:?\s*(?:&lrm;|\u200e)?\s*</span>\s*<span[^>]*>(.*?)</span>", page, re.S | re.I)
     return _text(m.group(1)) or None if m else None
 
 

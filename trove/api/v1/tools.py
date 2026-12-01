@@ -112,8 +112,11 @@ class SendIn(BaseModel):
 async def send_item(item_id: int, body: SendIn, session: AsyncSession = Depends(get_session),
                     user: User = Depends(current_user)) -> dict:
     item = await session.get(Item, item_id, options=[selectinload(Item.files)], populate_existing=True)
-    if item is None:
-        raise HTTPException(404)
+    from trove.api.access import check_item_async, require
+
+    await check_item_async(session, user, item)
+    # Emailing a file is a download.
+    require(user, "download")
     prefs = json.loads(user.preferences or "{}") if user.preferences else {}
     to = (body.email or prefs.get("ereader_email") or "").strip()
     if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", to):

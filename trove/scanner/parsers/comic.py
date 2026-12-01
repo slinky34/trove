@@ -15,6 +15,8 @@ from defusedxml import ElementTree as DefusedET
 
 from trove.scanner.parsers.base import Credit, ParsedMedia, ParseError, sort_title_for
 
+MAX_ENTRY_BYTES = 64 * 1024 * 1024
+
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".avif", ".bmp"}
 
 # Volume/chapter detection runs in two passes, because one regex cannot get both
@@ -54,7 +56,7 @@ class ComicParser:
                 media = self._read_comicinfo(zf) or ParsedMedia(title="")
                 media.page_count = len(pages) or None
                 if pages:
-                    data = zf.read(pages[0])
+                    data = zf.read(pages[0]) if zf.getinfo(pages[0]).file_size <= MAX_ENTRY_BYTES else None
                     media.cover_bytes = data
                     media.cover_ext = Path(pages[0]).suffix.lower() or ".jpg"
         except zipfile.BadZipFile as exc:
@@ -88,6 +90,8 @@ class ComicParser:
     def _read_comicinfo(self, zf: zipfile.ZipFile) -> ParsedMedia | None:
         name = next((n for n in zf.namelist() if n.lower().endswith("comicinfo.xml")), None)
         if name is None:
+            return None
+        if zf.getinfo(name).file_size > 1024 * 1024:
             return None
         return self._comicinfo_from_bytes(zf.read(name))
 

@@ -90,6 +90,10 @@ async def change_extension(pkg: str, action: str) -> dict:
 
 
 async def icon(pkg: str) -> tuple[bytes, str]:
+    import re
+
+    if not re.fullmatch(r"[A-Za-z0-9._-]{1,200}", pkg or ""):
+        raise ValueError("bad extension id")
     async with httpx.AsyncClient(timeout=30) as client:
         r = await client.get(f"{BASE}/api/v1/extension/icon/{pkg}")
     if r.status_code != 200:

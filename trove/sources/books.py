@@ -385,6 +385,7 @@ async def fetch(
         req.status, req.note = "processing", "Sent to qbittorrent (AudiobookBay)"
         return
     if source == "prowlarr":
+        _check_prowlarr_payload(cfg, payload)
         protocol = payload.get("protocol")
         if protocol == "torrent":
             async with _Qbit(cfg) as qb:
@@ -412,6 +413,22 @@ async def fetch(
     if not results:
         raise BookSourceError("No download found. " + "; ".join(errors))
     await fetch(session, cfg, req, results[0]["payload"])
+
+
+def _check_prowlarr_payload(cfg: dict[str, Any], payload: dict[str, Any]) -> None:
+    """A request's payload comes from the browser. Only accept release links
+    that point at the configured Prowlarr (its download proxy) or real magnet
+    links, so a request can't make Trove or the download client fetch an
+    arbitrary (e.g. internal) URL."""
+    base = (cfg.get("prowlarr_url") or "").rstrip("/")
+    url = str(payload.get("download_url") or "")
+    magnet = str(payload.get("magnet") or "")
+    if magnet and not magnet.startswith("magnet:?"):
+        raise BookSourceError("Invalid magnet link")
+    if url and not (base and (url == base or url.startswith(base + "/"))):
+        raise BookSourceError("Release link doesn't come from your Prowlarr; search again")
+    if not url and not magnet:
+        raise BookSourceError("This release has no download link")
 
 
 async def _rescan(library_id: int) -> None:

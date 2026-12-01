@@ -24,6 +24,35 @@ from trove.workers import scheduler
 
 log = logging.getLogger(__name__)
 
+# Content Security Policy for the web app. Inline styles are allowed (React
+# style props, the EPUB reader); scripts only from this origin. Covers and
+# podcast audio may come from other hosts, so images/media allow https.
+CSP = (
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' data: blob: https:; media-src 'self' blob: https: http:; "
+    "font-src 'self' data:; connect-src 'self'; frame-src 'self' blob:; "
+    "worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; "
+    "frame-ancestors 'none'"
+)
+
+
+class _RedactTokens(logging.Filter):
+    """Keep ?access_token=... (used by <img>/<audio> URLs) out of access logs."""
+
+    import re as _re
+
+    _pat = _re.compile(r"(access_token=)[^&\s\"]+")
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if record.args:
+            record.args = tuple(self._pat.sub(r"\1[redacted]", a) if isinstance(a, str) else a for a in record.args)
+        if isinstance(record.msg, str) and "access_token=" in record.msg:
+            record.msg = self._pat.sub(r"\1[redacted]", record.msg)
+        return True
+
+
+logging.getLogger("uvicorn.access").addFilter(_RedactTokens())
+
 # Built by the frontend stage of the Dockerfile; absent in a bare dev checkout,
 # in which case the API still runs and the SPA is served by Vite instead.
 STATIC_DIR = Path(__file__).parent / "static"
@@ -192,6 +221,19 @@ def create_app() -> FastAPI:
     )
 
     @app.middleware("http")
+    async def security_headers(request: Request, call_next):
+        """Defence in depth for the browser app: only our own scripts run, the
+        app can't be framed (clickjacking), responses aren't type-sniffed and
+        URLs (which can carry ?access_token=) aren't sent as Referer."""
+        response = await call_next(request)
+        h = response.headers
+        h.setdefault("X-Content-Type-Options", "nosniff")
+        h.setdefault("Referrer-Policy", "no-referrer")
+        h.setdefault("X-Frame-Options", "DENY")
+        h.setdefault("Content-Security-Policy", CSP)
+        return response
+
+    @app.middleware("http")
     async def log_unhandled_errors(request: Request, call_next):
         """Log the traceback for any unhandled exception.
 
@@ -233,8 +275,10 @@ def create_app() -> FastAPI:
         try:
             async with get_engine().connect() as conn:
                 await conn.execute(text("SELECT 1"))
-        except Exception as exc:  # noqa: BLE001
-            return JSONResponse({"status": "degraded", "database": str(exc)}, status_code=503)
+        except Exception:  # noqa: BLE001
+            # Details go to the log, not to unauthenticated callers.
+            log.warning("health check: database unreachable", exc_info=True)
+            return JSONResponse({"status": "degraded", "database": "unreachable"}, status_code=503)
         return JSONResponse({"status": "ok"})
 
     _mount_frontend(app)

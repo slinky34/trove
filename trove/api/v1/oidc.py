@@ -32,8 +32,8 @@ from typing import Any
 
 import httpx
 import jwt
-from fastapi import APIRouter, Depends, HTTPException, Query
-from fastapi.responses import RedirectResponse
+from fastapi import APIRouter, Cookie, Depends, HTTPException, Query
+from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -101,14 +101,26 @@ def _read_state(state: str) -> dict[str, Any]:
     return data
 
 
-async def authorize_url(link_user_id: int | None = None) -> str:
+BIND_COOKIE = "trove_oidc"
+
+
+def _bind_hash(value: str) -> str:
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
+async def authorize_url(link_user_id: int | None = None) -> tuple[str, str]:
+    """(provider URL, browser-binding secret for the cookie)."""
     from urllib.parse import urlencode
 
     disco = await discovery()
     s = get_settings()
     verifier = _b64(secrets.token_bytes(32))
     nonce = _b64(secrets.token_bytes(16))
-    state = _sign_state({"v": verifier, "n": nonce, "link": link_user_id})
+    # The state is only honoured in the browser holding this secret (cookie),
+    # so a sign-in or account-link started by someone else can't be completed
+    # in your browser (login CSRF / SSO-link hijack).
+    bind = secrets.token_urlsafe(24)
+    state = _sign_state({"v": verifier, "n": nonce, "link": link_user_id, "b": _bind_hash(bind)})
     params = {
         "response_type": "code",
         "client_id": s.oidc_client_id,
@@ -119,7 +131,14 @@ async def authorize_url(link_user_id: int | None = None) -> str:
         "code_challenge": _b64(hashlib.sha256(verifier.encode()).digest()),
         "code_challenge_method": "S256",
     }
-    return f"{disco['authorization_endpoint']}?{urlencode(params)}"
+    return f"{disco['authorization_endpoint']}?{urlencode(params)}", bind
+
+
+def _set_bind_cookie(response, bind: str) -> None:
+    response.set_cookie(
+        BIND_COOKIE, bind, max_age=600, httponly=True, samesite="lax",
+        secure=get_settings().external_url.startswith("https://"), path="/api/v1/auth/oidc",
+    )
 
 
 async def exchange_code(code: str, state: dict[str, Any]) -> dict[str, Any]:
@@ -251,17 +270,23 @@ async def oidc_login() -> RedirectResponse:
     if not enabled():
         raise HTTPException(404, "Single sign-on isn't set up")
     try:
-        return RedirectResponse(await authorize_url(), status_code=302)
+        url, bind = await authorize_url()
+        response = RedirectResponse(url, status_code=302)
+        _set_bind_cookie(response, bind)
+        return response
     except httpx.HTTPError as exc:
         raise HTTPException(502, f"Couldn't reach the SSO provider: {exc}") from exc
 
 
 @router.post("/link")
-async def oidc_link(user: User = Depends(current_user)) -> dict[str, str]:
+async def oidc_link(user: User = Depends(current_user)) -> JSONResponse:
     """Start linking the signed-in account to an SSO login; returns the URL to open."""
     if not enabled():
         raise HTTPException(404, "Single sign-on isn't set up")
-    return {"url": await authorize_url(link_user_id=user.id)}
+    url, bind = await authorize_url(link_user_id=user.id)
+    response = JSONResponse({"url": url})
+    _set_bind_cookie(response, bind)
+    return response
 
 
 @router.delete("/link", status_code=204)
@@ -278,6 +303,7 @@ async def oidc_callback(
     state: str | None = Query(default=None),
     error: str | None = Query(default=None),
     error_description: str | None = Query(default=None),
+    trove_oidc: str | None = Cookie(default=None),
     session: AsyncSession = Depends(get_session),
 ) -> RedirectResponse:
     from urllib.parse import quote
@@ -287,6 +313,8 @@ async def oidc_callback(
         return RedirectResponse(_app_url(f"/login?sso_error={quote(detail[:200])}"), status_code=302)
     try:
         st = _read_state(state)
+        if not trove_oidc or not secrets.compare_digest(_bind_hash(trove_oidc), str(st.get("b") or "")):
+            raise OidcError("This sign-in was started in a different browser. Start it again here.")
         claims = await exchange_code(code, st)
         user = await user_for(session, claims, st.get("link"))
     except (OidcError, httpx.HTTPError, jwt.PyJWTError) as exc:

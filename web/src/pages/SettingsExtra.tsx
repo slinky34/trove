@@ -9,6 +9,7 @@ import {
   type AdminUser,
   ApiError,
   api,
+  auth,
   backupUrl,
   type Extension,
   type ExtStatus,
@@ -404,7 +405,7 @@ export function AccountPanel() {
   async function change(e: FormEvent) {
     e.preventDefault();
     try {
-      await api.changePassword(current, next);
+      auth.save(await api.changePassword(current, next));
       setCurrent("");
       setNext("");
       setNote("Password changed.");

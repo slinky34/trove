@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from trove.api.deps import current_admin, current_user, current_user_or_query_token
 from trove.db import get_session
 from trove.models import Library, SourceFollow, User
+from trove.safety import UNTRUSTED_MEDIA_HEADERS, image_type
 from trove.sources import manga as manga_dl
 from trove.sources import settings as source_settings
 
@@ -199,7 +200,7 @@ async def cover(url: str, _: User = Depends(current_user_or_query_token)):
             _COVER_CACHE.clear()
         _COVER_CACHE[url] = (r.content, r.headers.get("content-type", "image/jpeg"))
     data, mime = _COVER_CACHE[url]
-    return Response(data, media_type=mime, headers={"Cache-Control": "private, max-age=604800"})
+    return Response(data, media_type=image_type(mime, data), headers={"Cache-Control": "private, max-age=604800", **UNTRUSTED_MEDIA_HEADERS})
 
 
 # -- manga extensions (embedded Suwayomi engine) ----------------------------------
@@ -324,7 +325,7 @@ async def extension_icon(pkg: str, _: User = Depends(current_user_or_query_token
         data, mime = await client.icon(pkg)
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(404, "No icon") from exc
-    return Response(data, media_type=mime, headers={"Cache-Control": "private, max-age=604800"})
+    return Response(data, media_type=image_type(mime, data), headers={"Cache-Control": "private, max-age=604800", **UNTRUSTED_MEDIA_HEADERS})
 
 
 @router.get("/extensions/thumbnail/{manga_id}")
@@ -351,13 +352,13 @@ async def extension_thumbnail(manga_id: int, session: AsyncSession = Depends(get
             cache.with_suffix(".mime").write_text(mime or "image/jpeg")
         except OSError:
             pass
-        return Response(data, media_type=mime, headers={"Cache-Control": "private, max-age=604800"})
+        return Response(data, media_type=image_type(mime, data), headers={"Cache-Control": "private, max-age=604800", **UNTRUSTED_MEDIA_HEADERS})
     except Exception:  # noqa: BLE001 - engine off or source down: use what we have
         pass
     if cache.is_file():
         mime_file = cache.with_suffix(".mime")
         mime = mime_file.read_text().strip() if mime_file.is_file() else "image/jpeg"
-        return FileResponse(cache, media_type=mime, headers={"Cache-Control": "private, max-age=86400"})
+        return FileResponse(cache, media_type=image_type(mime), headers={"Cache-Control": "private, max-age=86400", **UNTRUSTED_MEDIA_HEADERS})
     follow = await session.scalar(
         select(SourceFollow).where(SourceFollow.cover_url == f"/api/v1/sources/extensions/thumbnail/{manga_id}")
     )

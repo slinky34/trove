@@ -19,6 +19,9 @@ from trove.security import hash_password, verify_password
 
 router = APIRouter(tags=["users"])
 
+# Preference keys only the server writes.
+SERVER_PREFS = ("feed_nonce",)
+
 
 class UserAdminOut(BaseModel):
     id: int
@@ -143,6 +146,7 @@ async def update_user(
             setattr(user, field, value)
     if payload.password:
         user.password_hash = hash_password(payload.password)
+        user.token_version = (user.token_version or 0) + 1  # sign out their sessions
     fields = payload.model_fields_set
     if "library_ids" in fields:
         user.library_ids = json.dumps(sorted(set(payload.library_ids))) if payload.library_ids else None
@@ -195,10 +199,18 @@ async def put_preferences(
     session: AsyncSession = Depends(get_session),
     user: User = Depends(current_user),
 ) -> dict[str, Any]:
+    db_user = await session.get(User, user.id)
+    # Server-managed keys survive a client saving an older copy of the blob
+    # (the feed-link nonce: losing it would revive revoked feed links).
+    try:
+        old = json.loads(db_user.preferences or "{}")
+    except json.JSONDecodeError:
+        old = {}
+    body = {k: v for k, v in body.items() if k not in SERVER_PREFS}
+    body.update({k: old[k] for k in SERVER_PREFS if k in old})
     raw = json.dumps(body)
     if len(raw) > 64_000:
         raise HTTPException(413, "Preferences too large")
-    db_user = await session.get(User, user.id)
     db_user.preferences = raw
     await session.commit()
     return body
@@ -209,17 +221,23 @@ class PasswordChange(BaseModel):
     new_password: str = Field(min_length=8, max_length=256)
 
 
-@router.put("/me/password", status_code=204)
+@router.put("/me/password")
 async def change_password(
     payload: PasswordChange,
     session: AsyncSession = Depends(get_session),
     user: User = Depends(current_user),
-) -> None:
+) -> dict[str, Any]:
+    """Change your password. Every other session is signed out; this one gets
+    fresh tokens in the response."""
+    from trove.api.v1.auth import _issue
+
     db_user = await session.get(User, user.id)
     if not verify_password(payload.current_password, db_user.password_hash):
         raise HTTPException(400, "Current password is wrong")
     db_user.password_hash = hash_password(payload.new_password)
+    db_user.token_version = (db_user.token_version or 0) + 1
     await session.commit()
+    return _issue(db_user).model_dump()
 
 
 class KosyncLogin(BaseModel):

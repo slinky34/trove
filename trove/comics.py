@@ -84,20 +84,33 @@ def list_names(path: Path) -> list[str]:
         raise ArchiveError(f"{path.name}: {exc}") from exc
 
 
+# Largest single page/entry read into memory. Real comic pages are a few MB;
+# this stops a crafted archive ("zip bomb") from exhausting memory.
+MAX_ENTRY_BYTES = 64 * 1024 * 1024
+
+
 def read_entry(path: Path, name: str) -> bytes:
     kind = _kind(path)
     try:
         if kind == "zip":
             with zipfile.ZipFile(path) as zf:
+                if zf.getinfo(name).file_size > MAX_ENTRY_BYTES:
+                    raise ArchiveError(f"{path.name}: {name} is too large")
                 return zf.read(name)
         if kind == "rar":
             import rarfile
 
             with rarfile.RarFile(path) as rf:
+                if rf.getinfo(name).file_size > MAX_ENTRY_BYTES:
+                    raise ArchiveError(f"{path.name}: {name} is too large")
                 return rf.read(name)
         import py7zr
 
         with py7zr.SevenZipFile(path, "r") as sz:
+            sizes = {i.filename: i.uncompressed for i in sz.list()}
+            if (sizes.get(name) or 0) > MAX_ENTRY_BYTES:
+                raise ArchiveError(f"{path.name}: {name} is too large")
+            sz.reset()
             data = sz.read([name])
         return data[name].read()
     except Exception as exc:  # noqa: BLE001

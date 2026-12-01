@@ -38,10 +38,12 @@ def store_cover(uuid: str, data: bytes, ext: str = ".jpg") -> str | None:
     out_dir.mkdir(parents=True, exist_ok=True)
 
     normalized = _normalize(data)
-    if normalized is not None:
-        data, ext = normalized, ".jpg"
-    elif ext.lower() not in (".jpg", ".jpeg", ".png", ".webp", ".gif"):
-        ext = ".jpg"
+    if normalized is None:
+        # Not an image Pillow can read: never store it. Keeping raw bytes would
+        # let any fetched response (an internal page, say) be served back as a
+        # "cover".
+        return None
+    data, ext = normalized, ".jpg"
 
     rel = f"{shard}/{uuid}{ext}"
     (settings.covers_dir / rel).write_bytes(data)
@@ -71,7 +73,7 @@ def cover_path(rel: str | None) -> Path | None:
     settings = get_settings()
     candidate = (settings.covers_dir / rel).resolve()
     # Guard against a crafted DB value escaping the covers dir.
-    if not str(candidate).startswith(str(settings.covers_dir.resolve())):
+    if not candidate.is_relative_to(settings.covers_dir.resolve()):
         return None
     return candidate if candidate.is_file() else None
 

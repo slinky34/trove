@@ -48,12 +48,19 @@ async def kosync_user(
 ) -> User | None:
     if not x_auth_user or not x_auth_key:
         return None
+    from trove import ratelimit
+
+    key = f"kosync:{x_auth_user.lower()}"
+    ratelimit.check(key)
     user = await session.scalar(select(User).where(User.kosync_username == x_auth_user))
     if user is None or not user.is_active or not user.kosync_key_hash:
+        ratelimit.failed(key)
         return None
     # KOReader sends md5(password); that md5 is what we stored the hash of.
     if not verify_password(x_auth_key.lower(), user.kosync_key_hash):
+        ratelimit.failed(key)
         return None
+    ratelimit.succeeded(key)
     return user
 
 

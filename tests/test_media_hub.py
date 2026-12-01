@@ -2089,3 +2089,39 @@ async def test_scan_can_be_cancelled_and_library_removed(client, session, make_e
     assert jobs[0]["status"] == "failed"
     assert (await client.delete(f"/api/v1/libraries/{lib.id}", headers=_auth(token))).status_code == 204
     assert root.is_dir() and len(list(root.glob("*.epub"))) == 30  # files untouched
+
+
+async def test_series_takes_metadata_title_and_survives_rescan(client, session, make_cbz, tmp_path, monkeypatch):
+    from trove.metadata import EnrichmentService
+    from trove.metadata.base import MetadataMatch
+    from trove.models import Series
+
+    token = await _register(client)
+    root = tmp_path / "comics"
+    (root / "The Royal Bridegroom").mkdir(parents=True)
+    for n in (1, 2):
+        src = make_cbz(filename=f"Ch {n}.cbz")
+        src.rename(root / "The Royal Bridegroom" / src.name)
+    lib = Library(name="C", path=str(root), media_type=MediaType.COMIC)
+    session.add(lib)
+    await session.commit()
+    await LibraryScanner(session).scan(lib)
+    series = (await client.get("/api/v1/series", headers=_auth(token))).json()["items"][0]
+    assert series["name"] == "The Royal Bridegroom"
+
+    async def fake_get(self, provider, remote_id, user_id=None):
+        return MetadataMatch(provider="anilist", remote_id="1", title="Widower Consort", description="d", confidence=1.0)
+
+    monkeypatch.setattr(EnrichmentService, "get", fake_get)
+    r = await client.post(f"/api/v1/series/{series['id']}/apply", headers=_auth(token),
+                          json={"provider": "anilist", "remote_id": "1"})
+    assert r.status_code == 200, r.text
+    session.expunge_all()
+    # Touch a file so the rescan re-reads it, then rescan.
+    import os as _os
+
+    f = root / "The Royal Bridegroom" / "Ch 1.cbz"
+    _os.utime(f, (f.stat().st_atime + 10, f.stat().st_mtime + 10))
+    await LibraryScanner(session).scan(lib)
+    names = [s.name for s in (await session.execute(Series.__table__.select())).all()]
+    assert names == ["Widower Consort"]

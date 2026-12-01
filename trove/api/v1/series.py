@@ -434,7 +434,7 @@ class SeriesApply(BaseModel):
 
 @router.post("/{series_id}/apply")
 async def series_apply(series_id: int, body: SeriesApply, session: AsyncSession = Depends(get_session),
-                       user: User = Depends(current_user)) -> dict:
+                       user: User = Depends(current_admin)) -> dict:
     """Apply a provider record to the series and its files (writers, genres)."""
     from trove.metadata import EnrichmentService
     from trove.metadata.service import fetch_image
@@ -448,6 +448,24 @@ async def series_apply(series_id: int, body: SeriesApply, session: AsyncSession 
         raise HTTPException(404, "Provider has no record with that id")
     s.description = match.description or s.description
     s.status = match.status or s.status
+    # Take the provider's title when it differs (e.g. a folder named after a
+    # fan translation, metadata under the official English title). Skipped if
+    # another series in the library already has that name.
+    new_name = (match.title or "").strip()[:512]
+    if new_name and new_name != s.name:
+        clash = await session.scalar(
+            select(Series.id).where(Series.library_id == s.library_id, Series.name == new_name, Series.id != s.id)
+        )
+        if not clash:
+            from trove.scanner.parsers.base import sort_title_for
+
+            if not s.folder_path:
+                # Remember the folder so rescans still find this series.
+                first = (await _items(session, s.id))[:1]
+                if first and first[0].files:
+                    s.folder_path = str(Path(first[0].files[0].path).parent)
+            s.name = new_name
+            s.sort_name = sort_title_for(new_name)
     if body.provider == "mangaupdates":
         s.mangaupdates_id = match.remote_id
     if body.provider == "anilist":

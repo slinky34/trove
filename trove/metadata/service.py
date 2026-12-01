@@ -492,16 +492,17 @@ def _friendly(provider: str, error: str) -> str:
 
 
 async def fetch_image(url: str, timeout: float = 20.0) -> bytes | None:
+    """Download a cover image. Only public addresses (every redirect checked)
+    and at most COVER_MAX_BYTES, so a URL can't be used to reach internal
+    services or fill memory."""
+    from trove.safety import UnsafeURL, stream_public
+
     try:
-        async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
-            response = await client.get(url)
-            if response.status_code != 200:
-                return None
-            data = response.content
-            if len(data) > COVER_MAX_BYTES:
-                log.warning("cover at %s is %d bytes; skipping", url, len(data))
-                return None
-            return data
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            return await stream_public(client, url, COVER_MAX_BYTES) or None
+    except UnsafeURL as exc:
+        log.info("cover fetch refused for %s: %s", url, exc)
+        return None
     except (TimeoutError, httpx.HTTPError) as exc:
         log.debug("cover fetch failed for %s: %s", url, exc)
         return None

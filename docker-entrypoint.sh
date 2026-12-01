@@ -7,6 +7,12 @@ set -e
 PUID="${PUID:-1000}"
 PGID="${PGID:-1000}"
 
+if [ "$PUID" = "0" ] && [ "${TROVE_ALLOW_ROOT:-false}" != "true" ]; then
+    echo "Refusing to run Trove as root (PUID=0). Use your media folders' owner, e.g. PUID=1000," >&2
+    echo "or set TROVE_ALLOW_ROOT=true if you really mean it." >&2
+    exit 1
+fi
+
 if [ "$(id -u)" = "0" ]; then
     current_gid="$(getent group trove | cut -d: -f3)"
     current_uid="$(id -u trove)"

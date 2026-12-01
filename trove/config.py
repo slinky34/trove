@@ -58,6 +58,11 @@ class Settings(BaseSettings):
     # Hide the username/password form (/#/login?local=1 still shows it).
     oidc_only: bool = False
 
+    # Let user-supplied URLs (podcast feeds, cover URLs) reach private/LAN
+    # addresses. Off by default: such URLs could otherwise be used to read
+    # internal services through Trove (SSRF).
+    allow_private_urls: bool = False
+
     # --- Scanning ---------------------------------------------------------
     scan_on_startup: bool = True
     scan_interval_minutes: int = 360  # 0 disables periodic rescans

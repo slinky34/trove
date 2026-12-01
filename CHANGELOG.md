@@ -3,6 +3,61 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
+## 0.12.0
+
+Security release, from a full review (dependency audits, a static scan and a manual
+review of auth, file and network handling). Upgrading is recommended.
+
+### Fixed (access control)
+- Editing an item's details or cover, and applying/refreshing metadata (item, series,
+  library), are now **admin-only**. Before, any signed-in user could change them, including
+  removing tags used for content restrictions.
+- **Send to e-reader** now respects library limits, blocked tags and the download permission.
+- **Kobo sync** honours each user's library limits and blocked tags, and a disabled
+  account's Kobo stops syncing.
+- Podcast-app feed links stop working when a user's download permission is removed, and a
+  "Reset feed links" can't be undone by a stale settings save.
+- Reviews and author pages no longer reveal items a restricted user can't see.
+
+### Fixed (server-side requests and files)
+- URLs that Trove fetches for you (cover URLs, podcast feeds, artwork and episode
+  downloads) can no longer reach this server, the local network or cloud metadata
+  addresses, are checked on every redirect, and are size-limited. If you host podcasts on
+  your LAN, set `TROVE_ALLOW_PRIVATE_URLS=true`.
+- Request payloads can only point at your configured Prowlarr (or real magnet links).
+- Fetched "covers" that aren't images are discarded instead of stored.
+- Comic pages larger than 64 MB are refused (protects against "zip bombs").
+- Images from manga extension sources are only served as real image types (never HTML/SVG).
+
+### Fixed (sign-in)
+- Changing your password (or an admin resetting it) **signs out every other session**.
+- **Rate limiting**: 10 failed sign-ins (web, OPDS or KOReader sync) per account or address
+  lock that key for 15 minutes.
+- `TROVE_OIDC_ONLY=true` now really blocks password sign-in for non-admins (admins keep it as
+  a break-glass way in).
+- The SSO flow is tied to the browser that started it (prevents login CSRF and linking
+  someone else's SSO account to yours).
+- OPDS stops accepting an old password immediately after a change.
+- Two people signing up at the same moment on a fresh install can no longer both become admin.
+
+### Hardening
+- Security headers on every response: Content-Security-Policy (only Trove's own scripts),
+  no framing, no MIME sniffing, no Referer.
+- `access_token` values are redacted from the access log; `/health` no longer returns
+  database error details.
+- The container refuses to run as root (`PUID=0`) unless `TROVE_ALLOW_ROOT=true`, and
+  Trove's own code is read-only to the app user.
+- Build: downloads (kepubify, Suwayomi) are checksum-verified, frontend installs use the
+  lockfile, CI jobs get least-privilege tokens.
+- Dependencies: react-router updated and the EPUB reader's XML parser pinned to a fixed
+  version (npm audit: 0 vulnerabilities).
+
+### Changed
+- When you apply series metadata whose title differs (e.g. "The Royal Bridegroom" →
+  "Widower Consort"), the series takes the new title; rescans keep it.
+
+Upgrading runs migration `0012` automatically; existing sign-ins keep working.
+
 ## 0.11.2
 
 ### Fixed

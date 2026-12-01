@@ -34,6 +34,8 @@ class User(Base, TimestampMixin):
     library_ids: Mapped[str | None] = mapped_column(Text)
     # JSON {"download": bool, "upload": bool, "request": bool}.
     permissions: Mapped[str | None] = mapped_column(Text)
+    # Bumped on password change/reset: tokens carry it, older ones stop working.
+    token_version: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
     # OpenID Connect `sub` (issuer-scoped) for single sign-on users.
     oidc_subject: Mapped[str | None] = mapped_column(String(255), unique=True, index=True)
 

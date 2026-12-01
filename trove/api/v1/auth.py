@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import datetime as dt
 
 import jwt
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -28,8 +29,8 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 def _issue(user: User) -> TokenPair:
     settings = get_settings()
     return TokenPair(
-        access_token=create_token(user.id, "access"),
-        refresh_token=create_token(user.id, "refresh"),
+        access_token=create_token(user.id, "access", user.token_version or 0),
+        refresh_token=create_token(user.id, "refresh", user.token_version or 0),
         expires_in=settings.access_token_ttl_minutes * 60,
     )
 
@@ -38,6 +39,16 @@ def _issue(user: User) -> TokenPair:
 async def register(
     payload: RegisterRequest, session: AsyncSession = Depends(get_session)
 ) -> TokenPair:
+    # One at a time: two simultaneous sign-ups on a fresh install must not both
+    # see "no users yet" and both become admin.
+    async with _register_lock:
+        return await _register(payload, session)
+
+
+_register_lock = asyncio.Lock()
+
+
+async def _register(payload: RegisterRequest, session: AsyncSession) -> TokenPair:
     settings = get_settings()
     user_count = await session.scalar(select(func.count()).select_from(User))
 
@@ -70,16 +81,29 @@ async def register(
 
 
 @router.post("/login", response_model=TokenPair)
-async def login(payload: LoginRequest, session: AsyncSession = Depends(get_session)) -> TokenPair:
+async def login(payload: LoginRequest, request: Request,
+                session: AsyncSession = Depends(get_session)) -> TokenPair:
+    from trove import ratelimit
+
+    keys = (ratelimit.client_ip(request), f"user:{payload.username.lower()}")
+    ratelimit.check(*keys)
     user = await session.scalar(
         select(User).where(func.lower(User.username) == payload.username.lower())
     )
     # Same error for "no such user" and "wrong password" so the endpoint cannot be
     # used to enumerate accounts.
     if user is None or not verify_password(payload.password, user.password_hash):
+        ratelimit.failed(*keys)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="Incorrect username or password"
         )
+    ratelimit.succeeded(*keys)
+    from trove.api.v1.oidc import enabled as oidc_enabled
+
+    if get_settings().oidc_only and oidc_enabled() and not user.is_admin:
+        # SSO-only: passwords stay usable by admins as a break-glass way in.
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
+                            detail="Sign in with single sign-on")
     if not user.is_active:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN, detail="This account is disabled"
@@ -104,7 +128,7 @@ async def refresh(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid refresh token"
         ) from exc
     user = await session.get(User, int(claims["sub"]))
-    if user is None or not user.is_active:
+    if user is None or not user.is_active or int(claims.get("ver", 0)) != (user.token_version or 0):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid refresh token"
         )

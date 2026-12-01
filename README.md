@@ -144,6 +144,17 @@ Keycloak, Pocket ID, Zitadel...).
 
 KOReader (kosync) and OPDS keep using their own passwords, which you set in Settings → Devices.
 
+### Security settings
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `TROVE_ALLOW_PRIVATE_URLS` | `false` | Let podcast feeds / cover URLs point at LAN or local addresses. Leave off unless you host feeds on your network. |
+| `TROVE_ALLOW_ROOT` | `false` | Allow `PUID=0`. Running as root is refused otherwise. |
+| `TROVE_OIDC_ONLY` | `false` | With SSO configured, only admins may still sign in with a password. |
+
+Failed sign-ins are rate-limited (10 per account or address per 15 minutes). Changing a
+password signs out all other sessions.
+
 ## Integrations
 
 **Nothing is connected out of the box, and nothing connects itself.** A fresh

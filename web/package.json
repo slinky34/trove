@@ -1,7 +1,7 @@
 {
   "name": "trove-web",
   "private": true,
-  "version": "0.11.2",
+  "version": "0.12.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -12,7 +12,7 @@
     "epubjs": "^0.3.93",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "react-router-dom": "^6.28.0",
+    "react-router-dom": "^7.18.7",
     "lucide-react": "^0.468.0",
     "@fontsource-variable/inter": "^5.1.0"
   },
@@ -22,5 +22,8 @@
     "@vitejs/plugin-react": "^4.3.4",
     "typescript": "^5.6.3",
     "vite": "^5.4.11"
+  },
+  "overrides": {
+    "@xmldom/xmldom": "^0.9.10"
   }
 }
