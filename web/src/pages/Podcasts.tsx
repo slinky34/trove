@@ -19,10 +19,13 @@ export default function PodcastsPage({
   user,
   libraries,
   onLibrariesChanged,
+  embedded = false,
 }: {
   user: User;
   libraries: Library[];
   onLibrariesChanged: () => void;
+  /** Shown as the Podcasts tab of Requests: no page title. */
+  embedded?: boolean;
 }) {
   const { feedId } = useParams();
   const [feeds, setFeeds] = useState<PodcastFeed[]>([]);
@@ -42,7 +45,7 @@ export default function PodcastsPage({
   return (
     <>
       <div className="toolbar">
-        <h2 style={{ flex: 1 }}>Podcasts</h2>
+        {embedded ? <span style={{ flex: 1 }} /> : <h2 style={{ flex: 1 }}>Podcasts</h2>}
         {feeds.length > 0 && <a className="button" href={api.opmlUrl()} download>Export OPML</a>}
         {user.is_admin && (
           <label className="button">
@@ -317,7 +320,7 @@ function Episodes({ feed, user, onChanged }: { feed: PodcastFeed; user: User; on
   return (
     <>
       <div className="toolbar">
-        <Link to="/podcasts" className="row" style={{ gap: 4 }}><ChevronLeft size={16} /> Podcasts</Link>
+        <Link to="/requests?tab=podcasts" className="row" style={{ gap: 4 }}><ChevronLeft size={16} /> Podcasts</Link>
         <h2>{feed.title}</h2>
         <button
           onClick={async () => {

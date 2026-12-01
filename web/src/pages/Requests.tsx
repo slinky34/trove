@@ -1,11 +1,13 @@
 import { Download, Plus, Trash2 } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 
+import PodcastsPage from "./Podcasts";
 import {
   ApiError,
   api,
   hitCover,
+  type Library,
   type MediaRequest,
   type RequestKind,
   type SearchHit,
@@ -20,6 +22,8 @@ const KINDS: { kind: RequestKind; label: string; hint: string }[] = [
   { kind: "manga", label: "Manga & comics", hint: "Series title" },
 ];
 
+type Tab = RequestKind | "podcasts";
+
 const STATUS_TEXT: Record<MediaRequest["status"], string> = {
   pending: "Waiting for approval",
   approved: "Approved",
@@ -31,8 +35,15 @@ const STATUS_TEXT: Record<MediaRequest["status"], string> = {
 
 type Caps = Awaited<ReturnType<typeof api.requestCapabilities>>;
 
-export default function RequestsPage({ user }: { user: User }) {
-  const [kind, setKind] = useState<RequestKind>("book");
+export default function RequestsPage({ user, libraries, onLibrariesChanged }: {
+  user: User;
+  libraries: Library[];
+  onLibrariesChanged: () => Promise<void> | void;
+}) {
+  const [params, setParams] = useSearchParams();
+  const tab = (params.get("tab") as Tab | null) ?? "book";
+  const kind: RequestKind = tab === "podcasts" ? "book" : tab;
+  const setTab = (t: Tab) => setParams(t === "book" ? {} : { tab: t }, { replace: true });
   const [caps, setCaps] = useState<Caps | null>(null);
   const [requests, setRequests] = useState<MediaRequest[]>([]);
   const [filter, setFilter] = useState<string>(user.is_admin ? "pending" : "");
@@ -54,13 +65,20 @@ export default function RequestsPage({ user }: { user: User }) {
 
       <div className="tabs">
         {KINDS.map((k) => (
-          <button key={k.kind} className={kind === k.kind ? "tab active" : "tab"} onClick={() => setKind(k.kind)}>
+          <button key={k.kind} className={tab === k.kind ? "tab active" : "tab"} onClick={() => setTab(k.kind)}>
             {k.label}
           </button>
         ))}
+        <button className={tab === "podcasts" ? "tab active" : "tab"} onClick={() => setTab("podcasts")}>
+          Podcasts
+        </button>
       </div>
 
-      <Search key={kind} kind={kind} caps={caps} onRequested={load} />
+      {tab === "podcasts" ? (
+        <PodcastsPage user={user} libraries={libraries} onLibrariesChanged={() => void onLibrariesChanged()} embedded />
+      ) : (
+        <Search key={kind} kind={kind} caps={caps} onRequested={load} />
+      )}
 
       <div className="toolbar" style={{ marginTop: 28 }}>
         <h3 style={{ margin: 0, flex: 1 }}>{user.is_admin ? "All requests" : "Your requests"}</h3>

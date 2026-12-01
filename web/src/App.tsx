@@ -175,7 +175,6 @@ function Shell({
                 <NavLink to="/stats"><BarChart3 size={18} /> Stats</NavLink>
                 <NavLink to="/requests"><Inbox size={18} /> Requests</NavLink>
                 {(user.is_admin || perms.upload) && <NavLink to="/upload"><UploadCloud size={18} /> Upload</NavLink>}
-                <NavLink to="/podcasts"><Mic size={18} /> Podcasts</NavLink>
               </nav>
 
               <ShelfNav user={user} />
@@ -233,9 +232,9 @@ function Shell({
                   <Route path="/authors" element={<AuthorsPage />} />
                   <Route path="/stats" element={<StatsPage />} />
                   <Route path="/author/:authorId" element={<AuthorPage user={user} />} />
-                  <Route path="/podcasts" element={<PodcastsPage user={user} libraries={libraries} onLibrariesChanged={reload} />} />
+                  <Route path="/podcasts" element={<Navigate to="/requests?tab=podcasts" replace />} />
                   <Route path="/podcasts/:feedId" element={<PodcastsPage user={user} libraries={libraries} onLibrariesChanged={reload} />} />
-                  <Route path="/requests" element={<RequestsPage user={user} />} />
+                  <Route path="/requests" element={<RequestsPage user={user} libraries={libraries} onLibrariesChanged={reload} />} />
                   <Route path="/settings" element={<SettingsPage user={user} onLibrariesChanged={reload} />} />
                   <Route path="*" element={<Navigate to="/" replace />} />
                 </Routes>
