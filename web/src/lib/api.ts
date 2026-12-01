@@ -923,6 +923,13 @@ export const api = {
     request<{ started: boolean }>(`/items/${id}/convert`, { method: "POST", body: JSON.stringify({ to }) }),
   musicArtist: (id: number) =>
     request<{ artist: MusicHit; fans: number | null; top: MusicHit[]; albums: MusicHit[] }>(`/music/artist/${id}`),
+  about: () =>
+    request<{
+      version: string;
+      changelog: string;
+      repo: string;
+      latest: { version: string; url: string | null; published_at: string | null; newer: boolean } | null;
+    }>("/about"),
   findMissingCovers: () => request<{ started: boolean }>("/library-health/covers", { method: "POST" }),
   readingStats: (days = 365) => request<ReadingStats>(`/stats?days=${days}`),
   duplicates: () => request<DuplicateGroup[]>("/duplicates"),

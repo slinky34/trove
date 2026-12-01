@@ -95,6 +95,7 @@ WORKDIR /app
 COPY alembic.ini ./
 COPY alembic/ ./alembic/
 COPY trove/ ./trove/
+COPY CHANGELOG.md ./CHANGELOG.md
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 COPY --from=web /web/dist ./trove/static
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh && mkdir -p /data && chown -R trove:trove /app /data

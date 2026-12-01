@@ -57,6 +57,7 @@ import SeriesPage from "./pages/Series";
 import UploadPage from "./pages/Upload";
 import SettingsPage from "./pages/Settings";
 import StatsPage from "./pages/Stats";
+import AboutPage from "./pages/About";
 import ArtistPage from "./pages/Artist";
 
 const ICON: Record<MediaType, typeof BookOpen> = {
@@ -209,6 +210,7 @@ function Shell({
                 <nav>
                   <NavLink to="/settings"><Settings size={18} /> Settings</NavLink>
                 </nav>
+                <VersionLink />
               </div>
             </aside>
 
@@ -234,6 +236,7 @@ function Shell({
                   <Route path="/upload" element={<UploadPage />} />
                   <Route path="/authors" element={<AuthorsPage />} />
                   <Route path="/stats" element={<StatsPage />} />
+                  <Route path="/about" element={<AboutPage />} />
                   <Route path="/music/artist/:artistId" element={<ArtistPage />} />
                   <Route path="/author/:authorId" element={<AuthorPage user={user} />} />
                   <Route path="/podcasts" element={<Navigate to="/requests?tab=podcasts" replace />} />
@@ -420,5 +423,23 @@ function GlobalSearch() {
         </div>
       )}
     </div>
+  );
+}
+
+/** "Trove 0.11.0" in the sidebar; becomes an update badge when a newer release exists. */
+function VersionLink() {
+  const [info, setInfo] = useState<{ version: string; newer: string | null } | null>(null);
+  useEffect(() => {
+    api
+      .about()
+      .then((a) => setInfo({ version: a.version, newer: a.latest?.newer ? a.latest.version : null }))
+      .catch(() => undefined);
+  }, []);
+  if (!info) return null;
+  return (
+    <NavLink to="/about" className="version-link">
+      <span>Trove {info.version}</span>
+      {info.newer ? <span className="update-pill">Update v{info.newer}</span> : <span className="muted">What's new</span>}
+    </NavLink>
   );
 }

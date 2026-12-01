@@ -2018,3 +2018,23 @@ async def test_scan_button_recovers_from_stuck_job(client, session, tmp_path):
     assert r.status_code in (200, 201, 202)
     jobs = (await client.get(f"/api/v1/libraries/{lib.id}/scans", headers=_auth(token))).json()
     assert len(jobs) == 2 and jobs[1]["status"] == "failed"
+
+
+async def test_about_changelog_and_update_check(monkeypatch):
+    from trove import __version__, about
+
+    notes = about.changelog()
+    assert f"## {__version__}" in notes
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/repos/slinky34/trove/releases/latest"
+        return httpx.Response(200, json={"tag_name": "v999.0.0", "html_url": "https://github.com/slinky34/trove/releases/tag/v999.0.0"})
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(about.httpx, "AsyncClient", lambda *a, **k: real(*a, **{**k, "transport": httpx.MockTransport(handler)}))
+    monkeypatch.setattr(about, "_CACHE", {"at": 0.0, "value": None})
+    latest = await about.latest_release()
+    assert latest["version"] == "999.0.0" and latest["newer"] is True
+    # Cached: a second call doesn't hit the network.
+    monkeypatch.setattr(about.httpx, "AsyncClient", None)
+    assert (await about.latest_release())["version"] == "999.0.0"

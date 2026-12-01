@@ -3,6 +3,13 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
+## 0.11.1
+
+- **Version in the interface**: the sidebar shows the running version, and it turns into an
+  "Update" badge when a newer release is published on GitHub (checked at most every 6 hours).
+- **What's new** page (click the version): these release notes, with the installed version
+  marked, a link to the GitHub releases, and how to update from Portainer.
+
 ## 0.11.0
 
 A visual refresh modelled on Apple Music and BookOrbit.

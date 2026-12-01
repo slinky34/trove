@@ -216,6 +216,18 @@ def create_app() -> FastAPI:
     async def version() -> JSONResponse:
         return JSONResponse({"version": __version__})
 
+    @app.get("/api/v1/about", include_in_schema=False)
+    async def about() -> JSONResponse:
+        """Version, the release notes, and the newest GitHub release (if reachable)."""
+        from trove import about as about_mod
+
+        return JSONResponse({
+            "version": __version__,
+            "changelog": about_mod.changelog(),
+            "latest": await about_mod.latest_release(),
+            "repo": about_mod.REPO_URL,
+        })
+
     @app.get("/health", include_in_schema=False)
     async def health() -> JSONResponse:
         try:
