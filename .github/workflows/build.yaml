@@ -101,7 +101,7 @@ jobs:
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
           awk -v v="$VERSION" '
-            /^## / { if (found) exit; if (index($0, v)) { found=1; next } }
+            /^## / { if (found) exit; if ($0 == "## " v) { found=1; next } }
             found { print }
           ' CHANGELOG.md > notes.md
           {
@@ -115,3 +115,42 @@ jobs:
         with:
           body_path: notes.md
           name: Trove ${{ github.ref_name }}
+
+  backfill-releases:
+    # Any v* tag without a GitHub Release (e.g. its tag build failed) gets one
+    # from its CHANGELOG section. Runs on every push to main; does nothing when
+    # all releases exist. Only the newest version is marked "latest".
+    needs: test
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Create missing releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git fetch --tags --force
+          newest=$(git tag -l 'v*' --sort=-version:refname | head -n1)
+          for tag in $(git tag -l 'v*' --sort=version:refname); do
+            if gh release view "$tag" >/dev/null 2>&1; then continue; fi
+            v="${tag#v}"
+            awk -v v="$v" '
+              /^## / { if (found) exit; if ($0 == "## " v) { found=1; next } }
+              found { print }
+            ' CHANGELOG.md > notes.md
+            if [ ! -s notes.md ]; then echo "No changelog section for $tag"; echo "Trove $v" > notes.md; fi
+            {
+              echo ""
+              echo "### Update"
+              echo "Portainer: open the stack → **Pull and redeploy**. Compose: \`docker compose pull && docker compose up -d\`."
+              echo ""
+              echo "Image: \`ghcr.io/${{ github.repository_owner }}/trove:${v}\`"
+            } >> notes.md
+            latest=false
+            [ "$tag" = "$newest" ] && latest=true
+            echo "Creating release $tag (latest=$latest)"
+            gh release create "$tag" --title "Trove $tag" --notes-file notes.md --verify-tag --latest=$latest \
+              || echo "Skipped $tag (created meanwhile?)"
+          done
