@@ -1902,10 +1902,13 @@ async def test_extension_layout_moves_old_mangas_folder(session, tmp_path):
                              folder=str(root / "mangas")))
     await session.commit()
 
+    # The old in-library engine link is removed.
+    (root / ".trove-engine").mkdir()
+    (root / ".trove-engine" / "mangas").symlink_to("..", target_is_directory=True)
     downloads = await runtime.prepare_layout(session, lib.id, root)
-    assert downloads == root / ".trove-engine"
-    # The engine's <downloads>/mangas/<Source>/<Series> is <library>/<Source>/<Series>.
-    assert (downloads / "mangas" / "Qtoon (unoriginal) (EN)" / "Heat Stroke" / "Episode 1.cbz").is_file()
+    # The engine downloads outside the library, so other servers never see partial files.
+    assert downloads == runtime.staging_dir() and root not in downloads.parents
+    assert not (root / ".trove-engine").exists()
     assert (root / "Qtoon (unoriginal) (EN)" / "Heat Stroke" / "Episode 1.cbz").is_file()
     assert not (root / "mangas").exists()
     f = (await session.execute(MediaFile.__table__.select())).first()
@@ -2125,3 +2128,71 @@ async def test_series_takes_metadata_title_and_survives_rescan(client, session, 
     await LibraryScanner(session).scan(lib)
     names = [s.name for s in (await session.execute(Series.__table__.select())).all()]
     assert names == ["Widower Consort"]
+
+
+def _cbz(path, pages=1):
+    import zipfile as _zf
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with _zf.ZipFile(path, "w") as zf:
+        for n in range(pages):
+            zf.writestr(f"{n:03d}.jpg", b"\xff\xd8\xff\xe0 not really a jpeg")
+
+
+async def test_finished_extension_downloads_move_into_library_with_clean_names(session, tmp_path, monkeypatch):
+    import os
+    import time
+    import zipfile as _zf
+
+    from trove.extensions import client, runtime, staging
+    from trove.models import Item, MediaFile, SourceFollow
+
+    root = tmp_path / "manga"
+    root.mkdir()
+    lib = Library(name="M", path=str(root), media_type=MediaType.COMIC)
+    session.add(lib)
+    await session.commit()
+    session.add(SourceFollow(library_id=lib.id, source="suwayomi:1", source_id="7", title="Heat Stroke",
+                             folder=str(root)))
+    # Already in the library under the engine's name, with a database row.
+    old = root / "Qtoon (unoriginal) (EN)" / "Heat Stroke" / "nanachi_Episode 11.cbz"
+    _cbz(old)
+    item = Item(library_id=lib.id, media_type=MediaType.COMIC, title="Ep 11", sort_title="Ep 11", uuid="u-11")
+    session.add(item)
+    await session.flush()
+    session.add(MediaFile(item_id=item.id, path=str(old), fmt="cbz"))
+    await session.commit()
+
+    chapters = [
+        {"id": 1, "name": "Episode 11", "chapterNumber": 11, "scanlator": "nanachi"},
+        {"id": 2, "name": "Episode 12", "chapterNumber": 12, "scanlator": "nanachi"},
+        {"id": 3, "name": "Episode 13", "chapterNumber": 13, "scanlator": None},
+    ]
+
+    async def fake_chapters(mid, refresh=True):
+        return chapters
+
+    monkeypatch.setattr(client, "chapters", fake_chapters)
+    staged = runtime.staging_dir() / "mangas" / "Qtoon (unoriginal) (EN)" / "Heat Stroke"
+    done, writing = staged / "nanachi_Episode 12.cbz", staged / "Episode 13.cbz"
+    _cbz(done)
+    _cbz(writing)
+    past = time.time() - 120
+    os.utime(done, (past, past))  # finished a while ago; `writing` was just touched
+
+    changed = await staging.collect(session)
+    assert changed == {lib.id}
+    series_dir = root / "Qtoon (unoriginal) (EN)" / "Heat Stroke"
+    moved = series_dir / "Heat Stroke Ch. 0012.cbz"
+    assert moved.is_file() and not done.exists()
+    with _zf.ZipFile(moved) as zf:
+        info = zf.read("ComicInfo.xml").decode()
+    assert "<Series>Heat Stroke</Series>" in info and "<Number>12</Number>" in info
+    assert writing.exists() and not (series_dir / "Heat Stroke Ch. 0013.cbz").exists()
+    # The existing engine-named file is renamed and its database path follows.
+    renamed = series_dir / "Heat Stroke Ch. 0011.cbz"
+    assert renamed.is_file() and not old.exists()
+    f = (await session.execute(MediaFile.__table__.select())).first()
+    assert f.path == str(renamed)
+    assert not list(series_dir.glob("*.part"))
+    staging._tidied.clear()

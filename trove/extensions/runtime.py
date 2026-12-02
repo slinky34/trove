@@ -161,46 +161,43 @@ async def ensure_running(session) -> None:
     await runtime.start(downloads)
 
 
-ENGINE_DIR = ".trove-engine"
+ENGINE_DIR = ".trove-engine"  # the old in-library engine folder (removed on start)
 
 
-def _link_layout(root: Path) -> Path | None:
-    """Make <root>/.trove-engine/mangas a link to <root>, so the engine's
-    <downloads>/mangas/<Source>/<Series>/ is really <root>/<Source>/<Series>/.
-    Returns the downloads path to give the engine, or None if links can't be
-    made on this filesystem."""
+def staging_dir() -> Path:
+    """Where the engine writes downloads. It lives under /data, not in the
+    library, so other servers (Kavita, Komga...) never see half-written
+    chapters; finished CBZs are moved into the library by
+    trove.extensions.staging.collect()."""
+    return get_settings().data_dir / "manga-downloads"
+
+
+def _remove_engine_link(root: Path) -> None:
+    """Undo the 0.9-0.12 layout: <root>/.trove-engine/mangas was a link back to
+    the library, which other servers could follow in a loop."""
     engine = root / ENGINE_DIR
     link = engine / "mangas"
     try:
-        engine.mkdir(parents=True, exist_ok=True)
         if link.is_symlink():
-            if link.resolve() == root.resolve():
-                return engine
             link.unlink()
-        elif link.exists():
-            return None  # a real folder in the way; leave it alone
-        link.symlink_to("..", target_is_directory=True)
-        if link.resolve() != root.resolve():
-            link.unlink()
-            return None
-        return engine
+        if engine.is_dir() and not any(engine.iterdir()):
+            engine.rmdir()
     except OSError as exc:
-        log.info("can't use the <Source>/<Series> layout here (%s); keeping mangas/", exc)
-        return None
+        log.warning("couldn't remove %s: %s", engine, exc)
 
 
 async def prepare_layout(session, library_id: int, root: Path) -> Path:
-    """Downloads go to <library>/<Source (LANG)>/<Series>/<chapter>.cbz (no
+    """Downloads end up in <library>/<Source (LANG)>/<Series>/<chapter>.cbz (no
     'mangas' level). Older downloads under <library>/mangas/ are moved up, and
-    their database paths rewritten, so reading progress is kept."""
+    their database paths rewritten, so reading progress is kept. Returns the
+    staging folder to give the engine."""
 
     from sqlalchemy import update
 
     from trove.models import MediaFile, SourceFollow
 
-    engine = await asyncio.to_thread(_link_layout, root)
-    if engine is None:
-        return root
+    await asyncio.to_thread(_remove_engine_link, root)
+    staging = staging_dir()
     old = root / "mangas"
     if old.is_dir() and not old.is_symlink():
         await runtime._stop()  # the engine must not be writing while files move
@@ -241,7 +238,7 @@ async def prepare_layout(session, library_id: int, root: Path) -> Path:
         except OSError:
             pass
         log.info("moved %d manga source folder(s) out of %s", moved, old)
-    return engine
+    return staging
 
 
 async def start_if_enabled() -> None:

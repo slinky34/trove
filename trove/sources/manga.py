@@ -103,8 +103,8 @@ async def follow(
         # Same layout as extension sources: <library>/<Source (LANG)>/<Series>/.
         folder = Path(library.path) / f"MangaDex ({language.upper()})" / safe_name(info["title"])
     else:
-        # Extension downloads land in <library>/<Source (LANG)>/<Title>/ (see
-        # extensions.runtime.prepare_layout).
+        # Extension downloads are staged under /data and moved into
+        # <library>/<Source (LANG)>/<Title>/ when complete (extensions.staging).
         info = {"title": title or "Untitled", "cover": f"/api/v1/sources/extensions/thumbnail/{manga_id}"}
         folder = Path(library.path)
     row = SourceFollow(
@@ -245,14 +245,22 @@ async def _sync_extension(session: AsyncSession, row: SourceFollow) -> int:
     await client.add_to_library(mid)
     chapters = await client.chapters(mid, refresh=True)
 
+    # Chapters already in the library (moved out of the engine's staging
+    # folder) aren't downloaded again, whatever the engine thinks.
+    have = await _library_numbers(session, row)
+
+    def missing(c: dict) -> bool:
+        n = c.get("chapterNumber")
+        return not c.get("isDownloaded") and not (n is not None and n >= 0 and float(n) in have)
+
     want: list[int] = []
     if row.download_mode == "all":
-        want = [c["id"] for c in chapters if not c.get("isDownloaded")]
+        want = [c["id"] for c in chapters if missing(c)]
     elif row.download_mode == "new":
         if row.known_chapters is None:
             row.known_chapters = json.dumps([c["id"] for c in chapters])
         known = set(json.loads(row.known_chapters or "[]"))
-        want = [c["id"] for c in chapters if c["id"] not in known and not c.get("isDownloaded")]
+        want = [c["id"] for c in chapters if c["id"] not in known and missing(c)]
     await client.download(want)
 
     before = downloaded_count(row)
@@ -261,6 +269,15 @@ async def _sync_extension(session: AsyncSession, row: SourceFollow) -> int:
     row.state, row.last_error = ("downloading" if want else "idle"), None
     await reconcile_extension(session, row, chapters)
     return max(0, done - before)
+
+
+async def _library_numbers(session: AsyncSession, row: SourceFollow) -> set[float]:
+    from trove.models import Item
+
+    if not row.series_id:
+        return set()
+    rows = await session.execute(select(Item.series_index, Item.guid).where(Item.series_id == row.series_id))
+    return {float(i) for i, guid in rows if i is not None and not (guid or "").startswith("ext:")}
 
 
 async def _ext_series(session: AsyncSession, row: SourceFollow) -> Series:
@@ -369,6 +386,12 @@ async def poll_extensions() -> None:
         return
     rescan: set[int] = set()
     async with session_scope() as session:
+        from trove.extensions.staging import collect
+
+        try:
+            rescan |= await collect(session)
+        except Exception as exc:  # noqa: BLE001 - keep polling progress regardless
+            log.warning("moving finished downloads failed: %s", exc)
         rows = await session.execute(
             select(SourceFollow).where(
                 SourceFollow.source.like("suwayomi:%"), SourceFollow.state == "downloading"

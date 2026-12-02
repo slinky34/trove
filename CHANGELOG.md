@@ -3,6 +3,16 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
+## 0.12.2
+
+Manga downloads no longer confuse other servers (Kavita, Komga…) reading the same folder.
+
+- The extension engine now downloads into `/data/manga-downloads`, outside the library. A chapter is moved into `<library>/<Source>/<Series>/` only once its archive is complete, so half-written files never appear in the library.
+- Chapters get clean names (`Heat Stroke Ch. 0012.cbz` instead of `nanachi_Episode 12.cbz`) and a ComicInfo.xml with the series and chapter number, so other servers group them under the right series.
+- Chapters already downloaded with the engine's names are renamed the same way the first time the engine runs. Reading progress in Trove is kept.
+- The `.trove-engine` folder inside the manga library is removed.
+- Chapters already in the library aren't downloaded again.
+
 ## 0.12.1
 
 - Back and forward buttons in the top bar, next to search (like Apple Music). Back is greyed out on the first page you opened; forward lights up after you go back.
