@@ -244,6 +244,9 @@ export interface ReadingStats {
   goal: { year: number; target: number; done: number };
   top_genres: { name: string; count: number }[];
   top_authors: { id: number; name: string; count: number }[];
+  distinct_authors?: number;
+  distinct_genres?: number;
+  avg_pages?: number | null;
 }
 
 export interface DuplicateGroup {

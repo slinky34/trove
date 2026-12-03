@@ -5,7 +5,7 @@
  * follows them between browsers. A widget is a small config object; each kind
  * knows how to fetch its own rows.
  */
-import { ArrowDown, ArrowUp, Check, ChevronLeft, ChevronRight, Columns2, Flame, Highlighter, Rows3, Shuffle, SlidersHorizontal, Target, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, GripVertical, ChevronLeft, ChevronRight, Columns2, Flame, Highlighter, Rows3, Shuffle, SlidersHorizontal, Target, X } from "lucide-react";
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 
@@ -28,10 +28,11 @@ import {
 } from "../lib/api";
 
 type WidgetType = "stats" | "continue" | "new_chapters" | "recent" | "library" | "requests" | "series" | "shelf"
-  | "discover" | "neglected" | "streak" | "reading_now" | "goal" | "highlight" | "rhythm" | "monthly";
+  | "discover" | "neglected" | "streak" | "reading_now" | "goal" | "highlight" | "rhythm" | "monthly"
+  | "dna" | "diversity";
 
 /** Small widgets drawn as cards side by side (BookOrbit-style), not full-width shelves. */
-const CARD_TYPES: WidgetType[] = ["streak", "reading_now", "goal", "highlight", "rhythm", "monthly"];
+const CARD_TYPES: WidgetType[] = ["streak", "reading_now", "goal", "highlight", "rhythm", "monthly", "dna", "diversity"];
 const ROWS = createContext(1);
 
 interface Widget {
@@ -43,6 +44,7 @@ interface Widget {
   shelf_id?: number;
   shelf_name?: string;
   rows?: number;
+  hidden?: boolean;
 }
 
 const TYPE_LABEL: Record<WidgetType, string> = {
@@ -62,6 +64,8 @@ const TYPE_LABEL: Record<WidgetType, string> = {
   highlight: "Card: highlight of the day",
   rhythm: "Card: reading rhythm (by weekday)",
   monthly: "Card: this month's challenge",
+  dna: "Card: reading DNA",
+  diversity: "Card: diversity score",
 };
 
 const MEDIA_LABEL: Record<MediaType, string> = {
@@ -79,7 +83,8 @@ function defaultLayout(libraries: Library[]): Widget[] {
   const types = new Set(libraries.map((l) => l.media_type));
   const out: Widget[] = [
     { id: uid(), type: "streak" }, { id: uid(), type: "reading_now" }, { id: uid(), type: "goal" },
-    { id: uid(), type: "highlight" },
+    { id: uid(), type: "highlight" }, { id: uid(), type: "dna" }, { id: uid(), type: "diversity" },
+    { id: uid(), type: "rhythm" }, { id: uid(), type: "monthly" },
   ];
   (["book", "audiobook", "comic", "podcast"] as MediaType[])
     .filter((t) => types.has(t))
@@ -89,6 +94,7 @@ function defaultLayout(libraries: Library[]): Widget[] {
     out.push({ id: uid(), type: l.media_type === "comic" ? "series" : "recent", library_id: l.id }),
   );
   out.push({ id: uid(), type: "discover" });
+  out.push({ id: uid(), type: "neglected" });
   out.push({ id: uid(), type: "requests" });
   return out;
 }
@@ -125,6 +131,10 @@ function titleOf(w: Widget, libraries: Library[]): string {
       return "Reading rhythm";
     case "monthly":
       return "This month";
+    case "dna":
+      return "Reading DNA";
+    case "diversity":
+      return "Diversity score";
     default:
       return TYPE_LABEL[w.type];
   }
@@ -153,6 +163,8 @@ export default function Dashboard({ libraries, user }: { libraries: Library[]; u
   const [layout, setLayout] = useState<Widget[] | null>(null);
   const [editing, setEditing] = useState(false);
   const [columns, setColumns] = useState<"wide" | "two">("wide");
+  const [dragging, setDragging] = useState<string | null>(null);
+  const [dragOver, setDragOver] = useState<string | null>(null);
   // Continue shelves that came back empty. Outside of Customize they fold away,
   // and if every one is empty a single slim line stands in for them.
   const [emptyIds, setEmptyIds] = useState<Set<string>>(new Set());
@@ -196,6 +208,18 @@ export default function Dashboard({ libraries, user }: { libraries: Library[]; u
           if (!saved.some((w) => w.type === "discover")) next.push({ id: uid(), type: "discover" });
           setLayout(next);
           void api.savePreferences({ ...prefs, dashboard: next, dashboard_cards: true }).catch(() => undefined);
+          return;
+        }
+        // 0.23.4: Reading DNA and Diversity score join the cards (once).
+        if (!prefs.dashboard_cards2) {
+          const at = Math.max(0, ...saved.map((w, idx) => (CARD_TYPES.includes(w.type) ? idx + 1 : 0)));
+          const next = [...saved];
+          const add = (["dna", "diversity", "rhythm", "monthly"] as WidgetType[])
+            .filter((t) => !saved.some((w) => w.type === t)).map((t) => ({ id: uid(), type: t }));
+          next.splice(at, 0, ...add);
+          if (!next.some((w) => w.type === "neglected")) next.push({ id: uid(), type: "neglected" });
+          setLayout(next);
+          void api.savePreferences({ ...prefs, dashboard: next, dashboard_cards: true, dashboard_cards2: true }).catch(() => undefined);
           return;
         }
         setLayout(saved);
@@ -260,12 +284,29 @@ export default function Dashboard({ libraries, user }: { libraries: Library[]; u
 
       <div className={`dash dash-${columns}`}>
       {layout.map((w, i) => {
+        if (w.hidden && !editing) return null;
         const folded = !editing && w.type === "continue" && emptyIds.has(w.id);
         const continueIds = layout.filter((x) => x.type === "continue").map((x) => x.id);
         const firstContinue = continueIds[0] === w.id;
         const allEmpty = continueIds.length > 0 && continueIds.every((id) => emptyIds.has(id));
         return (
-        <div key={w.id} className={`widget-slot${CARD_TYPES.includes(w.type) ? " card-slot" : ""}${folded ? " is-folded" : ""}`}>
+        <div key={w.id}
+          className={`widget-slot${CARD_TYPES.includes(w.type) ? " card-slot" : ""}${folded ? " is-folded" : ""}${w.hidden ? " is-hidden" : ""}${dragOver === w.id ? " drag-over" : ""}`}
+          draggable={editing}
+          onDragStart={(e) => { setDragging(w.id); e.dataTransfer.effectAllowed = "move"; }}
+          onDragOver={(e) => { if (dragging && dragging !== w.id) { e.preventDefault(); setDragOver(w.id); } }}
+          onDragLeave={() => setDragOver((d) => (d === w.id ? null : d))}
+          onDrop={(e) => {
+            e.preventDefault();
+            setDragOver(null);
+            if (!dragging || dragging === w.id) return;
+            const next = layout.filter((x) => x.id !== dragging);
+            const moved = layout.find((x) => x.id === dragging)!;
+            next.splice(next.findIndex((x) => x.id === w.id), 0, moved);
+            setDragging(null);
+            void persist(next);
+          }}
+          onDragEnd={() => { setDragging(null); setDragOver(null); }}>
         {folded && firstContinue && allEmpty && (
           <div className="continue-empty">
             <span className="continue-empty-dot" />
@@ -303,6 +344,15 @@ export default function Dashboard({ libraries, user }: { libraries: Library[]; u
                     ))}
                   </div>
                 )}
+                <label className="switch" title={w.hidden ? "Hidden: show it" : "Showing: hide it"}>
+                  <input type="checkbox" checked={!w.hidden} onChange={(e) => {
+                    const next = [...layout];
+                    next[i] = { ...w, hidden: !e.target.checked };
+                    void persist(next);
+                  }} />
+                  <span />
+                </label>
+                <span className="drag-handle" title="Drag to move"><GripVertical size={16} /></span>
                 <button className="icon" disabled={i === 0} onClick={() => move(i, -1)}><ArrowUp size={16} /></button>
                 <button className="icon" disabled={i === layout.length - 1} onClick={() => move(i, 1)}><ArrowDown size={16} /></button>
                 <button className="icon danger" onClick={() => void persist(layout.filter((x) => x.id !== w.id))}><X size={16} /></button>
@@ -414,6 +464,8 @@ function WidgetBody({ widget, onEmpty }: { widget: Widget; libraries?: Library[]
   if (widget.type === "highlight") return <HighlightCard />;
   if (widget.type === "rhythm") return <RhythmCard />;
   if (widget.type === "monthly") return <MonthlyCard />;
+  if (widget.type === "dna") return <DnaCard />;
+  if (widget.type === "diversity") return <DiversityCard />;
   return <Shelf widget={widget} onEmpty={onEmpty} />;
 }
 
@@ -820,4 +872,60 @@ function fmtTime(seconds: number): string {
 
 function coverUrlFor(i: Item): string | null {
   return coverUrl(i);
+}
+
+
+function DnaCard() {
+  const s = useReadingStats();
+  if (!s) return <div className="muted small">Loading…</div>;
+  const active90 = s.days.filter((d) => d.seconds > 0 && Date.now() - new Date(`${d.day}T12:00:00`).getTime() < 90 * 86_400_000).length;
+  const activeDays = s.days.filter((d) => d.seconds > 0);
+  const perDay = activeDays.length ? s.total_seconds / activeDays.length : 0;
+  const bars = [
+    { name: "Length", v: Math.min(1, (s.avg_pages ?? 0) / 500), color: "#5ab0ff", hint: s.avg_pages ? `${s.avg_pages} pages on average` : "Finish a few books to see this" },
+    { name: "Variety", v: Math.min(1, (s.distinct_genres ?? 0) / 12), color: "#5ad17a", hint: `${s.distinct_genres ?? 0} genres finished` },
+    { name: "Rhythm", v: Math.min(1, active90 / 60), color: "#ffb02e", hint: `${active90} of the last 90 days` },
+    { name: "Time", v: Math.min(1, perDay / 5400), color: "#b18cff", hint: `${Math.round(perDay / 60)} min on a reading day` },
+    { name: "Streak", v: Math.min(1, s.streak.longest / 30), color: "#ff5c7a", hint: `best ${s.streak.longest} days` },
+  ];
+  const top = [...bars].sort((a, b) => b.v - a.v)[0];
+  const persona: Record<string, string> = {
+    Length: "The Tome Taker", Variety: "The Genre Hopper", Rhythm: "The Daily Reader", Time: "The Deep Diver", Streak: "The Unbroken",
+  };
+  return (
+    <div className="card-body">
+      <div className="dna-name">“{top.v > 0 ? persona[top.name] : "Just getting started"}”</div>
+      {bars.map((b) => (
+        <div key={b.name} className="dna-row" title={b.hint}>
+          <span className="muted small">{b.name}</span>
+          <div className="dna-bar"><div style={{ width: `${Math.max(3, b.v * 100)}%`, background: b.color }} /></div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function DiversityCard() {
+  const s = useReadingStats();
+  if (!s) return <div className="muted small">Loading…</div>;
+  const authors = s.distinct_authors ?? 0;
+  const genres = s.distinct_genres ?? 0;
+  const finished = Math.max(1, s.finished_total);
+  // Different authors per book finished, plus genre spread: 0–100.
+  // A couple of books can't be "diverse" yet: the score grows with how much you've read.
+  const breadth = Math.min(1, s.finished_total / 20);
+  const score = s.finished_total
+    ? Math.round(Math.min(100, ((authors / finished) * 50 + Math.min(genres, 12) * 4) * (0.4 + 0.6 * breadth))) : 0;
+  const types = Object.keys(s.finished_by_type).length;
+  return (
+    <div className="card-body center">
+      <div className="big-num">{score}</div>
+      <div className="muted small">out of 100</div>
+      <div className="div-facts small">
+        <span><b>{authors}</b> authors</span>
+        <span><b>{genres}</b> genres</span>
+        <span><b>{types}</b> formats</span>
+      </div>
+    </div>
+  );
 }

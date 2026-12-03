@@ -3,6 +3,14 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
+## 0.23.4
+
+### Home (BookOrbit-style customize)
+- **Show/hide** any shelf or card with a switch in Customize, without deleting it.
+- **Drag to reorder** shelves and cards in Customize (the arrows still work).
+- New cards: **Reading DNA** (length, variety, rhythm, time and streak, with your reading "type") and **Diversity score** (authors, genres and formats you finish).
+- Reading rhythm, This month and Waiting on your shelf are added to Home once.
+
 ## 0.23.3
 
 ### Users (BookOrbit-style)

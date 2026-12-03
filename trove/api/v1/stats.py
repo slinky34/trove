@@ -126,6 +126,20 @@ async def my_stats(
         )
         top_authors = [{"id": i, "name": n, "count": c} for i, n, c in a.all()]
 
+    # For the Reading DNA and Diversity cards.
+    distinct_authors = distinct_genres = 0
+    avg_pages = None
+    if finished_ids:
+        distinct_authors = await session.scalar(
+            select(func.count(func.distinct(ItemCredit.author_id)))
+            .where(ItemCredit.item_id.in_(finished_ids), ItemCredit.role.in_(("author", "writer")))) or 0
+        distinct_genres = await session.scalar(
+            select(func.count(func.distinct(Tag.id))).select_from(Tag).join(Tag.items)
+            .where(Item.id.in_(finished_ids), Tag.kind == "genre")) or 0
+        avg_pages = await session.scalar(
+            select(func.avg(Item.page_count)).where(Item.id.in_(finished_ids), Item.media_type == MediaType.BOOK,
+                                                    Item.page_count > 20))
+
     in_progress = await session.scalar(
         select(func.count()).select_from(ReadingProgress)
         .where(ReadingProgress.user_id == user.id, ReadingProgress.status == ReadStatus.READING)
@@ -143,6 +157,9 @@ async def my_stats(
         "goal": {"year": today.year, "target": goal_target, "done": goal_done},
         "top_genres": top_genres,
         "top_authors": top_authors,
+        "distinct_authors": distinct_authors,
+        "distinct_genres": distinct_genres,
+        "avg_pages": round(avg_pages) if avg_pages else None,
     }
 
 
