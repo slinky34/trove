@@ -166,11 +166,25 @@ class EnrichmentService:
         user_id: int | None = None,
         provider: str | None = None,
         library_id: int | None = None,
+        providers: list[str] | None = None,
+        isbn: str | None = None,
     ) -> list[MetadataMatch]:
-        """Results from every usable provider (or just `provider`), best first."""
+        """Results from every usable provider (or just `provider` / `providers`),
+        best first. An ISBN is looked up exactly first."""
         names = await self.providers_for(media_type, user_id, library_id)
         if provider:
             names = [n for n in names if n == provider]
+        if providers is not None:
+            names = [n for n in names if n in providers]
+        exact: list[MetadataMatch] = []
+        clean_isbn = re.sub(r"[^0-9Xx]", "", isbn or "")
+        if len(clean_isbn) == 13 and media_type != MediaType.COMIC:
+            try:
+                hit = await self._by_isbn(clean_isbn, user_id)
+            except Exception:  # noqa: BLE001
+                hit = None
+            if hit and (providers is None or hit.provider in providers):
+                exact.append(hit)
         query = search_title(title)
         await self.session.commit()  # release SQLite before the providers run side by side
 
@@ -194,12 +208,21 @@ class EnrichmentService:
         for found, errors in await asyncio.gather(*(one(n) for n in names)):
             out.extend(found)
             self.errors.extend(errors)
+        if not out and ":" in query and len(query.split(":", 1)[0].strip()) >= 3:
+            # "Orc's Craving: Monster Mate Hunt": the part after the colon is
+            # often the series, which stores don't have in the title. Try without.
+            query = query.split(":", 1)[0].strip()
+            for found, errors in await asyncio.gather(*(one(n) for n in names)):
+                out.extend(found)
+                self.errors.extend(errors)
         if query != title:
             for m in out:  # score against what the user typed, not the shortened query
                 m.confidence = max(m.confidence, score_match(title, m.title))
         # Stable sort keeps provider priority among equally good matches.
         order = {n: i for i, n in enumerate(names)}
-        return sorted(out, key=lambda m: (-round(m.confidence, 2), order.get(m.provider, 99)))
+        ranked = sorted(out, key=lambda m: (-round(m.confidence, 2), order.get(m.provider, 99)))
+        seen = {(m.provider, m.remote_id) for m in exact}
+        return exact + [m for m in ranked if (m.provider, m.remote_id) not in seen]
 
     async def match_item(self, item: Item, user_id: int | None = None) -> MetadataMatch | None:
         """Best record for an item: ISBN first, then each provider in priority
@@ -560,8 +583,14 @@ class EnrichmentService:
 # Seconds one provider may take to answer a search before it's skipped.
 SEARCH_TIMEOUT = 25
 
+def provider_label(name: str) -> str:
+    return _PROVIDER_NAMES.get(name, name.title())
+
+
 _PROVIDER_NAMES = {"googlebooks": "Google Books", "openlibrary": "Open Library", "audible": "Audible",
-                   "anilist": "AniList", "hardcover": "Hardcover", "mangaupdates": "MangaUpdates"}
+                   "anilist": "AniList", "hardcover": "Hardcover", "mangaupdates": "MangaUpdates",
+                   "amazon": "Amazon", "itunes": "Apple Books", "comicvine": "ComicVine", "mangadex": "MangaDex",
+                   "audnexus": "Audnexus"}
 
 
 def _friendly(provider: str, error: str) -> str:
@@ -642,7 +671,9 @@ def search_title(title: str) -> str:
     "(Series Name Book 1)" and the marketing subtitle after a colon, which make
     catalogue searches slow and miss ("Alpha Inmates' Omega Hucow: A Reverse
     Harem Romance … (… Book 1)" → "Alpha Inmates' Omega Hucow")."""
-    t = re.sub(r"\s*[\(\[][^\)\]]*\b(book|vol\.?|volume|part|series)\b[^\)\]]*[\)\]]\s*$", "", title, flags=re.I).strip()
+    # Leading series numbers from file names: "1 - Orc's Craving", "01. Title", "Book 2: Title".
+    t = re.sub(r"^\s*(?:(?:book|vol\.?|volume|#)\s*)?\d{1,3}(?:\.\d)?\s*[-–—.:)]\s+", "", title, flags=re.I)
+    t = re.sub(r"\s*[\(\[][^\)\]]*\b(book|vol\.?|volume|part|series)\b[^\)\]]*[\)\]]\s*$", "", t, flags=re.I).strip()
     if ":" in t and len(t) > 40:
         head = t.split(":", 1)[0].strip()
         if len(head) >= 3:

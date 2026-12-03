@@ -234,6 +234,8 @@ async def item_matches(
     q: str | None = Query(default=None, max_length=300),
     author: str | None = Query(default=None, max_length=200),
     provider: str | None = None,
+    providers: str | None = Query(default=None, description="Comma-separated: only ask these sources"),
+    isbn: str | None = Query(default=None, max_length=20),
     with_errors: bool = Query(default=False, description="Return {matches, errors} instead of a list"),
     session: AsyncSession = Depends(get_session),
     user: User = Depends(current_user),
@@ -247,15 +249,69 @@ async def item_matches(
         item.series.name if (item.series and item.media_type == MediaType.COMIC) else item.title
     )
     try:
+        available = await service.providers_for(item.media_type, user.id, item.library_id)
+        chosen = [p for p in (providers or "").split(",") if p] or None
         matches = await service.search(item.media_type, title, author or None, 8,
-                                       user_id=user.id, provider=provider, library_id=item.library_id)
+                                       user_id=user.id, provider=provider, library_id=item.library_id,
+                                       providers=chosen, isbn=isbn if isbn is not None else item.isbn13)
     except ProviderNotConnected as exc:
         raise _not_connected(exc) from exc
     await session.commit()
     out = [MatchOut(**_match_fields(m)) for m in matches[:40]]
     if with_errors:
-        return {"matches": out, "errors": list(dict.fromkeys(service.errors))}
+        from collections import Counter
+
+        from trove.metadata.service import provider_label
+
+        counts = Counter(m.provider for m in matches[:40])
+        return {"matches": out, "errors": list(dict.fromkeys(service.errors)),
+                "sources": [{"name": n, "label": provider_label(n), "count": counts.get(n, 0),
+                             "searched": chosen is None or n in chosen} for n in available]}
     return out
+
+
+@router.post("/items/{item_id}/autofill")
+async def autofill_item(
+    item_id: int,
+    q: str | None = Query(default=None, max_length=300),
+    author: str | None = Query(default=None, max_length=200),
+    providers: str | None = None,
+    session: AsyncSession = Depends(get_session),
+    user: User = Depends(current_admin),
+) -> dict:
+    """BookOrbit's Auto-fill: take the best match from each chosen source, in
+    order, and use it only to fill fields the book is missing."""
+    import asyncio
+
+    item = await _load_item(session, item_id)
+    service = EnrichmentService(session)
+    if author is None and not q:
+        author = next((a.name for a in item.authors), None)
+    title = q or (item.series.name if (item.series and item.media_type == MediaType.COMIC) else item.title)
+    chosen = [p for p in (providers or "").split(",") if p] or None
+    try:
+        matches = await service.search(item.media_type, title, author or None, 5, user_id=user.id,
+                                       library_id=item.library_id, providers=chosen, isbn=item.isbn13)
+    except ProviderNotConnected as exc:
+        raise _not_connected(exc) from exc
+    used: list[str] = []
+    best: dict[str, object] = {}
+    for m in matches:
+        if m.confidence >= 0.6 and m.provider not in best:
+            best[m.provider] = m
+    for name, m in list(best.items())[:4]:
+        try:
+            full = await asyncio.wait_for(service.get(name, m.remote_id, user.id), 30) or m
+            await asyncio.wait_for(service.apply(item, full, force=False), 45)
+            used.append(name)
+        except Exception as exc:  # noqa: BLE001 - one source never stops the rest
+            log.info("autofill from %s failed: %s", name, exc)
+    await session.commit()
+    if not used:
+        raise HTTPException(404, "No source had a confident match to fill from. Pick one from the results instead.")
+    from trove.metadata.service import provider_label
+
+    return {"filled_from": [provider_label(n) for n in used]}
 
 
 @router.post("/items/{item_id}/apply", response_model=MatchOut)
@@ -289,7 +345,7 @@ async def apply_match(
         raise HTTPException(status_code=404, detail="Provider has no record with that id")
     match.confidence = 1.0
     try:
-        await asyncio.wait_for(service.apply(item, match, force=True), 60)
+        await asyncio.wait_for(service.apply(item, match, force=payload.mode == "replace"), 60)
     except TimeoutError as exc:
         raise HTTPException(status_code=504, detail="Applying took too long (cover download?); try again") from exc
     await session.commit()

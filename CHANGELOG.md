@@ -3,6 +3,15 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
+## 0.23.2
+
+### Find metadata (BookOrbit-style)
+- **Source chips** with result counts: untick a source to search without it; double-click one to see only its results.
+- **ISBN** field: an exact ISBN match comes first.
+- **Auto-fill**: takes the best match from each source in turn and only fills fields the book is missing.
+- **Fill gaps only** on any result, next to Use this.
+- Titles from file names like "1 - Orc's Craving: Monster Mate Hunt" are searched without the number, and without the part after the colon when the full title finds nothing.
+
 ## 0.23.1
 
 ### Home

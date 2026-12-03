@@ -81,3 +81,13 @@ def test_long_store_titles_are_shortened_for_searching():
     assert search_title(t) == "Alpha Inmates' Omega Hucow"
     assert search_title("Dune") == "Dune"
     assert search_title("Mistborn: The Final Empire") == "Mistborn: The Final Empire"
+
+
+def test_search_title_drops_file_numbers_and_series_subtitles():
+    from trove.metadata.service import search_title
+
+    assert search_title("1 - Orc's Craving: Monster Mate Hunt") == "Orc's Craving: Monster Mate Hunt"
+    assert search_title("01. Dune") == "Dune"
+    assert search_title("Book 2: The Two Towers") == "The Two Towers"
+    assert search_title("1984") == "1984"
+    assert search_title("Dune") == "Dune"

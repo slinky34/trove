@@ -281,6 +281,8 @@ class MatchOut(BaseModel):
 class ApplyMatchRequest(BaseModel):
     provider: str
     remote_id: str
+    # "replace": the picked record wins; "fill": only fills fields the book is missing.
+    mode: str = Field(default="replace", pattern="^(replace|fill)$")
 
 
 class ProviderFieldOut(BaseModel):

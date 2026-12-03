@@ -18,8 +18,13 @@ export function FindMetadataDialog({
   const initialTitle = item.media_type === "comic" && item.series_name ? item.series_name : item.title;
   const [title, setTitle] = useState(initialTitle);
   const [author, setAuthor] = useState(item.authors[0] ?? "");
+  const [isbn, setIsbn] = useState(item.isbn13 ?? "");
   const [results, setResults] = useState<MetadataMatch[] | null>(null);
   const [provider, setProvider] = useState("");
+  const [sources, setSources] = useState<{ name: string; label: string; count: number; searched: boolean }[]>([]);
+  // Sources to ask (BookOrbit-style chips); empty = all of this library's sources.
+  const [chosen, setChosen] = useState<Set<string>>(new Set());
+  const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [warnings, setWarnings] = useState<string[]>([]);
@@ -29,9 +34,14 @@ export function FindMetadataDialog({
     setBusy("search");
     setError(null);
     try {
-      const r = await api.itemMatches(item.id, { q: title, author: author || "", provider: provider || undefined });
+      const r = await api.itemMatches(item.id, {
+        q: title, author: author || "", isbn: isbn.trim(),
+        providers: chosen.size ? [...chosen].join(",") : undefined,
+      });
       setResults(r.matches);
       setWarnings(r.errors);
+      if (r.sources) setSources(r.sources);
+      setProvider("");
     } catch (err) {
       setError(msg(err, "Search failed"));
     } finally {
@@ -44,11 +54,26 @@ export function FindMetadataDialog({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  async function apply(m: MetadataMatch) {
+  async function autofill() {
+    setBusy("autofill");
+    setError(null);
+    setNote(null);
+    try {
+      const r = await api.autofill(item.id, { q: title, author: author || "", providers: chosen.size ? [...chosen].join(",") : undefined });
+      bustCovers();
+      setNote(`Filled missing fields from ${r.filled_from.join(", ")}.`);
+      onApplied();
+    } catch (err) {
+      setError(msg(err, "Auto-fill failed"));
+      setBusy(null);
+    }
+  }
+
+  async function apply(m: MetadataMatch, mode: "replace" | "fill" = "replace") {
     setBusy(m.provider + m.remote_id);
     setError(null);
     try {
-      await api.applyMatch(item.id, m.provider, m.remote_id);
+      await api.applyMatch(item.id, m.provider, m.remote_id, mode);
       bustCovers();
       onApplied();
     } catch (err) {
@@ -57,7 +82,6 @@ export function FindMetadataDialog({
     }
   }
 
-  const providers = Array.from(new Set((results ?? []).map((r) => r.provider_label ?? r.provider)));
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal" style={{ width: "min(860px, 100%)" }} onClick={(e) => e.stopPropagation()}>
@@ -65,21 +89,40 @@ export function FindMetadataDialog({
         <form className="row" onSubmit={search}>
           <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Title" style={{ flex: 2, minWidth: 200 }} />
           <input value={author} onChange={(e) => setAuthor(e.target.value)} placeholder="Author (optional)" style={{ flex: 1, minWidth: 140 }} />
+          {item.media_type !== "comic" && (
+            <input value={isbn} onChange={(e) => setIsbn(e.target.value)} placeholder="ISBN (optional)" style={{ width: 160 }} />
+          )}
           <button className="primary" disabled={busy !== null}>{busy === "search" ? "Searching…" : "Search"}</button>
+          <button type="button" className="autofill-btn" disabled={busy !== null} onClick={() => void autofill()}
+            title="Take the best match from each source and fill only what this book is missing">
+            {busy === "autofill" ? "Filling…" : "Auto-fill"}
+          </button>
         </form>
-        {providers.length > 1 && (
-          <div className="row small">
-            Show:
-            <select value={provider} onChange={(e) => setProvider(e.target.value)}>
-              <option value="">All providers</option>
-              {(results ?? [])
-                .filter((r, i, a) => a.findIndex((x) => x.provider === r.provider) === i)
-                .map((r) => (
-                  <option key={r.provider} value={r.provider}>{r.provider_label ?? r.provider}</option>
-                ))}
-            </select>
+        {sources.length > 0 && (
+          <div className="source-chips">
+            <span className="muted small">Sources</span>
+            {sources.map((src) => {
+              const on = chosen.size === 0 || chosen.has(src.name);
+              return (
+                <button key={src.name} type="button" className={`source-chip${on ? " on" : ""}${provider === src.name ? " showing" : ""}`}
+                  title={on ? "Click to search without this source; double-click to show only its results" : "Click to include"}
+                  onClick={() => setChosen((cur) => {
+                    const all = sources.map((x) => x.name);
+                    const next = new Set(cur.size ? cur : all);
+                    if (next.has(src.name)) next.delete(src.name);
+                    else next.add(src.name);
+                    return next.size === all.length ? new Set() : next;
+                  })}
+                  onDoubleClick={() => setProvider((p) => (p === src.name ? "" : src.name))}>
+                  <span className="dot" />{src.label}<span className="count-pill">{src.count}</span>
+                </button>
+              );
+            })}
+            {chosen.size > 0 && <button type="button" className="linklike small" onClick={() => setChosen(new Set())}>All</button>}
+            {chosen.size > 0 && <span className="muted small">Search again to use your choice.</span>}
           </div>
         )}
+        {note && <div className="notice small">{note}</div>}
         {error && <div className="error">{error}</div>}
         {warnings.map((w) => <div key={w} className="notice small">{w}</div>)}
         <div className="folder-list" style={{ maxHeight: "60vh" }}>
@@ -122,6 +165,8 @@ export function FindMetadataDialog({
                   <button className="primary" disabled={busy !== null} onClick={() => void apply(m)}>
                     {busy === m.provider + m.remote_id ? "Applying…" : "Use this"}
                   </button>
+                  <button className="linklike small" disabled={busy !== null} onClick={() => void apply(m, "fill")}
+                    title="Only fill fields this book doesn't have yet">Fill gaps only</button>
                 </div>
               </div>
             ))}

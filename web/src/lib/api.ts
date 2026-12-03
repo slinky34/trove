@@ -1078,13 +1078,16 @@ export const api = {
   deleteBackup: (name: string) => request<void>(`/backups/${encodeURIComponent(name)}`, { method: "DELETE" }),
 
   // -- metadata -------------------------------------------------------------
-  itemMatches: (id: number, params: { q?: string; author?: string; provider?: string } = {}) =>
-    request<{ matches: MetadataMatch[]; errors: string[] }>(`/metadata/items/${id}/matches?${qs({ ...params, with_errors: true })}`),
-  applyMatch: (id: number, provider: string, remote_id: string) =>
+  itemMatches: (id: number, params: { q?: string; author?: string; provider?: string; providers?: string; isbn?: string } = {}) =>
+    request<{ matches: MetadataMatch[]; errors: string[]; sources?: { name: string; label: string; count: number; searched: boolean }[] }>(
+      `/metadata/items/${id}/matches?${qs({ ...params, with_errors: true })}`),
+  applyMatch: (id: number, provider: string, remote_id: string, mode: "replace" | "fill" = "replace") =>
     request<MetadataMatch>(`/metadata/items/${id}/apply`, {
       method: "POST",
-      body: JSON.stringify({ provider, remote_id }),
+      body: JSON.stringify({ provider, remote_id, mode }),
     }),
+  autofill: (id: number, params: { q?: string; author?: string; providers?: string } = {}) =>
+    request<{ filled_from: string[] }>(`/metadata/items/${id}/autofill?${qs(params)}`, { method: "POST" }),
   refreshItem: (id: number) => request<MetadataMatch>(`/metadata/items/${id}/refresh`, { method: "POST" }),
   updateItem: (id: number, body: ItemEdit) =>
     request<ItemDetail>(`/items/${id}`, { method: "PATCH", body: JSON.stringify(body) }),

@@ -1307,3 +1307,9 @@ html[data-theme="light"] .tab.active { background: #fff; box-shadow: 0 1px 3px r
 .count-pill { background: var(--surface-3, rgba(127,127,127,.2)); border-radius: 999px; padding: 0 7px; font-size: 12px; }
 .shelf.rows-2 { grid-template-rows: repeat(2, auto); }
 .shelf.rows-3 { grid-template-rows: repeat(3, auto); }
+.source-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 4px 0 8px; }
+.source-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 13px; border: 1px solid var(--border); background: transparent; opacity: .55; }
+.source-chip.on { opacity: 1; border-color: var(--accent); }
+.source-chip.showing { background: var(--accent-soft, rgba(250,45,72,.15)); }
+.source-chip .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+.autofill-btn { background: linear-gradient(135deg, #f0a020, #ff7a3d); color: #1a1205; border: 0; font-weight: 700; }
