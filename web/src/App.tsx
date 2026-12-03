@@ -3,8 +3,10 @@ import {
   Bookmark,
   BookmarkPlus,
   BookOpen,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Clock,
   Gem,
   Headphones,
   Home,
@@ -15,6 +17,8 @@ import {
   Menu,
   Mic,
   Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
   Search,
   Plus,
   Settings,
@@ -23,7 +27,7 @@ import {
   UploadCloud,
   Users,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { NavLink, Navigate, Route, Routes, useLocation, useNavigate, useNavigationType } from "react-router-dom";
 
@@ -145,6 +149,7 @@ function Shell({
   const navigate = useNavigate();
   const player = usePlayer();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [rail, setRail] = useStoredFlag("trove.sidebar.rail", false);
   const [perms, setPerms] = useState<Record<string, boolean>>({});
   useEffect(() => {
     api.myPermissions().then((p) => setPerms(p.permissions)).catch(() => undefined);
@@ -167,52 +172,63 @@ function Shell({
         path="*"
         element={
           <div className={`app${player.item ? " with-player" : ""}`}>
-            <aside className={`sidebar${menuOpen ? " open" : ""}`} onClick={() => setMenuOpen(false)}>
+            <aside className={`sidebar${menuOpen ? " open" : ""}${rail ? " rail" : ""}`} onClick={() => setMenuOpen(false)}>
               <div className="brand">
-                <div className="brand-mark"><Gem size={18} /></div>
+                <div className="brand-mark"><Gem size={17} /></div>
                 <h1>Trove</h1>
+                <button
+                  className="icon ghost rail-toggle"
+                  title={rail ? "Expand sidebar" : "Collapse sidebar"}
+                  aria-label={rail ? "Expand sidebar" : "Collapse sidebar"}
+                  onClick={(e) => { e.stopPropagation(); setRail(!rail); }}
+                >
+                  {rail ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}
+                </button>
               </div>
-              <nav>
-                <NavLink to="/" end><Home size={18} /> Home</NavLink>
-                <NavLink to="/all"><LibraryBig size={18} /> Browse all</NavLink>
-                <NavLink to="/want-to-read"><BookmarkPlus size={18} /> Want to read</NavLink>
-                <NavLink to="/authors"><Users size={18} /> Authors</NavLink>
-                <NavLink to="/stats"><BarChart3 size={18} /> Stats</NavLink>
-                <NavLink to="/requests"><Inbox size={18} /> Requests</NavLink>
-                {(user.is_admin || perms.upload) && <NavLink to="/upload"><UploadCloud size={18} /> Upload</NavLink>}
+
+              <nav className="nav-primary">
+                <NavItem to="/" end icon={Home} label="Home" />
+                <NavItem to="/reading" icon={Clock} label="In progress" />
+                <NavItem to="/all" icon={LibraryBig} label="Browse all" />
+                <NavItem to="/authors" icon={Users} label="Authors" />
+                <NavItem to="/want-to-read" icon={BookmarkPlus} label="Want to read" />
               </nav>
 
-              <ShelfNav user={user} />
+              <NavSection id="libraries" label="Libraries" rail={rail}>
+                {GROUP.flatMap(({ type }) =>
+                  libraries
+                    .filter((l) => l.media_type === type && l.enabled)
+                    .map((library) => (
+                      <NavItem
+                        key={library.id}
+                        to={`/library/${library.id}`}
+                        icon={ICON[type]}
+                        label={library.name}
+                        count={library.item_count}
+                        tint={type}
+                      />
+                    )),
+                )}
+                {libraries.length === 0 && (
+                  <p className="muted small nav-hint">
+                    No libraries yet. {user.is_admin ? "Add one in Settings." : "Ask an admin to add one."}
+                  </p>
+                )}
+              </NavSection>
 
-              {GROUP.map(({ type, label }) => {
-                const libs = libraries.filter((l) => l.media_type === type && l.enabled);
-                if (libs.length === 0) return null;
-                const Icon = ICON[type];
-                return (
-                  <div key={type}>
-                    <div className="section">{label}</div>
-                    <nav>
-                      {libs.map((library) => (
-                        <NavLink key={library.id} to={`/library/${library.id}`}>
-                          <Icon size={18} /> <span>{library.name}</span>
-                          <span className="count">{library.item_count}</span>
-                        </NavLink>
-                      ))}
-                    </nav>
-                  </div>
-                );
-              })}
-              {libraries.length === 0 && (
-                <p className="muted small" style={{ padding: "8px 10px" }}>
-                  No libraries yet. {user.is_admin ? "Add one in Settings." : "Ask an admin to add one."}
-                </p>
-              )}
+              <ShelfNav user={user} rail={rail} />
+
+              <NavSection id="manage" label="Activity" rail={rail}>
+                <NavItem to="/requests" icon={Inbox} label="Requests" />
+                {(user.is_admin || perms.upload) && <NavItem to="/upload" icon={UploadCloud} label="Upload" />}
+                <NavItem to="/stats" icon={BarChart3} label="Stats" />
+              </NavSection>
 
               <div className="sidebar-foot">
                 <nav>
-                  <NavLink to="/settings"><Settings size={18} /> Settings</NavLink>
+                  <NavItem to="/settings" icon={Settings} label="Settings" />
                 </nav>
-                <VersionLink />
+                {!rail && <VersionLink />}
               </div>
             </aside>
 
@@ -258,7 +274,7 @@ function Shell({
   );
 }
 
-function ShelfNav({ user }: { user: User }) {
+function ShelfNav({ user, rail }: { user: User; rail: boolean }) {
   const [shelves, setShelves] = useState<Shelf[]>([]);
   const [creating, setCreating] = useState(false);
   const navigate = useNavigate();
@@ -268,23 +284,28 @@ function ShelfNav({ user }: { user: User }) {
     window.addEventListener("trove:shelves-changed", load);
     return () => window.removeEventListener("trove:shelves-changed", load);
   }, []);
+  const pinned = shelves.filter((s) => s.pinned);
   return (
-    <div>
-      <div className="section row" style={{ justifyContent: "space-between", flexWrap: "nowrap" }}>
-        <span>Shelves</span>
-        <button className="icon ghost" style={{ height: 22, minWidth: 22, padding: 0 }} title="New shelf" onClick={(e) => { e.stopPropagation(); setCreating(true); }}>
-          <Plus size={15} />
-        </button>
-      </div>
-      <nav>
-        {shelves.filter((s) => s.pinned).map((s) => (
-          <NavLink key={s.id} to={`/shelf/${s.id}`}>
-            {s.smart ? <Sparkles size={18} /> : <Bookmark size={18} />} <span>{s.name}</span>
-            <span className="count">{s.count}</span>
-          </NavLink>
+    <>
+      <NavSection
+        id="shelves"
+        label="Shelves"
+        rail={rail}
+        action={
+          <button className="icon ghost section-add" title="New shelf" aria-label="New shelf" onClick={(e) => { e.stopPropagation(); setCreating(true); }}>
+            <Plus size={14} />
+          </button>
+        }
+      >
+        {pinned.map((s) => (
+          <NavItem key={s.id} to={`/shelf/${s.id}`} icon={s.smart ? Sparkles : Bookmark} label={s.name} count={s.count} />
         ))}
-        {shelves.length === 0 && <span className="muted small" style={{ padding: "4px 10px" }}>Make shelves to group books, or smart shelves that fill themselves.</span>}
-      </nav>
+        {pinned.length === 0 && !rail && (
+          <span className="muted small nav-hint">
+            {shelves.length === 0 ? "Group books on shelves, or make smart shelves that fill themselves." : "Pin a shelf to keep it here."}
+          </span>
+        )}
+      </NavSection>
       {creating && createPortal(
         <div onClick={(e) => e.stopPropagation()}>
           <ShelfDialog
@@ -299,6 +320,86 @@ function ShelfNav({ user }: { user: User }) {
         </div>,
         document.body,
       )}
+    </>
+  );
+}
+
+/** A boolean kept in localStorage (a per-browser convenience, so it never blocks rendering). */
+function useStoredFlag(key: string, initial: boolean): [boolean, (v: boolean) => void] {
+  const [value, setValue] = useState<boolean>(() => {
+    try {
+      const raw = localStorage.getItem(key);
+      return raw === null ? initial : raw === "1";
+    } catch {
+      return initial;
+    }
+  });
+  const set = (v: boolean) => {
+    setValue(v);
+    try {
+      localStorage.setItem(key, v ? "1" : "0");
+    } catch {
+      /* storage unavailable: keep it for this visit only */
+    }
+  };
+  return [value, set];
+}
+
+/** One sidebar link: icon (optionally on a media-type tint), label, count. */
+function NavItem({
+  to,
+  icon: Icon,
+  label,
+  count,
+  tint,
+  end,
+}: {
+  to: string;
+  icon: typeof BookOpen;
+  label: string;
+  count?: number;
+  tint?: MediaType;
+  end?: boolean;
+}) {
+  return (
+    <NavLink to={to} end={end} title={label}>
+      <span className={`nav-icon${tint ? ` tint-${tint}` : ""}`}><Icon size={tint ? 14 : 17} /></span>
+      <span className="nav-label">{label}</span>
+      {count !== undefined && <span className="count">{count}</span>}
+    </NavLink>
+  );
+}
+
+/** A titled, collapsible group of sidebar links; its open state is remembered. */
+function NavSection({
+  id,
+  label,
+  rail,
+  action,
+  children,
+}: {
+  id: string;
+  label: string;
+  rail: boolean;
+  action?: ReactNode;
+  children: ReactNode;
+}) {
+  const [collapsed, setCollapsed] = useStoredFlag(`trove.sidebar.${id}.collapsed`, false);
+  const open = rail || !collapsed;
+  return (
+    <div className={`nav-section${open ? "" : " collapsed"}`}>
+      <div className="section">
+        <button
+          className="section-toggle"
+          aria-expanded={open}
+          onClick={(e) => { e.stopPropagation(); setCollapsed(!collapsed); }}
+        >
+          <ChevronDown size={13} className="chev" />
+          <span>{label}</span>
+        </button>
+        {action}
+      </div>
+      {open && <nav>{children}</nav>}
     </div>
   );
 }

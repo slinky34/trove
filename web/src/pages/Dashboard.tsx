@@ -105,6 +105,17 @@ function ShelfRow({ children }: { children: ReactNode }) {
 export default function Dashboard({ libraries, user }: { libraries: Library[]; user: User }) {
   const [layout, setLayout] = useState<Widget[] | null>(null);
   const [editing, setEditing] = useState(false);
+  // Continue shelves that came back empty. Outside of Customize they fold away,
+  // and if every one is empty a single slim line stands in for them.
+  const [emptyIds, setEmptyIds] = useState<Set<string>>(new Set());
+  const markEmpty = (id: string, empty: boolean) =>
+    setEmptyIds((prev) => {
+      if (prev.has(id) === empty) return prev;
+      const next = new Set(prev);
+      if (empty) next.add(id);
+      else next.delete(id);
+      return next;
+    });
 
   useEffect(() => {
     api
@@ -155,8 +166,21 @@ export default function Dashboard({ libraries, user }: { libraries: Library[]; u
 
       {layout.length === 0 && <div className="notice">Your dashboard is empty. Customize it to add shelves.</div>}
 
-      {layout.map((w, i) => (
-        <section key={w.id} className="widget">
+      {layout.map((w, i) => {
+        const folded = !editing && w.type === "continue" && emptyIds.has(w.id);
+        const continueIds = layout.filter((x) => x.type === "continue").map((x) => x.id);
+        const firstContinue = continueIds[0] === w.id;
+        const allEmpty = continueIds.length > 0 && continueIds.every((id) => emptyIds.has(id));
+        return (
+        <div key={w.id} className="widget-slot">
+        {folded && firstContinue && allEmpty && (
+          <div className="continue-empty">
+            <span className="continue-empty-dot" />
+            <span>Nothing in progress right now.</span>
+            <Link to="/all">Find something to start ›</Link>
+          </div>
+        )}
+        <section className={`widget${folded ? " folded" : ""}`} aria-hidden={folded || undefined}>
           <div className="widget-head">
             <h3>{titleOf(w, libraries)}</h3>
             {!editing && w.library_id && (w.type === "recent" || w.type === "library" || w.type === "series") && (
@@ -180,9 +204,11 @@ export default function Dashboard({ libraries, user }: { libraries: Library[]; u
               </div>
             )}
           </div>
-          <WidgetBody widget={w} libraries={libraries} />
+          <WidgetBody widget={w} libraries={libraries} onEmpty={(e) => markEmpty(w.id, e)} />
         </section>
-      ))}
+        </div>
+        );
+      })}
     </>
   );
 }
@@ -248,14 +274,14 @@ function AddWidget({
   );
 }
 
-function WidgetBody({ widget }: { widget: Widget; libraries?: Library[] }) {
+function WidgetBody({ widget, onEmpty }: { widget: Widget; libraries?: Library[]; onEmpty?: (empty: boolean) => void }) {
   if (widget.type === "stats") return <StatsWidget />;
   if (widget.type === "requests") return <RequestsWidget />;
   if (widget.type === "series") return <SeriesShelf libraryId={widget.library_id} />;
-  return <Shelf widget={widget} />;
+  return <Shelf widget={widget} onEmpty={onEmpty} />;
 }
 
-function Shelf({ widget }: { widget: Widget }) {
+function Shelf({ widget, onEmpty }: { widget: Widget; onEmpty?: (empty: boolean) => void }) {
   const [items, setItems] = useState<Item[] | null>(null);
   const key = JSON.stringify([widget.type, widget.media_type, widget.library_id]);
 
@@ -291,6 +317,11 @@ function Shelf({ widget }: { widget: Widget }) {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
+
+  useEffect(() => {
+    if (items) onEmpty?.(items.length === 0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [items]);
 
   if (!items) return <div className="shelf muted">Loading…</div>;
   if (items.length === 0) {

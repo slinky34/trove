@@ -3,6 +3,15 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
+## 0.13.0
+
+A quieter home page and a new sidebar.
+
+- **Home:** a Continue shelf with nothing in it now folds away instead of showing an empty box. If every Continue shelf is empty, one slim "Nothing in progress right now" line stands in for all of them. They come back as soon as you start something, and still show in Customize so you can move or remove them.
+- **Sidebar:** reorganised into collapsible sections (Libraries, Shelves, Activity) that remember whether they're open. Libraries get a coloured badge per media type (books, audiobooks, comics, podcasts) and item counts in pills, and the current page is marked with an accent bar.
+- **Collapse the sidebar** to a slim icon rail with the button next to the Trove logo (desktop). Hover an icon to see its name.
+- New **In progress** link at the top of the sidebar.
+
 ## 0.12.2
 
 Manga downloads no longer confuse other servers (Kavita, Komga…) reading the same folder.
