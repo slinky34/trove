@@ -3,6 +3,11 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
+## 0.23.5
+
+### Security
+- Logs no longer show provider keys or tokens in URLs (Google Books' `?key=…`, `?access_token=…` on cover and download links). They're masked as `•••`, so logs are safe to share.
+
 ## 0.23.4
 
 ### Home (BookOrbit-style customize)

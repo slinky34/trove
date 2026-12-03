@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -80,6 +81,20 @@ async def _close_interrupted_scans() -> None:
         log.warning("couldn't tidy interrupted scans", exc_info=True)
 
 
+_SECRET_PARAMS = re.compile(r"([?&](?:key|api_key|apikey|token|access_token|auth)=)[^&\s\"']+", re.I)
+
+
+def _redact_secrets(record: logging.LogRecord) -> bool:
+    try:
+        msg = record.getMessage()
+    except Exception:  # noqa: BLE001
+        return True
+    if "=" in msg and _SECRET_PARAMS.search(msg):
+        record.msg = _SECRET_PARAMS.sub(r"\1•••", msg)
+        record.args = ()
+    return True
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings = get_settings()
@@ -91,6 +106,11 @@ async def lifespan(app: FastAPI):
         format="%(asctime)s %(levelname)-7s %(name)s: %(message)s",
     )
     logging.getLogger("trove").setLevel(settings.log_level.upper())
+    # Outgoing request lines can carry provider keys in the URL (Google Books'
+    # ?key=…). Mask them so logs are safe to share.
+    for name in ("", "uvicorn.access", "uvicorn.error"):
+        for handler in logging.getLogger(name).handlers:
+            handler.addFilter(_redact_secrets)
     settings.ensure_dirs()
     _check_secret_key(settings)
     _log_encryption_mode(settings)

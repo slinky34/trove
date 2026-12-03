@@ -58,3 +58,14 @@ async def test_bulk_people_lookup_queues(client, session, monkeypatch):
     r = await client.post("/api/v1/authors/lookup", headers=h, json={"missing": True})
     assert r.json() == {"queued": 1} and seen[-1] == [a.id]
     assert (await client.post("/api/v1/authors/lookup", headers=h, json={})).status_code == 400
+
+
+def test_log_lines_hide_provider_keys():
+    import logging
+
+    from trove.main import _redact_secrets
+
+    rec = logging.LogRecord("httpx", logging.INFO, "", 0, 'HTTP Request: GET %s "%s"',
+                            ("https://www.googleapis.com/books/v1/volumes?key=AIzaSECRET&q=dune", "HTTP/1.1 200 OK"), None)
+    _redact_secrets(rec)
+    assert "AIzaSECRET" not in rec.getMessage() and "key=•••&q=dune" in rec.getMessage()
