@@ -3,6 +3,11 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
+## 0.25.3
+
+### Users
+- Admins now show **Full access (admin)** where other users have the **Access** button. Admins always see every library and can do everything; untick Admin to limit someone. Previously the button just vanished for admins, so it looked missing.
+
 ## 0.25.2
 
 ### Smaller image, faster pulls

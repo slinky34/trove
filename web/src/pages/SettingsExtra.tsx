@@ -178,7 +178,11 @@ export function UsersPanel({ me }: { me: User }) {
               <td><input type="checkbox" checked={u.is_active} disabled={u.id === me.id} onChange={(e) => update(u.id, { is_active: e.target.checked })} /></td>
               <td className="muted small">{u.kosync_username ?? "—"}</td>
               <td className="row" style={{ gap: 4 }}>
-                {!u.is_admin && <button onClick={() => setAccess(u)}>Access</button>}
+                {u.is_admin ? (
+                  <span className="muted small" title="Admins see every library and can do everything. Untick Admin to limit this user.">Full access (admin)</span>
+                ) : (
+                  <button onClick={() => setAccess(u)}>Access</button>
+                )}
                 <button
                   onClick={() => {
                     const pw = prompt(`New password for ${u.username} (8+ characters)`);
