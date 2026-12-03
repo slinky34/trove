@@ -15,6 +15,10 @@ Updater.__index = Updater
 local DAY = 24 * 3600
 
 function Updater.new(api, settings, plugin_dir, current_version)
+    -- KOReader gives plugins a path relative to its own folder.
+    if plugin_dir and plugin_dir:sub(1, 1) ~= "/" then
+        plugin_dir = (lfs.currentdir() or ".") .. "/" .. plugin_dir:gsub("^%./", "")
+    end
     return setmetatable({
         api = api, settings = settings, dir = plugin_dir, current = current_version,
     }, Updater)
@@ -64,10 +68,21 @@ local function read_all(path)
 end
 
 local function mkdirs(path)
-    local acc = ""
+    local acc = path:sub(1, 1) == "/" and "" or "."
     for part in path:gmatch("[^/]+") do
         acc = acc .. "/" .. part
         if lfs.attributes(acc, "mode") == nil then lfs.mkdir(acc) end
+    end
+end
+
+local function rmtree(path)
+    if lfs.attributes(path, "mode") == "directory" then
+        for name in lfs.dir(path) do
+            if name ~= "." and name ~= ".." then rmtree(path .. "/" .. name) end
+        end
+        lfs.rmdir(path)
+    else
+        os.remove(path)
     end
 end
 
@@ -75,16 +90,19 @@ local function dirname(path) return path:match("^(.*)/[^/]*$") or "." end
 
 --- Download, verify and install `latest` (from check()). Returns true or nil, err.
 function Updater:install(latest)
-    local staging = self.dir .. ".update"
+    -- Staged inside the plugin folder: same filesystem, so the final moves are renames.
+    local staging = self.dir .. "/.update"
+    rmtree(staging)
     mkdirs(staging)
     for _, f in ipairs(latest.files or {}) do
         if f.path:find("%.%.") or f.path:sub(1, 1) == "/" then return nil, "bad file name " .. f.path end
         local dest = staging .. "/" .. f.path
         mkdirs(dirname(dest))
         local ok, err = self.api:download("/api/v1/koreader/plugin/file?path=" .. self.api.urlencode(f.path), dest)
-        if not ok then return nil, f.path .. ": " .. tostring(err) end
+        if not ok then rmtree(staging) return nil, f.path .. ": " .. tostring(err) end
         local data = read_all(dest)
         if not data or sha2.sha256(data) ~= f.sha256 then
+            rmtree(staging)
             return nil, f.path .. ": checksum mismatch"
         end
     end
@@ -99,6 +117,7 @@ function Updater:install(latest)
             return nil, err
         end
     end
+    rmtree(staging)
     self.settings:delSetting("update_available")
     self.settings:flush()
     return true

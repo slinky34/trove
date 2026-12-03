@@ -7,6 +7,19 @@ local socketutil = require("socketutil")
 local Api = {}
 Api.__index = Api
 
+--- JSON null comes back as a sentinel (json.null, a function); turn it into nil
+--- so `item.progress and item.progress.percent` style checks work.
+local function denull(v)
+    if v == json.null or type(v) == "function" or type(v) == "userdata" then return nil end
+    if type(v) == "table" then
+        local out = {}
+        for k, x in pairs(v) do out[k] = denull(x) end
+        return out
+    end
+    return v
+end
+Api.denull = denull
+
 function Api.new(settings)
     return setmetatable({ settings = settings }, Api)
 end
@@ -72,7 +85,7 @@ function Api:request(method, path, body, extra_headers)
     local decoded
     if text ~= "" then
         local parsed_ok, result = pcall(json.decode, text)
-        if parsed_ok then decoded = result end
+        if parsed_ok then decoded = denull(result) end
     end
     if type(code) ~= "number" or code < 200 or code >= 300 then
         local msg = type(decoded) == "table" and (decoded.detail or decoded.message) or nil

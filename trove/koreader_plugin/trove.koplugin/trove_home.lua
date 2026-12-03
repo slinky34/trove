@@ -285,8 +285,15 @@ function TroveHome:build()
             align = "center",
             CenterContainer:new{ dimen = Geom:new{ w = L.W, h = L.status_h }, status },
             CenterContainer:new{ dimen = Geom:new{ w = L.W, h = L.head_h }, head },
-            CenterContainer:new{ dimen = Geom:new{ w = L.W, h = L.avail },
-                LeftContainer:new{ dimen = Geom:new{ w = inner_w, h = L.avail }, body } },
+            HorizontalGroup:new{
+                HorizontalSpan:new{ width = L.margin },
+                VerticalGroup:new{
+                    align = "left",
+                    body,
+                    VerticalSpan:new{ width = math.max(0, L.avail - body:getSize().h) },
+                },
+                HorizontalSpan:new{ width = L.margin },
+            },
             LineWidget:new{ dimen = Geom:new{ w = L.W, h = Size.line.medium }, background = Blitbuffer.COLOR_DARK_GRAY },
             CenterContainer:new{ dimen = Geom:new{ w = L.W, h = L.nav_h - Size.line.medium }, tabs },
         },
@@ -320,7 +327,7 @@ function TroveHome:onNextPage() return self:goPage(1) end
 function TroveHome:onPrevPage() return self:goPage(-1) end
 
 function TroveHome:onClose()
-    UIManager:close(self)
+    UIManager:close(self, "full")
     if self.on_close then self.on_close() end
     return true
 end

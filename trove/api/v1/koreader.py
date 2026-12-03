@@ -25,7 +25,8 @@ PLUGIN_DIR = Path(__file__).resolve().parents[2] / "koreader_plugin" / "trove.ko
 def _plugin_files() -> list[Path]:
     return [
         p for p in sorted(PLUGIN_DIR.rglob("*"))
-        if p.is_file() and "__pycache__" not in p.parts and not p.name.startswith(".")
+        if p.is_file()
+        and not any(part.startswith(".") or part == "__pycache__" for part in p.relative_to(PLUGIN_DIR).parts)
     ]
 
 

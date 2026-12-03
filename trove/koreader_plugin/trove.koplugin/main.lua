@@ -170,7 +170,7 @@ end
 
 function Trove:disconnect()
     self.settings:delSetting("api_key")
-    self.settings:delSetting("home_cache")
+    self.settings:delSetting("home_cache_json")
     self.settings:flush()
     UIManager:show(InfoMessage:new{ text = _("Signed out of Trove on this device. Revoke the key in Trove → Settings → Account → API keys if you won't use it again.") })
 end
@@ -298,11 +298,17 @@ function Trove:loadSections()
         local recent = self.api:get("/api/v1/items", { sort = "added", order = "desc", collapse_series = "true", limit = 12 })
         if cont or new or recent then
             data = { continue = cont or {}, new = new or {}, recent = (recent and recent.items) or {} }
-            self.settings:saveSetting("home_cache", data)
+            -- Kept as JSON text: decoded JSON carries null markers that the
+            -- settings file can't store.
+            local json = require("json")
+            self.settings:saveSetting("home_cache_json", json.encode(data))
             self.settings:flush()
         end
     end
-    data = data or self.settings:readSetting("home_cache") or { continue = {}, new = {}, recent = {} }
+    if not data then
+        local ok, cached = pcall(require("json").decode, self.settings:readSetting("home_cache_json") or "")
+        data = ok and type(cached) == "table" and Api.denull(cached) or { continue = {}, new = {}, recent = {} }
+    end
 
     -- Comics: one card per series in Continue reading.
     local seen, cont = {}, {}
@@ -384,7 +390,8 @@ end
 
 function Trove:closeHome()
     if self.home then
-        UIManager:close(self.home)
+        -- "full": repaint what's underneath (the file browser) right away.
+        UIManager:close(self.home, "full")
         self.home = nil
     end
 end
