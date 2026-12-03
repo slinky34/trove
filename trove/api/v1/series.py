@@ -19,6 +19,7 @@ from fastapi import (
     Form,
     HTTPException,
     Query,
+    Request,
     UploadFile,
 )
 from fastapi.responses import FileResponse
@@ -279,7 +280,12 @@ async def series_detail(series_id: int, session: AsyncSession = Depends(get_sess
     from trove.models import SourceFollow
 
     follow = await session.scalar(select(SourceFollow).where(SourceFollow.series_id == series_id))
+    from trove.api.access import can_upload_chapters
+    from trove.sources import settings as source_settings
+
+    everyone = bool((await source_settings.load(session)).get("chapter_upload_everyone"))
     return {
+        "can_upload": can_upload_chapters(user, s.library_id, everyone),
         "follow": {
             "id": follow.id, "download_mode": follow.download_mode, "source": follow.source,
             "state": follow.state, "auto_update": follow.auto_update,
@@ -389,18 +395,26 @@ async def update_series(series_id: int, body: SeriesPatch, session: AsyncSession
 
 
 @router.post("/{series_id}/cover")
-async def set_series_cover(series_id: int, body: dict[str, str], session: AsyncSession = Depends(get_session),
+async def set_series_cover(series_id: int, request: Request, session: AsyncSession = Depends(get_session),
                            _: User = Depends(current_admin)) -> dict:
+    """Replace the series cover: an uploaded image (raw body) or {"url": "..."}."""
     from trove.metadata.service import fetch_image
 
     s = await session.get(Series, series_id)
     if s is None:
         raise HTTPException(404)
-    url = body.get("url", "")
-    if not url.startswith(("http://", "https://")):
-        raise HTTPException(400, "Give an http(s) image URL")
-    data = await fetch_image(url)
-    path = store_cover(f"series-{s.id}-{len(data or b'')}", data, ".jpg") if data else None
+    if request.headers.get("content-type", "").startswith("application/json"):
+        url = str((await request.json()).get("url") or "")
+        if not url.startswith(("http://", "https://")):
+            raise HTTPException(400, "Give an http(s) image URL")
+        data = await fetch_image(url)
+        if not data:
+            raise HTTPException(400, "Couldn't download an image from that link")
+    else:
+        data = await request.body()
+    if not data or len(data) > 15 * 1024 * 1024:
+        raise HTTPException(400, "That isn't a usable image (max 15 MB)")
+    path = store_cover(f"series-{s.id}-{len(data)}", data, ".jpg")
     if path is None:
         raise HTTPException(400, "That isn't a usable image")
     s.cover_path = path
@@ -573,15 +587,18 @@ async def upload_chapters(
     import shutil
     import zipfile
 
-    from trove.api.access import allowed_libraries, require
+    from trove.api.access import allowed_libraries, can_upload_chapters
     from trove.extensions.staging import add_comicinfo
+    from trove.sources import settings as source_settings
     from trove.sources.manga import safe_name
 
-    require(user, "upload")
     s = await session.get(Series, series_id)
     allowed = allowed_libraries(user)
     if s is None or (allowed is not None and s.library_id not in allowed):
         raise HTTPException(404, "Series not found")
+    cfg = await source_settings.load(session)
+    if not can_upload_chapters(user, s.library_id, bool(cfg.get("chapter_upload_everyone"))):
+        raise HTTPException(403, "You don't have permission to upload chapters here")
     folder = await _series_folder(session, s)
     try:
         folder.mkdir(parents=True, exist_ok=True)

@@ -160,3 +160,61 @@ async def test_api_keys_sign_in_third_party_apps(client, session):
     assert [k["name"] for k in listed] == ["Panels"] and "key" not in listed[0]
     assert (await client.delete(f"/api/v1/me/api-keys/{listed[0]['id']}", headers=auth)).status_code == 204
     assert (await client.get("/api/v1/auth/me", headers={"X-Api-Key": key})).status_code == 401
+
+
+async def test_chapter_upload_permission_and_library_limit(client, session, tmp_path, monkeypatch):
+    from trove.api.v1 import libraries
+
+    async def no_scan(*_a, **_k):
+        return None
+
+    monkeypatch.setattr(libraries, "run_scan", no_scan)
+    admin = await _token(client)
+    a_lib = Library(name="Mine", path=str(tmp_path / "a"), media_type=MediaType.COMIC)
+    b_lib = Library(name="Theirs", path=str(tmp_path / "b"), media_type=MediaType.COMIC)
+    session.add_all([a_lib, b_lib])
+    await session.flush()
+    sa, sb = Series(library_id=a_lib.id, name="A"), Series(library_id=b_lib.id, name="B")
+    session.add_all([sa, sb])
+    await session.commit()
+    r = await client.post("/api/v1/users", headers={"Authorization": f"Bearer {admin}"},
+                          json={"username": "bob", "password": "correct-horse-battery"})
+    bob_id = r.json()["id"]
+    bob = (await client.post("/api/v1/auth/login", json={"username": "bob", "password": "correct-horse-battery"})).json()["access_token"]
+    page = [("files", ("1.jpg", b"\xff\xd8x", "image/jpeg"))]
+
+    async def upload(series_id):
+        return (await client.post(f"/api/v1/series/{series_id}/upload", headers={"Authorization": f"Bearer {bob}"},
+                                  files=page, data={"mode": "images", "chapter": "1"})).status_code
+
+    assert await upload(sa.id) == 403
+    assert (await client.get(f"/api/v1/series/{sa.id}", headers={"Authorization": f"Bearer {bob}"})).json()["can_upload"] is False
+    # Allowed, but only into "Mine".
+    r = await client.patch(f"/api/v1/users/{bob_id}", headers={"Authorization": f"Bearer {admin}"},
+                           json={"permissions": {"upload_chapters": True}, "chapter_libraries": [a_lib.id]})
+    assert r.json()["chapter_libraries"] == [a_lib.id]
+    assert await upload(sa.id) == 200
+    assert await upload(sb.id) == 403
+    assert (await client.get(f"/api/v1/series/{sa.id}", headers={"Authorization": f"Bearer {bob}"})).json()["can_upload"] is True
+
+
+async def test_series_cover_upload(client, session, tmp_path):
+    import io
+
+    from PIL import Image
+
+    admin = await _token(client)
+    lib = Library(name="M", path=str(tmp_path), media_type=MediaType.COMIC)
+    session.add(lib)
+    await session.flush()
+    s = Series(library_id=lib.id, name="S")
+    session.add(s)
+    await session.commit()
+    buf = io.BytesIO()
+    Image.new("RGB", (60, 90), "red").save(buf, "PNG")
+    r = await client.post(f"/api/v1/series/{s.id}/cover", content=buf.getvalue(),
+                          headers={"Authorization": f"Bearer {admin}", "Content-Type": "image/png"})
+    assert r.status_code == 200, r.text
+    bad = await client.post(f"/api/v1/series/{s.id}/cover", content=b"not an image",
+                            headers={"Authorization": f"Bearer {admin}", "Content-Type": "image/png"})
+    assert bad.status_code == 400

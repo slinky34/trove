@@ -61,6 +61,9 @@ DEFAULTS: dict[str, Any] = {
     "client_download_path": "/downloads",
     # Bookdrop: hold dropped/uploaded files for review instead of importing at once.
     "bookdrop_review": False,
+    # Let every user upload chapters into series in libraries they can see
+    # (otherwise only users given the "Upload chapters" permission, and admins).
+    "chapter_upload_everyone": False,
     # Email (send to Kindle / Kobo / any e-reader address)
     "smtp_host": "",
     "smtp_port": "",

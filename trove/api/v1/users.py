@@ -34,6 +34,8 @@ class UserAdminOut(BaseModel):
     library_ids: list[int] | None = None
     permissions: dict[str, bool] = {}
     blocked_tags: list[str] = []
+    # Libraries this user may upload chapters into; null = any they can see.
+    chapter_libraries: list[int] | None = None
 
 
 class UserCreate(BaseModel):
@@ -55,6 +57,7 @@ class UserPatch(BaseModel):
     permissions: dict[str, bool] | None = None
     # Items with any of these genres/tags are hidden from the user (case-insensitive).
     blocked_tags: list[str] | None = None
+    chapter_libraries: list[int] | None = None
 
 
 def _out(u: User) -> UserAdminOut:
@@ -69,6 +72,7 @@ def _out(u: User) -> UserAdminOut:
         library_ids=_libs(u),
         permissions=_perms(u),
         blocked_tags=_raw_perms(u).get("blocked_tags") or [],
+        chapter_libraries=_raw_perms(u).get("chapter_libraries") or None,
     )
 
 
@@ -150,7 +154,7 @@ async def update_user(
     fields = payload.model_fields_set
     if "library_ids" in fields:
         user.library_ids = json.dumps(sorted(set(payload.library_ids))) if payload.library_ids else None
-    if payload.permissions is not None or payload.blocked_tags is not None:
+    if payload.permissions is not None or payload.blocked_tags is not None or "chapter_libraries" in fields:
         from trove.api.access import DEFAULT_PERMS
 
         data = _raw_perms(user)
@@ -158,6 +162,8 @@ async def update_user(
             data.update({k: bool(v) for k, v in payload.permissions.items() if k in DEFAULT_PERMS})
         if payload.blocked_tags is not None:
             data["blocked_tags"] = sorted({t.strip() for t in payload.blocked_tags if t.strip()})[:200]
+        if "chapter_libraries" in fields:
+            data["chapter_libraries"] = sorted(set(payload.chapter_libraries or []))
         user.permissions = json.dumps(data)
     await session.commit()
     return _out(user)

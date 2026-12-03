@@ -196,6 +196,7 @@ export interface AdminUser {
   library_ids: number[] | null;
   permissions: Record<string, boolean>;
   blocked_tags: string[];
+  chapter_libraries: number[] | null;
 }
 
 export interface BookmarkRow {
@@ -371,6 +372,8 @@ export interface SeriesEntry extends Item {
 }
 
 export interface SeriesDetail extends SeriesCard {
+  /** This user may upload chapters into this series. */
+  can_upload?: boolean;
   description: string | null;
   writers: string[];
   artists: string[];
@@ -819,6 +822,12 @@ export const api = {
     request<SeriesDetail>(`/series/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
   setSeriesCover: (id: number, url: string) =>
     request<{ ok: boolean }>(`/series/${id}/cover`, { method: "POST", body: JSON.stringify({ url }) }),
+  uploadSeriesCover: (id: number, file: File) =>
+    request<{ ok: boolean }>(`/series/${id}/cover`, {
+      method: "POST",
+      body: file,
+      headers: { "Content-Type": file.type || "application/octet-stream" },
+    }),
   seriesMatches: (id: number, q?: string) =>
     request<{ matches: MetadataMatch[]; errors: string[] }>(`/series/${id}/matches?${qs({ q, with_errors: true })}`),
   seriesApply: (id: number, provider: string, remote_id: string) =>

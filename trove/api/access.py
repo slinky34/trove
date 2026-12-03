@@ -21,7 +21,7 @@ from sqlalchemy import and_, exists, func, select
 from trove.models import Item, Tag, User
 from trove.models.catalog import item_tags
 
-DEFAULT_PERMS = {"download": True, "upload": False, "request": True}
+DEFAULT_PERMS = {"download": True, "upload": False, "upload_chapters": False, "request": True}
 
 
 def _perm_json(user: User) -> dict[str, Any]:
@@ -109,3 +109,27 @@ async def check_item_async(session, user: User, item: Item | None) -> Item:
 def require(user: User, perm: str) -> None:
     if not permissions(user).get(perm):
         raise HTTPException(403, f"Your account isn't allowed to {perm}")
+
+
+def chapter_upload_libraries(user: User) -> list[int] | None:
+    """Libraries a user may upload chapters into ([] = only by "everyone may"
+    setting, None = every library they can see)."""
+    ids = _perm_json(user).get("chapter_libraries")
+    if isinstance(ids, list) and ids:
+        return [int(i) for i in ids]
+    return None
+
+
+def can_upload_chapters(user: User, library_id: int, everyone: bool = False) -> bool:
+    """Admins always; otherwise the user needs the "Upload chapters" permission
+    (or the server-wide "everyone can upload chapters" setting), must see the
+    library, and, if their uploads are limited to some libraries, it must be one."""
+    if user.is_admin:
+        return True
+    visible = allowed_libraries(user)
+    if visible is not None and library_id not in visible:
+        return False
+    if permissions(user).get("upload_chapters"):
+        only = chapter_upload_libraries(user)
+        return only is None or library_id in only
+    return everyone

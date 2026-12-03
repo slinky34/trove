@@ -126,10 +126,12 @@ export function UsersPanel({ me }: { me: User }) {
   const [libs, setLibs] = useState<Library[]>([]);
   const [access, setAccess] = useState<AdminUser | null>(null);
 
+  const [everyoneChapters, setEveryoneChapters] = useState(false);
   const refresh = () => api.users().then(setUsers).catch(() => undefined);
   useEffect(() => {
     void refresh();
     api.libraries().then(setLibs).catch(() => undefined);
+    api.sourceSettings().then((c) => setEveryoneChapters(Boolean(c.chapter_upload_everyone))).catch(() => undefined);
   }, []);
 
   async function add(e: FormEvent) {
@@ -193,6 +195,25 @@ export function UsersPanel({ me }: { me: User }) {
           ))}
         </tbody>
       </table>
+      <h4>Chapter uploads</h4>
+      <div className="stack" style={{ gap: 6 }}>
+        <label className="row small">
+          <input
+            type="radio"
+            checked={!everyoneChapters}
+            onChange={() => api.saveSourceSettings({ chapter_upload_everyone: false }).then(() => setEveryoneChapters(false))}
+          />
+          Only admins and users given “Upload chapters” under Access (you can limit each one to certain libraries)
+        </label>
+        <label className="row small">
+          <input
+            type="radio"
+            checked={everyoneChapters}
+            onChange={() => api.saveSourceSettings({ chapter_upload_everyone: true }).then(() => setEveryoneChapters(true))}
+          />
+          Everyone, into any comic library they can see
+        </label>
+      </div>
       <h4>Add a user</h4>
       <form className="row" onSubmit={add}>
         <input placeholder="Username" value={username} onChange={(e) => setUsername(e.target.value)} required />
@@ -219,7 +240,8 @@ export function UsersPanel({ me }: { me: User }) {
 
 const PERM_LABEL: Record<string, string> = {
   download: "Download files",
-  upload: "Upload books",
+  upload: "Upload books (Bookdrop)",
+  upload_chapters: "Upload chapters to comic series",
   request: "Make requests",
 };
 
@@ -227,8 +249,15 @@ function AccessDialog({ user, libraries, onClose, onSave }: {
   user: AdminUser;
   libraries: Library[];
   onClose: () => void;
-  onSave: (body: { library_ids: number[] | null; permissions: Record<string, boolean>; blocked_tags: string[] }) => Promise<void>;
+  onSave: (body: {
+    library_ids: number[] | null;
+    permissions: Record<string, boolean>;
+    blocked_tags: string[];
+    chapter_libraries: number[] | null;
+  }) => Promise<void>;
 }) {
+  const [chapterAll, setChapterAll] = useState(!user.chapter_libraries?.length);
+  const [chapterIds, setChapterIds] = useState<number[]>(user.chapter_libraries ?? []);
   const [all, setAll] = useState(!user.library_ids?.length);
   const [ids, setIds] = useState<number[]>(user.library_ids ?? []);
   const [perms, setPerms] = useState<Record<string, boolean>>({ ...user.permissions });
@@ -260,10 +289,36 @@ function AccessDialog({ user, libraries, onClose, onSave }: {
         <h4>Can</h4>
         <div className="stack" style={{ gap: 6 }}>
           {Object.keys(PERM_LABEL).map((k) => (
-            <label key={k} className="row small">
-              <input type="checkbox" checked={Boolean(perms[k])} onChange={(e) => setPerms((p) => ({ ...p, [k]: e.target.checked }))} />
-              {PERM_LABEL[k]}
-            </label>
+            <div key={k}>
+              <label className="row small">
+                <input type="checkbox" checked={Boolean(perms[k])} onChange={(e) => setPerms((p) => ({ ...p, [k]: e.target.checked }))} />
+                {PERM_LABEL[k]}
+              </label>
+              {k === "upload_chapters" && perms.upload_chapters && (
+                <div className="perm-sub">
+                  <label className="row small">
+                    <input type="radio" checked={chapterAll} onChange={() => setChapterAll(true)} /> Into any library they can see
+                  </label>
+                  <label className="row small">
+                    <input type="radio" checked={!chapterAll} onChange={() => setChapterAll(false)} /> Only into these libraries
+                  </label>
+                  {!chapterAll && (
+                    <div className="stack" style={{ gap: 4, paddingLeft: 24 }}>
+                      {libraries.filter((l) => l.media_type === "comic" && (all || ids.includes(l.id))).map((l) => (
+                        <label key={l.id} className="row small">
+                          <input
+                            type="checkbox"
+                            checked={chapterIds.includes(l.id)}
+                            onChange={(e) => setChapterIds((x) => (e.target.checked ? [...x, l.id] : x.filter((i) => i !== l.id)))}
+                          />
+                          {l.name}
+                        </label>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
           ))}
         </div>
         <h4>Hide content tagged</h4>
@@ -284,9 +339,10 @@ function AccessDialog({ user, libraries, onClose, onSave }: {
           <button onClick={onClose}>Cancel</button>
           <button
             className="primary"
-            disabled={!all && ids.length === 0}
+            disabled={(!all && ids.length === 0) || (Boolean(perms.upload_chapters) && !chapterAll && chapterIds.length === 0)}
             onClick={() =>
               void onSave({
+                chapter_libraries: chapterAll ? null : chapterIds,
                 library_ids: all ? null : ids,
                 permissions: perms,
                 blocked_tags: blocked.split(",").map((t) => t.trim()).filter(Boolean),

@@ -3,6 +3,11 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
+## 0.15.0
+
+- **Who can upload chapters** is now a setting. Settings → Users → Chapter uploads: only admins and users you allow, or everyone. Under a user's **Access**, "Upload chapters to comic series" can be limited to certain libraries (for example, just their own). The Upload chapters button only shows where you're allowed to use it. This is separate from "Upload books (Bookdrop)".
+- **Upload a series cover** from your computer: Edit on a series page now has "…or upload a cover" next to the cover URL. (Items already had this.)
+
 ## 0.14.0
 
 ### New chapters

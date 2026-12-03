@@ -55,10 +55,6 @@ export default function SeriesPage({ user }: { user: User }) {
   const [note, setNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [dialog, setDialog] = useState<null | "find" | "edit" | "upload">(null);
-  const [canUpload, setCanUpload] = useState(user.is_admin);
-  useEffect(() => {
-    if (!user.is_admin) api.myPermissions().then((p) => setCanUpload(Boolean(p.permissions.upload))).catch(() => undefined);
-  }, [user.is_admin]);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [reverse, setReverse] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -139,7 +135,7 @@ export default function SeriesPage({ user }: { user: User }) {
                 <Download size={16} /> Download ZIP
               </a>
             )}
-            {canUpload && <button onClick={() => setDialog("upload")}><Upload size={16} /> Upload chapters</button>}
+            {s.can_upload && <button onClick={() => setDialog("upload")}><Upload size={16} /> Upload chapters</button>}
             {user.is_admin && <button onClick={() => setDialog("find")}><Search size={16} /> Find metadata</button>}
             {user.is_admin && <button onClick={() => setDialog("edit")}><Pencil size={16} /> Edit</button>}
             {user.is_admin && <button onClick={() => setEditing(true)}><ListOrdered size={16} /> Edit chapters</button>}
@@ -516,13 +512,15 @@ function SeriesEditDialog({ s, onClose, onSaved }: { s: SeriesDetail; onClose: (
   const [status, setStatus] = useState(s.status ?? "");
   const [description, setDescription] = useState(s.description ?? "");
   const [cover, setCover] = useState("");
+  const [coverFile, setCoverFile] = useState<File | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   async function save(e: FormEvent) {
     e.preventDefault();
     try {
       await api.updateSeries(s.id, { name, status: status || null, description: description || null });
-      if (cover) await api.setSeriesCover(s.id, cover);
+      if (coverFile) await api.uploadSeriesCover(s.id, coverFile);
+      else if (cover) await api.setSeriesCover(s.id, cover);
       onSaved();
     } catch (err) {
       setError(msg(err, "Couldn't save"));
@@ -545,7 +543,15 @@ function SeriesEditDialog({ s, onClose, onSaved }: { s: SeriesDetail; onClose: (
               <option value="cancelled">Cancelled</option>
             </select>
           </label>
-          <label>Cover image URL<input value={cover} onChange={(e) => setCover(e.target.value)} placeholder="https://…" /></label>
+          <label>Cover image URL<input value={cover} onChange={(e) => setCover(e.target.value)} placeholder="https://…" disabled={Boolean(coverFile)} /></label>
+          <label className="cover-upload">
+            …or upload a cover
+            <span className="cover-upload-box">
+              {coverFile ? <img src={URL.createObjectURL(coverFile)} alt="" /> : <Upload size={16} />}
+              <span>{coverFile ? coverFile.name : "Choose an image"}</span>
+            </span>
+            <input type="file" accept="image/*" onChange={(e) => setCoverFile(e.target.files?.[0] ?? null)} />
+          </label>
           <label className="wide">Summary<textarea rows={6} value={description} onChange={(e) => setDescription(e.target.value)} /></label>
         </div>
         {error && <div className="error">{error}</div>}
