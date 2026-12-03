@@ -1,5 +1,17 @@
 # Trove plugin for KOReader
 
+## 3.0.0
+
+One plugin in place of BookOrbit, SimpleUI and Bookshelf.
+
+- **Whole series:** a series now starts with “Download all” and “Download unread”, and the book sheet has “Download the whole series”. Downloads run one after another with a count.
+- **New chapters on their own:** series you download (or mark “Keep up to date”) get their new chapters when KOReader starts on Wi-Fi, when Wi-Fi connects, or from “Check for new chapters”. Never in the middle of a book.
+- **Dashboard Home**, like Trove's web Home: date and time, a big “Now reading” card with progress and Continue, stat cards (day streak, yearly goal, time read this week), quick actions (Wi-Fi, light, new chapters, refresh), progress bars under covers, and your pinned Trove shelves as rows.
+- **Colour:** Trove red for progress bars, badges and labels on colour screens.
+- **Rate and mark from the device:** hold a cover (or open the book sheet) to rate it 1–5 stars or add it to Want to read.
+- **Highlights tab:** every highlight and note you've made in Trove or KOReader; tap one to open its book.
+- Every new Home block can be switched off under Trove settings → Home sections.
+
 ## 2.5.1
 
 - The device checks in with Trove as soon as KOReader starts on Wi-Fi (and on Test connection), so it shows under Users and KOReader & Kobo without opening Trove Home first.

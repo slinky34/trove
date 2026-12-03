@@ -1,13 +1,17 @@
---[[ Trove Home: a full-screen home for KOReader.
+--[[ Trove Home: a full-screen dashboard for KOReader, styled after Trove's web Home.
 
-    ┌ 9:41                       Wi-Fi · 82% ┐   status bar
-    │ Good evening                     1 / 2 │   greeting + page
-    │ Continue reading                       │
-    │ [cover] [cover] [cover] [cover]        │   one row per section
-    │ New chapters                           │
-    │ [cover] [cover] [cover] [cover]        │
+    ┌ 9:41 · Wed 3 Dec           Wi-Fi · 82% ┐   status bar
+    │ ◆ Good evening                   1 / 2 │   greeting + page
+    │ ┌──────┐ NOW READING                   │
+    │ │cover │ Title, Author                 │   "now reading" card (Bookshelf-style)
+    │ │      │ ███████░░░ 64%   [Continue]   │
+    │ └──────┘                               │
+    │ [ 12 day streak ][ 4/24 ][ 3h 20m ]    │   stat cards (web Home cards)
+    │ [Wi-Fi] [Light] [New chapters] [Sync]  │   quick actions (SimpleUI-style)
+    │ Continue reading ›                     │
+    │ [cover] [cover] [cover] [cover]        │   cover rows
     ├────────────────────────────────────────┤
-    │ Home  Library  Search  History  Trove  │   tab bar
+    │ Home Library Search Highlights History Trove │
     └────────────────────────────────────────┘
 
 Sections page with a swipe up/down (no scrolling on e-ink). Tapping a section
@@ -30,6 +34,7 @@ local InputContainer = require("ui/widget/container/inputcontainer")
 local LeftContainer = require("ui/widget/container/leftcontainer")
 local LineWidget = require("ui/widget/linewidget")
 local OverlapGroup = require("ui/widget/overlapgroup")
+local Widget = require("ui/widget/widget")
 local RightContainer = require("ui/widget/container/rightcontainer")
 local Size = require("ui/size")
 local TextBoxWidget = require("ui/widget/textboxwidget")
@@ -39,6 +44,44 @@ local VerticalGroup = require("ui/widget/verticalgroup")
 local VerticalSpan = require("ui/widget/verticalspan")
 local _ = require("gettext")
 local Screen = Device.screen
+
+--- Trove red on colour screens (Kobo Libra/Clara Colour), black elsewhere.
+local function accent()
+    if Screen.isColorEnabled and Screen:isColorEnabled() and Blitbuffer.ColorRGB32 then
+        local ok, c = pcall(Blitbuffer.ColorRGB32, 0xE8, 0x36, 0x4A, 0xFF)
+        if ok and c then return c end
+    end
+    return Blitbuffer.COLOR_BLACK
+end
+
+--- A thin rounded progress bar. KOReader's ProgressWidget paints its fill as
+--- grey even on colour screens, so this one paints colour fills itself.
+local Bar = Widget:extend{ width = 100, height = 6, percentage = 0 }
+
+function Bar:getSize() return Geom:new{ w = self.width, h = self.height } end
+
+function Bar:paintTo(bb, x, y)
+    self.dimen = Geom:new{ x = x, y = y, w = self.width, h = self.height }
+    local r = math.floor(self.height / 2)
+    bb:paintRoundedRect(x, y, self.width, self.height, Blitbuffer.COLOR_LIGHT_GRAY, r)
+    local fw = math.floor(self.width * math.max(0, math.min(1, self.percentage)))
+    if fw <= 0 then return end
+    local c = accent()
+    if Blitbuffer.isColor8(c) then
+        bb:paintRoundedRect(x, y, math.max(fw, self.height), self.height, c, r)
+    else
+        bb:paintRoundedRectRGB32(x, y, math.max(fw, self.height), self.height, c, r)
+    end
+end
+
+--- A small filled label (Trove red on colour screens, black elsewhere).
+local function chip(text, size)
+    return FrameContainer:new{
+        background = accent(), bordersize = 0, radius = Screen:scaleBySize(6),
+        padding = Screen:scaleBySize(2), padding_left = Screen:scaleBySize(8), padding_right = Screen:scaleBySize(8),
+        TextWidget:new{ text = text, face = Font:getFace("smallinfofont", size or 13), bold = true, fgcolor = Blitbuffer.COLOR_WHITE },
+    }
+end
 
 local function greeting()
     local h = tonumber(os.date("%H"))
@@ -114,7 +157,7 @@ function CoverTile:init()
             RightContainer:new{
                 dimen = Geom:new{ w = w - Screen:scaleBySize(6), h = Screen:scaleBySize(34) },
                 FrameContainer:new{
-                    background = Blitbuffer.COLOR_BLACK, bordersize = 0, radius = Screen:scaleBySize(10),
+                    background = accent(), bordersize = 0, radius = Screen:scaleBySize(10),
                     padding = Screen:scaleBySize(3), padding_left = Screen:scaleBySize(7), padding_right = Screen:scaleBySize(7),
                     TextWidget:new{ text = self.entry.badge, face = Font:getFace("smallinfofont", 13), fgcolor = Blitbuffer.COLOR_WHITE },
                 },
@@ -122,10 +165,18 @@ function CoverTile:init()
         }
         stack = { stack }
     end
+    local bar = VerticalSpan:new{ width = Screen:scaleBySize(6) }
+    if self.entry.progress and self.entry.progress > 0 then
+        bar = VerticalGroup:new{
+            VerticalSpan:new{ width = Screen:scaleBySize(4) },
+            Bar:new{ width = w, height = Screen:scaleBySize(5), percentage = math.min(1, self.entry.progress / 100) },
+            VerticalSpan:new{ width = Screen:scaleBySize(4) },
+        }
+    end
     self[1] = VerticalGroup:new{
         align = "left",
         stack[1],
-        VerticalSpan:new{ width = Screen:scaleBySize(6) },
+        bar,
         TextWidget:new{ text = self.entry.title or "", face = Font:getFace("cfont", 16), bold = true, max_width = w },
         TextWidget:new{ text = self.entry.subtitle or " ", face = Font:getFace("cfont", 14), max_width = w, fgcolor = Blitbuffer.COLOR_DARK_GRAY },
     }
@@ -144,6 +195,33 @@ end
 function CoverTile:onHold()
     if self.entry.on_hold then self.entry.on_hold() end
     return true
+end
+
+-- Anything tappable ------------------------------------------------------------
+
+local Tappable = InputContainer:extend{ on_tap = nil, on_hold = nil }
+
+function Tappable:init()
+    self.dimen = Geom:new{ w = self[1]:getSize().w, h = self[1]:getSize().h }
+    self.ges_events = {
+        Tap = { GestureRange:new{ ges = "tap", range = function() return self.dimen end } },
+        Hold = { GestureRange:new{ ges = "hold", range = function() return self.dimen end } },
+    }
+end
+
+function Tappable:onTap() if self.on_tap then self.on_tap() end return true end
+function Tappable:onHold() if self.on_hold then self.on_hold() end return true end
+
+--- A rounded card exactly w wide (FrameContainer sizes itself to its content,
+--- so the content is put in a box of the inner width first).
+local function card(inner, w, pad)
+    pad = pad or Screen:scaleBySize(12)
+    local b = Size.border.thin
+    return FrameContainer:new{
+        padding = pad, bordersize = b, radius = Screen:scaleBySize(12),
+        color = Blitbuffer.COLOR_GRAY, background = Blitbuffer.COLOR_WHITE,
+        LeftContainer:new{ dimen = Geom:new{ w = w - 2 * (pad + b), h = inner:getSize().h }, inner },
+    }
 end
 
 -- A tappable section title -----------------------------------------------------
@@ -178,6 +256,9 @@ local TroveHome = InputContainer:extend{
     cols = nil,       -- covers per row (nil = automatic)
     message = nil,    -- shown under the greeting (offline, errors)
     tabs = nil,       -- { { text, callback } }
+    hero = nil,       -- the book you're reading: a cover entry + progress, authors
+    stats = nil,      -- { { value, label } } stat cards
+    actions = nil,    -- { { text, callback } } quick actions
     page = 1,
     on_close = nil,
 }
@@ -206,18 +287,116 @@ function TroveHome:layout()
     local status_h = Screen:scaleBySize(30)
     local head_h = Screen:scaleBySize(62)
     local nav_h = Screen:scaleBySize(64)
-    local section_h = Screen:scaleBySize(40) + cover_h + Screen:scaleBySize(54)
+    -- A section = its title + one row of real tiles + the gap under it.
+    local probe = CoverTile:new{ entry = { title = "Ag", subtitle = "Ag", progress = 50 }, width = cover_w, height = cover_h }
+    local section_h = Screen:scaleBySize(40) + probe:getSize().h + Screen:scaleBySize(14)
     local avail = H - status_h - head_h - nav_h
     local per_page = math.max(1, math.floor(avail / section_h))
-    return {
+    local L = {
         W = W, H = H, margin = margin, gap = gap, cols = cols, cover_w = cover_w, cover_h = cover_h,
         status_h = status_h, head_h = head_h, nav_h = nav_h, avail = avail, per_page = per_page,
+        section_h = section_h,
     }
+    -- Page 1 starts with the dashboard (now reading, stats, actions); sections
+    -- fill what's left of it, then the following pages.
+    self.top = self:buildTop(L)
+    local top_h = self.top and (self.top:getSize().h + Screen:scaleBySize(10)) or 0
+    L.first_page = math.max(0, math.floor((avail - top_h) / section_h))
+    -- Room for most of a row under the dashboard: show it with shorter covers
+    -- rather than leave the space empty.
+    local left = avail - top_h - L.first_page * section_h
+    local short_h = left - (section_h - cover_h)
+    if short_h >= cover_h * 0.6 and short_h < cover_h then
+        L.first_page = L.first_page + 1
+        L.short_cover_h = short_h
+    end
+    return L
 end
 
 function TroveHome:pageCount()
     local L = self:layout()
-    return math.max(1, math.ceil(#(self.sections or {}) / L.per_page))
+    local n = #(self.sections or {})
+    if n <= L.first_page then return 1 end
+    return 1 + math.ceil((n - L.first_page) / L.per_page)
+end
+
+--- The dashboard block at the top of page 1.
+function TroveHome:buildTop(L)
+    local inner_w = L.W - 2 * L.margin
+    local group = VerticalGroup:new{ align = "left" }
+    local any = false
+    local small = Screen:scaleBySize(10)
+
+    local hero = self.hero
+    if hero then
+        any = true
+        local cw = math.floor(math.min(inner_w * 0.24, L.cover_w * 0.9))
+        local ch = math.floor(cw * 1.5)
+        local text_w = inner_w - cw - 3 * Screen:scaleBySize(12) - Screen:scaleBySize(16)
+        local cover = hero.cover and ImageWidget:new{ file = hero.cover, width = cw, height = ch, scale_factor = 0 }
+            or CenterContainer:new{ dimen = Geom:new{ w = cw, h = ch },
+                TextBoxWidget:new{ text = hero.title or "", face = Font:getFace("cfont", 15), width = cw - small, alignment = "center" } }
+        local pct = hero.progress or 0
+        local info = VerticalGroup:new{ align = "left",
+            chip(_("NOW READING")),
+            VerticalSpan:new{ width = Screen:scaleBySize(6) },
+            TextBoxWidget:new{ text = hero.title or "", face = Font:getFace("tfont", 22), bold = true, width = text_w },
+            TextWidget:new{ text = hero.authors ~= "" and hero.authors or (hero.subtitle or " "),
+                face = Font:getFace("cfont", 16), max_width = text_w, fgcolor = Blitbuffer.COLOR_DARK_GRAY },
+            VerticalSpan:new{ width = Screen:scaleBySize(10) },
+            HorizontalGroup:new{ align = "center",
+                Bar:new{ width = text_w - Screen:scaleBySize(60), height = Screen:scaleBySize(8), percentage = math.min(1, pct / 100) },
+                HorizontalSpan:new{ width = small },
+                TextWidget:new{ text = string.format("%d%%", math.floor(pct + 0.5)), face = Font:getFace("smallinfofont", 15) },
+            },
+            VerticalSpan:new{ width = Screen:scaleBySize(10) },
+            Button:new{ text = pct > 0 and _("Continue") or _("Start reading"), radius = Screen:scaleBySize(8),
+                text_font_bold = true, width = math.min(text_w, Screen:scaleBySize(200)),
+                callback = hero.on_tap, show_parent = self },
+        }
+        local row = HorizontalGroup:new{ align = "center",
+            FrameContainer:new{ padding = 0, bordersize = Size.border.thin, color = Blitbuffer.COLOR_DARK_GRAY, cover },
+            HorizontalSpan:new{ width = Screen:scaleBySize(16) },
+            info,
+        }
+        table.insert(group, Tappable:new{ on_tap = hero.on_tap, on_hold = hero.on_hold, card(row, inner_w) })
+        table.insert(group, VerticalSpan:new{ width = small })
+    end
+
+    if self.stats and #self.stats > 0 then
+        any = true
+        local n = #self.stats
+        local sgap = Screen:scaleBySize(10)
+        local sw = math.floor((inner_w - (n - 1) * sgap) / n)
+        local row = HorizontalGroup:new{ align = "top" }
+        for i, st in ipairs(self.stats) do
+            if i > 1 then table.insert(row, HorizontalSpan:new{ width = sgap }) end
+            local pad = Screen:scaleBySize(10)
+            table.insert(row, card(VerticalGroup:new{ align = "left",
+                TextWidget:new{ text = st.value or "–", face = Font:getFace("tfont", 26), bold = true,
+                    max_width = sw - 2 * pad },
+                TextWidget:new{ text = st.label or "", face = Font:getFace("cfont", 14), max_width = sw - 2 * pad,
+                    fgcolor = Blitbuffer.COLOR_DARK_GRAY },
+            }, sw, pad))
+        end
+        table.insert(group, row)
+        table.insert(group, VerticalSpan:new{ width = small })
+    end
+
+    if self.actions and #self.actions > 0 then
+        any = true
+        local n = #self.actions
+        local agap = Screen:scaleBySize(8)
+        local aw = math.floor((inner_w - (n - 1) * agap) / n)
+        local row = HorizontalGroup:new{}
+        for i, a in ipairs(self.actions) do
+            if i > 1 then table.insert(row, HorizontalSpan:new{ width = agap }) end
+            table.insert(row, Button:new{ text = a.text, width = aw, radius = Screen:scaleBySize(8),
+                text_font_size = 15, callback = a.callback, show_parent = self })
+        end
+        table.insert(group, row)
+    end
+    return any and group or nil
 end
 
 function TroveHome:build()
@@ -229,7 +408,7 @@ function TroveHome:build()
     local status = OverlapGroup:new{
         dimen = Geom:new{ w = inner_w, h = L.status_h },
         LeftContainer:new{ dimen = Geom:new{ w = inner_w, h = L.status_h },
-            TextWidget:new{ text = os.date("%H:%M"), face = Font:getFace("smallinfofont", 15) } },
+            TextWidget:new{ text = os.date("%H:%M  ·  %a %d %b"), face = Font:getFace("smallinfofont", 15) } },
         RightContainer:new{ dimen = Geom:new{ w = inner_w, h = L.status_h },
             TextWidget:new{ text = status_text(), face = Font:getFace("smallinfofont", 15) } },
     }
@@ -252,8 +431,18 @@ function TroveHome:build()
             width = inner_w, fgcolor = Blitbuffer.COLOR_DARK_GRAY })
         table.insert(body, VerticalSpan:new{ width = Screen:scaleBySize(6) })
     end
-    local first = (self.page - 1) * L.per_page + 1
-    for i = first, math.min(#(self.sections or {}), first + L.per_page - 1) do
+    local first, last
+    if self.page == 1 then
+        if self.top then
+            table.insert(body, self.top)
+            table.insert(body, VerticalSpan:new{ width = Screen:scaleBySize(10) })
+        end
+        first, last = 1, L.first_page
+    else
+        first = L.first_page + (self.page - 2) * L.per_page + 1
+        last = first + L.per_page - 1
+    end
+    for i = first, math.min(#(self.sections or {}), last) do
         local section = self.sections[i]
         table.insert(body, SectionTitle:new{ text = section.title, width = inner_w, on_tap = section.on_more })
         local row = HorizontalGroup:new{ align = "top" }
@@ -266,12 +455,14 @@ function TroveHome:build()
         end
         for j = 1, math.min(L.cols, #section.entries) do
             if j > 1 then table.insert(row, HorizontalSpan:new{ width = L.gap }) end
-            table.insert(row, CoverTile:new{ entry = section.entries[j], width = L.cover_w, height = L.cover_h })
+            local short = self.page == 1 and i == L.first_page and L.short_cover_h
+            table.insert(row, CoverTile:new{ entry = section.entries[j], height = short or L.cover_h,
+                width = short and math.floor(short / 1.5) or L.cover_w })
         end
         table.insert(body, row)
         table.insert(body, VerticalSpan:new{ width = Screen:scaleBySize(14) })
     end
-    if not self.sections or #self.sections == 0 then
+    if (not self.sections or #self.sections == 0) and not self.top then
         table.insert(body, CenterContainer:new{
             dimen = Geom:new{ w = inner_w, h = L.avail },
             TextBoxWidget:new{ text = self.message or _("Connect to Trove from the Trove tab to see your library here."),
@@ -284,7 +475,7 @@ function TroveHome:build()
     for _, t in ipairs(self.tabs or {}) do
         table.insert(tabs, Button:new{
             text = t.text, width = tab_w, bordersize = 0, margin = 0, radius = 0,
-            text_font_bold = t.active or false, text_font_size = 17,
+            text_font_bold = t.active or false, text_font_size = #self.tabs > 5 and 15 or 17,
             callback = t.callback, show_parent = self,
         })
     end

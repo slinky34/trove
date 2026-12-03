@@ -3,6 +3,18 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
+## 0.27.0
+
+### KOReader plugin 3.0: one plugin in place of BookOrbit, SimpleUI and Bookshelf
+Devices update themselves from Trove (or re-download the plugin under Settings → KOReader & Kobo).
+- **Whole series:** a series in the plugin starts with “Download all” and “Download unread”, and the book sheet has “Download the whole series”. Downloads run one after another with a count and skip what's already on the device.
+- **New chapters on their own:** series you download (or mark “Keep up to date”) get new chapters when KOReader starts on Wi-Fi, when Wi-Fi connects, or from “New chapters” on Home. Never while a book is open.
+- **Dashboard Home** like the web Home: date and time, a “Now reading” card with progress and Continue, stat cards (day streak, yearly goal, time read this week), quick actions (Wi-Fi, light, new chapters, refresh), progress bars under covers, pinned Trove shelves as rows.
+- **Colour** on Kobo Libra/Clara Colour: Trove red progress bars, badges and labels.
+- **Rate and mark from the device:** hold a cover for the book sheet, then Rate… (1–5 stars) or Want to read.
+- **Highlights tab** with everything you've highlighted in Trove or KOReader.
+- Each Home block can be switched off under Trove settings → Home sections.
+
 ## 0.26.0
 
 ### Fixes

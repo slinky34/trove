@@ -106,6 +106,8 @@ function Trove:init()
         if self.api:isConnected() and NetworkMgr:isOnline() then
             -- Let Trove know this device is here even if Home is never opened.
             UIManager:scheduleIn(3, function() pcall(self.hello, self) end)
+            -- …and fetch new chapters of the series kept up to date.
+            self:scheduleSeriesSync(10)
         end
         if self.api:isConnected() and self.updater:dueForCheck() and NetworkMgr:isOnline() then
             UIManager:scheduleIn(5, function() self:checkForUpdate(true) end)
@@ -310,6 +312,11 @@ function Trove:openItem(item)
     self:downloadItem(item, true)
 end
 
+local STATUS_LABEL = {
+    unread = _("Unread"), reading = _("Reading"), finished = _("Finished"),
+    abandoned = _("Did not finish"), want_to_read = _("Want to read"),
+}
+
 local function human_size(n)
     if not n or n <= 0 then return nil end
     if n >= 1024 * 1024 then return string.format("%.1f MB", n / 1048576) end
@@ -334,37 +341,98 @@ function Trove:showItemSheet(item)
     local lines = {}
     local by = table.concat(item.authors or {}, ", ")
     if by ~= "" then table.insert(lines, by) end
-    table.insert(lines, T(_("%1%2 · not on this device"), fmt:upper(), size and (", " .. size) or ""))
+    local here = self:localPath(item)
+    table.insert(lines, T(here and _("%1%2 · on this device") or _("%1%2 · not on this device"), fmt:upper(), size and (", " .. size) or ""))
     if item.media_type == "comic" and self.settings:nilOrTrue("comic_eink") then
         table.insert(lines, _("Pages shrunk to this screen, in grayscale (faster)"))
     end
     table.insert(lines, T(_("Save to: %1"), folder:gsub("^.*/([^/]+/[^/]+)$", "…/%1")))
     table.insert(lines, T(_("File: %1"), name))
+    local review = self.api:getCached(string.format("/api/v1/items/%d/review", item.id)) or {}
+    local status = review.status or (detail.progress and detail.progress.status)
+    local rating = review.rating and math.floor(review.rating + 0.5) or nil
+    if status and status ~= "unread" then
+        table.insert(lines, T(_("Status: %1"), STATUS_LABEL[status] or status))
+    end
+    if rating then table.insert(lines, T(_("Your rating: %1"), string.rep("★", rating) .. string.rep("☆", 5 - rating))) end
     local dialog
+    local buttons = {
+        {
+            { text = here and _("Read") or _("Download and read"), callback = function()
+                UIManager:close(dialog)
+                if here then self:openFile(here) else self:downloadItem(item, true) end
+            end },
+        },
+        {
+            { text = _("Download only"), callback = function() UIManager:close(dialog) self:downloadItem(item, false) end },
+            { text = _("Details"), callback = function()
+                UIManager:close(dialog)
+                local desc = detail.description and detail.description:gsub("<[^>]+>", "") or _("No description.")
+                local tags = table.concat(detail.tags or {}, ", ")
+                UIManager:show(InfoMessage:new{
+                    text = (item.title or "") .. "\n\n" .. desc .. (tags ~= "" and ("\n\n" .. tags) or ""),
+                    show_icon = false,
+                })
+            end },
+        },
+    }
+    if item.series_id then
+        table.insert(buttons, {
+            { text = _("Download the whole series"), callback = function()
+                UIManager:close(dialog)
+                self:downloadSeries(item.series_id, item.series_name, false)
+            end },
+        })
+    end
+    table.insert(buttons, {
+        { text = status == "want_to_read" and _("✓ Want to read") or _("Want to read"), callback = function()
+            UIManager:close(dialog)
+            self:setStatus(item, status == "want_to_read" and "unread" or "want_to_read")
+        end },
+        { text = _("Rate…"), callback = function() UIManager:close(dialog) self:rateItem(item, rating) end },
+    })
+    table.insert(buttons, {
+        { text = _("Change download folder"), callback = function() UIManager:close(dialog) self:chooseDownloadDir() end },
+        { text = _("Cancel"), callback = function() UIManager:close(dialog) end },
+    })
     dialog = ButtonDialog:new{
         title = (item.title or "?") .. "\n" .. table.concat(lines, "\n"),
         title_align = "left",
-        buttons = {
-            {
-                { text = _("Download and read"), callback = function() UIManager:close(dialog) self:downloadItem(item, true) end },
-            },
-            {
-                { text = _("Download only"), callback = function() UIManager:close(dialog) self:downloadItem(item, false) end },
-                { text = _("Details"), callback = function()
-                    UIManager:close(dialog)
-                    local desc = detail.description and detail.description:gsub("<[^>]+>", "") or _("No description.")
-                    local tags = table.concat(detail.tags or {}, ", ")
-                    UIManager:show(InfoMessage:new{
-                        text = (item.title or "") .. "\n\n" .. desc .. (tags ~= "" and ("\n\n" .. tags) or ""),
-                        show_icon = false,
-                    })
-                end },
-            },
-            {
-                { text = _("Change download folder"), callback = function() UIManager:close(dialog) self:chooseDownloadDir() end },
-                { text = _("Cancel"), callback = function() UIManager:close(dialog) end },
-            },
-        },
+        buttons = buttons,
+    }
+    UIManager:show(dialog)
+end
+
+--- Reading status and star rating in Trove (BookOrbit-style), from the device.
+function Trove:setStatus(item, status, rating)
+    NetworkMgr:runWhenOnline(function()
+        local body = { item_ids = { item.id } }
+        if status then body.status = status end
+        if rating then body.rating = rating end
+        local ok, err = self.api:request("POST", "/api/v1/items/status", body)
+        if ok then
+            UIManager:show(InfoMessage:new{ text = rating and T(_("Rated %1 ★"), rating)
+                or T(_("Marked “%1”."), STATUS_LABEL[status] or status), timeout = 2 })
+        else
+            UIManager:show(InfoMessage:new{ text = T(_("Couldn't save it: %1"), err) })
+        end
+    end)
+end
+
+function Trove:rateItem(item, current)
+    local ButtonDialog = require("ui/widget/buttondialog")
+    local dialog
+    local row = {}
+    for n = 1, 5 do
+        table.insert(row, { text = string.rep("★", n), callback = function()
+            UIManager:close(dialog)
+            self:setStatus(item, nil, n)
+        end })
+    end
+    dialog = ButtonDialog:new{
+        title = T(_("Rate “%1”"), item.title or "") .. (current and ("\n" .. T(_("Now: %1 ★"), current)) or ""),
+        buttons = { { row[1], row[2], row[3] }, { row[4], row[5] },
+            { { text = _("Cancel"), callback = function() UIManager:close(dialog) end } } },
     }
     UIManager:show(dialog)
 end
@@ -388,47 +456,203 @@ local function screen_width()
     return math.min(Screen:getWidth(), Screen:getHeight())
 end
 
-function Trove:downloadItem(item, open_after)
+--- Download one item to its place on the device, no UI. Returns the path, or
+--- nil and an error.
+function Trove:fetchItem(item)
     local fmt = pick_format(item)
-    if not fmt then
+    if not fmt then return nil, _("not in a format KOReader can open") end
+    local dest = self:folderFor(item) .. "/" .. file_name(item, fmt, self.settings:readSetting("server_prefs"))
+    local url = string.format("/api/v1/items/%d/file?fmt=%s&download=true", item.id, fmt)
+    if item.media_type == "comic" and (fmt == "cbz" or fmt == "zip") and self.settings:nilOrTrue("comic_eink") then
+        url = url .. "&eink_width=" .. screen_width()
+    end
+    local ok, err = self.api:download(url, dest)
+    if not ok then return nil, err end
+    local downloads = self.settings:readSetting("downloads") or {}
+    downloads[tostring(item.id)] = dest
+    self.settings:saveSetting("downloads", downloads)
+    -- What the reader needs to know about a comic file: its series, for the
+    -- reading mode and "next chapter".
+    if item.media_type == "comic" then
+        local meta = self.settings:readSetting("comic_files") or {}
+        meta[dest] = { id = item.id, series_id = item.series_id, number = item.series_index,
+                       series = item.series_name }
+        self.settings:saveSetting("comic_files", meta)
+        self:saveSeriesCover(item, dest)
+    end
+    self.settings:flush()
+    return dest
+end
+
+function Trove:downloadItem(item, open_after)
+    if not pick_format(item) then
         UIManager:show(InfoMessage:new{ text = T(_("“%1” isn't in a format KOReader can open (%2)."),
             item.title or "", table.concat(item.formats or {}, ", ")) })
         return
     end
     NetworkMgr:runWhenOnline(function()
-        local dest = self:folderFor(item) .. "/" .. file_name(item, fmt, self.settings:readSetting("server_prefs"))
         local msg = InfoMessage:new{ text = T(_("Downloading “%1”…"), item.title or ""), dismissable = false }
         UIManager:show(msg)
         UIManager:forceRePaint()
-        local url = string.format("/api/v1/items/%d/file?fmt=%s&download=true", item.id, fmt)
-        if item.media_type == "comic" and (fmt == "cbz" or fmt == "zip") and self.settings:nilOrTrue("comic_eink") then
-            url = url .. "&eink_width=" .. screen_width()
-        end
-        local ok, err = self.api:download(url, dest)
+        local dest, err = self:fetchItem(item)
         UIManager:close(msg)
-        if not ok then
+        if not dest then
             UIManager:show(InfoMessage:new{ text = T(_("Couldn't download it: %1"), err) })
             return
         end
-        local downloads = self.settings:readSetting("downloads") or {}
-        downloads[tostring(item.id)] = dest
-        self.settings:saveSetting("downloads", downloads)
-        -- What the reader needs to know about a comic file: its series, for the
-        -- reading mode and "next chapter".
-        if item.media_type == "comic" then
-            local meta = self.settings:readSetting("comic_files") or {}
-            meta[dest] = { id = item.id, series_id = item.series_id, number = item.series_index,
-                           series = item.series_name }
-            self.settings:saveSetting("comic_files", meta)
-            self:saveSeriesCover(item, dest)
-        end
-        self.settings:flush()
         if open_after then
             self:openFile(dest)
         else
             UIManager:show(InfoMessage:new{ text = T(_("Downloaded “%1”."), item.title or ""), timeout = 2 })
         end
     end)
+end
+
+-- Whole series ---------------------------------------------------------------------
+
+--- Every volume, chapter and special of a series detail, in reading order.
+function Trove:seriesEntries(detail, series_id)
+    local out = {}
+    for _, kind in ipairs({ "volumes", "chapters", "specials" }) do
+        for _, e in ipairs(detail[kind] or {}) do
+            e.series_id = e.series_id or series_id
+            e.series_name = e.series_name or detail.name
+            e.media_type = e.media_type or detail.media_type or "comic"
+            table.insert(out, e)
+        end
+    end
+    return out
+end
+
+--- Which of these still need downloading: (to download, online-only on Trove).
+function Trove:missing(entries, unread_only)
+    local todo, online = {}, 0
+    for _, e in ipairs(entries) do
+        local finished = e.progress and e.progress.status == "finished"
+        if not self:localPath(e) and not (unread_only and finished) then
+            if pick_format(e) then table.insert(todo, e) else online = online + 1 end
+        end
+    end
+    return todo, online
+end
+
+--- Download several items one after another. With a label, a "3 of 12" note
+--- shows as it goes. Returns how many came down and how many failed.
+function Trove:downloadMany(items, label, limit)
+    local done, failed, msg = 0, 0, nil
+    local total = limit and math.min(limit, #items) or #items
+    for i = 1, total do
+        if label then
+            if msg then UIManager:close(msg) end
+            msg = InfoMessage:new{ text = T(_("Downloading %1\n%2 of %3…"), label, i, total), dismissable = false }
+            UIManager:show(msg)
+            UIManager:forceRePaint()
+        end
+        if self:fetchItem(items[i]) then done = done + 1 else failed = failed + 1 end
+    end
+    if msg then UIManager:close(msg) end
+    return done, failed
+end
+
+function Trove:followedSeries()
+    return self.settings:readSetting("follow_series") or {}
+end
+
+function Trove:setFollowSeries(series_id, name, on, unread_only)
+    local f = self:followedSeries()
+    f[tostring(series_id)] = on and { name = name, unread_only = unread_only or false } or nil
+    self.settings:saveSetting("follow_series", f)
+    self.settings:flush()
+end
+
+--- Download a series (all of it, or what's unread), then keep it up to date.
+function Trove:downloadSeries(series_id, name, unread_only)
+    NetworkMgr:runWhenOnline(function()
+        local detail, err = self.api:get(string.format("/api/v1/series/%d", series_id))
+        if not detail then
+            UIManager:show(InfoMessage:new{ text = T(_("Couldn't load the series: %1"), err) })
+            return
+        end
+        local todo, online = self:missing(self:seriesEntries(detail, series_id), unread_only)
+        self:setFollowSeries(series_id, detail.name or name, true, unread_only)
+        if #todo == 0 then
+            UIManager:show(InfoMessage:new{ text = online > 0
+                and T(_("Everything downloadable is already here. %1 chapter(s) are online-only on Trove: download them there first."), online)
+                or _("Every chapter is already on this device. New ones will download when the Kobo checks in."), timeout = 5 })
+            return
+        end
+        local done, failed = self:downloadMany(todo, detail.name or name)
+        local text = T(_("Downloaded %1 of %2 from “%3”."), done, #todo, detail.name or name or "")
+        if failed > 0 then text = text .. "\n" .. T(_("%1 failed: try again later."), failed) end
+        if online > 0 then text = text .. "\n" .. T(_("%1 are online-only on Trove."), online) end
+        text = text .. "\n" .. _("New chapters will download when the Kobo checks in.")
+        UIManager:show(InfoMessage:new{ text = text, timeout = 6 })
+    end)
+end
+
+--- Check every series kept up to date and download what's new. Quiet unless
+--- something came down (or asked from the menu).
+function Trove:syncFollowedSeries(manual)
+    if self.syncing or not self.api:isConnected() then return end
+    local follows = self:followedSeries()
+    if next(follows) == nil then
+        if manual then UIManager:show(InfoMessage:new{ text = _("No series are kept up to date yet. Open a series and pick “Download all” or “Keep up to date”."), timeout = 5 }) end
+        return
+    end
+    if not manual then
+        local last = self.settings:readSetting("last_series_sync") or 0
+        if os.time() - last < 30 * 60 then return end
+    end
+    self.syncing = true
+    local got, names, budget = 0, {}, 25
+    local msg
+    if manual then
+        msg = InfoMessage:new{ text = _("Checking for new chapters…"), dismissable = false }
+        UIManager:show(msg)
+        UIManager:forceRePaint()
+    end
+    for sid, f in pairs(follows) do
+        if budget <= 0 then break end
+        local detail = self.api:get(string.format("/api/v1/series/%s", sid))
+        if detail then
+            local todo = self:missing(self:seriesEntries(detail, tonumber(sid)), f.unread_only)
+            local done = self:downloadMany(todo, nil, budget)
+            budget = budget - done
+            if done > 0 then
+                got = got + done
+                table.insert(names, T(_("%1 (%2)"), detail.name or f.name or "?", done))
+            end
+        end
+    end
+    if msg then UIManager:close(msg) end
+    self.settings:saveSetting("last_series_sync", os.time())
+    self.settings:flush()
+    self.syncing = false
+    if got > 0 then
+        UIManager:show(InfoMessage:new{ text = T(_("Trove: %1 new chapter(s) downloaded\n%2"), got, table.concat(names, "\n")), timeout = 6 })
+        if self.home then self:refreshHome() end
+    elseif manual then
+        UIManager:show(InfoMessage:new{ text = _("No new chapters."), timeout = 3 })
+    end
+end
+
+--- Run the check soon, but never in the middle of a book (downloads block the screen).
+function Trove:scheduleSeriesSync(delay)
+    UIManager:scheduleIn(delay or 8, function()
+        local ReaderUI = require("apps/reader/readerui")
+        if ReaderUI.instance then
+            self.sync_after_close = true
+            return
+        end
+        pcall(self.syncFollowedSeries, self, false)
+    end)
+end
+
+function Trove:onNetworkConnected()
+    if self.api and self.api:isConnected() then
+        pcall(self.hello, self)
+        self:scheduleSeriesSync(5)
+    end
 end
 
 --- Chapters show the series cover in the file browser, SimpleUI and history
@@ -509,15 +733,23 @@ function Trove:entryFor(item, kind)
         cover = cover,
         downloaded = self:localPath(item) ~= nil,
         on_tap = function() self:openItem(item) end,
+        on_hold = function() self:showItemSheet(item) end,
+        progress = item.progress and item.progress.percent or nil,
+        authors = table.concat(item.authors or {}, ", "),
+        item = item,
     }
 end
 
 --- The home sections you've switched on (Trove settings → Home sections).
 local HOME_SECTIONS = {
+    { key = "hero", label = _("Now reading card"), default = true },
+    { key = "stats", label = _("Reading stats (streak, goal, this week)"), default = true },
+    { key = "actions", label = _("Quick actions (Wi-Fi, light, new chapters)"), default = true },
     { key = "continue", label = _("Continue reading"), default = true },
     { key = "new", label = _("New chapters"), default = true },
     { key = "recent", label = _("Recently added"), default = true },
     { key = "want", label = _("Want to read"), default = false },
+    { key = "shelves", label = _("Pinned Trove shelves"), default = true },
 }
 
 function Trove:sectionOn(key)
@@ -547,6 +779,24 @@ function Trove:loadSections()
     fetch("recent", "/api/v1/items", { sort = "added", order = "desc", collapse_series = "true", limit = 12 },
         function(page) return page.items end)
     fetch("want", "/api/v1/want-to-read", nil)
+    if self:sectionOn("stats") then
+        local got = self.api:getCached("/api/v1/stats", { days = 7 })
+        self.home_stats = got and self:statCards(got) or nil
+    else
+        self.home_stats = nil
+    end
+    local shelf_rows = {}
+    if self:sectionOn("shelves") then
+        local shelves = self.api:getCached("/api/v1/shelves") or {}
+        for _, sh in ipairs(shelves) do
+            if sh.pinned and #shelf_rows < 3 then
+                local page = self.api:getCached(string.format("/api/v1/shelves/%d/items", sh.id), { limit = 12 })
+                if page and page.items and #page.items > 0 then
+                    table.insert(shelf_rows, { shelf = sh, items = page.items })
+                end
+            end
+        end
+    end
     if first_err then
         self.home_message = stale and T(_("Offline: showing what was saved. (%1)"), first_err)
             or T(_("Couldn't reach Trove: %1"), first_err)
@@ -572,8 +822,15 @@ function Trove:loadSections()
         return out
     end
     local sections = {}
-    if self:sectionOn("continue") then
-        table.insert(sections, { title = _("Continue reading"), entries = list(cont, "continue"), raw = cont,
+    -- The book to pick up again: the dashboard's big card (and not again in the row below).
+    self.home_hero = nil
+    local cont_row = cont
+    if self:sectionOn("hero") and cont[1] then
+        self.home_hero = self:entryFor(cont[1], "continue")
+        cont_row = { unpack(cont, 2) }
+    end
+    if self:sectionOn("continue") and (#cont_row > 0 or not self.home_hero) then
+        table.insert(sections, { title = _("Continue reading"), entries = list(cont_row, "continue"), raw = cont,
             kind = "continue", empty = _("Nothing in progress.") })
     end
     if self:sectionOn("new") and #(data.new or {}) > 0 then
@@ -585,6 +842,10 @@ function Trove:loadSections()
     if self:sectionOn("want") then
         table.insert(sections, { title = _("Want to read"), entries = list(data.want, "want"), raw = data.want, kind = "want" })
     end
+    for _, row in ipairs(shelf_rows) do
+        table.insert(sections, { title = row.shelf.name, entries = list(row.items, "recent"), raw = row.items, kind = "recent" })
+    end
+
     if self.settings:isTrue("hide_empty_sections") then
         local kept = {}
         for _, s in ipairs(sections) do if #s.entries > 0 then table.insert(kept, s) end end
@@ -596,14 +857,83 @@ function Trove:loadSections()
     return sections
 end
 
+--- Stat cards from Trove's /stats (the same numbers as the web Home).
+function Trove:statCards(st)
+    local cards = {}
+    local streak = st.streak and st.streak.current or 0
+    table.insert(cards, { value = tostring(streak), label = streak == 1 and _("day streak") or _("day streak"), accent = streak > 0 })
+    local goal = st.goal or {}
+    if goal.target and goal.target > 0 then
+        table.insert(cards, { value = string.format("%d / %d", goal.done or 0, goal.target),
+            label = T(_("goal for %1"), goal.year or os.date("%Y")), accent = (goal.done or 0) >= goal.target })
+    else
+        table.insert(cards, { value = tostring(goal.done or 0), label = T(_("finished in %1"), goal.year or os.date("%Y")) })
+    end
+    local secs = 0
+    for _, d in ipairs(st.days or {}) do secs = secs + (d.seconds or 0) end
+    local h, m = math.floor(secs / 3600), math.floor((secs % 3600) / 60)
+    table.insert(cards, { value = h > 0 and string.format("%dh %02dm", h, m) or string.format("%dm", m), label = _("read this week") })
+    return cards
+end
+
+function Trove:homeActions()
+    local Event = require("ui/event")
+    local Device = require("device")
+    local wifi_on = NetworkMgr.isWifiOn and NetworkMgr:isWifiOn()
+    local actions = {
+        { text = wifi_on and _("Wi-Fi on") or _("Wi-Fi off"), callback = function()
+            UIManager:broadcastEvent(Event:new("ToggleWifi"))
+            UIManager:scheduleIn(4, function() if self.home then self:refreshHome() end end)
+        end },
+    }
+    if Device.hasFrontlight and Device:hasFrontlight() then
+        table.insert(actions, { text = _("Light"), callback = function()
+            UIManager:broadcastEvent(Event:new("ShowFlDialog"))
+        end })
+    end
+    table.insert(actions, { text = _("New chapters"), callback = function()
+        NetworkMgr:runWhenOnline(function() self:syncFollowedSeries(true) end)
+    end })
+    table.insert(actions, { text = _("Refresh"), callback = function() self:refreshHome() end })
+    return actions
+end
+
 function Trove:tabs(active)
     return {
         { text = _("Home"), active = active == "home", callback = function() self:refreshHome() end },
         { text = _("Library"), callback = function() self:showLibrary() end },
         { text = _("Search"), callback = function() self:showSearch() end },
+        { text = _("Highlights"), callback = function() self:showHighlights() end },
         { text = _("History"), callback = function() self:closeHome() self:showHistory() end },
         { text = _("Trove"), callback = function() self:showTroveMenu() end },
     }
+end
+
+--- Your highlights from Trove (any reader), newest first; tap one to open its book.
+function Trove:showHighlights()
+    if not self.api:isConnected() then return self:showConnectDialog() end
+    UIManager:nextTick(function()
+        local rows, err = self.api:getCached("/api/v1/highlights")
+        if not rows then
+            UIManager:show(InfoMessage:new{ text = T(_("Couldn't load highlights: %1"), err) })
+            return
+        end
+        local entries = {}
+        for i, h in ipairs(rows) do
+            if i > 300 then break end
+            local text = (h.text or h.note or ""):gsub("%s+", " ")
+            if #text > 140 then text = text:sub(1, 137) .. "…" end
+            table.insert(entries, {
+                text = "“" .. text .. "”",
+                mandatory = h.book and (#h.book > 24 and h.book:sub(1, 22) .. "…" or h.book) or nil,
+                callback = function()
+                    local item = self.api:getCached(string.format("/api/v1/items/%d", h.item_id))
+                    if item then self:openItem(item) end
+                end,
+            })
+        end
+        self:pushMenu(_("Highlights"), entries, T(_("%1 highlights and notes"), #rows))
+    end)
 end
 
 function Trove:showHome()
@@ -624,6 +954,8 @@ function Trove:showHome()
     end
     self.home = TroveHome:new{
         sections = sections, tabs = self:tabs("home"),
+        hero = ok and self.home_hero or nil, stats = ok and self.home_stats or nil,
+        actions = self:sectionOn("actions") and self:homeActions() or nil,
         message = not ok and T(_("Couldn't reach Trove: %1"), tostring(sections)) or self.home_message,
         cols = self.settings:readSetting("home_cols"),
         on_close = function() self.home = nil end,
@@ -637,6 +969,9 @@ function Trove:refreshHome()
         local ok, sections = pcall(self.loadSections, self)
         if ok then
             self.home.message = self.home_message
+            self.home.hero = self.home_hero
+            self.home.stats = self.home_stats
+            self.home.actions = self:sectionOn("actions") and self:homeActions() or nil
             self.home:refresh(sections)
         end
     end)
@@ -778,11 +1113,31 @@ function Trove:showSeries(series_id, name)
             return
         end
         local entries = {}
-        for _, kind in ipairs({ "volumes", "chapters", "specials" }) do
-            for _, e in ipairs(detail[kind] or {}) do
-                e.series_id = e.series_id or series_id
-                e.series_name = e.series_name or detail.name
-                e.media_type = e.media_type or detail.media_type or "comic"
+        local all = self:seriesEntries(detail, series_id)
+        local todo, online = self:missing(all, false)
+        local unread = self:missing(all, true)
+        local sname = detail.name or name
+        local followed = self:followedSeries()[tostring(series_id)] ~= nil
+        if #todo > 0 then
+            table.insert(entries, { text = T(_("⇩ Download all (%1)"), #todo),
+                callback = function() self:closeMenus() self:downloadSeries(series_id, sname, false) end })
+            if #unread > 0 and #unread < #todo then
+                table.insert(entries, { text = T(_("⇩ Download unread (%1)"), #unread),
+                    callback = function() self:closeMenus() self:downloadSeries(series_id, sname, true) end })
+            end
+        end
+        table.insert(entries, {
+            text = followed and _("★ Kept up to date: new chapters download on their own (tap to stop)")
+                or _("☆ Keep up to date: download new chapters when the Kobo checks in"),
+            separator = true,
+            callback = function()
+                self:setFollowSeries(series_id, sname, not followed, false)
+                self:closeMenus()
+                self:showSeries(series_id, sname)
+            end,
+        })
+        for _, e in ipairs(all) do
+            do
                 local pct = e.progress and e.progress.percent
                 local done = e.progress and e.progress.status == "finished"
                 table.insert(entries, {
@@ -793,7 +1148,11 @@ function Trove:showSeries(series_id, name)
                 })
             end
         end
-        self:pushMenu(detail.name or name or _("Series"), entries)
+        local sub = {}
+        local here = #all - #todo - online
+        table.insert(sub, T(_("%1 on this device"), here))
+        if online > 0 then table.insert(sub, T(_("%1 online-only"), online)) end
+        self:pushMenu(detail.name or name or _("Series"), entries, table.concat(sub, " · "))
     end)
 end
 
@@ -878,6 +1237,10 @@ function Trove:showTroveMenu()
     local update = self.settings:readSetting("update_available")
     local buttons = {
         {{ text = _("Refresh"), callback = function() UIManager:close(dialog) self:refreshHome() end }},
+        {{ text = _("Check for new chapters"), callback = function()
+            UIManager:close(dialog)
+            NetworkMgr:runWhenOnline(function() self:syncFollowedSeries(true) end)
+        end }},
         {{ text = update and T(_("Install update %1"), update) or _("Check for updates"),
            callback = function() UIManager:close(dialog) self:checkForUpdate(false) end }},
         {{ text = self.api:isConnected() and T(_("Signed in to %1"), self.api:server()) or _("Sign in to Trove…"),
@@ -1152,6 +1515,10 @@ function Trove:onCloseDocument()
     if self.settings:nilOrTrue("push_annotations_on_close") and NetworkMgr:isOnline() then
         self:pushAnnotations(true)
     end
+    if self.sync_after_close then
+        self.sync_after_close = false
+        self:scheduleSeriesSync(3)
+    end
 end
 
 function Trove:onMarkBook(status) self:pushStatus(status) end
@@ -1261,6 +1628,32 @@ function Trove:addToMainMenu(menu_items)
             with({ text = _("Comics: go to the next chapter at the end") }, toggle("comic_auto_next", true)),
             with({ text = _("Comics: shrink pages for this screen (faster page turns)") }, toggle("comic_eink", true)),
             with({ text = _("Ask before downloading (show the download sheet)") }, toggle("ask_before_download", true)),
+            {
+                text = _("Check for new chapters now"),
+                callback = function() NetworkMgr:runWhenOnline(function() self:syncFollowedSeries(true) end) end,
+            },
+            {
+                text_func = function()
+                    local n = 0
+                    for _ in pairs(self:followedSeries()) do n = n + 1 end
+                    return T(_("Series kept up to date (%1)"), n)
+                end,
+                sub_item_table_func = function()
+                    local items = {}
+                    for sid, f in pairs(self:followedSeries()) do
+                        table.insert(items, {
+                            text = (f.name or sid) .. (f.unread_only and _(" · unread only") or ""),
+                            checked_func = function() return self:followedSeries()[sid] ~= nil end,
+                            callback = function()
+                                local on = self:followedSeries()[sid] == nil
+                                self:setFollowSeries(tonumber(sid), f.name, on, f.unread_only)
+                            end,
+                        })
+                    end
+                    if #items == 0 then table.insert(items, { text = _("None yet: open a series and pick Download all."), enabled = false }) end
+                    return items
+                end,
+            },
             { text = _("Download folder…"), keep_menu_open = true, callback = function() self:chooseDownloadDir() end },
             {
                 text = _("Next chapter"),
