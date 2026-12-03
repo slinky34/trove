@@ -423,7 +423,7 @@ def client_for(name: str, credentials: dict | None = None, media_type: str | Non
     if name == "amazon":
         from trove.metadata.amazon import AmazonClient
 
-        return AmazonClient((credentials or {}).get("domain"))
+        return AmazonClient((credentials or {}).get("domain"), audiobook=media_type == "audiobook")
     return {
         "openlibrary": OpenLibraryClient,
         "audible": AudibleClient,

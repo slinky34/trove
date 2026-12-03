@@ -104,7 +104,7 @@ class EnrichmentService:
 
     async def _search_one(self, provider: str, title: str, author: str | None, limit: int,
                           user_id: int | None, media_type: MediaType | None = None) -> list[MetadataMatch]:
-        kind = media_type.value if media_type is not None and provider == "itunes" else ""
+        kind = media_type.value if media_type is not None and provider in ("itunes", "amazon") else ""
         key = cache.make_key("search", title.lower(), (author or "").lower(), limit, kind)
         cached = await cache.get(self.session, provider, key)
         if not cache.is_miss(cached):
@@ -143,7 +143,8 @@ class EnrichmentService:
         await self.session.commit()
         return matches
 
-    async def get(self, provider: str, remote_id: str, user_id: int | None = None) -> MetadataMatch | None:
+    async def get(self, provider: str, remote_id: str, user_id: int | None = None,
+                  media_type: MediaType | None = None) -> MetadataMatch | None:
         await self.registry.require_usable(provider, user_id)
         if provider == MANGAUPDATES.name:
             async with MangaUpdatesClient() as client:
@@ -152,7 +153,8 @@ class EnrichmentService:
             token = await self.registry.hardcover_token(user_id)
             async with HardcoverClient(token) as client:
                 return await client.get(remote_id)
-        async with client_for(provider, await self.registry.credentials(provider)) as client:
+        kind = media_type.value if media_type is not None else None
+        async with client_for(provider, await self.registry.credentials(provider), kind) as client:
             return await client.get(remote_id)
 
     # -- search ------------------------------------------------------------
@@ -248,7 +250,7 @@ class EnrichmentService:
                 # A confident hit from a higher-priority provider wins; fetch the
                 # full record where the search result is thin.
                 if name in ("openlibrary", "amazon"):
-                    full = await self.get(name, top.remote_id, user_id)
+                    full = await self.get(name, top.remote_id, user_id, item.media_type)
                     if full:
                         full.confidence = top.confidence
                         top = full

@@ -2087,7 +2087,7 @@ async def test_series_takes_metadata_title_and_survives_rescan(client, session, 
     series = (await client.get("/api/v1/series", headers=_auth(token))).json()["items"][0]
     assert series["name"] == "The Royal Bridegroom"
 
-    async def fake_get(self, provider, remote_id, user_id=None):
+    async def fake_get(self, provider, remote_id, user_id=None, media_type=None):
         return MetadataMatch(provider="anilist", remote_id="1", title="Widower Consort", description="d", confidence=1.0)
 
     monkeypatch.setattr(EnrichmentService, "get", fake_get)

@@ -38,7 +38,7 @@ async def test_library_order_and_gap_filling(client, session, tmp_path, monkeypa
         return [MetadataMatch(provider=provider, remote_id="x", title="Dune", confidence=0.9,
                               description="Desert planet.", cover_url="https://example.com/c.jpg")]
 
-    async def fake_get(self, provider, remote_id, user_id=None):
+    async def fake_get(self, provider, remote_id, user_id=None, media_type=None):
         return None
 
     monkeypatch.setattr(svc.EnrichmentService, "_search_one", fake_search)
@@ -91,3 +91,29 @@ def test_search_title_drops_file_numbers_and_series_subtitles():
     assert search_title("Book 2: The Two Towers") == "The Two Towers"
     assert search_title("1984") == "1984"
     assert search_title("Dune") == "Dune"
+
+
+def test_amazon_books_use_the_kindle_or_print_edition_not_audible():
+    """Books matched on Amazon were filled from the Audible page (narrators,
+    'Audible Studios', listening length). Results now point at the Kindle edition,
+    and audiobook-only results go last."""
+    from trove.metadata.amazon import is_audible_page, parse_search, print_edition_on_page
+
+    def result(asin, title, formats):
+        links = "".join(f'<a class="a-link-normal" href="/x/dp/{a}/ref=sr">{f}</a>' for a, f in formats)
+        return (f'<div data-asin="{asin}" data-component-type="s-search-result">'
+                f'<h2><span>{title}</span></h2>{links}</div>')
+
+    page = (result("B0AUDIO001", "Dune (audio only)", [("B0AUDIO001", "Audible Audiobook")])
+            + result("B0AUDIO002", "Dune", [("B0AUDIO002", "Audible Audiobook"), ("B0KINDLE01", "Kindle"),
+                                            ("0441172717", "Paperback")]))
+    books = parse_search(page, "com", "Dune", None, want_print=True)
+    assert [m.remote_id for m in books] == ["B0KINDLE01", "B0AUDIO001"]
+    audio = parse_search(page, "com", "Dune", None, want_print=False)
+    assert [m.remote_id for m in audio] == ["B0AUDIO001", "B0AUDIO002"]
+
+    audible = ('<div id="audibleProductDetails">Listening Length 21 hours</div>'
+               '<div id="tmmSwatches"><a href="/Dune/dp/B0KINDLE01/ref=tmm"><span>Kindle</span></a>'
+               '<a href="/Dune/dp/B0AUDIO002/ref=tmm"><span>Audible Audiobook</span></a></div>')
+    assert is_audible_page(audible) and not is_audible_page("<span id='productTitle'>Dune</span>")
+    assert print_edition_on_page(audible) == "B0KINDLE01"

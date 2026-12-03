@@ -285,10 +285,38 @@ function Shell({
               </main>
             </div>
             <PlayerBar />
+            <MobileTabs onMore={() => setMenuOpen(true)} />
           </div>
         }
       />
     </Routes>
+  );
+}
+
+/** Phones: a tab bar along the bottom (like an app) instead of reaching for the menu. */
+function MobileTabs({ onMore }: { onMore: () => void }) {
+  const tabs = [
+    { to: "/", icon: Home, label: "Home", end: true },
+    { to: "/reading", icon: Clock, label: "Reading" },
+    { to: "/all", icon: LibraryBig, label: "Browse" },
+  ];
+  return (
+    <nav className="mobile-tabs" aria-label="Main">
+      {tabs.map((t) => (
+        <NavLink key={t.to} to={t.to} end={t.end} className={({ isActive }) => (isActive ? "on" : "")}>
+          <t.icon size={22} />
+          <span>{t.label}</span>
+        </NavLink>
+      ))}
+      <button type="button" onClick={() => { window.scrollTo({ top: 0 }); window.dispatchEvent(new Event("trove:search")); }}>
+        <Search size={22} />
+        <span>Search</span>
+      </button>
+      <button type="button" onClick={onMore}>
+        <Menu size={22} />
+        <span>More</span>
+      </button>
+    </nav>
   );
 }
 
@@ -494,8 +522,14 @@ function GlobalSearch() {
         box.current?.querySelector("input")?.focus();
       }
     }
+    // The phone tab bar's Search tab.
+    const focus = () => box.current?.querySelector("input")?.focus();
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("trove:search", focus);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("trove:search", focus);
+    };
   }, []);
 
   function go(path: string) {

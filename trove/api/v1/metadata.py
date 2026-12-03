@@ -301,7 +301,7 @@ async def autofill_item(
             best[m.provider] = m
     for name, m in list(best.items())[:4]:
         try:
-            full = await asyncio.wait_for(service.get(name, m.remote_id, user.id), 30) or m
+            full = await asyncio.wait_for(service.get(name, m.remote_id, user.id, item.media_type), 30) or m
             await asyncio.wait_for(service.apply(item, full, force=False), 45)
             used.append(name)
         except Exception as exc:  # noqa: BLE001 - one source never stops the rest
@@ -332,7 +332,7 @@ async def apply_match(
     import asyncio
 
     try:
-        match = await asyncio.wait_for(service.get(payload.provider, payload.remote_id, user.id), 45)
+        match = await asyncio.wait_for(service.get(payload.provider, payload.remote_id, user.id, item.media_type), 45)
     except TimeoutError as exc:
         raise HTTPException(status_code=504, detail="The provider took too long to answer; try again") from exc
     except ProviderNotConnected as exc:
@@ -365,7 +365,7 @@ async def refresh_item(
     try:
         if item.metadata_source and ":" in item.metadata_source:
             provider, remote_id = item.metadata_source.split(":", 1)
-            match = await service.get(provider, remote_id, user.id)
+            match = await service.get(provider, remote_id, user.id, item.media_type)
         if match is None:
             match = await service.match_item(item, user.id)
     except ProviderNotConnected as exc:

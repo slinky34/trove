@@ -3,6 +3,17 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
+## 0.28.0
+
+### Trove on your phone
+- **Tab bar** along the bottom on phones: Home, Reading, Browse, Search and More (the full menu). The top bar drops the menu and back/forward buttons it no longer needs.
+- **Mini player** above the tab bar: cover, title, chapter, back 15 s and play/pause, with a thin progress line. It no longer covers the page.
+- **Now playing:** tap the mini player for a full-screen player with a big cover, scrubber, chapter skip, ±15/30 s, speed, bookmarks, up next, sleep timer and the chapter list.
+- When Trove is added to the Home Screen, the top bar, readers and player stay clear of the notch and the home indicator.
+
+### Metadata
+- **Amazon no longer fills books from Audible.** Search results now point at the Kindle or print edition, audiobook-only results go last, and an Audible page is swapped for its Kindle/print edition (or loses its narrators and audio publisher if none is listed). Audiobooks still use Audible's details.
+
 ## 0.27.1
 
 ### Comic reader

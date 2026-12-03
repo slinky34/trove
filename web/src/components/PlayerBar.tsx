@@ -1,4 +1,4 @@
-import { Bookmark, ListMusic, Moon, Pause, Play, RotateCcw, RotateCw, SkipBack, SkipForward, Trash2, X } from "lucide-react";
+import { Bookmark, ChevronDown, ListMusic, Moon, Pause, Play, RotateCcw, RotateCw, SkipBack, SkipForward, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 
@@ -6,6 +6,19 @@ import { api, type BookmarkRow, coverUrl, formatDuration } from "../lib/api";
 import { usePlayer } from "../lib/player";
 
 const RATES = [0.8, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5];
+
+/** True on phone-sized screens (the player turns into a mini bar + full-screen sheet). */
+function usePhone(): boolean {
+  const query = "(max-width: 760px)";
+  const [phone, setPhone] = useState(() => typeof window !== "undefined" && window.matchMedia(query).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(query);
+    const on = () => setPhone(mq.matches);
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []);
+  return phone;
+}
 
 type Sleep = { until: number } | { chapterEnd: number } | null;
 
@@ -144,6 +157,11 @@ function BookmarkMenu() {
 
 export default function PlayerBar() {
   const p = usePlayer();
+  const phone = usePhone();
+  const [sheet, setSheet] = useState(false);
+  useEffect(() => {
+    if (!p.item) setSheet(false);
+  }, [p.item]);
   if (!p.item) return null;
   const cover = coverUrl(p.item);
   const pct = p.duration ? (p.position / p.duration) * 100 : 0;
@@ -156,6 +174,85 @@ export default function PlayerBar() {
   function nextChapter() {
     const next = chapters.find((c) => c.start > p.position + 1);
     if (next) p.seek(next.start);
+  }
+
+  const seek = (
+    <div className="pb-seek">
+      <span>{formatDuration(p.position)}</span>
+      <input
+        type="range"
+        min={0}
+        max={p.duration || 1}
+        step={1}
+        value={Math.min(p.position, p.duration || 0)}
+        onChange={(e) => p.seek(Number(e.target.value))}
+        style={{ ["--pct" as string]: `${pct}%` }}
+      />
+      <span>-{formatDuration(Math.max(0, p.duration - p.position))}</span>
+    </div>
+  );
+
+  if (phone) {
+    // Phones: a slim bar above the tab bar; tap it for the full player.
+    return (
+      <>
+        <div className="playerbar mini" onClick={() => setSheet(true)} role="button" aria-label="Open player">
+          <div className="mini-progress"><div style={{ width: `${pct}%` }} /></div>
+          {cover ? <img src={cover} alt="" /> : <div className="pb-nocover" />}
+          <div className="mini-text">
+            <div className="pb-title">{p.item.title}</div>
+            <div className="pb-sub">{p.chapter?.title ?? (p.item.authors.join(", ") || p.item.series_name)}</div>
+          </div>
+          <button className="icon" title="Back 15s" onClick={(e) => { e.stopPropagation(); p.skip(-15); }}><RotateCcw size={20} /></button>
+          <button className="icon play" title={p.playing ? "Pause" : "Play"} onClick={(e) => { e.stopPropagation(); p.toggle(); }}>
+            {p.playing ? <Pause size={20} fill="currentColor" /> : <Play size={20} fill="currentColor" />}
+          </button>
+        </div>
+        {sheet && (
+          <div className="now-playing" role="dialog" aria-label="Now playing">
+            <div className="np-backdrop" style={cover ? { backgroundImage: `url("${cover}")` } : undefined} />
+            <header>
+              <button className="icon" title="Close" onClick={() => setSheet(false)}><ChevronDown size={26} /></button>
+              <span>Now playing</span>
+              <button className="icon" title="Stop and close the player" onClick={() => { setSheet(false); p.close(); }}><X size={22} /></button>
+            </header>
+            <div className="np-cover">{cover ? <img src={cover} alt="" /> : <div className="pb-nocover" />}</div>
+            <Link to={`/item/${p.item.id}`} className="np-title" onClick={() => setSheet(false)}>{p.item.title}</Link>
+            <div className="np-sub">{p.chapter?.title ?? (p.item.authors.join(", ") || p.item.series_name)}</div>
+            {seek}
+            <div className="np-controls">
+              <button className="icon" title="Previous chapter" disabled={chapters.length < 2} onClick={prevChapter}><SkipBack size={26} /></button>
+              <button className="icon" title="Back 15s" onClick={() => p.skip(-15)}><RotateCcw size={28} /></button>
+              <button className="icon play" title={p.playing ? "Pause" : "Play"} onClick={p.toggle}>
+                {p.playing ? <Pause size={34} fill="currentColor" /> : <Play size={34} fill="currentColor" />}
+              </button>
+              <button className="icon" title="Forward 30s" onClick={() => p.skip(30)}><RotateCw size={28} /></button>
+              <button className="icon" title="Next chapter" disabled={chapters.length < 2} onClick={nextChapter}><SkipForward size={26} /></button>
+            </div>
+            <div className="np-tools">
+              <select value={p.rate} onChange={(e) => p.setRate(Number(e.target.value))} title="Speed">
+                {RATES.map((r) => (
+                  <option key={r} value={r}>{r}×</option>
+                ))}
+              </select>
+              <BookmarkMenu />
+              <QueueMenu />
+              <SleepTimer />
+            </div>
+            {chapters.length > 1 && (
+              <div className="np-chapters">
+                {chapters.map((c, i) => (
+                  <button key={i} className={p.chapter === c ? "on" : ""} onClick={() => p.seek(c.start)}>
+                    <span>{c.title}</span>
+                    <span className="muted">{formatDuration(c.start)}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </>
+    );
   }
 
   return (
@@ -177,19 +274,7 @@ export default function PlayerBar() {
           <button className="icon" title="Forward 30s" onClick={() => p.skip(30)}><RotateCw size={18} /></button>
           {chapters.length > 1 && <button className="icon" title="Next chapter" onClick={nextChapter}><SkipForward size={18} /></button>}
         </div>
-        <div className="pb-seek">
-          <span>{formatDuration(p.position)}</span>
-          <input
-            type="range"
-            min={0}
-            max={p.duration || 1}
-            step={1}
-            value={Math.min(p.position, p.duration || 0)}
-            onChange={(e) => p.seek(Number(e.target.value))}
-            style={{ ["--pct" as string]: `${pct}%` }}
-          />
-          <span>-{formatDuration(Math.max(0, p.duration - p.position))}</span>
-        </div>
+        {seek}
       </div>
       <div className="pb-right">
         <select value={p.rate} onChange={(e) => p.setRate(Number(e.target.value))} title="Speed">

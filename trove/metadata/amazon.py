@@ -66,14 +66,64 @@ def _is_robot_check(page: str) -> bool:
     return "validatecaptcha" in low or "enter the characters you see" in low or "robot check" in low
 
 
-def parse_search(page: str, domain: str, query_title: str, author: str | None) -> list[MetadataMatch]:
+# Format links under a search result ("Kindle", "Paperback", "Audible Audiobook").
+FORMAT_LINK_RE = re.compile(
+    r'<a[^>]+href="[^"]*/dp/([A-Z0-9]{10})[^"]*"[^>]*>\s*(?:<span[^>]*>\s*)*'
+    r'(Kindle(?: Edition)?|Paperback|Hardcover|Mass Market Paperback|Audible Audiobook|Audiobook|Audio CD|MP3 CD)\s*<',
+    re.S,
+)
+PRINT_ORDER = ("Kindle", "Kindle Edition", "Paperback", "Hardcover", "Mass Market Paperback")
+AUDIO_FORMATS = ("Audible Audiobook", "Audiobook", "Audio CD", "MP3 CD")
+
+
+def _print_asin(block: str) -> tuple[str | None, bool]:
+    """(the Kindle/print edition's ASIN in this result, whether it offers only audio)."""
+    formats = {fmt: asin for asin, fmt in FORMAT_LINK_RE.findall(block)}
+    for fmt in PRINT_ORDER:
+        if fmt in formats:
+            return formats[fmt], False
+    only_audio = bool(formats) and all(f in AUDIO_FORMATS for f in formats)
+    return None, only_audio
+
+
+def is_audible_page(page: str) -> bool:
+    head = page[:400000]
+    return ('id="audibleProductDetails"' in head or "Listening Length" in head
+            or 'id="audibleproductdetails_feature_div"' in head.lower())
+
+
+def print_edition_on_page(page: str) -> str | None:
+    """On an audiobook's page, the ASIN of its Kindle or print edition (the format swatches)."""
+    region = page
+    m = re.search(r'id="tmmSwatches"(.{0,60000})', page, re.S)
+    if m:
+        region = m.group(1)
+    found = {fmt: asin for asin, fmt in FORMAT_LINK_RE.findall(region)}
+    for fmt in PRINT_ORDER:
+        if fmt in found:
+            return found[fmt]
+    m = re.search(r'/dp/([A-Z0-9]{10})[^"]*"[^>]*>.{0,600}?(?:Kindle|Paperback|Hardcover)', region, re.S)
+    return m.group(1) if m else None
+
+
+def parse_search(page: str, domain: str, query_title: str, author: str | None,
+                 want_print: bool = False) -> list[MetadataMatch]:
+    """Search results. With want_print (books), each result points at its Kindle or
+    print edition, and audiobook-only results go last: an Audible page fills a
+    book with narrators, "Audible Studios" and listening times."""
     out = []
+    audio_only: list[MetadataMatch] = []
     seen: set[str] = set()
     blocks = RESULT_RE.findall(page) or RESULT_RE_ALT.findall(page)
     for asin, block in blocks:
         if asin in seen:
             continue
         seen.add(asin)
+        only_audio = False
+        if want_print:
+            printed, only_audio = _print_asin(block)
+            if printed:
+                asin = printed
         title_m = re.search(r"<h2[^>]*>(.*?)</h2>", block, re.S)
         title = _text(title_m.group(1)) if title_m else ""
         if not title:
@@ -86,16 +136,17 @@ def parse_search(page: str, domain: str, query_title: str, author: str | None) -
             authors = [a for a in (_text(x) for x in re.findall(r"<(?:a|span)[^>]*>(.*?)</(?:a|span)>", by.group(1), re.S))
                        if a and a not in (",", "and", "|") and not re.match(r"^\d", a) and len(a) < 80][:3]
         author_hit = bool(author and any(author.lower() in a.lower() or a.lower() in author.lower() for a in authors))
-        out.append(MetadataMatch(
+        match = MetadataMatch(
             provider="amazon",
             remote_id=asin,
             title=title,
             authors=authors,
             cover_url=_big_image(img.group(1)) if img else None,
-            confidence=score_match(query_title, title, author_hit),
+            confidence=score_match(query_title, title, author_hit) * (0.6 if only_audio else 1),
             extra={"domain": domain},
-        ))
-    return out
+        )
+        (audio_only if only_audio else out).append(match)
+    return out + audio_only
 
 
 def _detail(page: str, label: str) -> str | None:
@@ -222,7 +273,9 @@ def parse_product(page: str, asin: str, domain: str) -> MetadataMatch | None:
 class AmazonClient:
     name = "amazon"
 
-    def __init__(self, domain: str | None = None) -> None:
+    def __init__(self, domain: str | None = None, audiobook: bool = False) -> None:
+        # Books want Kindle/print pages; audiobooks are fine with Audible's.
+        self.want_print = not audiobook
         d = (domain or "com").strip().lower().lstrip(".").removeprefix("amazon.").removeprefix("www.amazon.")
         self.domain = d if d in DOMAINS else "com"
         self.base = f"https://www.amazon.{self.domain}"
@@ -257,13 +310,29 @@ class AmazonClient:
         if not page:
             return []
         # Parsing runs off the event loop: a big page must never stall the server.
-        return (await asyncio.to_thread(parse_search, page, self.domain, title, author))[:limit]
+        return (await asyncio.to_thread(parse_search, page, self.domain, title, author, self.want_print))[:limit]
 
     async def get(self, remote_id: str) -> MetadataMatch | None:
         if not re.fullmatch(r"[A-Z0-9]{10}", remote_id or ""):
             return None
         page = await self._page(f"{self.base}/dp/{remote_id}")
-        return await asyncio.to_thread(parse_product, page, remote_id, self.domain) if page else None
+        if not page:
+            return None
+        if self.want_print and is_audible_page(page):
+            # A book matched to its audiobook: use the Kindle/print edition instead.
+            other = print_edition_on_page(page)
+            if other and other != remote_id:
+                printed = await self._page(f"{self.base}/dp/{other}")
+                if printed and not is_audible_page(printed):
+                    return await asyncio.to_thread(parse_product, printed, other, self.domain)
+            match = await asyncio.to_thread(parse_product, page, remote_id, self.domain)
+            if match:
+                # No print edition to be found: keep the book facts, drop the audio ones.
+                match.narrators = []
+                if match.publisher and re.search(r"audible|audio|podium|tantor|brilliance", match.publisher, re.I):
+                    match.publisher = None
+            return match
+        return await asyncio.to_thread(parse_product, page, remote_id, self.domain)
 
     async def get_by_isbn(self, isbn13: str) -> MetadataMatch | None:
         hits = await self.search(isbn13)
