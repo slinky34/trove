@@ -116,7 +116,7 @@ function Trove:adoptBundledConfig()
     if not path or lfs.attributes(path, "mode") ~= "file" then return end
     local ok, cfg = pcall(dofile, path)
     if ok and type(cfg) == "table" and cfg.server and cfg.api_key then
-        self.settings:saveSetting("server", cfg.server)
+        self.settings:saveSetting("server", Api.normalize(cfg.server) or cfg.server)
         self.settings:saveSetting("api_key", cfg.api_key)
         self.settings:saveSetting("username", cfg.username)
         self.settings:flush()
@@ -300,8 +300,12 @@ function Trove:coverPath(kind, id)
     if lfs.attributes(dir, "mode") ~= "directory" then util.makePath(dir) end
     local path = string.format("%s/%s-%d.jpg", dir, kind, id)
     if lfs.attributes(path, "mode") == "file" then return path end
-    if not NetworkMgr:isOnline() then return nil end
+    -- Only skip when Wi-Fi is plainly off: isOnline() can say no on a home
+    -- network that has no route to the wider internet, even though Trove is right there.
+    if NetworkMgr.isWifiOn and not NetworkMgr:isWifiOn() and not NetworkMgr:isConnected() then return nil end
+    if self.cover_failures and self.cover_failures > 3 then return nil end
     local ok = self.api:download(string.format("/api/v1/%s/%d/cover", kind == "series" and "series" or "items", id), path)
+    if not ok then self.cover_failures = (self.cover_failures or 0) + 1 end
     return ok and path or nil
 end
 
@@ -334,25 +338,45 @@ function Trove:entryFor(item, kind)
     }
 end
 
---- Fetch the home sections from Trove (or the last copy when offline).
+--- The home sections you've switched on (Trove settings → Home sections).
+local HOME_SECTIONS = {
+    { key = "continue", label = _("Continue reading"), default = true },
+    { key = "new", label = _("New chapters"), default = true },
+    { key = "recent", label = _("Recently added"), default = true },
+    { key = "want", label = _("Want to read"), default = false },
+}
+
+function Trove:sectionOn(key)
+    local on = self.settings:readSetting("home_sections") or {}
+    if on[key] ~= nil then return on[key] end
+    for _, s in ipairs(HOME_SECTIONS) do if s.key == key then return s.default end end
+    return false
+end
+
+--- Fetch the home sections from Trove. Each list is kept on the device, so Home
+--- still opens (with what was there last time) without Wi-Fi.
 function Trove:loadSections()
-    local data
-    if NetworkMgr:isOnline() then
-        local cont = self.api:get("/api/v1/dashboard/continue", { limit = 12 })
-        local new = self.api:get("/api/v1/dashboard/new-chapters", { days = 30, limit = 12 })
-        local recent = self.api:get("/api/v1/items", { sort = "added", order = "desc", collapse_series = "true", limit = 12 })
-        if cont or new or recent then
-            data = { continue = cont or {}, new = new or {}, recent = (recent and recent.items) or {} }
-            -- Kept as JSON text: decoded JSON carries null markers that the
-            -- settings file can't store.
-            local json = require("json")
-            self.settings:saveSetting("home_cache_json", json.encode(data))
-            self.settings:flush()
+    self.cover_failures = 0
+    local data, first_err, stale = { continue = {}, new = {}, recent = {}, want = {} }, nil, false
+    local function fetch(key, path, params, pick)
+        if not self:sectionOn(key) then return end
+        local got, err, old = self.api:getCached(path, params)
+        if got then
+            data[key] = pick and pick(got) or got
+            stale = stale or old
         end
+        if err and not first_err then first_err = err end
     end
-    if not data then
-        local ok, cached = pcall(require("json").decode, self.settings:readSetting("home_cache_json") or "")
-        data = ok and type(cached) == "table" and Api.denull(cached) or { continue = {}, new = {}, recent = {} }
+    fetch("continue", "/api/v1/dashboard/continue", { limit = 12 })
+    fetch("new", "/api/v1/dashboard/new-chapters", { days = 30, limit = 12 })
+    fetch("recent", "/api/v1/items", { sort = "added", order = "desc", collapse_series = "true", limit = 12 },
+        function(page) return page.items end)
+    fetch("want", "/api/v1/want-to-read", nil)
+    if first_err then
+        self.home_message = stale and T(_("Offline: showing what was saved. (%1)"), first_err)
+            or T(_("Couldn't reach Trove: %1"), first_err)
+    else
+        self.home_message = nil
     end
 
     -- Comics: one card per series in Continue reading.
@@ -372,14 +396,20 @@ function Trove:loadSections()
         end
         return out
     end
-    local sections = {
-        { title = _("Continue reading"), entries = list(cont, "continue"), raw = cont, kind = "continue",
-          empty = _("Nothing in progress.") },
-    }
-    if #(data.new or {}) > 0 then
+    local sections = {}
+    if self:sectionOn("continue") then
+        table.insert(sections, { title = _("Continue reading"), entries = list(cont, "continue"), raw = cont,
+            kind = "continue", empty = _("Nothing in progress.") })
+    end
+    if self:sectionOn("new") and #(data.new or {}) > 0 then
         table.insert(sections, { title = _("New chapters"), entries = list(data.new, "new"), raw = data.new, kind = "new" })
     end
-    table.insert(sections, { title = _("Recently added"), entries = list(data.recent, "recent"), raw = data.recent, kind = "recent" })
+    if self:sectionOn("recent") then
+        table.insert(sections, { title = _("Recently added"), entries = list(data.recent, "recent"), raw = data.recent, kind = "recent" })
+    end
+    if self:sectionOn("want") then
+        table.insert(sections, { title = _("Want to read"), entries = list(data.want, "want"), raw = data.want, kind = "want" })
+    end
     if self.settings:isTrue("hide_empty_sections") then
         local kept = {}
         for _, s in ipairs(sections) do if #s.entries > 0 then table.insert(kept, s) end end
@@ -419,7 +449,8 @@ function Trove:showHome()
     end
     self.home = TroveHome:new{
         sections = sections, tabs = self:tabs("home"),
-        message = not ok and _("Couldn't reach Trove.") or nil,
+        message = not ok and T(_("Couldn't reach Trove: %1"), tostring(sections)) or self.home_message,
+        cols = self.settings:readSetting("home_cols"),
         on_close = function() self.home = nil end,
     }
     UIManager:show(self.home)
@@ -427,9 +458,12 @@ end
 
 function Trove:refreshHome()
     if not self.home then return self:showHome() end
-    NetworkMgr:runWhenOnline(function()
+    UIManager:nextTick(function()
         local ok, sections = pcall(self.loadSections, self)
-        if ok then self.home:refresh(sections) end
+        if ok then
+            self.home.message = self.home_message
+            self.home:refresh(sections)
+        end
     end)
 end
 
@@ -494,8 +528,8 @@ end
 --- book downloads it (if needed) and opens it.
 function Trove:showLibrary()
     if not self.api:isConnected() then return self:showConnectDialog() end
-    NetworkMgr:runWhenOnline(function()
-        local libs, err = self.api:get("/api/v1/libraries")
+    UIManager:nextTick(function()
+        local libs, err = self.api:getCached("/api/v1/libraries")
         if not libs then
             UIManager:show(InfoMessage:new{ text = T(_("Couldn't reach Trove: %1"), err) })
             return
@@ -540,8 +574,8 @@ end
 
 function Trove:showLibraryItems(lib, offset)
     offset = offset or 0
-    NetworkMgr:runWhenOnline(function()
-        local page, err = self.api:get("/api/v1/items", {
+    UIManager:nextTick(function()
+        local page, err = self.api:getCached("/api/v1/items", {
             library_id = lib.id, sort = "title", collapse_series = "true", limit = 200, offset = offset,
         })
         if not page then
@@ -562,8 +596,8 @@ function Trove:showLibraryItems(lib, offset)
 end
 
 function Trove:showSeries(series_id, name)
-    NetworkMgr:runWhenOnline(function()
-        local detail, err = self.api:get(string.format("/api/v1/series/%d", series_id))
+    UIManager:nextTick(function()
+        local detail, err = self.api:getCached(string.format("/api/v1/series/%d", series_id))
         if not detail then
             UIManager:show(InfoMessage:new{ text = T(_("Couldn't load the series: %1"), err) })
             return
@@ -577,7 +611,7 @@ function Trove:showSeries(series_id, name)
                 local pct = e.progress and e.progress.percent
                 local done = e.progress and e.progress.status == "finished"
                 table.insert(entries, {
-                    text = (self:localPath(e) and "✓ " or "") .. (e.title or "?"),
+                    text = (self:localPath(e) and "✓ " or "") .. (e.title or "?") .. (e.side and " · side story" or ""),
                     mandatory = done and "✔" or (pct and pct > 0 and string.format("%d%%", math.floor(pct + 0.5))) or nil,
                     dim = e.streamed and #(e.formats or {}) == 0 or nil,
                     callback = function() self:openItem(e) end,
@@ -589,8 +623,8 @@ function Trove:showSeries(series_id, name)
 end
 
 function Trove:showWantToRead()
-    NetworkMgr:runWhenOnline(function()
-        local items = self.api:get("/api/v1/want-to-read")
+    UIManager:nextTick(function()
+        local items = self.api:getCached("/api/v1/want-to-read")
         local entries = {}
         for _, it in ipairs(items or {}) do table.insert(entries, self:itemEntry(it)) end
         self:pushMenu(_("Want to read"), entries)
@@ -675,6 +709,26 @@ function Trove:showTroveMenu()
     }
     dialog = ButtonDialog:new{ title = T(_("Trove plugin %1"), VERSION), buttons = buttons }
     UIManager:show(dialog)
+end
+
+function Trove:testConnection()
+    if not self.api:isConnected() then
+        UIManager:show(InfoMessage:new{ text = _("Not signed in to Trove yet.") })
+        return
+    end
+    local msg = InfoMessage:new{ text = T(_("Checking %1…"), self.api:server()), dismissable = false }
+    UIManager:show(msg)
+    UIManager:forceRePaint()
+    local who, err, code = self.api:get("/api/v1/koreader/whoami")
+    UIManager:close(msg)
+    if who then
+        UIManager:show(InfoMessage:new{ text = T(_("Connected to %1 as %2. Server plugin version %3."),
+            self.api:server(), who.username or "?", who.plugin_version or "?") })
+    else
+        local hint = code == 401 and _("The device's key was refused: sign in again from the Trove tab.")
+            or _("Check the server address and that this device can reach it.")
+        UIManager:show(InfoMessage:new{ text = T(_("Couldn't reach %1: %2\n\n%3"), self.api:server(), err or "?", hint) })
+    end
 end
 
 -- Updates ---------------------------------------------------------------------------
@@ -958,6 +1012,50 @@ function Trove:addToMainMenu(menu_items)
             with({ text = _("Open Trove Home when KOReader starts") }, toggle("start_with_home", true)),
             with({ text = _("Back to Trove Home after closing a book") }, toggle("home_after_book", true)),
             with({ text = _("Hide empty sections") }, toggle("hide_empty_sections", false)),
+            {
+                text = _("Home sections"),
+                sub_item_table_func = function()
+                    local items = {}
+                    for _, sec in ipairs(HOME_SECTIONS) do
+                        table.insert(items, {
+                            text = sec.label,
+                            checked_func = function() return self:sectionOn(sec.key) end,
+                            callback = function()
+                                local on = self.settings:readSetting("home_sections") or {}
+                                on[sec.key] = not self:sectionOn(sec.key)
+                                self.settings:saveSetting("home_sections", on)
+                                self.settings:flush()
+                                if self.home then self:refreshHome() end
+                            end,
+                        })
+                    end
+                    return items
+                end,
+            },
+            {
+                text = _("Covers per row"),
+                sub_item_table_func = function()
+                    local items = {}
+                    for _, n in ipairs({ 0, 3, 4, 5, 6 }) do
+                        table.insert(items, {
+                            text = n == 0 and _("Automatic") or tostring(n),
+                            radio = true,
+                            checked_func = function() return (self.settings:readSetting("home_cols") or 0) == n end,
+                            callback = function()
+                                self.settings:saveSetting("home_cols", n > 0 and n or nil)
+                                self.settings:flush()
+                                if self.home then self:closeHome() self:showHome() end
+                            end,
+                        })
+                    end
+                    return items
+                end,
+            },
+            {
+                text = _("Test connection to Trove"),
+                keep_menu_open = true,
+                callback = function() self:testConnection() end,
+            },
             {
                 text = _("Comics: reading mode for this series"),
                 enabled_func = function() return self:comicMeta() ~= nil end,

@@ -116,9 +116,10 @@ function QuickSetup({ onChanged }: { onChanged: () => void }) {
     void load();
   }, []);
   if (!info) return null;
+  const setUp = info.folders.some((f) => f.exists);
   return (
-    <div className="panel">
-      <h3>Quick setup</h3>
+    <details className="panel quick-setup" open={!setUp}>
+      <summary><h3 style={{ display: "inline" }}>Quick setup</h3>{setUp && <span className="muted small"> · folders already set up; open to add more</span>}</summary>
       {!info.root_exists ? (
         <p className="muted">
           No <code>/library</code> folder is mounted. Set <code>LIBRARY_PATH</code> (in Portainer's environment
@@ -178,7 +179,7 @@ function QuickSetup({ onChanged }: { onChanged: () => void }) {
         </>
       )}
       {note && <div className="notice">{note}</div>}
-    </div>
+    </details>
   );
 }
 
@@ -196,6 +197,36 @@ const DEFAULT_PATH: Record<MediaType, string> = {
   podcast: "/library/podcasts",
 };
 
+const EMOJIS = ["📚", "📖", "📕", "📗", "📘", "📙", "📓", "📔", "🎧", "🎙️", "📻", "🦸", "💥", "🐉", "🗡️", "🧙", "🔮",
+  "🚀", "👽", "🕵️", "🔪", "💘", "🌹", "🔥", "😂", "👻", "🧸", "🎨", "🌸", "🍵", "⭐", "🏴‍☠️", "🌙", "🧪", "🏛️", "🌍"];
+
+/** The library's sidebar emoji: a grid of common picks, or type your own. */
+function EmojiPicker({ value, onPick }: { value: string | null; onPick: (v: string | null) => void }) {
+  const [open, setOpen] = useState(false);
+  const [custom, setCustom] = useState("");
+  return (
+    <span className="emoji-pick">
+      <button type="button" className="emoji-btn" title="Choose an emoji for the sidebar" onClick={() => setOpen((o) => !o)}>
+        {value || "＋"}
+      </button>
+      {open && (
+        <div className="emoji-pop" onMouseLeave={() => setOpen(false)}>
+          <div className="emoji-grid">
+            {EMOJIS.map((e) => (
+              <button key={e} type="button" className={e === value ? "on" : ""} onClick={() => { onPick(e); setOpen(false); }}>{e}</button>
+            ))}
+          </div>
+          <div className="row small" style={{ marginTop: 6 }}>
+            <input value={custom} onChange={(e) => setCustom(e.target.value)} placeholder="Or paste any emoji" maxLength={16} style={{ flex: 1, minWidth: 0 }} />
+            <button type="button" disabled={!custom.trim()} onClick={() => { onPick(custom.trim()); setOpen(false); }}>Use</button>
+            {value && <button type="button" onClick={() => { onPick(null); setOpen(false); }}>Default icon</button>}
+          </div>
+        </div>
+      )}
+    </span>
+  );
+}
+
 function Libraries({ onChanged }: { onChanged: () => void }) {
   const [libraries, setLibraries] = useState<Library[]>([]);
   const [name, setName] = useState("");
@@ -203,6 +234,11 @@ function Libraries({ onChanged }: { onChanged: () => void }) {
   const [path, setPath] = useState("/library/books");
   const [picking, setPicking] = useState<null | "new" | number>(null);
   const [sourcesFor, setSourcesFor] = useState<Library | null>(null);
+  useEffect(() => {
+    if (window.location.hash.includes("add=1")) {
+      setTimeout(() => document.getElementById("add-library")?.scrollIntoView({ behavior: "smooth", block: "center" }), 300);
+    }
+  }, []);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -260,9 +296,36 @@ function Libraries({ onChanged }: { onChanged: () => void }) {
         mounts you added to the stack.
       </p>
 
+      <h4 id="add-library">Add a library</h4>
+      <form className="row" onSubmit={add}>
+        <select
+          value={mediaType}
+          onChange={(e) => {
+            const t = e.target.value as MediaType;
+            setMediaType(t);
+            setPath(DEFAULT_PATH[t]);
+          }}
+        >
+          {(Object.keys(TYPE_LABEL) as MediaType[]).map((t) => (
+            <option key={t} value={t}>{TYPE_LABEL[t]}</option>
+          ))}
+        </select>
+        <input placeholder={`Name (e.g. ${TYPE_LABEL[mediaType]})`} value={name} onChange={(e) => setName(e.target.value)} />
+        <input value={path} onChange={(e) => setPath(e.target.value)} required style={{ minWidth: 220 }} />
+        <button type="button" onClick={() => setPicking("new")}>Browse…</button>
+        <button className="primary" type="submit" disabled={busy}>
+          {busy ? "Adding…" : "Add and scan"}
+        </button>
+      </form>
+      {mediaType === "podcast" && (
+        <p className="muted small">Podcast folders must be mounted read-write: Trove downloads episodes into them.</p>
+      )}
+
       <div className="stack" style={{ marginBottom: 20 }}>
         {libraries.map((library) => (
           <div key={library.id} className="library-row">
+            <EmojiPicker value={library.icon ?? null}
+              onPick={(icon) => change(() => api.updateLibrary(library.id, { icon }), "Update failed")} />
             <input
               defaultValue={library.name}
               onBlur={(e) =>
@@ -342,30 +405,6 @@ function Libraries({ onChanged }: { onChanged: () => void }) {
         {libraries.length === 0 && <span className="muted">No libraries yet.</span>}
       </div>
 
-      <h4>Add a library</h4>
-      <form className="row" onSubmit={add}>
-        <select
-          value={mediaType}
-          onChange={(e) => {
-            const t = e.target.value as MediaType;
-            setMediaType(t);
-            setPath(DEFAULT_PATH[t]);
-          }}
-        >
-          {(Object.keys(TYPE_LABEL) as MediaType[]).map((t) => (
-            <option key={t} value={t}>{TYPE_LABEL[t]}</option>
-          ))}
-        </select>
-        <input placeholder={`Name (e.g. ${TYPE_LABEL[mediaType]})`} value={name} onChange={(e) => setName(e.target.value)} />
-        <input value={path} onChange={(e) => setPath(e.target.value)} required style={{ minWidth: 220 }} />
-        <button type="button" onClick={() => setPicking("new")}>Browse…</button>
-        <button className="primary" type="submit" disabled={busy}>
-          {busy ? "Adding…" : "Add and scan"}
-        </button>
-      </form>
-      {mediaType === "podcast" && (
-        <p className="muted small">Podcast folders must be mounted read-write: Trove downloads episodes into them.</p>
-      )}
       {picking !== null && (
         <FolderPicker
           initial={path || "/"}

@@ -131,3 +131,18 @@ async def test_series_gaps_and_year_review(client, session, tmp_path):
     assert yr["first"]["title"] == "Dune" and yr["top_rated"][0]["id"] == dune.id
     earned = {x["id"] for x in yr["achievements"] if x["earned"]}
     assert "first_finish" in earned and "ten_books" not in earned
+
+
+def test_side_stories_keep_their_place():
+    from types import SimpleNamespace
+
+    from trove.api.v1.series import classify
+
+    def item(title, idx=None):
+        return SimpleNamespace(title=title, files=[], series_index=idx, chapter_kind=None, volume_number=None)
+
+    assert classify(item("Side Story 3")) == {"kind": "special", "volume": None, "number": 3.0, "side": True}
+    c = classify(item("Episode 101 (Side Story 1)"))
+    assert c["kind"] == "chapter" and c["number"] == 101.0 and c["side"] is True
+    assert classify(item("Chapter 12"))["side"] is False
+    assert missing_numbers([1, 2, 3]) == []

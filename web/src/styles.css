@@ -1257,3 +1257,53 @@ html[data-theme="light"] .tab.active { background: #fff; box-shadow: 0 1px 3px r
 .achievement.earned svg { color: var(--accent); }
 .achievement div { display: flex; flex-direction: column; }
 .achievement span { font-size: 12px; color: var(--muted); }
+.nav-icon.emoji { background: transparent !important; font-size: 16px; line-height: 1; }
+.emoji-pick { position: relative; }
+.emoji-btn { width: 36px; height: 36px; padding: 0; font-size: 18px; border-radius: 10px; }
+.emoji-pop { position: absolute; z-index: 30; top: 40px; left: 0; width: 300px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 10px; box-shadow: 0 14px 34px rgba(0,0,0,.3); }
+.emoji-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; }
+.emoji-grid button { padding: 4px 0; font-size: 18px; background: transparent; border: 1px solid transparent; border-radius: 8px; }
+.emoji-grid button:hover, .emoji-grid button.on { border-color: var(--accent); }
+.quick-setup summary { cursor: pointer; list-style: none; }
+.quick-setup summary::-webkit-details-marker { display: none; }
+.side-badge { margin-left: 8px; font-size: 11px; background: var(--accent-soft, rgba(250,45,72,.15)); color: var(--accent); }
+/* -- Home: cards + layout -- */
+.dash { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); column-gap: 18px; align-items: start; }
+.dash > .widget-slot { grid-column: span 12; min-width: 0; }
+.dash > .widget-slot.card-slot { grid-column: span 3; }
+.dash-two > .widget-slot { grid-column: span 6; }
+.dash-two > .widget-slot.card-slot { grid-column: span 3; }
+.dash > .widget-slot.is-folded { grid-column: span 12; }
+@media (max-width: 1200px) { .dash > .widget-slot.card-slot { grid-column: span 6; } .dash-two > .widget-slot { grid-column: span 12; } }
+@media (max-width: 640px) { .dash > .widget-slot.card-slot { grid-column: span 12; } }
+.card-widget { background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: 16px 18px; min-height: 210px; }
+.card-widget .widget-head h3 { font-size: 15px; }
+.card-body { display: flex; flex-direction: column; gap: 8px; }
+.card-body.center { align-items: center; text-align: center; }
+.big-num { font-size: 40px; font-weight: 800; letter-spacing: -.02em; display: flex; align-items: center; gap: 6px; }
+.big-num .flame { color: #ff8a3d; }
+.dots { display: flex; gap: 8px; margin-top: 4px; }
+.dots span { width: 14px; height: 14px; border-radius: 50%; background: var(--surface-3, rgba(127,127,127,.25)); }
+.dots span.on { background: var(--accent); }
+.ring { width: 130px; height: 130px; }
+.ring-bg { fill: none; stroke: var(--surface-3, rgba(127,127,127,.2)); stroke-width: 10; }
+.ring-fg { fill: none; stroke: var(--accent); stroke-width: 10; stroke-linecap: round; transition: stroke-dasharray .6s; }
+.ring-num { font-size: 28px; font-weight: 800; fill: var(--text); }
+.ring-sub { font-size: 12px; fill: var(--muted); }
+.now-list { display: flex; flex-direction: column; gap: 10px; }
+.now-row { display: grid; grid-template-columns: 40px 1fr auto; gap: 10px; align-items: center; color: inherit; }
+.now-row:hover { text-decoration: none; }
+.now-row img, .now-ph { width: 40px; height: 60px; object-fit: cover; border-radius: 5px; background: var(--surface-2); }
+.now-row b { display: block; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.now-row > div { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.hl-day { margin: 0; font-family: Georgia, serif; font-size: 15px; line-height: 1.5; }
+.rhythm { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; height: 120px; align-items: end; }
+.rhythm > div { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; gap: 4px; }
+.rhythm span { width: 100%; max-width: 26px; min-height: 3px; border-radius: 6px 6px 2px 2px; background: var(--accent-soft, rgba(250,45,72,.35)); }
+.rhythm .top span { background: var(--accent); }
+.rhythm small { font-size: 11px; color: var(--muted); }
+.shuffle-btn { position: absolute; right: 0; top: -44px; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; padding: 5px 10px; border-radius: 999px; }
+.widget { position: relative; }
+.count-pill { background: var(--surface-3, rgba(127,127,127,.2)); border-radius: 999px; padding: 0 7px; font-size: 12px; }
+.shelf.rows-2 { grid-template-rows: repeat(2, auto); }
+.shelf.rows-3 { grid-template-rows: repeat(3, auto); }

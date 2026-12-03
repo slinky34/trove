@@ -48,6 +48,8 @@ router = APIRouter(prefix="/series", tags=["series"])
 _VOL = re.compile(r"(?:^|[\s_\-\[(.])(?:v|vol\.?|volume)\s*(\d+(?:\.\d+)?)", re.I)
 _CH = re.compile(r"(?:^|[\s_\-\[(.])(?:c|ch\.?|chap\.?|chapter|#|ep\.?|episode)\s*(\d+(?:\.\d+)?)", re.I)
 _SPECIAL = re.compile(r"\b(special|extra|omake|one[\s\-]?shot|bonus|side[\s\-]?story|prologue|sp\d*)\b", re.I)
+# Side stories, extras and specials keep their own number: "Side Story 3", "Extra 2".
+_SIDE_NUM = re.compile(r"\b(?:side[\s\-]?stor(?:y|ies)|extra|special|bonus|omake|sp)\s*#?\s*(\d+(?:\.\d+)?)", re.I)
 
 
 def classify(item: Item) -> dict[str, Any]:
@@ -63,10 +65,14 @@ def classify(item: Item) -> dict[str, Any]:
     text = " ".join(names)
     vol = next((float(m.group(1)) for n in names if (m := _VOL.search(n))), None)
     ch = next((float(m.group(1)) for n in names if (m := _CH.search(n))), None)
-    if _SPECIAL.search(text) and ch is None:
-        return {"kind": "special", "volume": vol, "number": None}
+    side = bool(_SPECIAL.search(text))
+    if side and ch is None:
+        m = _SIDE_NUM.search(text)
+        return {"kind": "special", "volume": vol, "number": float(m.group(1)) if m else None, "side": True}
     if ch is not None:
-        return {"kind": "chapter", "volume": vol, "number": ch}
+        # A numbered side story ("Episode 101 (Side Story 1)") stays in the
+        # chapter run, in its place, marked as a side story.
+        return {"kind": "chapter", "volume": vol, "number": ch, "side": side}
     if vol is not None:
         return {"kind": "volume", "volume": vol, "number": vol}
     if item.series_index is not None:
@@ -257,7 +263,7 @@ async def series_detail(series_id: int, session: AsyncSession = Depends(get_sess
     for it in items:
         c = classify(it)
         out = _to_out(it, progress.get(it.id)).model_dump()
-        out.update(kind=c["kind"], volume=c["volume"], number=c["number"],
+        out.update(kind=c["kind"], volume=c["volume"], number=c["number"], side=bool(c.get("side")),
                    read=_is_read(progress.get(it.id)),
                    streamed=(it.guid or "").startswith("ext:") and not out["formats"])
         entries.append(out)
@@ -308,7 +314,7 @@ async def series_detail(series_id: int, session: AsyncSession = Depends(get_sess
         "specials": [e for e in entries if e["kind"] == "special"],
         "missing": {
             "volumes": missing_numbers([e["number"] for e in entries if e["kind"] == "volume"], s.total_volumes),
-            "chapters": missing_numbers([e["number"] for e in entries if e["kind"] == "chapter"]),
+            "chapters": missing_numbers([e["number"] for e in entries if e["kind"] == "chapter" and not e.get("side")]),
         },
     }
 

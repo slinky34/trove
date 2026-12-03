@@ -199,7 +199,17 @@ function Shell({
                 <NavItem to="/highlights" icon={Highlighter} label="Highlights" />
               </nav>
 
-              <NavSection id="libraries" label="Libraries" rail={rail}>
+              <NavSection
+                id="libraries"
+                label="Libraries"
+                rail={rail}
+                action={user.is_admin ? (
+                  <button className="icon ghost section-add" title="Add a library" aria-label="Add a library"
+                    onClick={(e) => { e.stopPropagation(); navigate("/settings?tab=libraries&add=1"); }}>
+                    <Plus size={14} />
+                  </button>
+                ) : undefined}
+              >
                 {GROUP.flatMap(({ type }) =>
                   libraries
                     .filter((l) => l.media_type === type && l.enabled)
@@ -211,6 +221,7 @@ function Shell({
                         label={library.name}
                         count={library.item_count}
                         tint={type}
+                        emoji={library.icon}
                       />
                     )),
                 )}
@@ -360,6 +371,7 @@ function NavItem({
   count,
   tint,
   end,
+  emoji,
 }: {
   to: string;
   icon: typeof BookOpen;
@@ -367,10 +379,11 @@ function NavItem({
   count?: number;
   tint?: MediaType;
   end?: boolean;
+  emoji?: string | null;
 }) {
   return (
     <NavLink to={to} end={end} title={label}>
-      <span className={`nav-icon${tint ? ` tint-${tint}` : ""}`}><Icon size={tint ? 14 : 17} /></span>
+      <span className={`nav-icon${tint ? ` tint-${tint}` : ""}${emoji ? " emoji" : ""}`}>{emoji ? emoji : <Icon size={tint ? 14 : 17} />}</span>
       <span className="nav-label">{label}</span>
       {count !== undefined && <span className="count">{count}</span>}
     </NavLink>

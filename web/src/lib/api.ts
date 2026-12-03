@@ -376,6 +376,8 @@ export interface SeriesEntry extends Item {
   number: number | null;
   read: boolean;
   streamed: boolean;
+  /** A side story, extra or special (shown with a badge, kept in its place). */
+  side?: boolean;
 }
 
 export interface SeriesDetail extends SeriesCard {
@@ -536,6 +538,7 @@ export interface Library {
   media_type: MediaType;
   enabled: boolean;
   fetch_metadata: boolean;
+  icon?: string | null;
   last_scan_at: string | null;
   item_count: number;
   scanning?: boolean;
@@ -689,7 +692,7 @@ export const api = {
   libraries: () => request<Library[]>("/libraries"),
   createLibrary: (body: { name: string; path: string; media_type: MediaType }) =>
     request<Library>("/libraries", { method: "POST", body: JSON.stringify(body) }),
-  updateLibrary: (id: number, body: { name?: string; enabled?: boolean; fetch_metadata?: boolean }) =>
+  updateLibrary: (id: number, body: { name?: string; enabled?: boolean; fetch_metadata?: boolean; icon?: string | null }) =>
     request<Library>(`/libraries/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
   deleteLibrary: (id: number) => request<void>(`/libraries/${id}`, { method: "DELETE" }),
   scanLibrary: (id: number) => request<unknown>(`/libraries/${id}/scan`, { method: "POST" }),
@@ -1037,6 +1040,8 @@ export const api = {
       latest: { version: string; url: string | null; published_at: string | null; newer: boolean } | null;
     }>("/about"),
   cancelScan: (libraryId: number) => request<{ cancelling: boolean }>(`/libraries/${libraryId}/scan/cancel`, { method: "POST" }),
+  refreshMetadata: (item_ids: number[]) =>
+    request<{ queued: number }>("/items/refresh-metadata", { method: "POST", body: JSON.stringify({ item_ids }) }),
   cancelActivity: (path: string) => request<{ cancelling: boolean }>(path, { method: "POST" }),
   findMissingCovers: () => request<{ started: boolean }>("/library-health/covers", { method: "POST" }),
   readingStats: (days = 365) => request<ReadingStats>(`/stats?days=${days}`),

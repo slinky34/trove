@@ -25,6 +25,15 @@ def _iso(value: dt.datetime | float | None) -> str | None:
     return value.isoformat()
 
 
+@router.post("/activity/{task_id}/cancel")
+async def cancel_task(task_id: int, user: User = Depends(current_user)) -> dict[str, bool]:
+    from fastapi import HTTPException
+
+    if not user.is_admin:
+        raise HTTPException(403, "Administrator access required")
+    return {"cancelling": activity.cancel(task_id)}
+
+
 @router.get("/activity")
 async def get_activity(session: AsyncSession = Depends(get_session), user: User = Depends(current_user)) -> dict[str, Any]:
     items: list[dict[str, Any]] = []
@@ -90,6 +99,7 @@ async def get_activity(session: AsyncSession = Depends(get_session), user: User 
                 "kind": e["kind"], "title": e["title"], "detail": e.get("detail"),
                 "progress": list(e["progress"]) if e.get("progress") else None,
                 "state": "running", "started": _iso(e["started"]), "link": None,
+                "cancel": f"/activity/{e['id']}/cancel" if e.get("cancellable") and not e.get("cancelled") else None,
             })
     recent = [
         {"kind": e["kind"], "title": e["title"], "detail": e.get("detail"), "ok": e.get("ok", True),

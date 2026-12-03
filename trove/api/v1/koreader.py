@@ -8,7 +8,7 @@ import re
 import zipfile
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -100,6 +100,7 @@ class DeviceIn(BaseModel):
 @router.post("/koreader/plugin/device")
 async def plugin_for_device(
     body: DeviceIn,
+    request: Request,
     session: AsyncSession = Depends(get_session),
     user: User = Depends(current_session_user),
 ) -> Response:
@@ -112,6 +113,10 @@ async def plugin_for_device(
     row, key = await apikeys.create(session, user, f"KOReader · {body.name.strip()}")
     await session.commit()
     server = get_settings().external_url.rstrip("/")
+    if any(h in server for h in ("://localhost", "://127.0.0.1", "://0.0.0.0")) or "://" not in server:
+        # TROVE_EXTERNAL_URL was left at its default: an e-reader can't reach
+        # "localhost", so use the address this browser reached Trove on.
+        server = str(request.base_url).rstrip("/")
 
     def lua(s: str) -> str:
         return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'

@@ -506,11 +506,17 @@ class EnrichmentService:
 
     async def enrich_library(
         self, library_id: int, user_id: int | None = None, limit: int = 200,
-        refresh: bool = False,
+        refresh: bool = False, task: dict | None = None, item_ids: list[int] | None = None,
     ) -> int:
         """Enrich items that have never been matched (or, with `refresh`, every
         unlocked item). Bounded per run so one call cannot burn a provider quota."""
-        where = [Item.library_id == library_id, Item.metadata_locked.is_(False)]
+        from trove import activity
+
+        where = [Item.metadata_locked.is_(False)]
+        if item_ids is not None:
+            where.append(Item.id.in_(item_ids))
+        else:
+            where.append(Item.library_id == library_id)
         if not refresh:
             where.append(Item.metadata_fetched_at.is_(None))
         rows = await self.session.execute(
@@ -527,7 +533,11 @@ class EnrichmentService:
             .limit(limit)
         )
         applied = 0
-        for item in rows.scalars():
+        items = list(rows.scalars())
+        for n, item in enumerate(items, 1):
+            activity.check(task)
+            if task is not None:
+                task["progress"] = (n, len(items))
             try:
                 match = await self.match_item(item, user_id)
             except ProviderNotConnected:

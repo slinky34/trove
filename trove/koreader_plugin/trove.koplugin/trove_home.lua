@@ -175,6 +175,8 @@ local TroveHome = InputContainer:extend{
     covers_fullscreen = true,
     is_always_active = true,
     sections = nil,   -- { { title, entries = {...}, on_more = fn } }
+    cols = nil,       -- covers per row (nil = automatic)
+    message = nil,    -- shown under the greeting (offline, errors)
     tabs = nil,       -- { { text, callback } }
     page = 1,
     on_close = nil,
@@ -198,7 +200,7 @@ function TroveHome:layout()
     local W, H = self.dimen.w, self.dimen.h
     local margin = Screen:scaleBySize(22)
     local gap = Screen:scaleBySize(14)
-    local cols = W > H and 6 or (W >= Screen:scaleBySize(560) and 4 or 3)
+    local cols = self.cols or (W > H and 6 or (W >= Screen:scaleBySize(560) and 4 or 3))
     local cover_w = math.floor((W - 2 * margin - (cols - 1) * gap) / cols)
     local cover_h = math.floor(cover_w * 1.5)
     local status_h = Screen:scaleBySize(30)
@@ -245,6 +247,11 @@ function TroveHome:build()
     }
 
     local body = VerticalGroup:new{ align = "left" }
+    if self.message and self.sections and #self.sections > 0 then
+        table.insert(body, TextBoxWidget:new{ text = self.message, face = Font:getFace("cfont", 15),
+            width = inner_w, fgcolor = Blitbuffer.COLOR_DARK_GRAY })
+        table.insert(body, VerticalSpan:new{ width = Screen:scaleBySize(6) })
+    end
     local first = (self.page - 1) * L.per_page + 1
     for i = first, math.min(#(self.sections or {}), first + L.per_page - 1) do
         local section = self.sections[i]

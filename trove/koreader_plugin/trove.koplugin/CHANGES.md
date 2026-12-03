@@ -1,5 +1,13 @@
 # Trove plugin for KOReader
 
+## 2.3.0
+
+- Fixed: a server address typed without http:// (like 192.168.1.10:11881) made every request fail with "invalid host 'nil'", leaving Home empty. Addresses are now completed automatically.
+- Works without Wi-Fi: Home, Library lists and series open with what was there last time, and say they're offline. Books you've downloaded open as always.
+- If Trove can't be reached, Home now says why instead of showing empty shelves. New "Test connection to Trove" in Trove settings checks the server and the device's key.
+- Customize Home: choose which sections show (Continue reading, New chapters, Recently added, Want to read) and how many covers per row.
+- Covers load on home networks that KOReader thinks are "offline" (no internet, but Trove is reachable).
+
 ## 2.2.0
 
 - Library now browses your Trove: pick a library, then a book or a series (A–Z) and its chapters. Tap to download and read. Your device's own files are under "Files on this device".

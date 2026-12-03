@@ -1,4 +1,4 @@
-import { Check, CheckSquare, Filter, LayoutGrid, Table2, X } from "lucide-react";
+import { Check, CheckSquare, Filter, LayoutGrid, RefreshCw, Table2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
@@ -229,6 +229,9 @@ export default function LibraryPage({
                 <option value="">Set status…</option>
                 {Object.entries(STATUS_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
               </select>
+              <button onClick={() => bulk(() => api.refreshMetadata(ids), `Refreshing metadata for ${ids.length} in the background (see Activity, where you can cancel it).`)}>
+                <RefreshCw size={15} /> Refresh metadata
+              </button>
             </>
           )}
         </div>

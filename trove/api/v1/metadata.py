@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
+from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -348,15 +349,51 @@ async def enrich_in_background(library_id: int, refresh: bool = False) -> None:
     try:
         async with session_scope() as session:
             lib = await session.get(Library, library_id)
-            with activity.task("metadata", "Fetching metadata", lib.name if lib else None):
+            with activity.task("metadata", "Fetching metadata", lib.name if lib else None) as t:
+                t["cancellable"] = True
                 applied = await EnrichmentService(session).enrich_library(
-                    library_id, None, limit=5000, refresh=refresh
+                    library_id, None, limit=5000, refresh=refresh, task=t
                 )
         log.info("metadata for library %s: %d item(s) updated", library_id, applied)
+    except activity.Cancelled:
+        log.info("metadata for library %s cancelled", library_id)
     except ProviderNotConnected as exc:
         log.info("metadata for library %s skipped: %s", library_id, exc)
     except Exception:  # noqa: BLE001
         log.exception("metadata refresh for library %s failed", library_id)
+
+
+async def refresh_items_in_background(item_ids: list[int], user_id: int) -> None:
+    from trove import activity
+    from trove.db import session_scope
+
+    try:
+        async with session_scope() as session:
+            with activity.task("metadata", "Refreshing metadata", f"{len(item_ids)} selected") as t:
+                t["cancellable"] = True
+                applied = await EnrichmentService(session).enrich_library(
+                    0, user_id, limit=len(item_ids), refresh=True, task=t, item_ids=item_ids)
+        log.info("metadata refresh of %d selected: %d updated", len(item_ids), applied)
+    except activity.Cancelled:
+        log.info("metadata refresh of selected items cancelled")
+    except ProviderNotConnected as exc:
+        log.info("metadata refresh skipped: %s", exc)
+    except Exception:  # noqa: BLE001
+        log.exception("metadata refresh of selected items failed")
+
+
+class RefreshIn(BaseModel):
+    item_ids: list[int]
+
+
+@router.post("/items/refresh-metadata", status_code=202)
+async def refresh_selected(body: RefreshIn, background: BackgroundTasks, user: User = Depends(current_admin)) -> dict:
+    """Look up metadata again for these books (the library's multi-select)."""
+    ids = list(dict.fromkeys(body.item_ids))[:2000]
+    if not ids:
+        raise HTTPException(400, "Pick at least one book")
+    background.add_task(refresh_items_in_background, ids, user.id)
+    return {"queued": len(ids)}
 
 
 @router.post("/libraries/{library_id}/enrich")

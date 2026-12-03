@@ -45,6 +45,7 @@ SORT_COLUMNS = {
     "added": Item.added_at,
     "published": Item.published_at,
     "series": Item.series_index,
+    "random": func.random(),
 }
 
 
@@ -88,7 +89,7 @@ async def list_items(
     series_id: int | None = None,
     media_type: MediaType | None = None,
     q: str | None = Query(default=None, description="Free-text title/author search"),
-    sort: str = Query(default="title", pattern="^(title|added|published|series)$"),
+    sort: str = Query(default="title", pattern="^(title|added|published|series|random)$"),
     order: str = Query(default="asc", pattern="^(asc|desc)$"),
     unread_only: bool = False,
     collapse_series: bool = Query(

@@ -3,6 +3,28 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
+## 0.23.1
+
+### Home
+- **Cards** (BookOrbit-style, side by side): reading streak with the last 7 days, currently reading with progress, reading goal ring, highlight of the day, reading rhythm by weekday, and this month's challenge. Added to your Home once; remove or move them in Customize.
+- **Discover something new**: random picks with a Shuffle button. **Waiting on your shelf**: the oldest books you haven't started.
+- Customize: **rows per shelf** (1, 2 or 3) and a **two-column** layout.
+
+### Libraries
+- Settings → Libraries: **Add a library** is at the top, and **Quick setup** folds away once it's done.
+- A **+** next to Libraries in the sidebar (admins) jumps to adding one.
+- Pick an **emoji** for each library; it replaces the icon in the sidebar.
+- **Refresh metadata** for books you pick with Select in a library.
+- Metadata fetching can be **cancelled** from Activity.
+
+### Comics
+- **Side stories** are handled better: a numbered side story stays in its place in the chapter list with a "Side story" badge; unnumbered ones go to "Side stories & extras", sorted by their own number; neither counts as a missing chapter.
+
+### KOReader plugin 2.3.0
+- Fixed: a server address without `http://` made every request fail ("invalid host 'nil'"), so Home stayed empty and updates failed.
+- Works offline with what was loaded last, says when it's offline or why Trove can't be reached, "Test connection" in Trove settings, choose Home sections and covers per row.
+- The plugin download from Settings → KOReader now uses the address you opened Trove on when `TROVE_EXTERNAL_URL` is left at localhost.
+
 ## 0.23.0
 
 ### Library power tools

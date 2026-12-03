@@ -69,6 +69,7 @@ class LibraryCreate(BaseModel):
 
 
 class LibraryUpdate(BaseModel):
+    icon: str | None = Field(default=None, max_length=16)
     name: str | None = None
     enabled: bool | None = None
     fetch_metadata: bool | None = None
@@ -82,6 +83,7 @@ class LibraryOut(ORMModel):
     media_type: MediaType
     enabled: bool
     fetch_metadata: bool
+    icon: str | None = None
     last_scan_at: dt.datetime | None
     item_count: int = 0
     scanning: bool = False

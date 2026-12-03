@@ -40,6 +40,8 @@ class Library(Base, TimestampMixin):
     fetch_metadata: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     # Comma-separated overrides; empty means "the parser defaults for this media type".
     extensions: Mapped[str | None] = mapped_column(String(512))
+    # An emoji shown for the library in the sidebar (None = the media type's icon).
+    icon: Mapped[str | None] = mapped_column(String(16))
     # JSON {"order": [provider, …] | null, "fill_gaps": bool}: this library's own
     # metadata sources, best first (null = the default for its media type).
     metadata_sources: Mapped[str | None] = mapped_column(Text)

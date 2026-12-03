@@ -24,9 +24,18 @@ function Api.new(settings)
     return setmetatable({ settings = settings }, Api)
 end
 
+--- The server address, cleaned up: "192.168.1.10:11881" or "trove.example.com"
+--- typed without http:// would otherwise fail with "invalid host 'nil'".
+function Api.normalize(s)
+    if type(s) ~= "string" then return nil end
+    s = s:gsub("^%s+", ""):gsub("%s+$", ""):gsub("/+$", "")
+    if s == "" then return nil end
+    if not s:match("^%a[%w+.-]*://") then s = "http://" .. s end
+    return s
+end
+
 function Api:server()
-    local s = self.settings:readSetting("server")
-    return s and s:gsub("/+$", "") or nil
+    return Api.normalize(self.settings:readSetting("server"))
 end
 
 function Api:isConnected()
@@ -98,6 +107,35 @@ end
 
 function Api:get(path, params) return self:request("GET", path .. self:query(params)) end
 
+--- Like get, but remembers the last good answer on the device, so lists still
+--- open without Wi-Fi. Returns data, err, stale (true when it's the saved copy).
+function Api:getCached(path, params)
+    local full = path .. self:query(params)
+    local DataStorage = require("datastorage")
+    local dir = DataStorage:getDataDir() .. "/cache/trove-api"
+    local file = dir .. "/" .. require("ffi/sha2").md5((self:server() or "") .. full) .. ".json"
+    local data, err = self:request("GET", full)
+    if data then
+        local lfs = require("libs/libkoreader-lfs")
+        if lfs.attributes(dir, "mode") ~= "directory" then require("util").makePath(dir) end
+        local fh = io.open(file, "w")
+        if fh then
+            local ok, text = pcall(json.encode, data)
+            if ok then fh:write(text) end
+            fh:close()
+        end
+        return data, nil, false
+    end
+    local fh = io.open(file, "r")
+    if fh then
+        local text = fh:read("*a")
+        fh:close()
+        local ok, saved = pcall(json.decode, text)
+        if ok and type(saved) == "table" then return denull(saved), err, true end
+    end
+    return nil, err, false
+end
+
 --- Save a URL (or server path) to a file. Writes to <dest>.part, then renames.
 function Api:download(path, dest)
     local server = self:server()
@@ -125,7 +163,7 @@ end
 
 --- Sign in with a Trove username and password and make a key for this device.
 function Api:signIn(server, username, password, device)
-    self.settings:saveSetting("server", server)
+    self.settings:saveSetting("server", Api.normalize(server) or server)
     self.settings:delSetting("api_key")
     local login, err = self:request("POST", "/api/v1/auth/login", { username = username, password = password })
     if not login then return nil, err end

@@ -5,8 +5,8 @@
  * follows them between browsers. A widget is a small config object; each kind
  * knows how to fetch its own rows.
  */
-import { ArrowDown, ArrowUp, Check, ChevronLeft, ChevronRight, SlidersHorizontal, X } from "lucide-react";
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { ArrowDown, ArrowUp, Check, ChevronLeft, ChevronRight, Columns2, Flame, Highlighter, Rows3, Shuffle, SlidersHorizontal, Target, X } from "lucide-react";
+import { createContext, type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 
 import ItemCard from "../components/ItemCard";
@@ -22,10 +22,17 @@ import {
   type SeriesCard,
   type Shelf as ShelfInfo,
   type Stats,
+  type ReadingStats,
   type User,
+  coverUrl,
 } from "../lib/api";
 
-type WidgetType = "stats" | "continue" | "new_chapters" | "recent" | "library" | "requests" | "series" | "shelf";
+type WidgetType = "stats" | "continue" | "new_chapters" | "recent" | "library" | "requests" | "series" | "shelf"
+  | "discover" | "neglected" | "streak" | "reading_now" | "goal" | "highlight" | "rhythm" | "monthly";
+
+/** Small widgets drawn as cards side by side (BookOrbit-style), not full-width shelves. */
+const CARD_TYPES: WidgetType[] = ["streak", "reading_now", "goal", "highlight", "rhythm", "monthly"];
+const ROWS = createContext(1);
 
 interface Widget {
   id: string;
@@ -35,6 +42,7 @@ interface Widget {
   library_id?: number;
   shelf_id?: number;
   shelf_name?: string;
+  rows?: number;
 }
 
 const TYPE_LABEL: Record<WidgetType, string> = {
@@ -46,6 +54,14 @@ const TYPE_LABEL: Record<WidgetType, string> = {
   requests: "My requests",
   series: "Recently updated series (comics)",
   shelf: "A shelf or smart shelf",
+  discover: "Discover something new (random picks)",
+  neglected: "Waiting on your shelf (added long ago, unread)",
+  streak: "Card: reading streak",
+  reading_now: "Card: currently reading",
+  goal: "Card: reading goal",
+  highlight: "Card: highlight of the day",
+  rhythm: "Card: reading rhythm (by weekday)",
+  monthly: "Card: this month's challenge",
 };
 
 const MEDIA_LABEL: Record<MediaType, string> = {
@@ -61,7 +77,10 @@ function uid() {
 
 function defaultLayout(libraries: Library[]): Widget[] {
   const types = new Set(libraries.map((l) => l.media_type));
-  const out: Widget[] = [{ id: uid(), type: "stats" }];
+  const out: Widget[] = [
+    { id: uid(), type: "streak" }, { id: uid(), type: "reading_now" }, { id: uid(), type: "goal" },
+    { id: uid(), type: "highlight" },
+  ];
   (["book", "audiobook", "comic", "podcast"] as MediaType[])
     .filter((t) => types.has(t))
     .forEach((t) => out.push({ id: uid(), type: "continue", media_type: t }));
@@ -69,6 +88,7 @@ function defaultLayout(libraries: Library[]): Widget[] {
   libraries.forEach((l) =>
     out.push({ id: uid(), type: l.media_type === "comic" ? "series" : "recent", library_id: l.id }),
   );
+  out.push({ id: uid(), type: "discover" });
   out.push({ id: uid(), type: "requests" });
   return out;
 }
@@ -89,6 +109,22 @@ function titleOf(w: Widget, libraries: Library[]): string {
       return lib ? `New chapters · ${lib.name}` : "New chapters";
     case "shelf":
       return w.shelf_name ?? "Shelf";
+    case "discover":
+      return "Discover something new";
+    case "neglected":
+      return "Waiting on your shelf";
+    case "streak":
+      return "Reading streak";
+    case "reading_now":
+      return "Currently reading";
+    case "goal":
+      return `Reading goal ${new Date().getFullYear()}`;
+    case "highlight":
+      return "Highlight of the day";
+    case "rhythm":
+      return "Reading rhythm";
+    case "monthly":
+      return "This month";
     default:
       return TYPE_LABEL[w.type];
   }
@@ -101,12 +137,13 @@ function greeting(): string {
 
 /** A horizontally scrolling row with arrow buttons (BookOrbit-style). */
 function ShelfRow({ children }: { children: ReactNode }) {
+  const rows = useContext(ROWS);
   const ref = useRef<HTMLDivElement | null>(null);
   const scroll = (dir: number) => ref.current?.scrollBy({ left: dir * (ref.current.clientWidth * 0.85), behavior: "smooth" });
   return (
     <div className="shelf-wrap">
       <button className="shelf-arrow left" onClick={() => scroll(-1)} aria-label="Scroll left"><ChevronLeft size={20} /></button>
-      <div className="shelf" ref={ref}>{children}</div>
+      <div className={`shelf${rows > 1 ? ` rows-${rows}` : ""}`} ref={ref}>{children}</div>
       <button className="shelf-arrow right" onClick={() => scroll(1)} aria-label="Scroll right"><ChevronRight size={20} /></button>
     </div>
   );
@@ -115,6 +152,7 @@ function ShelfRow({ children }: { children: ReactNode }) {
 export default function Dashboard({ libraries, user }: { libraries: Library[]; user: User }) {
   const [layout, setLayout] = useState<Widget[] | null>(null);
   const [editing, setEditing] = useState(false);
+  const [columns, setColumns] = useState<"wide" | "two">("wide");
   // Continue shelves that came back empty. Outside of Customize they fold away,
   // and if every one is empty a single slim line stands in for them.
   const [emptyIds, setEmptyIds] = useState<Set<string>>(new Set());
@@ -131,6 +169,7 @@ export default function Dashboard({ libraries, user }: { libraries: Library[]; u
     api
       .preferences()
       .then((prefs) => {
+        if (prefs.dashboard_columns === "two") setColumns("two");
         const saved = prefs.dashboard as Widget[] | undefined;
         if (!(Array.isArray(saved) && saved.length)) {
           setLayout(defaultLayout(libraries));
@@ -147,12 +186,30 @@ export default function Dashboard({ libraries, user }: { libraries: Library[]; u
           void api.savePreferences({ ...prefs, dashboard: next, dashboard_new_chapters: true }).catch(() => undefined);
           return;
         }
+        // 0.23.1 added the card widgets and Discover: put them in once, at the top.
+        if (!prefs.dashboard_cards) {
+          const next = [
+            { id: uid(), type: "streak" as WidgetType }, { id: uid(), type: "reading_now" as WidgetType },
+            { id: uid(), type: "goal" as WidgetType }, { id: uid(), type: "highlight" as WidgetType },
+            ...saved,
+          ];
+          if (!saved.some((w) => w.type === "discover")) next.push({ id: uid(), type: "discover" });
+          setLayout(next);
+          void api.savePreferences({ ...prefs, dashboard: next, dashboard_cards: true }).catch(() => undefined);
+          return;
+        }
         setLayout(saved);
       })
       .catch(() => setLayout(defaultLayout(libraries)));
     // Only on mount: the default is a starting point, not kept in sync.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  async function setLayoutColumns(next: "wide" | "two") {
+    setColumns(next);
+    const prefs = await api.preferences().catch(() => ({}));
+    await api.savePreferences({ ...prefs, dashboard_columns: next }).catch(() => undefined);
+  }
 
   async function persist(next: Widget[]) {
     setLayout(next);
@@ -182,22 +239,33 @@ export default function Dashboard({ libraries, user }: { libraries: Library[]; u
       </div>
 
       {editing && (
-        <AddWidget
-          libraries={libraries}
-          onAdd={(w) => void persist([...layout, w])}
-          onReset={() => void persist(defaultLayout(libraries))}
-        />
+        <>
+          <AddWidget
+            libraries={libraries}
+            onAdd={(w) => void persist([...layout, w])}
+            onReset={() => void persist(defaultLayout(libraries))}
+          />
+          <div className="panel row small">
+            <strong>Shelf layout</strong>
+            <div className="seg-toggle">
+              <button className={columns === "wide" ? "on" : ""} onClick={() => void setLayoutColumns("wide")}><Rows3 size={15} /> Wide rows</button>
+              <button className={columns === "two" ? "on" : ""} onClick={() => void setLayoutColumns("two")}><Columns2 size={15} /> Two columns</button>
+            </div>
+            <span className="muted">Cards sit side by side; set how many rows of covers each shelf shows with 1 / 2 / 3.</span>
+          </div>
+        </>
       )}
 
       {layout.length === 0 && <div className="notice">Your dashboard is empty. Customize it to add shelves.</div>}
 
+      <div className={`dash dash-${columns}`}>
       {layout.map((w, i) => {
         const folded = !editing && w.type === "continue" && emptyIds.has(w.id);
         const continueIds = layout.filter((x) => x.type === "continue").map((x) => x.id);
         const firstContinue = continueIds[0] === w.id;
         const allEmpty = continueIds.length > 0 && continueIds.every((id) => emptyIds.has(id));
         return (
-        <div key={w.id} className="widget-slot">
+        <div key={w.id} className={`widget-slot${CARD_TYPES.includes(w.type) ? " card-slot" : ""}${folded ? " is-folded" : ""}`}>
         {folded && firstContinue && allEmpty && (
           <div className="continue-empty">
             <span className="continue-empty-dot" />
@@ -205,7 +273,7 @@ export default function Dashboard({ libraries, user }: { libraries: Library[]; u
             <Link to="/all">Find something to start ›</Link>
           </div>
         )}
-        <section className={`widget${folded ? " folded" : ""}`} aria-hidden={folded || undefined}>
+        <section className={`widget${folded ? " folded" : ""}${CARD_TYPES.includes(w.type) ? " card-widget" : ""}`} aria-hidden={folded || undefined}>
           <div className="widget-head">
             <h3>{titleOf(w, libraries)}</h3>
             {!editing && w.type === "new_chapters" && <span className="muted small">Released in the last 30 days</span>}
@@ -224,17 +292,31 @@ export default function Dashboard({ libraries, user }: { libraries: Library[]; u
                   }}
                   style={{ width: 160 }}
                 />
+                {!CARD_TYPES.includes(w.type) && w.type !== "stats" && w.type !== "requests" && (
+                  <div className="seg-toggle" title="Rows of covers">
+                    {[1, 2, 3].map((n) => (
+                      <button key={n} className={(w.rows ?? 1) === n ? "on" : ""} onClick={() => {
+                        const next = [...layout];
+                        next[i] = { ...w, rows: n };
+                        void persist(next);
+                      }}>{n}</button>
+                    ))}
+                  </div>
+                )}
                 <button className="icon" disabled={i === 0} onClick={() => move(i, -1)}><ArrowUp size={16} /></button>
                 <button className="icon" disabled={i === layout.length - 1} onClick={() => move(i, 1)}><ArrowDown size={16} /></button>
                 <button className="icon danger" onClick={() => void persist(layout.filter((x) => x.id !== w.id))}><X size={16} /></button>
               </div>
             )}
           </div>
-          <WidgetBody widget={w} libraries={libraries} onEmpty={(e) => markEmpty(w.id, e)} />
+          <ROWS.Provider value={w.rows ?? 1}>
+            <WidgetBody widget={w} libraries={libraries} onEmpty={(e) => markEmpty(w.id, e)} />
+          </ROWS.Provider>
         </section>
         </div>
         );
       })}
+      </div>
     </>
   );
 }
@@ -260,7 +342,8 @@ function AddWidget({
     }).catch(() => undefined);
   }, []);
   const needsLibrary = type === "library";
-  const allowsLibrary = type === "recent" || type === "library" || type === "continue" || type === "series" || type === "new_chapters";
+  const allowsLibrary = type === "recent" || type === "library" || type === "continue" || type === "series" || type === "new_chapters"
+    || type === "discover" || type === "neglected";
   const allowsMedia = type === "continue" || type === "recent";
 
   return (
@@ -323,6 +406,14 @@ function WidgetBody({ widget, onEmpty }: { widget: Widget; libraries?: Library[]
   if (widget.type === "series") return <SeriesShelf libraryId={widget.library_id} />;
   if (widget.type === "new_chapters") return <NewChaptersShelf libraryId={widget.library_id} />;
   if (widget.type === "shelf") return <UserShelf shelfId={widget.shelf_id} />;
+  if (widget.type === "discover") return <DiscoverShelf libraryId={widget.library_id} />;
+  if (widget.type === "neglected") return <NeglectedShelf libraryId={widget.library_id} />;
+  if (widget.type === "streak") return <StreakCard />;
+  if (widget.type === "reading_now") return <ReadingNowCard />;
+  if (widget.type === "goal") return <GoalCard />;
+  if (widget.type === "highlight") return <HighlightCard />;
+  if (widget.type === "rhythm") return <RhythmCard />;
+  if (widget.type === "monthly") return <MonthlyCard />;
   return <Shelf widget={widget} onEmpty={onEmpty} />;
 }
 
@@ -538,4 +629,195 @@ function NewChaptersShelf({ libraryId }: { libraryId?: number }) {
       })}
     </ShelfRow>
   );
+}
+
+
+// -- discovery shelves --------------------------------------------------------------------
+
+function DiscoverShelf({ libraryId }: { libraryId?: number }) {
+  const [items, setItems] = useState<Item[] | null>(null);
+  const [spin, setSpin] = useState(0);
+  useEffect(() => {
+    api.items({ library_id: libraryId, sort: "random", collapse_series: "true", limit: 20 })
+      .then((p) => setItems(p.items)).catch(() => setItems([]));
+  }, [libraryId, spin]);
+  if (!items) return <div className="shelf muted">Loading…</div>;
+  return (
+    <>
+      <button className="shuffle-btn" onClick={() => setSpin((n) => n + 1)} title="Shuffle"><Shuffle size={15} /> Shuffle <span className="count-pill">{items.length}</span></button>
+      <ShelfRow>{items.map((item) => <ItemCard key={item.id} item={item} />)}</ShelfRow>
+    </>
+  );
+}
+
+function NeglectedShelf({ libraryId }: { libraryId?: number }) {
+  const [items, setItems] = useState<Item[] | null>(null);
+  useEffect(() => {
+    api.items({ library_id: libraryId, statuses: "unread", sort: "added", order: "asc", collapse_series: "true", limit: 20 })
+      .then((p) => setItems(p.items)).catch(() => setItems([]));
+  }, [libraryId]);
+  if (!items) return <div className="shelf muted">Loading…</div>;
+  if (items.length === 0) return <div className="shelf-empty muted">You've started everything. Impressive.</div>;
+  return <ShelfRow>{items.map((item) => <ItemCard key={item.id} item={item} />)}</ShelfRow>;
+}
+
+// -- cards ----------------------------------------------------------------------------------
+
+let statsPromise: Promise<ReadingStats> | null = null;
+function useReadingStats(): ReadingStats | null {
+  const [s, setS] = useState<ReadingStats | null>(null);
+  useEffect(() => {
+    statsPromise = statsPromise ?? api.readingStats(365);
+    statsPromise.then(setS).catch(() => { statsPromise = null; });
+    // A fresh fetch next time Home opens.
+    return () => { statsPromise = null; };
+  }, []);
+  return s;
+}
+
+function StreakCard() {
+  const s = useReadingStats();
+  if (!s) return <div className="muted small">Loading…</div>;
+  const read = new Set(s.days.filter((d) => d.seconds > 0).map((d) => d.day));
+  const last7 = [...Array(7)].map((_, i) => {
+    const d = new Date();
+    d.setDate(d.getDate() - (6 - i));
+    return read.has(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`);
+  });
+  return (
+    <div className="card-body center">
+      <div className="big-num"><Flame size={22} className="flame" /> {s.streak.current}</div>
+      <div className="muted small">day streak · best {s.streak.longest}</div>
+      <div className="dots">{last7.map((on, i) => <span key={i} className={on ? "on" : ""} />)}</div>
+      <div className="muted small">Last 7 days</div>
+    </div>
+  );
+}
+
+function ReadingNowCard() {
+  const [items, setItems] = useState<Item[] | null>(null);
+  useEffect(() => {
+    api.continueItems({ limit: 12 }).then((rows) => {
+      const seen = new Set<number>();
+      setItems(rows.filter((i) => {
+        if (i.media_type !== "comic" || !i.series_id) return true;
+        if (seen.has(i.series_id)) return false;
+        seen.add(i.series_id);
+        return true;
+      }).slice(0, 3));
+    }).catch(() => setItems([]));
+  }, []);
+  if (!items) return <div className="muted small">Loading…</div>;
+  if (items.length === 0) return <div className="muted small">Nothing in progress. <Link to="/all">Find something</Link></div>;
+  return (
+    <div className="now-list">
+      {items.map((i) => {
+        const cover = i.media_type === "comic" && i.series_id ? seriesCoverUrl(i.series_id) : hitCover(coverUrlFor(i));
+        const pct = Math.round(i.progress?.percent ?? 0);
+        return (
+          <Link key={i.id} to={i.media_type === "book" ? `/read/${i.id}` : `/item/${i.id}`} className="now-row">
+            {cover ? <img src={cover} alt="" loading="lazy" /> : <span className="now-ph" />}
+            <div>
+              <b>{i.media_type === "comic" && i.series_name ? i.series_name : i.title}</b>
+              <span className="muted small">{i.authors.slice(0, 2).join(", ")}</span>
+              <div className="progress-bar"><div style={{ width: `${pct}%` }} /></div>
+            </div>
+            <span className="muted small">{pct}%</span>
+          </Link>
+        );
+      })}
+    </div>
+  );
+}
+
+function GoalCard() {
+  const s = useReadingStats();
+  if (!s) return <div className="muted small">Loading…</div>;
+  const { target, done } = s.goal;
+  const pct = target ? Math.min(1, done / target) : 0;
+  const r = 46;
+  const c = 2 * Math.PI * r;
+  return (
+    <div className="card-body center">
+      <svg viewBox="0 0 120 120" className="ring" aria-label={`${done} of ${target || "?"}`}>
+        <circle cx="60" cy="60" r={r} className="ring-bg" />
+        {pct > 0 && <circle cx="60" cy="60" r={r} className="ring-fg" strokeDasharray={`${c * pct} ${c}`} transform="rotate(-90 60 60)" />}
+        <text x="60" y="58" textAnchor="middle" className="ring-num">{done}</text>
+        <text x="60" y="78" textAnchor="middle" className="ring-sub">{target ? `of ${target}` : "finished"}</text>
+      </svg>
+      <Link to="/stats" className="small">{target ? "See your year" : <><Target size={13} /> Set a goal</>}</Link>
+    </div>
+  );
+}
+
+function HighlightCard() {
+  const [h, setH] = useState<{ text: string; book: string; item_id: number } | null | undefined>(undefined);
+  useEffect(() => {
+    api.allHighlights().then((rows) => {
+      const usable = rows.filter((r) => r.text && r.text.length > 20);
+      if (!usable.length) return setH(null);
+      const day = Math.floor(Date.now() / 86_400_000);
+      const pick = usable[day % usable.length];
+      setH({ text: pick.text ?? "", book: pick.book, item_id: pick.item_id });
+    }).catch(() => setH(null));
+  }, []);
+  if (h === undefined) return <div className="muted small">Loading…</div>;
+  if (h === null) return <div className="muted small"><Highlighter size={14} /> Highlights you make in the reader or KOReader show up here.</div>;
+  return (
+    <div className="card-body">
+      <blockquote className="hl-day">“{h.text.length > 220 ? `${h.text.slice(0, 220)}…` : h.text}”</blockquote>
+      <Link to={`/item/${h.item_id}`} className="small">{h.book}</Link>
+    </div>
+  );
+}
+
+function RhythmCard() {
+  const s = useReadingStats();
+  if (!s) return <div className="muted small">Loading…</div>;
+  const by = [0, 0, 0, 0, 0, 0, 0];
+  s.days.forEach((d) => { by[new Date(`${d.day}T12:00:00`).getDay()] += d.seconds; });
+  const max = Math.max(1, ...by);
+  const names = ["S", "M", "T", "W", "T", "F", "S"];
+  const best = by.indexOf(Math.max(...by));
+  return (
+    <div className="card-body">
+      <div className="rhythm">
+        {by.map((v, i) => (
+          <div key={i} className={i === best && v > 0 ? "top" : ""} title={`${fmtTime(v)}`}>
+            <span style={{ height: `${(v / max) * 100}%` }} />
+            <small>{names[i]}</small>
+          </div>
+        ))}
+      </div>
+      {by[best] > 0 && <div className="muted small">You read most on {["Sundays", "Mondays", "Tuesdays", "Wednesdays", "Thursdays", "Fridays", "Saturdays"][best]}.</div>}
+    </div>
+  );
+}
+
+function MonthlyCard() {
+  const s = useReadingStats();
+  if (!s) return <div className="muted small">Loading…</div>;
+  const now = new Date();
+  const key = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  const done = s.finished_by_month.find((m) => m.month === key)?.count ?? 0;
+  const target = Math.max(1, Math.ceil((s.goal.target || 12) / 12));
+  const pct = Math.min(100, (done / target) * 100);
+  const monthName = now.toLocaleString(undefined, { month: "long" });
+  return (
+    <div className="card-body">
+      <div className="big-num">{done} <span className="muted small">of {target}</span></div>
+      <div className="progress-bar"><div style={{ width: `${pct}%` }} /></div>
+      <div className="muted small">{done >= target ? `${monthName} done. Anything more is a bonus.` : `Finish ${target - done} more in ${monthName} to stay on pace.`}</div>
+    </div>
+  );
+}
+
+function fmtTime(seconds: number): string {
+  const h = Math.floor(seconds / 3600);
+  const m = Math.round((seconds % 3600) / 60);
+  return h ? `${h}h ${m}m` : `${m}m`;
+}
+
+function coverUrlFor(i: Item): string | null {
+  return coverUrl(i);
 }

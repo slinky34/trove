@@ -223,7 +223,7 @@ export default function SeriesPage({ user }: { user: User }) {
           .filter((t) => lists[t].length > 0)
           .map((t) => (
             <button key={t} className={tab === t ? "tab active" : "tab"} onClick={() => setTab(t)}>
-              {t[0].toUpperCase() + t.slice(1)} <span className="muted">({lists[t].length})</span>
+              {t === "specials" ? "Side stories & extras" : t[0].toUpperCase() + t.slice(1)} <span className="muted">({lists[t].length})</span>
             </button>
           ))}
         <span style={{ flex: 1 }} />
@@ -276,6 +276,7 @@ export default function SeriesPage({ user }: { user: User }) {
               )}
               <Link to={`/comic/${e.id}`} className="chapter-main">
                 <span className="chapter-title">{entryLabel(e)}</span>
+                {e.side && <span className="badge side-badge">Side story</span>}
                 {e.title && e.title !== entryLabel(e) && <span className="muted small"> {e.title}</span>}
               </Link>
               {e.streamed && <span className="badge" title="Read from the source; not downloaded">online</span>}

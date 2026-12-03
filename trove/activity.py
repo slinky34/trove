@@ -37,6 +37,24 @@ def task(kind: str, title: str, detail: str | None = None) -> Iterator[dict[str,
         del _recent[20:]
 
 
+class Cancelled(Exception):
+    """Raised inside a task whose Cancel button was pressed."""
+
+
+def cancel(task_id: int) -> bool:
+    entry = _running.get(task_id)
+    if entry is None or not entry.get("cancellable"):
+        return False
+    entry["cancelled"] = True
+    return True
+
+
+def check(entry: dict[str, Any] | None) -> None:
+    """Call between steps of a long task; stops it if it was cancelled."""
+    if entry is not None and entry.get("cancelled"):
+        raise Cancelled()
+
+
 def snapshot() -> dict[str, list[dict[str, Any]]]:
     now = time.time()
     return {
