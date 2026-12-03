@@ -1336,3 +1336,4 @@ html[data-theme="light"] .tab.active { background: #fff; box-shadow: 0 1px 3px r
 .card-widget .widget-head h3 { flex: 1 1 100%; }
 .card-widget .widget-head > .row { flex-wrap: wrap; width: 100%; }
 .card-widget .widget-head > .row input { width: 100% !important; flex: 1 1 100%; }
+.official-order { margin-top: 8px; }

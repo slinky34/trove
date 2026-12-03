@@ -42,8 +42,10 @@ function Api:isConnected()
     return self:server() ~= nil and self.settings:readSetting("api_key") ~= nil
 end
 
+--- KOReader's socket.http handles https:// itself (its LuaSocket is patched
+--- for it, as the OPDS and sync plugins rely on). Calling LuaSec's ssl.https
+--- directly with a request table fails on devices with "invalid host 'nil'".
 local function client_for(url)
-    if url:match("^https://") then return require("ssl.https") end
     return require("socket.http")
 end
 

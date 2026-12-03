@@ -163,6 +163,7 @@ export default function SeriesPage({ user }: { user: User }) {
             </p>
           )}
           <SeriesLinks seriesId={s.id} admin={user.is_admin} />
+          {user.is_admin && <OfficialOrder s={s} onDone={(m) => { setNote(m); void load(true); }} />}
           {s.missing && (s.missing.volumes.length > 0 || s.missing.chapters.length > 0) && (
             <div className="missing-note small">
               <strong>Missing:</strong>{" "}
@@ -278,7 +279,7 @@ export default function SeriesPage({ user }: { user: User }) {
               <Link to={`/comic/${e.id}`} className="chapter-main">
                 <span className="chapter-title">{entryLabel(e)}</span>
                 {e.side && <span className="badge side-badge">Side story</span>}
-                {e.title && e.title !== entryLabel(e) && <span className="muted small"> {e.title}</span>}
+                {(e.official_title || e.title) && (e.official_title || e.title) !== entryLabel(e) && <span className="muted small"> {e.official_title || e.title}</span>}
               </Link>
               {e.streamed && <span className="badge" title="Read from the source; not downloaded">online</span>}
               {!e.read && (e.progress?.percent ?? 0) > 0 && (
@@ -638,6 +639,50 @@ function UploadChaptersDialog({ s, onClose, onDone }: { s: SeriesDetail; onClose
           <button className="primary" disabled={!files.length || sent !== null}>{sent !== null ? `Uploading… ${sent}%` : "Upload"}</button>
         </div>
       </form>
+    </div>
+  );
+}
+
+
+/** Put chapters in the publisher's own order (WEBTOON, Tapas): side stories land where they belong. */
+function OfficialOrder({ s, onDone }: { s: SeriesDetail; onDone: (msg: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [url, setUrl] = useState(s.official_url ?? "");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  async function go() {
+    setBusy(true);
+    setErr(null);
+    try {
+      const r = await api.setOfficialOrder(s.id, url.trim());
+      setOpen(false);
+      onDone(`Chapters follow ${r.site}'s order: ${r.matched} of your chapters matched its ${r.official} episodes`
+        + (r.side_stories ? ` (${r.side_stories} side stories and extras).` : ".")
+        + (r.unmatched.length ? ` Not on ${r.site}: ${r.unmatched.slice(0, 5).join(", ")}${r.unmatched.length > 5 ? "…" : ""}.` : ""));
+    } catch (e) {
+      setErr(e instanceof ApiError ? e.message : "Couldn't read that chapter list");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="official-order small">
+      {s.official_url && !open ? (
+        <span className="muted">
+          Chapter order from <a href={s.official_url} target="_blank" rel="noreferrer">{new URL(s.official_url).hostname.replace(/^www\./, "")}</a>
+          {" · "}<button className="linklike" onClick={() => setOpen(true)}>Change</button>
+          {" · "}<button className="linklike" onClick={() => void api.clearOfficialOrder(s.id).then(() => onDone("Back to Trove's own order."))}>Clear</button>
+        </span>
+      ) : !open ? (
+        <button className="chip" onClick={() => setOpen(true)}>Use the official chapter order…</button>
+      ) : (
+        <div className="row" style={{ gap: 6 }}>
+          <input autoFocus value={url} onChange={(e) => setUrl(e.target.value)} placeholder="WEBTOON or Tapas series link (Lezhin, Tappytoon, Manta and Mr.Blue need a sign-in, so they aren't supported yet)" style={{ flex: 1, minWidth: 260 }} />
+          <button className="primary" disabled={busy || !url.trim()} onClick={() => void go()}>{busy ? "Reading…" : "Use this order"}</button>
+          <button onClick={() => setOpen(false)}>Cancel</button>
+          {err && <div className="error" style={{ flexBasis: "100%" }}>{err}</div>}
+        </div>
+      )}
     </div>
   );
 }

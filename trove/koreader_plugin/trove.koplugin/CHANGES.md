@@ -1,5 +1,9 @@
 # Trove plugin for KOReader
 
+## 2.4.1
+
+- https:// servers go through KOReader's own web client, the same one its OPDS and progress-sync use.
+
 ## 2.4.0
 
 - Faster manhwa: chapters download with their pages shrunk to your screen's width and in grayscale, so page turns and scrolling no longer wait on huge colour images. (Tools → Trove settings to turn it off.)

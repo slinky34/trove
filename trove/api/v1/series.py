@@ -87,8 +87,12 @@ def classify(item: Item) -> dict[str, Any]:
 
 
 def _order(entry: dict) -> tuple:
-    """Reading order: volumes, then chapters, then specials; by number."""
+    """Reading order: volumes, then chapters, then specials; by number. With the
+    publisher's official order, chapters follow it (side stories in place)."""
     rank = {"volume": 0, "chapter": 1, "special": 2}[entry["kind"]]
+    official = entry.get("official_order")
+    if official is not None and entry["kind"] == "chapter":
+        return (rank, official, "")
     num = entry["number"] if entry["number"] is not None else 1e9
     return (rank, num, entry["title"].lower())
 
@@ -271,7 +275,12 @@ async def series_detail(series_id: int, session: AsyncSession = Depends(get_sess
         out = _to_out(it, progress.get(it.id)).model_dump()
         out.update(kind=c["kind"], volume=c["volume"], number=c["number"], side=bool(c.get("side")),
                    read=_is_read(progress.get(it.id)),
-                   streamed=(it.guid or "").startswith("ext:") and not out["formats"])
+                   streamed=(it.guid or "").startswith("ext:") and not out["formats"],
+                   official_order=it.official_order, official_title=it.official_title)
+        if it.official_order is not None and out["kind"] == "special":
+            # The publisher puts this side story inside the chapter run: so do we.
+            out["kind"] = "chapter"
+            out["side"] = True
         entries.append(out)
     entries.sort(key=_order)
 
@@ -313,6 +322,7 @@ async def series_detail(series_id: int, session: AsyncSession = Depends(get_sess
         "language": next((it.language for it in items if it.language), None),
         "mangaupdates_id": s.mangaupdates_id,
         "anilist_id": s.anilist_id,
+        "official_url": s.official_url,
         "continue_item_id": nxt["id"] if nxt else None,
         "continue_label": _label(nxt) if nxt else None,
         "volumes": [e for e in entries if e["kind"] == "volume"],
@@ -897,3 +907,60 @@ async def lookup_series_links(series_id: int, session: AsyncSession = Depends(ge
     except Exception as e:  # noqa: BLE001
         raise HTTPException(502, f"AniList lookup failed: {e}") from e
     return {"found": n}
+
+
+
+# -- official chapter order ---------------------------------------------------------------
+
+
+class OfficialIn(BaseModel):
+    url: str
+
+
+@router.post("/{series_id}/official-order")
+async def set_official_order(series_id: int, body: OfficialIn, session: AsyncSession = Depends(get_session),
+                             user: User = Depends(current_admin)) -> dict:
+    """Read the series' chapter list on WEBTOON or Tapas and put the chapters
+    (side stories included) in that order."""
+    from trove import officialorder
+
+    s = await session.get(Series, series_id)
+    if s is None:
+        raise HTTPException(404, "Series not found")
+    try:
+        official = await officialorder.fetch(body.url)
+    except officialorder.OrderError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(502, f"Couldn't read that chapter list: {exc}") from exc
+    if not official:
+        raise HTTPException(404, "That chapter list is empty")
+    items = await _items(session, series_id)
+    local = []
+    for it in items:
+        c = classify(it)
+        local.append({"id": it.id, "kind": c["kind"], "number": c["number"], "side": bool(c.get("side")),
+                      "title": it.title})
+    matched = officialorder.match(official, [e for e in local if e["kind"] != "volume"])
+    for it in items:
+        o = matched.get(it.id)
+        it.official_order = float(o.position) if o else None
+        it.official_title = (o.title[:512] or None) if o else None
+    s.official_url = body.url.strip()[:1024]
+    await session.commit()
+    return {"site": officialorder.site_of(body.url), "official": len(official), "matched": len(matched),
+            "side_stories": sum(1 for o in official if o.side),
+            "unmatched": [e["title"] for e in local if e["id"] not in matched and e["kind"] != "volume"][:50]}
+
+
+@router.delete("/{series_id}/official-order", status_code=204)
+async def clear_official_order(series_id: int, session: AsyncSession = Depends(get_session),
+                               user: User = Depends(current_admin)) -> None:
+    s = await session.get(Series, series_id)
+    if s is None:
+        raise HTTPException(404, "Series not found")
+    for it in await _items(session, series_id):
+        it.official_order = None
+        it.official_title = None
+    s.official_url = None
+    await session.commit()

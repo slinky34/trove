@@ -381,9 +381,13 @@ export interface SeriesEntry extends Item {
   streamed: boolean;
   /** A side story, extra or special (shown with a badge, kept in its place). */
   side?: boolean;
+  /** The chapter's title on the publisher's site, when the official order is set. */
+  official_title?: string | null;
 }
 
 export interface SeriesDetail extends SeriesCard {
+  /** The publisher page the chapter order comes from (WEBTOON, Tapas). */
+  official_url?: string | null;
   /** Numbers absent between the first and last you have, as ranges. */
   missing?: { volumes: string[]; chapters: string[] };
   /** This user may upload chapters into this series. */
@@ -1001,6 +1005,10 @@ export const api = {
   importCbl: (file: File) =>
     request<{ shelf_id: number; name: string; total: number; matched: number; missing: { series: string; number: string; year: string | null }[] }>(
       "/shelves/import-cbl", { method: "POST", body: file, headers: { "Content-Type": "application/xml" } }),
+  setOfficialOrder: (id: number, url: string) =>
+    request<{ site: string; official: number; matched: number; side_stories: number; unmatched: string[] }>(
+      `/series/${id}/official-order`, { method: "POST", body: JSON.stringify({ url }) }),
+  clearOfficialOrder: (id: number) => request<void>(`/series/${id}/official-order`, { method: "DELETE" }),
   seriesLinks: (id: number) => request<SeriesLinkRow[]>(`/series/${id}/links`),
   addSeriesLink: (id: number, target_id: number, relation: string) =>
     request<{ id: number }>(`/series/${id}/links`, { method: "POST", body: JSON.stringify({ target_id, relation }) }),

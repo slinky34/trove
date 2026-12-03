@@ -192,3 +192,41 @@ def test_eink_copy_is_grayscale_and_screen_width(tmp_path):
         with Image.open(io.BytesIO(z.read("000.jpg"))) as im:
             assert im.mode == "L" and im.width == 1072 and im.height == 4020
     assert eink.pick_width(1080) == 1072 and eink.pick_width(0) == 1264
+
+
+async def test_official_order_puts_side_stories_in_place(client, session, tmp_path, monkeypatch):
+    from trove import officialorder
+    from trove.officialorder import Official
+
+    h, a, *_ = await _setup(client, session, tmp_path)
+    s = Series(library_id=a.id, name="Webtoon X")
+    session.add(s)
+    await session.flush()
+    for t, idx in (("Episode 1", 1.0), ("Episode 2", 2.0), ("Episode 3", 3.0), ("side.1", None)):
+        session.add(Item(library_id=a.id, media_type=MediaType.COMIC, uuid=str(uuid.uuid4()), title=t, sort_title=t,
+                         series_id=s.id, series_index=idx))
+    await session.commit()
+
+    async def fake(url):
+        return [Official(1, "Episode 1", 1.0, False), Official(2, "Episode 2", 2.0, False),
+                Official(3, "Side Story 1", None, True), Official(4, "Episode 3", 3.0, False)]
+
+    monkeypatch.setattr(officialorder, "fetch", fake)
+    r = await client.post(f"/api/v1/series/{s.id}/official-order", headers=h,
+                          json={"url": "https://www.webtoons.com/en/x/list?title_no=1"})
+    assert r.status_code == 200 and r.json()["matched"] == 4, r.text
+    d = (await client.get(f"/api/v1/series/{s.id}", headers=h)).json()
+    assert [c["title"] for c in d["chapters"]] == ["Episode 1", "Episode 2", "side.1", "Episode 3"]
+    assert d["specials"] == [] and d["chapters"][2]["side"] is True
+    assert d["official_url"].startswith("https://www.webtoons.com")
+    assert (await client.delete(f"/api/v1/series/{s.id}/official-order", headers=h)).status_code == 204
+
+
+def test_official_sites():
+    from trove.officialorder import _classify, site_of
+
+    assert site_of("https://www.webtoons.com/en/x/list?title_no=1") == "WEBTOON"
+    assert site_of("https://m.tapas.io/series/abc") == "Tapas"
+    assert site_of("https://example.com") is None
+    assert _classify("Episode 12", "The fall") == (12.0, False)
+    assert _classify("Episode 40", "Side Story 2")[1] is True

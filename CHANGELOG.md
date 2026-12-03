@@ -3,6 +3,16 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
+## 0.24.1
+
+### Comics: the official chapter order
+- On a series page, **Use the official chapter order…** takes a **WEBTOON** or **Tapas** series link, reads the publisher's chapter list, and puts your chapters in that order: side stories, extras and season breaks land where the publisher put them, with their official titles. Seasons that restart their numbering are matched to chapters numbered straight through. Change or clear it any time.
+- Lezhin, Tappytoon, Manta and Mr.Blue only show their chapter lists to signed-in apps, so they can't be read yet; use Edit chapters to fix the order by hand there.
+- The chapter order also drives "next chapter" in the KOReader plugin.
+
+### KOReader plugin 2.4.1
+- https:// servers use KOReader's own web client (as its OPDS and sync do).
+
 ## 0.24.0
 
 ### Faster manhwa on e-readers (KOReader plugin 2.4.0)
