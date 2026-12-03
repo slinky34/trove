@@ -18,6 +18,7 @@ import datetime as dt
 import hashlib
 import json
 import logging
+import re
 import uuid as uuidlib
 from dataclasses import dataclass
 from pathlib import Path
@@ -485,6 +486,16 @@ class LibraryScanner:
                 select(Series).where(Series.library_id == library.id,
                                      Series.folder_path == str(candidate.parent)).limit(1)
             )
+        if found is None:
+            # "Pumpkin Spice (Official)" on disk vs "Pumpkin Spice" followed online:
+            # the same series. Match on the name without case, punctuation or tags.
+            key = series_key(name)
+            if key:
+                rows = (await self.session.execute(
+                    select(Series).where(Series.library_id == library.id))).scalars()
+                found = next((s for s in rows if series_key(s.name) == key), None)
+            if found is not None and not found.folder_path and candidate.parent is not None:
+                found.folder_path = str(candidate.parent)
         if found is not None:
             return found
         series = Series(
@@ -654,3 +665,17 @@ def merge_custom_fields(current: str | None, incoming: dict[str, str]) -> str:
         data = {}
     data.update(incoming)
     return json.dumps(data)
+
+
+_TAGS = re.compile(r"[\[(](?:official|webtoon|manhwa|manga|comic|uncensored|uncut|raw|eng(?:lish)?|"
+                   r"complete|completed|ongoing|digital|color(?:ed)?|colour(?:ed)?|\d{4})[\])]", re.I)
+
+
+def series_key(name: str | None) -> str:
+    """A series name boiled down for matching: no case, accents, punctuation
+    or tags like "(Official)" or "[Webtoon]"."""
+    import unicodedata
+
+    text = unicodedata.normalize("NFKD", _TAGS.sub(" ", name or ""))
+    text = "".join(ch for ch in text if not unicodedata.combining(ch)).casefold()
+    return re.sub(r"[^0-9a-z\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7af]+", "", text)

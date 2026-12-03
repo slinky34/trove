@@ -1009,6 +1009,8 @@ export const api = {
     request<{ site: string; official: number; matched: number; side_stories: number; unmatched: string[] }>(
       `/series/${id}/official-order`, { method: "POST", body: JSON.stringify({ url }) }),
   clearOfficialOrder: (id: number) => request<void>(`/series/${id}/official-order`, { method: "DELETE" }),
+  mergeSeries: (id: number, other_id: number) =>
+    request<{ moved: number; replaced_online: number }>(`/series/${id}/merge`, { method: "POST", body: JSON.stringify({ other_id }) }),
   seriesLinks: (id: number) => request<SeriesLinkRow[]>(`/series/${id}/links`),
   addSeriesLink: (id: number, target_id: number, relation: string) =>
     request<{ id: number }>(`/series/${id}/links`, { method: "POST", body: JSON.stringify({ target_id, relation }) }),

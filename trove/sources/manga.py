@@ -289,6 +289,13 @@ async def _ext_series(session: AsyncSession, row: SourceFollow) -> Series:
             select(Series).where(Series.library_id == row.library_id, Series.name == row.title)
         )
     if series is None:
+        # Already downloaded into this library under a slightly different name.
+        from trove.scanner.service import series_key
+
+        key = series_key(row.title)
+        rows = (await session.execute(select(Series).where(Series.library_id == row.library_id))).scalars()
+        series = next((s for s in rows if key and series_key(s.name) == key), None)
+    if series is None:
         series = Series(library_id=row.library_id, name=row.title, sort_name=sort_title_for(row.title))
         session.add(series)
         await session.flush()

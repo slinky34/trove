@@ -964,3 +964,59 @@ async def clear_official_order(series_id: int, session: AsyncSession = Depends(g
         it.official_title = None
     s.official_url = None
     await session.commit()
+
+
+
+class MergeIn(BaseModel):
+    other_id: int
+
+
+@router.post("/{series_id}/merge")
+async def merge_series(series_id: int, body: MergeIn, session: AsyncSession = Depends(get_session),
+                       user: User = Depends(current_admin)) -> dict:
+    """Fold another series into this one: its chapters, follows and links move
+    here, and chapters this series already has as files replace their online
+    stand-ins (reading progress moves over)."""
+    from sqlalchemy import update
+
+    from trove.models import ReadingProgress, SeriesLink, SourceFollow
+
+    keep = await session.get(Series, series_id)
+    other = await session.get(Series, body.other_id)
+    if keep is None or other is None or keep.id == other.id:
+        raise HTTPException(404, "Series not found")
+    items = list((await session.execute(select(Item).where(Item.series_id == other.id))).scalars())
+    mine = list((await session.execute(select(Item).where(Item.series_id == keep.id))).scalars())
+    real = {float(i.series_index): i for i in mine + items
+            if i.series_index is not None and not (i.guid or "").startswith("ext:")}
+    moved = dropped = 0
+    for it in items + [i for i in mine if (i.guid or "").startswith("ext:")]:
+        if (it.guid or "").startswith("ext:") and it.series_index is not None and float(it.series_index) in real:
+            target = real[float(it.series_index)]
+            for p in (await session.execute(select(ReadingProgress).where(ReadingProgress.item_id == it.id))).scalars():
+                has = await session.scalar(select(ReadingProgress).where(
+                    ReadingProgress.item_id == target.id, ReadingProgress.user_id == p.user_id))
+                if has is None:
+                    p.item_id = target.id
+                else:
+                    await session.delete(p)
+            await session.delete(it)
+            dropped += 1
+            continue
+        if it.series_id != keep.id:
+            it.series_id = keep.id
+            it.library_id = keep.library_id
+            moved += 1
+    await session.execute(update(SourceFollow).where(SourceFollow.series_id == other.id).values(series_id=keep.id))
+    await session.execute(update(SeriesLink).where(SeriesLink.series_id == other.id).values(series_id=keep.id))
+    await session.execute(update(SeriesLink).where(SeriesLink.target_id == other.id).values(target_id=keep.id))
+    for field in ("description", "cover_path", "mangaupdates_id", "anilist_id", "hardcover_id", "folder_path",
+                  "official_url", "status", "total_volumes"):
+        if not getattr(keep, field, None) and getattr(other, field, None):
+            setattr(keep, field, getattr(other, field))
+    await session.flush()
+    from sqlalchemy import delete as sql_delete
+
+    await session.execute(sql_delete(Series).where(Series.id == other.id))
+    await session.commit()
+    return {"moved": moved, "replaced_online": dropped}

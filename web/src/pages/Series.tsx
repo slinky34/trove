@@ -164,6 +164,7 @@ export default function SeriesPage({ user }: { user: User }) {
           )}
           <SeriesLinks seriesId={s.id} admin={user.is_admin} />
           {user.is_admin && <OfficialOrder s={s} onDone={(m) => { setNote(m); void load(true); }} />}
+          {user.is_admin && <MergeSeries s={s} onDone={(m) => { setNote(m); void load(true); }} />}
           {s.missing && (s.missing.volumes.length > 0 || s.missing.chapters.length > 0) && (
             <div className="missing-note small">
               <strong>Missing:</strong>{" "}
@@ -683,6 +684,42 @@ function OfficialOrder({ s, onDone }: { s: SeriesDetail; onDone: (msg: string) =
           {err && <div className="error" style={{ flexBasis: "100%" }}>{err}</div>}
         </div>
       )}
+    </div>
+  );
+}
+
+
+/** Two series that are really one (online-only + downloaded): fold the other into this one. */
+function MergeSeries({ s, onDone }: { s: SeriesDetail; onDone: (msg: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState(s.name);
+  const [hits, setHits] = useState<{ id: number; name: string; item_count: number }[]>([]);
+  useEffect(() => {
+    if (!open || q.trim().length < 2) return setHits([]);
+    const t = window.setTimeout(() => {
+      api.seriesList({ q: q.trim(), limit: 10 }).then((p) => setHits(p.items.filter((x) => x.id !== s.id))).catch(() => setHits([]));
+    }, 250);
+    return () => window.clearTimeout(t);
+  }, [q, open, s.id]);
+  if (!open) return <button className="chip" style={{ marginTop: 8 }} onClick={() => setOpen(true)}>Merge another series into this one…</button>;
+  return (
+    <div className="panel small" style={{ marginTop: 8 }}>
+      <div className="row" style={{ gap: 6 }}>
+        <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find the other series" style={{ flex: 1 }} />
+        <button onClick={() => setOpen(false)}>Cancel</button>
+      </div>
+      <div className="stack" style={{ gap: 4, marginTop: 6 }}>
+        {hits.length === 0 && <span className="muted">No other series with that name.</span>}
+        {hits.map((h) => (
+          <button key={h.id} className="chip" onClick={() => {
+            if (!confirm(`Merge “${h.name}” (${h.item_count} items) into “${s.name}”? Its chapters move here and the other series goes away.`)) return;
+            void api.mergeSeries(s.id, h.id).then((r) => {
+              setOpen(false);
+              onDone(`Merged: ${r.moved} chapters moved here${r.replaced_online ? `, ${r.replaced_online} online-only chapters replaced by your downloaded files` : ""}.`);
+            });
+          }}>{h.name} <span className="muted">· {h.item_count} items</span></button>
+        ))}
+      </div>
     </div>
   );
 }

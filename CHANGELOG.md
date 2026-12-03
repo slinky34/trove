@@ -3,6 +3,12 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
+## 0.25.1
+
+### Online-only and downloaded comics stay one series
+- A series followed online-only and the same series downloaded into the manga library now join up even when the folder name differs a little ("Pumpkin Spice (Official)", "pumpkin-spice [Webtoon]"): case, punctuation, accents and tags like (Official) or [Webtoon] are ignored when matching. Each downloaded chapter replaces its online stand-in and reading progress moves over.
+- **Merge another series into this one…** on a series page, for any that did end up split: chapters move over, downloaded files replace online stand-ins, follows, links and progress come along.
+
 ## 0.25.0
 
 ### KOReader settings (BookOrbit-style), plugin 2.5.0

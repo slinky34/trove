@@ -248,3 +248,37 @@ async def test_koreader_overview_devices_and_settings(client, session, tmp_path)
     assert p == {"hide_audiobooks": True, "folder": "series", "file": "index_title"}
     r = await client.post("/api/v1/koreader/hello", headers=h, json={"device_id": "abc123", "version": "2.5.0"})
     assert r.json()["settings"]["folder"] == "series"
+
+
+def test_series_key_matches_name_variants():
+    from trove.scanner.service import series_key
+
+    assert series_key("Pumpkin Spice (Official)") == series_key("pumpkin spice") == series_key("Pumpkin-Spice [Webtoon]")
+    assert series_key("Dune") != series_key("Dune Messiah")
+
+
+async def test_merge_series_replaces_online_standins(client, session, tmp_path):
+    h, a, *_ = await _setup(client, session, tmp_path)
+    online = Series(library_id=a.id, name="Pumpkin Spice")
+    disk = Series(library_id=a.id, name="Pumpkin Spice (Official)")
+    session.add_all([online, disk])
+    await session.flush()
+    stand_in = Item(library_id=a.id, media_type=MediaType.COMIC, uuid=str(uuid.uuid4()), title="Ch 1", sort_title="1",
+                    series_id=online.id, series_index=1.0, guid="ext:1")
+    extra = Item(library_id=a.id, media_type=MediaType.COMIC, uuid=str(uuid.uuid4()), title="Ch 2", sort_title="2",
+                 series_id=online.id, series_index=2.0, guid="ext:2")
+    real = Item(library_id=a.id, media_type=MediaType.COMIC, uuid=str(uuid.uuid4()), title="Ch 1", sort_title="1",
+                series_id=disk.id, series_index=1.0)
+    session.add_all([stand_in, extra, real])
+    await session.flush()
+    session.add(ReadingProgress(user_id=1, item_id=stand_in.id, status=ReadStatus.READING, percent=50.0))
+    await session.commit()
+    r = await client.post(f"/api/v1/series/{disk.id}/merge", headers=h, json={"other_id": online.id})
+    assert r.status_code == 200 and r.json() == {"moved": 1, "replaced_online": 1}
+    d = (await client.get(f"/api/v1/series/{disk.id}", headers=h)).json()
+    assert sorted(c["number"] for c in d["chapters"]) == [1.0, 2.0]
+    assert (await client.get(f"/api/v1/series/{online.id}", headers=h)).status_code == 404
+    from sqlalchemy import select
+
+    p = (await session.execute(select(ReadingProgress).where(ReadingProgress.item_id == real.id))).scalars().all()
+    assert len(p) == 1 and p[0].percent == 50.0
