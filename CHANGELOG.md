@@ -3,6 +3,12 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
+## 0.25.4
+
+### KOReader column under Users
+- The KOReader column now lists each device using the Trove plugin, with its name and plugin version (hover for when it was last seen). Before, it only showed a progress-sync login, so plugin users looked "not connected".
+- KOReader plugin 2.5.1: the device checks in as soon as KOReader starts on Wi-Fi, and on Test connection, instead of only when Trove Home opens.
+
 ## 0.25.3
 
 ### Users

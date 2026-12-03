@@ -176,7 +176,19 @@ export function UsersPanel({ me }: { me: User }) {
               <td><input type="checkbox" checked={u.is_admin} disabled={u.id === me.id} onChange={(e) => update(u.id, { is_admin: e.target.checked })} /></td>
               <td><input type="checkbox" checked={u.auto_approve_requests || u.is_admin} disabled={u.is_admin} onChange={(e) => update(u.id, { auto_approve_requests: e.target.checked })} /></td>
               <td><input type="checkbox" checked={u.is_active} disabled={u.id === me.id} onChange={(e) => update(u.id, { is_active: e.target.checked })} /></td>
-              <td className="muted small">{u.kosync_username ?? "—"}</td>
+              <td className="muted small">
+                {u.koreader_devices && u.koreader_devices.length > 0 ? (
+                  u.koreader_devices.map((d, i) => (
+                    <div key={i} title={d.last_seen_at ? `Last seen ${new Date(d.last_seen_at).toLocaleString()}` : undefined}>
+                      {d.name}{d.plugin_version ? ` · plugin ${d.plugin_version}` : ""}
+                    </div>
+                  ))
+                ) : u.kosync_username ? (
+                  <>Sync as {u.kosync_username}</>
+                ) : (
+                  "—"
+                )}
+              </td>
               <td className="row" style={{ gap: 4 }}>
                 {u.is_admin ? (
                   <span className="muted small" title="Admins see every library and can do everything. Untick Admin to limit this user.">Full access (admin)</span>

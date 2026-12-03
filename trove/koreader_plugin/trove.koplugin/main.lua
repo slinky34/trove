@@ -103,6 +103,10 @@ function Trove:init()
             shown_this_session = true
             UIManager:nextTick(function() self:showHome() end)
         end
+        if self.api:isConnected() and NetworkMgr:isOnline() then
+            -- Let Trove know this device is here even if Home is never opened.
+            UIManager:scheduleIn(3, function() pcall(self.hello, self) end)
+        end
         if self.api:isConnected() and self.updater:dueForCheck() and NetworkMgr:isOnline() then
             UIManager:scheduleIn(5, function() self:checkForUpdate(true) end)
         end
@@ -896,6 +900,8 @@ function Trove:testConnection()
     local who, err, code = self.api:get("/api/v1/koreader/whoami")
     UIManager:close(msg)
     if who then
+        self.said_hello = false
+        pcall(self.hello, self)
         UIManager:show(InfoMessage:new{ text = T(_("Connected to %1 as %2. Server plugin version %3."),
             self.api:server(), who.username or "?", who.plugin_version or "?") })
     else

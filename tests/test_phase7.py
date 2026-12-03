@@ -237,6 +237,9 @@ async def test_koreader_overview_devices_and_settings(client, session, tmp_path)
     r = await client.post("/api/v1/koreader/hello", headers=h,
                           json={"device_id": "abc123", "model": "Kobo_spaColour", "version": "2.5.0"})
     assert r.status_code == 200 and r.json()["settings"]["folder"] == "flat"
+    users = (await client.get("/api/v1/users", headers=h)).json()
+    assert users[0]["koreader_devices"][0]["name"] == "Kobo_spaColour"
+    assert users[0]["koreader_devices"][0]["plugin_version"] == "2.5.0"
     o = (await client.get("/api/v1/koreader/overview", headers=h)).json()
     dev = o["devices"][0]
     assert dev["name"] == "Kobo_spaColour" and dev["plugin_version"] == "2.5.0"

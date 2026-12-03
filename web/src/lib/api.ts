@@ -203,6 +203,7 @@ export interface AdminUser {
   permissions: Record<string, boolean>;
   blocked_tags: string[];
   chapter_libraries: number[] | null;
+  koreader_devices?: { name: string; plugin_version: string | null; last_seen_at: string | null }[];
 }
 
 export interface BookmarkRow {

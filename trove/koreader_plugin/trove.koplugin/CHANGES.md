@@ -1,5 +1,9 @@
 # Trove plugin for KOReader
 
+## 2.5.1
+
+- The device checks in with Trove as soon as KOReader starts on Wi-Fi (and on Test connection), so it shows under Users and KOReader & Kobo without opening Trove Home first.
+
 ## 2.5.0
 
 - Shows up under Settings → KOReader & Kobo in Trove with its device name and plugin version, so you can see every device, when it last synced and what it last read.

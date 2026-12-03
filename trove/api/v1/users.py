@@ -36,6 +36,8 @@ class UserAdminOut(BaseModel):
     blocked_tags: list[str] = []
     # Libraries this user may upload chapters into; null = any they can see.
     chapter_libraries: list[int] | None = None
+    # KOReader installs seen through the Trove plugin or progress sync.
+    koreader_devices: list[dict[str, Any]] = []
 
 
 class UserCreate(BaseModel):
@@ -107,8 +109,21 @@ def _perms(u: User) -> dict[str, bool]:
 async def list_users(
     session: AsyncSession = Depends(get_session), _: User = Depends(current_admin)
 ):
+    from trove.models import KoreaderDevice
+
     rows = await session.execute(select(User).order_by(User.username))
-    return [_out(u) for u in rows.scalars()]
+    devices: dict[int, list[dict[str, Any]]] = {}
+    for d in (await session.scalars(select(KoreaderDevice).where(KoreaderDevice.retired.is_(False))
+                                    .order_by(KoreaderDevice.last_seen_at.desc()))).all():
+        devices.setdefault(d.user_id, []).append({
+            "name": d.name or d.model or "KOReader", "plugin_version": d.plugin_version,
+            "last_seen_at": d.last_seen_at.isoformat() if d.last_seen_at else None})
+    out = []
+    for u in rows.scalars():
+        o = _out(u)
+        o.koreader_devices = devices.get(u.id, [])
+        out.append(o)
+    return out
 
 
 @router.post("/users", response_model=UserAdminOut, status_code=201)
