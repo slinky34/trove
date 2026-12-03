@@ -24,6 +24,7 @@ local Geom = require("ui/geometry")
 local GestureRange = require("ui/gesturerange")
 local HorizontalGroup = require("ui/widget/horizontalgroup")
 local HorizontalSpan = require("ui/widget/horizontalspan")
+local IconWidget = require("ui/widget/iconwidget")
 local ImageWidget = require("ui/widget/imagewidget")
 local InputContainer = require("ui/widget/container/inputcontainer")
 local LeftContainer = require("ui/widget/container/leftcontainer")
@@ -234,7 +235,10 @@ function TroveHome:build()
     local head = OverlapGroup:new{
         dimen = Geom:new{ w = inner_w, h = L.head_h },
         LeftContainer:new{ dimen = Geom:new{ w = inner_w, h = L.head_h },
-            TextWidget:new{ text = self.title or greeting(), face = Font:getFace("tfont", 30), bold = true } },
+            HorizontalGroup:new{ align = "center",
+                IconWidget:new{ icon = "trove", width = Screen:scaleBySize(34), height = Screen:scaleBySize(34) },
+                HorizontalSpan:new{ width = Screen:scaleBySize(10) },
+                TextWidget:new{ text = self.title or greeting(), face = Font:getFace("tfont", 30), bold = true } } },
         RightContainer:new{ dimen = Geom:new{ w = inner_w, h = L.head_h },
             TextWidget:new{ text = pages > 1 and string.format("%d / %d", self.page, pages) or "",
                 face = Font:getFace("smallinfofont", 16), fgcolor = Blitbuffer.COLOR_DARK_GRAY } },

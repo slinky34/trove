@@ -1,5 +1,12 @@
 # Trove plugin for KOReader
 
+## 2.2.0
+
+- Library now browses your Trove: pick a library, then a book or a series (A–Z) and its chapters. Tap to download and read. Your device's own files are under "Files on this device".
+- A Trove tab with the Trove logo in KOReader's top menu (in the file browser and while reading): Trove Home, Browse, Search, Files on this device and settings.
+- The Trove logo on Trove Home and in Trove's lists.
+- History and Files work from inside a book too.
+
 ## 2.1.0
 
 - Manhwa and webtoons read as one continuous vertical strip: fit to width, no gaps between pages. Trove spots webtoon chapters by their tall pages; set any series to vertical, right to left (manga) or left to right from Tools → Trove → reading mode.

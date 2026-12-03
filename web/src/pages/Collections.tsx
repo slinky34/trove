@@ -165,20 +165,49 @@ export function WantToReadPage() {
   );
 }
 
-export function AuthorsPage() {
+export function AuthorsPage({ user }: { user: User }) {
+  const PAGE = 300;
   const [q, setQ] = useState("");
   const [role, setRole] = useState("");
   const [rows, setRows] = useState<AuthorCard[]>([]);
   const [total, setTotal] = useState(0);
+  const [selecting, setSelecting] = useState(false);
+  const [picked, setPicked] = useState<Set<number>>(new Set());
+  const [note, setNote] = useState<string | null>(null);
   useEffect(() => {
     const t = setTimeout(() => {
-      api.authors({ q: q || undefined, role: role || undefined, limit: 300 }).then((r) => {
+      api.authors({ q: q || undefined, role: role || undefined, limit: PAGE }).then((r) => {
         setRows(r.items);
         setTotal(r.total);
       }).catch(() => setRows([]));
     }, q ? 200 : 0);
     return () => clearTimeout(t);
   }, [q, role]);
+
+  const more = () =>
+    api.authors({ q: q || undefined, role: role || undefined, limit: PAGE, offset: rows.length })
+      .then((r) => setRows((prev) => [...prev, ...r.items])).catch(() => undefined);
+
+  const toggle = (id: number) =>
+    setPicked((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
+  async function lookup(body: { author_ids?: number[]; missing?: boolean }) {
+    setNote(null);
+    try {
+      const r = await api.lookupAuthors(body);
+      setNote(`Looking up ${r.queued} ${r.queued === 1 ? "person" : "people"} in the background (see Activity). Photos and bios appear as they're found.`);
+      setSelecting(false);
+      setPicked(new Set());
+    } catch (err) {
+      setNote(err instanceof ApiError ? err.message : "Couldn't start the lookup");
+    }
+  }
+
   return (
     <>
       <div className="page-head">
@@ -191,19 +220,53 @@ export function AuthorsPage() {
           <option value="writer">Comic writers</option>
           <option value="artist">Artists</option>
         </select>
+        {user.is_admin && (
+          <button className={selecting ? "primary" : ""} onClick={() => { setSelecting((v) => !v); setPicked(new Set()); }}>
+            {selecting ? "Done" : "Select"}
+          </button>
+        )}
       </div>
+      {selecting && (
+        <div className="panel row small select-bar">
+          <strong>{picked.size} selected</strong>
+          <button onClick={() => setPicked(new Set(rows.map((a) => a.id)))}>Select all shown ({rows.length})</button>
+          {picked.size > 0 && <button onClick={() => setPicked(new Set())}>Clear</button>}
+          <span style={{ flex: 1 }} />
+          <button onClick={() => void lookup({ missing: true })} title="Everyone without a photo or a biography">
+            <RefreshCw size={14} /> Look up everyone missing a photo or bio
+          </button>
+          <button className="primary" disabled={picked.size === 0} onClick={() => void lookup({ author_ids: [...picked] })}>
+            <RefreshCw size={14} /> Look up {picked.size || ""} selected
+          </button>
+        </div>
+      )}
+      {note && <div className="notice">{note}</div>}
       <div className="muted small" style={{ marginBottom: 14 }}>{total} people</div>
       <div className="grid" style={{ ["--card-w" as string]: "140px" }}>
-        {rows.map((a) => (
-          <Link key={a.id} to={`/author/${a.id}`} className="card author-card">
-            <div className="author-avatar">
-              {a.has_image ? <img src={authorImageUrl(a.id, a.image_v)} alt="" loading="lazy" /> : <span>{initials(a.name)}</span>}
-            </div>
-            <div className="title" style={{ textAlign: "center" }}>{a.name}</div>
-            <div className="byline" style={{ textAlign: "center" }}>{a.count} {a.count === 1 ? "title" : "titles"}</div>
-          </Link>
-        ))}
+        {rows.map((a) => {
+          const body = (
+            <>
+              <div className="author-avatar">
+                {a.has_image ? <img src={authorImageUrl(a.id, a.image_v)} alt="" loading="lazy" /> : <span>{initials(a.name)}</span>}
+                {selecting && <span className={`pick${picked.has(a.id) ? " on" : ""}`} aria-hidden>{picked.has(a.id) ? "✓" : ""}</span>}
+              </div>
+              <div className="title" style={{ textAlign: "center" }}>{a.name}</div>
+              <div className="byline" style={{ textAlign: "center" }}>{a.count} {a.count === 1 ? "title" : "titles"}</div>
+            </>
+          );
+          return selecting ? (
+            <button key={a.id} type="button" className={`card author-card selectable${picked.has(a.id) ? " picked" : ""}`}
+              aria-pressed={picked.has(a.id)} onClick={() => toggle(a.id)}>{body}</button>
+          ) : (
+            <Link key={a.id} to={`/author/${a.id}`} className="card author-card">{body}</Link>
+          );
+        })}
       </div>
+      {rows.length < total && (
+        <div style={{ textAlign: "center", margin: "20px 0" }}>
+          <button onClick={() => void more()}>Show more ({total - rows.length} left)</button>
+        </div>
+      )}
     </>
   );
 }

@@ -258,7 +258,7 @@ function Shell({
                   <Route path="/shelf/:shelfId" element={<ShelfPage user={user} />} />
                   <Route path="/want-to-read" element={<WantToReadPage />} />
                   <Route path="/upload" element={<UploadPage />} />
-                  <Route path="/authors" element={<AuthorsPage />} />
+                  <Route path="/authors" element={<AuthorsPage user={user} />} />
                   <Route path="/series-all" element={<SeriesBrowsePage />} />
                   <Route path="/highlights" element={<HighlightsPage />} />
                   <Route path="/stats" element={<StatsPage />} />

@@ -3,6 +3,19 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
+## 0.22.1
+
+### Fixes
+- **A–Z order after updating a book**: changing a title (Find metadata or Edit) now re-files the book under its new name. Books renamed before this update are re-sorted automatically when it starts.
+
+### Authors
+- **Select** on the Authors page: pick people (or "Select all shown") and look up their photos and biographies again, or look up everyone missing a photo or bio. Runs in the background (see Activity). The page now also shows more than the first 300 people.
+
+### KOReader plugin 2.2.0
+- **Library** browses your Trove: libraries, then books and series (A–Z) and their chapters. Tap to download and read. Your device's own files are under "Files on this device".
+- A **Trove tab with the Trove logo** in KOReader's top menu (in the file browser and while reading), and the logo on Trove Home.
+- Devices update themselves from Trove (Trove → Check for updates).
+
 ## 0.22.0
 
 ### Reading (Kindle/BookOrbit-style web reader)

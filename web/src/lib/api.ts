@@ -894,6 +894,8 @@ export const api = {
   author: (id: number) => request<AuthorDetail>(`/authors/${id}`),
   updateAuthor: (id: number, body: { name?: string; biography?: string | null }) =>
     request<AuthorDetail>(`/authors/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
+  lookupAuthors: (body: { author_ids?: number[]; missing?: boolean }) =>
+    request<{ queued: number }>("/authors/lookup", { method: "POST", body: JSON.stringify(body) }),
   fetchAuthor: (id: number) => request<AuthorDetail>(`/authors/${id}/fetch`, { method: "POST" }),
 
   // -- bookdrop, send, backups ---------------------------------------------

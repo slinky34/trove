@@ -31,7 +31,38 @@ local Api = require("trove_api")
 local TroveHome = require("trove_home")
 local Updater = require("trove_updater")
 
-local META = dofile((debug.getinfo(1, "S").source:match("^@(.*/)") or "./") .. "_meta.lua")
+local PLUGIN_DIR = debug.getinfo(1, "S").source:match("^@(.*/)") or "./"
+local META = dofile(PLUGIN_DIR .. "_meta.lua")
+
+-- The Trove logo as an icon ("trove") anywhere KOReader draws icons: the tab in
+-- the top menu and the corner of Trove's lists. Icons are looked up by name in
+-- KOReader's icon folders, so this name is pointed at the plugin's own file.
+do
+    local IconWidget = require("ui/widget/iconwidget")
+    if not IconWidget._trove_icon then
+        local orig_init = IconWidget.init
+        IconWidget.init = function(widget)
+            if widget.icon == "trove" and not widget.file and not widget.image then
+                widget.file = PLUGIN_DIR .. "trove.svg"
+                return
+            end
+            return orig_init(widget)
+        end
+        IconWidget._trove_icon = true
+    end
+    -- A Trove tab in the top menu, in the file browser and in books, just
+    -- before KOReader's own main menu tab.
+    for _, mod in ipairs({ "ui/elements/filemanager_menu_order", "ui/elements/reader_menu_order" }) do
+        local ok, order = pcall(require, mod)
+        if ok and type(order) == "table" and order["KOMenu:menu_buttons"] then
+            local buttons = order["KOMenu:menu_buttons"]
+            local present = false
+            for _, b in ipairs(buttons) do if b == "trove_tab" then present = true end end
+            if not present then table.insert(buttons, math.max(1, #buttons), "trove_tab") end
+            order.trove_tab = { "trove_home", "trove_library", "trove_search", "trove_files", "----------------------------", "trove" }
+        end
+    end
+end
 local VERSION = META.version or "0"
 
 -- Formats KOReader reads, best first.
@@ -39,6 +70,9 @@ local FORMATS = { "epub", "kepub", "cbz", "pdf", "djvu", "fb2", "mobi", "azw3", 
 
 -- Shown once per KOReader session unless "return to Home after a book" is on.
 local shown_this_session = false
+-- Set when the user asked for the device's files: the file browser that opens
+-- next shouldn't jump straight back to Trove Home.
+local skip_home_once = false
 
 local Trove = WidgetContainer:extend{
     name = "trove",
@@ -63,7 +97,9 @@ function Trove:init()
         -- In the file manager: maybe open Home, maybe check for updates.
         local want = self.settings:nilOrTrue("start_with_home") and self.api:isConnected()
         local again = self.settings:nilOrTrue("home_after_book")
-        if want and (not shown_this_session or again) then
+        if skip_home_once then
+            skip_home_once = false
+        elseif want and (not shown_this_session or again) then
             shown_this_session = true
             UIManager:nextTick(function() self:showHome() end)
         end
@@ -249,6 +285,7 @@ function Trove:openItem(item)
 end
 
 function Trove:openFile(path)
+    self:closeMenus()
     if self.home then
         UIManager:close(self.home)
         self.home = nil
@@ -357,7 +394,7 @@ end
 function Trove:tabs(active)
     return {
         { text = _("Home"), active = active == "home", callback = function() self:refreshHome() end },
-        { text = _("Library"), callback = function() self:closeHome() self:showLibrary() end },
+        { text = _("Library"), callback = function() self:showLibrary() end },
         { text = _("Search"), callback = function() self:showSearch() end },
         { text = _("History"), callback = function() self:closeHome() self:showHistory() end },
         { text = _("Trove"), callback = function() self:showTroveMenu() end },
@@ -404,16 +441,174 @@ function Trove:closeHome()
     end
 end
 
-function Trove:showLibrary()
+--- KOReader's own file browser (the books on this device). From inside a book,
+--- close the book the way KOReader's Home button does.
+function Trove:showLocalFiles()
+    self:closeMenus()
+    self:closeHome()
+    local ReaderUI = require("apps/reader/readerui")
+    if ReaderUI.instance then
+        skip_home_once = true
+        ReaderUI.instance:onHome()
+        return
+    end
     local FileManager = require("apps/filemanager/filemanager")
     if not FileManager.instance then
         FileManager:showFiles(G_reader_settings:readSetting("home_dir"))
     end
 end
 
+--- Lists opened from Home are kept so they can all be closed when a book opens
+--- (otherwise they'd still be stacked under the reader).
+function Trove:pushMenu(title, entries, subtitle)
+    if #entries == 0 then table.insert(entries, { text = _("Nothing here."), dim = true }) end
+    local menu
+    menu = Menu:new{
+        title = title,
+        subtitle = subtitle,
+        item_table = entries,
+        is_borderless = true,
+        is_popout = false,
+        covers_fullscreen = true,
+        title_bar_left_icon = "trove",
+        onLeftButtonTap = function() self:closeMenus() end,
+        close_callback = function()
+            UIManager:close(menu)
+            for i, m in ipairs(self.menus or {}) do
+                if m == menu then table.remove(self.menus, i) break end
+            end
+        end,
+    }
+    self.menus = self.menus or {}
+    table.insert(self.menus, menu)
+    UIManager:show(menu)
+    return menu
+end
+
+function Trove:closeMenus()
+    for i = #(self.menus or {}), 1, -1 do UIManager:close(self.menus[i]) end
+    self.menus = {}
+end
+
+--- Browse your Trove: libraries → books and series (A–Z) → chapters. Tapping a
+--- book downloads it (if needed) and opens it.
+function Trove:showLibrary()
+    if not self.api:isConnected() then return self:showConnectDialog() end
+    NetworkMgr:runWhenOnline(function()
+        local libs, err = self.api:get("/api/v1/libraries")
+        if not libs then
+            UIManager:show(InfoMessage:new{ text = T(_("Couldn't reach Trove: %1"), err) })
+            return
+        end
+        local entries = {}
+        for _, l in ipairs(libs) do
+            if l.enabled ~= false and l.media_type ~= "podcast" and l.media_type ~= "audiobook" then
+                table.insert(entries, {
+                    text = l.name,
+                    mandatory = l.item_count and tostring(l.item_count) or nil,
+                    callback = function() self:showLibraryItems(l) end,
+                })
+            end
+        end
+        table.insert(entries, { text = _("Want to read"), callback = function() self:showWantToRead() end })
+        table.insert(entries, {
+            text = _("Files on this device"), separator = false,
+            callback = function() self:showLocalFiles() end,
+        })
+        self:pushMenu(_("Trove library"), entries)
+    end)
+end
+
+function Trove:itemEntry(it)
+    local count = it.series_item_count or 1
+    local is_series = it.series_id and (count > 1 or it.media_type == "comic")
+    local name = (is_series and it.series_name) or it.title or "?"
+    local mandatory
+    if is_series then
+        mandatory = T(_("%1 ›"), count)
+    elseif it.progress and it.progress.percent and it.progress.percent > 0 then
+        mandatory = string.format("%d%%", math.floor(it.progress.percent + 0.5))
+    end
+    return {
+        text = (not is_series and self:localPath(it) and "✓ " or "") .. name,
+        mandatory = mandatory,
+        callback = function()
+            if is_series then self:showSeries(it.series_id, it.series_name) else self:openItem(it) end
+        end,
+    }
+end
+
+function Trove:showLibraryItems(lib, offset)
+    offset = offset or 0
+    NetworkMgr:runWhenOnline(function()
+        local page, err = self.api:get("/api/v1/items", {
+            library_id = lib.id, sort = "title", collapse_series = "true", limit = 200, offset = offset,
+        })
+        if not page then
+            UIManager:show(InfoMessage:new{ text = T(_("Couldn't load the library: %1"), err) })
+            return
+        end
+        local entries = {}
+        for _, it in ipairs(page.items or {}) do table.insert(entries, self:itemEntry(it)) end
+        local shown = offset + #(page.items or {})
+        if page.total and shown < page.total then
+            table.insert(entries, {
+                text = T(_("More… (%1 of %2)"), shown, page.total),
+                callback = function() self:showLibraryItems(lib, shown) end,
+            })
+        end
+        self:pushMenu(lib.name, entries, page.total and T(_("%1 titles"), page.total) or nil)
+    end)
+end
+
+function Trove:showSeries(series_id, name)
+    NetworkMgr:runWhenOnline(function()
+        local detail, err = self.api:get(string.format("/api/v1/series/%d", series_id))
+        if not detail then
+            UIManager:show(InfoMessage:new{ text = T(_("Couldn't load the series: %1"), err) })
+            return
+        end
+        local entries = {}
+        for _, kind in ipairs({ "volumes", "chapters", "specials" }) do
+            for _, e in ipairs(detail[kind] or {}) do
+                e.series_id = e.series_id or series_id
+                e.series_name = e.series_name or detail.name
+                e.media_type = e.media_type or detail.media_type or "comic"
+                local pct = e.progress and e.progress.percent
+                local done = e.progress and e.progress.status == "finished"
+                table.insert(entries, {
+                    text = (self:localPath(e) and "✓ " or "") .. (e.title or "?"),
+                    mandatory = done and "✔" or (pct and pct > 0 and string.format("%d%%", math.floor(pct + 0.5))) or nil,
+                    dim = e.streamed and #(e.formats or {}) == 0 or nil,
+                    callback = function() self:openItem(e) end,
+                })
+            end
+        end
+        self:pushMenu(detail.name or name or _("Series"), entries)
+    end)
+end
+
+function Trove:showWantToRead()
+    NetworkMgr:runWhenOnline(function()
+        local items = self.api:get("/api/v1/want-to-read")
+        local entries = {}
+        for _, it in ipairs(items or {}) do table.insert(entries, self:itemEntry(it)) end
+        self:pushMenu(_("Want to read"), entries)
+    end)
+end
+
 function Trove:showHistory()
-    self:showLibrary()
+    self:closeMenus()
+    self:closeHome()
+    local ReaderUI = require("apps/reader/readerui")
+    if ReaderUI.instance then
+        -- KOReader's history works from the reader too.
+        local ui = ReaderUI.instance
+        if ui.history and ui.history.onShowHist then ui.history:onShowHist() end
+        return
+    end
     local FileManager = require("apps/filemanager/filemanager")
+    if not FileManager.instance then FileManager:showFiles(G_reader_settings:readSetting("home_dir")) end
     local fm = FileManager.instance
     if fm and fm.history and fm.history.onShowHist then fm.history:onShowHist() end
 end
@@ -435,19 +630,7 @@ function Trove:showList(title, items, kind)
             callback = function() self:openItem(it) end,
         })
     end
-    if #entries == 0 then
-        table.insert(entries, { text = _("Nothing here."), dim = true })
-    end
-    local menu
-    menu = Menu:new{
-        title = title,
-        item_table = entries,
-        is_borderless = true,
-        is_popout = false,
-        covers_fullscreen = true,
-        close_callback = function() UIManager:close(menu) end,
-    }
-    UIManager:show(menu)
+    self:pushMenu(title, entries)
 end
 
 function Trove:showSearch()
@@ -487,7 +670,8 @@ function Trove:showTroveMenu()
            callback = function() UIManager:close(dialog) self:checkForUpdate(false) end }},
         {{ text = self.api:isConnected() and T(_("Signed in to %1"), self.api:server()) or _("Sign in to Trove…"),
            callback = function() UIManager:close(dialog) self:showConnectDialog() end }},
-        {{ text = _("Close Trove Home"), callback = function() UIManager:close(dialog) self:closeHome() self:showLibrary() end }},
+        {{ text = _("Files on this device"), callback = function() UIManager:close(dialog) self:showLocalFiles() end }},
+        {{ text = _("Close Trove Home"), callback = function() UIManager:close(dialog) self:closeHome() end }},
     }
     dialog = ButtonDialog:new{ title = T(_("Trove plugin %1"), VERSION), buttons = buttons }
     UIManager:show(dialog)
@@ -755,11 +939,15 @@ function Trove:addToMainMenu(menu_items)
         }
     end
     local function with(t, extra) for k, v in pairs(extra) do t[k] = v end return t end
+    menu_items.trove_tab = { icon = "trove" }
+    menu_items.trove_home = { text = _("Trove Home"), callback = function() self:showHome() end }
+    menu_items.trove_library = { text = _("Browse Trove library"), callback = function() self:showLibrary() end }
+    menu_items.trove_search = { text = _("Search Trove"), callback = function() self:showSearch() end }
+    menu_items.trove_files = { text = _("Files on this device"), callback = function() self:showLocalFiles() end }
     menu_items.trove = {
-        text = _("Trove"),
+        text = _("Trove settings"),
         sorting_hint = "tools",
         sub_item_table = {
-            { text = _("Trove Home"), callback = function() self:showHome() end },
             {
                 text_func = function()
                     return self.api:isConnected() and T(_("Signed in to %1"), self.api:server()) or _("Sign in to Trove…")

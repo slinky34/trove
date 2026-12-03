@@ -322,7 +322,10 @@ class EnrichmentService:
         fill("page_count", match.page_count)
         fill("duration_seconds", match.duration_seconds)
         if force and match.title:
+            from trove.scanner.parsers.base import sort_title_for
+
             item.title = match.title
+            item.sort_title = sort_title_for(match.title)
 
         if match.provider == HARDCOVER.name:
             item.hardcover_id = match.remote_id

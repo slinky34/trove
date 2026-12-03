@@ -229,6 +229,11 @@ async def update_item(
     year = changes.pop("published_year", None) if "published_year" in changes else ...
     for field, value in changes.items():
         setattr(item, field, value)
+    if changes.get("title") and not changes.get("sort_title"):
+        # Keep A–Z order in step with the new title.
+        from trove.scanner.parsers.base import sort_title_for
+
+        item.sort_title = sort_title_for(item.title)
     if people:
         await _set_people(session, item, people)
     if series_name is not ...:

@@ -182,3 +182,31 @@ async def enrich_missing(limit: int = PER_RUN) -> int:
     if done:
         log.info("found photos or bios for %d people", done)
     return done
+
+
+async def lookup_many(author_ids: list[int]) -> int:
+    """Look these people up again now (photo and biography), one at a time so
+    the sources aren't flooded. Runs in the background; shown in Activity."""
+    import asyncio
+
+    from trove import activity
+    from trove.db import session_scope
+
+    found = 0
+    with activity.task("metadata", "Looking up people", f"{len(author_ids)} people") as t:
+        async with session_scope() as session:
+            for n, aid in enumerate(author_ids, 1):
+                t["progress"] = (n, len(author_ids))
+                author = await session.get(Author, aid)
+                if author is None:
+                    continue
+                try:
+                    if await enrich_person(session, author, force=True):
+                        found += 1
+                except Exception as exc:  # noqa: BLE001 - one person never stops the rest
+                    log.info("people lookup for %s failed: %s", author.name, exc)
+                    author.looked_up_at = dt.datetime.now(dt.UTC)
+                await session.commit()
+                await asyncio.sleep(0.5)
+    log.info("bulk people lookup: found photos or bios for %d of %d", found, len(author_ids))
+    return found

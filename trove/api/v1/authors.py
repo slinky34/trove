@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from sqlalchemy import func, select
@@ -142,6 +142,33 @@ async def update_author(author_id: int, body: AuthorPatch, session: AsyncSession
         a.biography = body.biography.strip() or None
     await session.commit()
     return await author_detail(author_id, session, user)
+
+
+class LookupIn(BaseModel):
+    author_ids: list[int] | None = None
+    missing: bool = False  # everyone without a photo or a biography
+
+
+@router.post("/lookup", status_code=202)
+async def lookup_authors(body: LookupIn, background: BackgroundTasks,
+                         session: AsyncSession = Depends(get_session),
+                         user: User = Depends(current_admin)) -> dict[str, int]:
+    """Force a photo and biography lookup for these people (or everyone missing
+    one), in the background."""
+    from sqlalchemy import or_
+
+    from trove import people
+
+    if body.missing:
+        ids = list((await session.execute(
+            select(Author.id).where(or_(Author.image_path.is_(None), Author.biography.is_(None)))
+            .order_by(Author.id))).scalars())
+    else:
+        ids = list(dict.fromkeys(body.author_ids or []))[:2000]
+    if not ids:
+        raise HTTPException(400, "Pick at least one person")
+    background.add_task(people.lookup_many, ids)
+    return {"queued": len(ids)}
 
 
 @router.post("/{author_id}/fetch")
