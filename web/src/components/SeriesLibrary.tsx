@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
 import { api, seriesCoverUrl, type SeriesCard } from "../lib/api";
+import QuickEdit from "./QuickEdit";
 
 const PAGE = 60;
 
@@ -93,6 +94,7 @@ export default function SeriesLibrary({ libraryId, query }: { libraryId: number;
               ) : (
                 <div className="cover">{s.name}</div>
               )}
+              <QuickEdit seriesId={s.id} />
               {s.unread_count > 0 && <span className="unread-badge" title="Unread">{s.unread_count}</span>}
               {s.unread_count === 0 && s.item_count > 0 && <span className="read-badge" title="All read"><Check size={14} /></span>}
               {s.percent > 0 && s.percent < 100 && (

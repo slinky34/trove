@@ -84,14 +84,23 @@ async def _close_interrupted_scans() -> None:
 _SECRET_PARAMS = re.compile(r"([?&](?:key|api_key|apikey|token|access_token|auth)=)[^&\s\"']+", re.I)
 
 
+def _mask(value):
+    if isinstance(value, str) and "=" in value and _SECRET_PARAMS.search(value):
+        return _SECRET_PARAMS.sub(r"\1•••", value)
+    return value
+
+
 def _redact_secrets(record: logging.LogRecord) -> bool:
+    """Mask keys and tokens in URLs. The arguments are masked in place, not
+    merged into the message: uvicorn's access formatter unpacks them."""
     try:
-        msg = record.getMessage()
+        record.msg = _mask(record.msg)
+        if isinstance(record.args, tuple):
+            record.args = tuple(_mask(a) for a in record.args)
+        elif isinstance(record.args, dict):
+            record.args = {k: _mask(v) for k, v in record.args.items()}
     except Exception:  # noqa: BLE001
-        return True
-    if "=" in msg and _SECRET_PARAMS.search(msg):
-        record.msg = _SECRET_PARAMS.sub(r"\1•••", msg)
-        record.args = ()
+        pass
     return True
 
 

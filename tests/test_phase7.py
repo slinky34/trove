@@ -285,3 +285,28 @@ async def test_merge_series_replaces_online_standins(client, session, tmp_path):
 
     p = (await session.execute(select(ReadingProgress).where(ReadingProgress.item_id == real.id))).scalars().all()
     assert len(p) == 1 and p[0].percent == 50.0
+
+
+async def test_remove_online_chapters_and_online_only_series(client, session, tmp_path):
+    h, a, *_ = await _setup(client, session, tmp_path)
+    mixed = Series(library_id=a.id, name="Mixed")
+    online = Series(library_id=a.id, name="Only Online")
+    session.add_all([mixed, online])
+    await session.flush()
+
+    def ch(series, n, guid=None):
+        return Item(library_id=a.id, media_type=MediaType.COMIC, uuid=str(uuid.uuid4()), title=f"Ch {n}",
+                    sort_title=str(n), series_id=series.id, series_index=float(n), guid=guid)
+
+    s1, s2, real = ch(mixed, 1, "ext:11"), ch(mixed, 2, "ext:12"), ch(mixed, 3)
+    session.add_all([s1, s2, real, ch(online, 1, "ext:21"), ch(online, 2, "ext:22")])
+    await session.commit()
+
+    r = (await client.post(f"/api/v1/series/{mixed.id}/remove-online", headers=h,
+                           json={"item_ids": [s1.id, real.id]})).json()
+    assert r == {"removed": 1, "left": 2, "series_deleted": False}  # the downloaded chapter is never removed
+    r = (await client.post(f"/api/v1/series/{mixed.id}/remove-online", headers=h, json={"stop_following": True})).json()
+    assert r == {"removed": 1, "left": 1, "series_deleted": False}
+    r = (await client.post(f"/api/v1/series/{online.id}/remove-online", headers=h, json={"stop_following": True})).json()
+    assert r["series_deleted"] is True
+    assert (await client.get(f"/api/v1/series/{online.id}", headers=h)).status_code == 404

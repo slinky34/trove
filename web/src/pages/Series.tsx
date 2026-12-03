@@ -15,6 +15,7 @@ import {
   ListOrdered,
   Pencil,
   Search,
+  Trash2,
   Upload,
 } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
@@ -176,9 +177,10 @@ export default function SeriesPage({ user }: { user: User }) {
         </div>
       </div>
 
-      {user.is_admin && s.follow && s.follow.source !== "mangadex" && (
-        <div className="panel row small">
-          <strong>From an extension source.</strong>
+      {user.is_admin && (streamedCount > 0 || (s.follow && s.follow.source !== "mangadex")) && (
+        <div className="panel row small" style={{ flexWrap: "wrap" }}>
+          <strong>{s.follow ? "From an extension source." : "Online chapters."}</strong>
+          {s.follow && s.follow.source !== "mangadex" && (
           <label className="row">
             Downloads:
             <select
@@ -195,16 +197,51 @@ export default function SeriesPage({ user }: { user: User }) {
               ))}
             </select>
           </label>
-          {streamedCount > 0 && (
+          )}
+          {streamedCount > 0 && s.follow && (
             <button onClick={() => act(() => api.downloadChapters(s.id), `Downloading ${streamedCount} chapter(s)…`)}>
               <Download size={16} /> Download all {streamedCount} online chapters
             </button>
           )}
-          {selected.size > 0 && (
+          {selected.size > 0 && s.follow && (
             <button className="primary" onClick={() => act(() => api.downloadChapters(s.id, [...selected]), `Downloading ${selected.size} chapter(s)…`)}>
               <Download size={16} /> Download {selected.size} selected
             </button>
           )}
+          {selected.size > 0 && (
+            <button
+              className="danger"
+              onClick={() =>
+                confirm(`Remove ${selected.size} online chapter(s)? Downloaded chapters aren't touched.`) &&
+                act(() => api.removeOnline(s.id, { item_ids: [...selected] }), `Removed ${selected.size} online chapter(s).`)
+              }
+            >
+              <Trash2 size={16} /> Remove {selected.size} selected
+            </button>
+          )}
+          <button
+            className="danger"
+            onClick={async () => {
+              const downloaded = s.item_count - streamedCount;
+              const ask = downloaded > 0
+                ? `Remove all ${streamedCount} online chapter(s) and stop following? The ${downloaded} downloaded chapter(s) stay.`
+                : `Remove "${s.name}" from the library? It only has online chapters, so nothing on disk is deleted.`;
+              if (!confirm(ask)) return;
+              try {
+                const r = await api.removeOnline(s.id, { stop_following: true });
+                if (r.series_deleted) navigate(-1);
+                else {
+                  setNote(`Removed ${r.removed} online chapter(s). Downloaded chapters stay.`);
+                  setSelected(new Set());
+                  await load(true);
+                }
+              } catch (err) {
+                setNote(msg(err, "That didn't work"));
+              }
+            }}
+          >
+            <Trash2 size={16} /> {s.item_count > streamedCount ? "Remove online chapters & stop following" : "Remove from library"}
+          </button>
         </div>
       )}
       {note && <div className="notice">{note}</div>}
@@ -448,7 +485,7 @@ function ChapterEditor({ s, onCancel, onSaved }: { s: SeriesDetail; onCancel: ()
   );
 }
 
-function SeriesFindDialog({ s, onClose, onApplied }: { s: SeriesDetail; onClose: () => void; onApplied: () => void }) {
+export function SeriesFindDialog({ s, onClose, onApplied }: { s: SeriesDetail; onClose: () => void; onApplied: () => void }) {
   const [q, setQ] = useState(s.name);
   const [results, setResults] = useState<MetadataMatch[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -523,7 +560,7 @@ function SeriesFindDialog({ s, onClose, onApplied }: { s: SeriesDetail; onClose:
   );
 }
 
-function SeriesEditDialog({ s, onClose, onSaved }: { s: SeriesDetail; onClose: () => void; onSaved: () => void }) {
+export function SeriesEditDialog({ s, onClose, onSaved }: { s: SeriesDetail; onClose: () => void; onSaved: () => void }) {
   const [name, setName] = useState(s.name);
   const [status, setStatus] = useState(s.status ?? "");
   const [description, setDescription] = useState(s.description ?? "");

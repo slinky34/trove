@@ -69,3 +69,19 @@ def test_log_lines_hide_provider_keys():
                             ("https://www.googleapis.com/books/v1/volumes?key=AIzaSECRET&q=dune", "HTTP/1.1 200 OK"), None)
     _redact_secrets(rec)
     assert "AIzaSECRET" not in rec.getMessage() and "key=•••&q=dune" in rec.getMessage()
+
+
+def test_access_log_keeps_its_arguments_when_masking():
+    """uvicorn's access formatter unpacks five arguments; clearing them broke every
+    request line that carried ?access_token= ("Logging error" in the logs)."""
+    import logging
+
+    from uvicorn.logging import AccessFormatter
+
+    from trove.main import _redact_secrets
+
+    rec = logging.LogRecord("uvicorn.access", logging.INFO, "", 0, '%s - "%s %s HTTP/%s" %d',
+                            ("1.2.3.4:5", "GET", "/api/v1/items/3/cover?access_token=SECRET&v=2", "1.1", 200), None)
+    _redact_secrets(rec)
+    line = AccessFormatter("%(client_addr)s %(request_line)s %(status_code)s").format(rec)
+    assert "SECRET" not in line and "access_token=•••" in line

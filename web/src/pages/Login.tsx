@@ -141,12 +141,6 @@ export default function LoginPage({ onAuthenticated }: { onAuthenticated: () => 
             {registering ? "I already have an account" : "Create an account"}
           </button>
         )}
-        {!canRegister && (
-          <p className="muted small" style={{ margin: 0 }}>
-            Forgot the admin password? On the server run{" "}
-            <code>docker compose exec trove trove reset-password &lt;username&gt;</code>
-          </p>
-        )}
       </form>
     </div>
   );

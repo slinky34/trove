@@ -889,6 +889,11 @@ export const api = {
     id: number,
     edits: { id: number; title?: string; kind?: "volume" | "chapter" | "special"; volume: number | null; number: number | null }[],
   ) => request<SeriesDetail>(`/series/${id}/chapters`, { method: "PUT", body: JSON.stringify(edits) }),
+  removeOnline: (id: number, body: { item_ids?: number[]; stop_following?: boolean }) =>
+    request<{ removed: number; left: number; series_deleted: boolean }>(`/series/${id}/remove-online`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
   downloadChapters: (id: number, item_ids?: number[]) =>
     request<{ queued: number }>(`/series/${id}/download`, { method: "POST", body: JSON.stringify({ item_ids }) }),
 
@@ -1060,7 +1065,7 @@ export const api = {
   saveKoreaderSettings: (body: Partial<KoreaderPrefs>) =>
     request<KoreaderPrefs>("/koreader/settings", { method: "PUT", body: JSON.stringify(body) }),
   refreshMetadata: (item_ids: number[]) =>
-    request<{ queued: number }>("/items/refresh-metadata", { method: "POST", body: JSON.stringify({ item_ids }) }),
+    request<{ queued: number }>("/metadata/items/refresh-metadata", { method: "POST", body: JSON.stringify({ item_ids }) }),
   cancelActivity: (path: string) => request<{ cancelling: boolean }>(path, { method: "POST" }),
   findMissingCovers: () => request<{ started: boolean }>("/library-health/covers", { method: "POST" }),
   readingStats: (days = 365) => request<ReadingStats>(`/stats?days=${days}`),

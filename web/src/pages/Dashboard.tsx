@@ -10,6 +10,7 @@ import { createContext, type ReactNode, useContext, useEffect, useMemo, useRef, 
 import { Link } from "react-router-dom";
 
 import ItemCard from "../components/ItemCard";
+import QuickEdit from "../components/QuickEdit";
 import {
   api,
   formatDuration,
@@ -283,7 +284,20 @@ export default function Dashboard({ libraries, user }: { libraries: Library[]; u
       {layout.length === 0 && <div className="notice">Your dashboard is empty. Customize it to add shelves.</div>}
 
       <div className={`dash dash-${columns}`}>
-      {layout.map((w, i) => {
+      {segments(layout).map((seg) =>
+        seg.cards ? (
+          <CardStrip key={seg.items[0].w.id} editing={editing}>
+            {seg.items.map(({ w, i }) => renderSlot(w, i, layout))}
+          </CardStrip>
+        ) : (
+          renderSlot(seg.items[0].w, seg.items[0].i, layout)
+        ),
+      )}
+      </div>
+    </>
+  );
+
+  function renderSlot(w: Widget, i: number, layout: Widget[]) {
         if (w.hidden && !editing) return null;
         const folded = !editing && w.type === "continue" && emptyIds.has(w.id);
         const continueIds = layout.filter((x) => x.type === "continue").map((x) => x.id);
@@ -365,9 +379,30 @@ export default function Dashboard({ libraries, user }: { libraries: Library[]; u
         </section>
         </div>
         );
-      })}
-      </div>
-    </>
+  }
+}
+
+/** Card widgets that sit next to each other in the layout share one sliding row. */
+function segments(layout: Widget[]): { cards: boolean; items: { w: Widget; i: number }[] }[] {
+  const out: { cards: boolean; items: { w: Widget; i: number }[] }[] = [];
+  layout.forEach((w, i) => {
+    const card = CARD_TYPES.includes(w.type);
+    const last = out[out.length - 1];
+    if (card && last?.cards) last.items.push({ w, i });
+    else out.push({ cards: card, items: [{ w, i }] });
+  });
+  return out;
+}
+
+function CardStrip({ children, editing }: { children: ReactNode; editing: boolean }) {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const scroll = (dir: number) => ref.current?.scrollBy({ left: dir * (ref.current.clientWidth * 0.8), behavior: "smooth" });
+  return (
+    <div className={`card-strip-wrap${editing ? " editing" : ""}`}>
+      <button className="shelf-arrow left" onClick={() => scroll(-1)} aria-label="Scroll left"><ChevronLeft size={20} /></button>
+      <div className="card-strip" ref={ref}>{children}</div>
+      <button className="shelf-arrow right" onClick={() => scroll(1)} aria-label="Scroll right"><ChevronRight size={20} /></button>
+    </div>
   );
 }
 
@@ -619,6 +654,7 @@ function SeriesShelf({ libraryId }: { libraryId?: number }) {
         <Link key={s.id} to={`/series/${s.id}`} className="card series-card">
           <div className="cover-wrap">
             {s.has_cover ? <img className="cover" src={seriesCoverUrl(s.id)} alt="" loading="lazy" /> : <div className="cover">{s.name}</div>}
+            <QuickEdit seriesId={s.id} />
             {s.unread_count > 0 && <span className="unread-badge">{s.unread_count}</span>}
           </div>
           <div className="title">{s.name}</div>

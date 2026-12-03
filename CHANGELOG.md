@@ -3,6 +3,25 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
+## 0.26.0
+
+### Fixes
+- **Refresh metadata** from the library's multi-select failed with "Method Not Allowed": the page called the wrong address. Fixed.
+- The logs no longer fill with "--- Logging error ---" tracebacks for every cover request. Masking access tokens in log lines broke uvicorn's access log format.
+
+### Remove online chapters and series
+- On a series page, tick online chapters and **Remove selected**, or use **Remove online chapters & stop following**. Downloaded chapters are never touched.
+- A series that only has online chapters gets **Remove from library** instead.
+
+### Edit from the cover
+- Hover a book or series cover for a pencil: **Edit details**, **Find metadata** or **Refresh metadata** without opening it. Shown to admins and users with the "Edit metadata" permission.
+
+### Home
+- The cards at the top of Home (streak, currently reading, goal, highlight, DNA, …) now sit in one sliding row with arrows. Their order is the one you set in Customize: drag them to reorder.
+
+### Sign-in
+- The password-reset command is no longer shown on the sign-in screen. It's in the README under "Forgot a password", and admins can still reset anyone's password under Settings → Users.
+
 ## 0.25.4
 
 ### KOReader column under Users

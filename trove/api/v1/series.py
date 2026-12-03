@@ -591,6 +591,39 @@ async def download_chapters(series_id: int, body: DownloadIn, session: AsyncSess
     return {"queued": len(ids)}
 
 
+class RemoveOnlineIn(BaseModel):
+    item_ids: list[int] | None = None  # None = every online (not downloaded) chapter
+    stop_following: bool = False
+
+
+@router.post("/{series_id}/remove-online")
+async def remove_online(series_id: int, body: RemoveOnlineIn, session: AsyncSession = Depends(get_session),
+                        _: User = Depends(current_admin)) -> dict:
+    """Remove online-only chapters (downloaded files are never touched). With
+    stop_following, the source follow goes too; a series left empty is deleted."""
+    from sqlalchemy import delete as sql_delete
+
+    from trove.models import SourceFollow
+
+    wanted = set(body.item_ids) if body.item_ids is not None else None
+    items = await _items(session, series_id)
+    drop = [it.id for it in items if (it.guid or "").startswith("ext:") and (wanted is None or it.id in wanted)]
+    if drop:
+        await session.execute(sql_delete(ReadingProgress).where(ReadingProgress.item_id.in_(drop)))
+        await session.execute(sql_delete(Item).where(Item.id.in_(drop)))
+    if body.stop_following:
+        for row in (await session.execute(select(SourceFollow).where(SourceFollow.series_id == series_id))).scalars():
+            await session.delete(row)
+    await session.flush()
+    left = await session.scalar(select(func.count()).select_from(Item).where(Item.series_id == series_id)) or 0
+    deleted = False
+    if left == 0 and body.stop_following:
+        await session.execute(sql_delete(Series).where(Series.id == series_id))
+        deleted = True
+    await session.commit()
+    return {"removed": len(drop), "left": left, "series_deleted": deleted}
+
+
 _ARCHIVES = {".cbz", ".zip", ".cbr", ".cb7", ".pdf", ".epub"}
 _IMAGES = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif"}
 _UPLOAD_LIMIT = 2 * 1024 * 1024 * 1024

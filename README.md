@@ -92,6 +92,14 @@ id -u && id -g
 
 Getting this wrong is the usual reason a scan finds nothing.
 
+### Forgot a password
+
+Admins can reset anyone's password under Settings → Users. If the admin password itself is lost, run this on the server:
+
+```bash
+docker compose exec trove trove reset-password <username>
+```
+
 ---
 
 ## Configuration
