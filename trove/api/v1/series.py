@@ -440,7 +440,7 @@ async def series_matches(series_id: int, q: str | None = None, with_errors: bool
     library = await session.get(Library, s.library_id)
     service = EnrichmentService(session)
     try:
-        matches = await service.search(library.media_type, q or s.name, None, 10, user.id)
+        matches = await service.search(library.media_type, q or s.name, None, 10, user.id, library_id=s.library_id)
     except ProviderNotConnected as exc:
         raise _not_connected(exc) from exc
     await session.commit()

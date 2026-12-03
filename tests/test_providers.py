@@ -35,9 +35,9 @@ def test_registry_describes_every_provider_declaratively():
 def test_provider_selection_by_media_type():
     from trove.metadata.providers import specs_for_media
 
-    assert [s.name for s in specs_for_media(MediaType.BOOK)] == ["hardcover", "googlebooks", "amazon", "openlibrary"]
-    assert [s.name for s in specs_for_media(MediaType.AUDIOBOOK)] == ["audible", "hardcover", "googlebooks", "amazon"]
-    assert [s.name for s in specs_for_media(MediaType.COMIC)] == ["anilist", "mangaupdates"]
+    assert [s.name for s in specs_for_media(MediaType.BOOK)] == ["hardcover", "googlebooks", "amazon", "itunes", "openlibrary"]
+    assert [s.name for s in specs_for_media(MediaType.AUDIOBOOK)] == ["audible", "hardcover", "itunes", "googlebooks", "amazon"]
+    assert [s.name for s in specs_for_media(MediaType.COMIC)] == ["anilist", "mangaupdates", "comicvine"]
     assert spec_for_media(MediaType.BOOK) is HARDCOVER
 
 
@@ -207,7 +207,7 @@ async def test_enrich_refuses_when_no_provider_is_connected(session, tmp_path, m
 
     library = await _library_with_one_book(session, tmp_path, make_epub)
     registry = ProviderRegistry(session)
-    for name in ("googlebooks", "openlibrary"):
+    for name in ("googlebooks", "openlibrary", "itunes"):
         await registry.set_enabled(name, False)
     await session.commit()
     with pytest.raises(ProviderNotConnected):
@@ -227,7 +227,7 @@ async def test_enrich_loads_relationships_eagerly(session, tmp_path, make_epub, 
 
     seen: list[str] = []
 
-    async def fake_search(self, provider, title, author=None, limit=5, user_id=None):
+    async def fake_search(self, provider, title, author=None, limit=5, user_id=None, media_type=None):
         # Reaching here at all proves item.authors resolved without a lazy load.
         seen.append(f"{title}|{author}")
         return [
@@ -251,7 +251,8 @@ async def test_enrich_loads_relationships_eagerly(session, tmp_path, make_epub, 
 
     applied = await EnrichmentService(session).enrich_library(library.id)
     assert applied == 1
-    assert seen == ["Neuromancer|William Gibson"], seen
+    # The first source answers; the rest are only asked to fill gaps (cover, publisher…).
+    assert set(seen) == {"Neuromancer|William Gibson"}, seen
 
     from sqlalchemy import select
 

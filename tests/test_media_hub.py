@@ -714,10 +714,10 @@ async def test_metadata_find_apply_refresh_and_edit(client, session, make_epub, 
         async def get_by_isbn(self, isbn):
             return None
 
-    monkeypatch.setattr(free, "client_for", lambda name, creds=None: FakeGB())
+    monkeypatch.setattr(free, "client_for", lambda name, creds=None, media=None: FakeGB())
     import trove.metadata.service as svc
 
-    monkeypatch.setattr(svc, "client_for", lambda name, creds=None: FakeGB())
+    monkeypatch.setattr(svc, "client_for", lambda name, creds=None, media=None: FakeGB())
     # Only Google Books, so nothing else tries the network.
     from trove.metadata.providers import ProviderRegistry
 

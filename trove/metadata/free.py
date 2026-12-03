@@ -323,7 +323,101 @@ class AniListClient(_Client):
         return self._match(data["Media"]) if data.get("Media") else None
 
 
-def client_for(name: str, credentials: dict | None = None):
+# -- Apple Books (iTunes Search API) -------------------------------------------------------
+
+
+class ITunesClient(_Client):
+    """Apple Books ebooks and audiobooks: public search, large covers, descriptions."""
+
+    name = "itunes"
+    BASE = "https://itunes.apple.com"
+
+    def __init__(self, country: str | None = None, media: str = "ebook") -> None:
+        self.country = (country or "us").lower()
+        self.media = media
+
+    def _match(self, r: dict, query: str = "", author: str | None = None) -> MetadataMatch:
+        title = r.get("trackName") or r.get("collectionName") or ""
+        title = re.sub(r"\s*\((Unabridged|Abridged)\)\s*$", "", title)
+        authors = [a.strip() for a in re.split(r"\s*(?:,|&| and )\s*", r.get("artistName") or "") if a.strip()]
+        art = r.get("artworkUrl100") or r.get("artworkUrl60")
+        if art:
+            art = re.sub(r"/\d+x\d+bb\.", "/1200x1200bb.", art)
+        rid = r.get("trackId") or r.get("collectionId")
+        return MetadataMatch(
+            provider=self.name,
+            remote_id=f"{self.media}:{rid}",
+            title=title,
+            description=_clean(r.get("description")),
+            authors=authors,
+            published_at=_date(r.get("releaseDate")),
+            tags=[g for g in r.get("genres") or [] if isinstance(g, str) and g not in ("Books", "Audiobooks")][:8],
+            cover_url=art,
+            rating=r.get("averageUserRating"),
+            confidence=score_match(query, title, _author_hit(author, authors)) if query else 1.0,
+        )
+
+    async def search(self, title: str, author: str | None = None, limit: int = 8) -> list[MetadataMatch]:
+        term = f"{title} {author}" if author else title
+        data = await self._get(f"{self.BASE}/search", term=term, media=self.media, country=self.country, limit=min(limit, 25))
+        return [self._match(r, title, author) for r in (data or {}).get("results") or []]
+
+    async def get(self, remote_id: str) -> MetadataMatch | None:
+        media, _, rid = remote_id.partition(":")
+        if media in ("ebook", "audiobook"):
+            self.media = media
+        data = await self._get(f"{self.BASE}/lookup", id=rid or remote_id, country=self.country)
+        rows = (data or {}).get("results") or []
+        return self._match(rows[0]) if rows else None
+
+
+# -- ComicVine ------------------------------------------------------------------------------
+
+
+class ComicVineClient(_Client):
+    """Western comics: volumes (series) with publisher, start year, description, covers."""
+
+    name = "comicvine"
+    BASE = "https://comicvine.gamespot.com/api"
+
+    def __init__(self, api_key: str | None = None) -> None:
+        self.api_key = api_key
+
+    def _match(self, v: dict, query: str = "") -> MetadataMatch:
+        year = v.get("start_year")
+        image = v.get("image") or {}
+        return MetadataMatch(
+            provider=self.name,
+            remote_id=str(v.get("id")),
+            title=v.get("name") or "",
+            description=_clean(v.get("description") or v.get("deck")),
+            series_name=v.get("name"),
+            publisher=(v.get("publisher") or {}).get("name"),
+            published_at=_date(f"{year}-01-01") if year and str(year).isdigit() else None,
+            cover_url=image.get("original_url") or image.get("medium_url"),
+            confidence=score_match(query, v.get("name") or "") if query else 1.0,
+            extra={"issues": v.get("count_of_issues")},
+        )
+
+    async def search(self, title: str, author: str | None = None, limit: int = 8) -> list[MetadataMatch]:
+        if not self.api_key:
+            raise ProviderUnavailable("ComicVine needs an API key")
+        data = await self._get(f"{self.BASE}/search/", api_key=self.api_key, format="json", resources="volume",
+                               query=title, limit=min(limit, 20),
+                               field_list="id,name,start_year,publisher,image,description,deck,count_of_issues")
+        return [self._match(v, title) for v in (data or {}).get("results") or []]
+
+    async def get(self, remote_id: str) -> MetadataMatch | None:
+        data = await self._get(f"{self.BASE}/volume/4050-{remote_id}/", api_key=self.api_key, format="json")
+        v = (data or {}).get("results")
+        return self._match(v) if isinstance(v, dict) and v else None
+
+
+def client_for(name: str, credentials: dict | None = None, media_type: str | None = None):
+    if name == "itunes":
+        return ITunesClient((credentials or {}).get("country"), "audiobook" if media_type == "audiobook" else "ebook")
+    if name == "comicvine":
+        return ComicVineClient((credentials or {}).get("api_key"))
     if name == "googlebooks":
         return GoogleBooksClient((credentials or {}).get("api_key"))
     if name == "amazon":

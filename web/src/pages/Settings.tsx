@@ -201,6 +201,7 @@ function Libraries({ onChanged }: { onChanged: () => void }) {
   const [mediaType, setMediaType] = useState<MediaType>("book");
   const [path, setPath] = useState("/library/books");
   const [picking, setPicking] = useState<null | "new" | number>(null);
+  const [sourcesFor, setSourcesFor] = useState<Library | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -312,6 +313,9 @@ function Libraries({ onChanged }: { onChanged: () => void }) {
                 Scan
               </button>
             )}
+            <button title="Which metadata providers this library uses, in what order" onClick={() => setSourcesFor(library)}>
+              Sources
+            </button>
             <button
               title="Re-match every unlocked item with the metadata providers"
               onClick={() =>
@@ -374,6 +378,7 @@ function Libraries({ onChanged }: { onChanged: () => void }) {
       )}
       {error && <div className="error">{error}</div>}
       {notice && <div className="notice">{notice}</div>}
+      {sourcesFor && <SourcesDialog library={sourcesFor} onClose={() => setSourcesFor(null)} />}
     </div>
   );
 }
@@ -722,6 +727,86 @@ function KoboDevices() {
         </button>
       </form>
       {error && <div className="error">{error}</div>}
+    </div>
+  );
+}
+
+type SourcesState = Awaited<ReturnType<typeof api.metadataSources>>;
+
+/** BookOrbit-style source picker: which providers a library uses, best first. */
+function SourcesDialog({ library, onClose }: { library: Library; onClose: () => void }) {
+  const [state, setState] = useState<SourcesState | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    api.metadataSources(library.id).then(setState).catch((e) => setError(e instanceof ApiError ? e.message : "Couldn't load"));
+  }, [library.id]);
+  if (!state) return null;
+  const used = state.sources.filter((s) => s.used);
+  const unused = state.sources.filter((s) => !s.used);
+  const move = (i: number, d: number) => {
+    const list = [...used];
+    const [x] = list.splice(i, 1);
+    list.splice(i + d, 0, x);
+    setState({ ...state, custom: true, sources: [...list, ...unused] });
+  };
+  const toggle = (name: string, on: boolean) => {
+    const sources = state.sources.map((s) => (s.name === name ? { ...s, used: on } : s));
+    const u = sources.filter((s) => s.used), rest = sources.filter((s) => !s.used);
+    setState({ ...state, custom: true, sources: [...u, ...rest] });
+  };
+  async function save(reset = false) {
+    try {
+      await api.saveMetadataSources(library.id, reset ? null : used.map((s) => s.name), state!.fill_gaps);
+      onClose();
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "Couldn't save");
+    }
+  }
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal" style={{ width: "min(620px, 100%)" }} onClick={(e) => e.stopPropagation()}>
+        <h3 style={{ marginTop: 0 }}>Metadata sources · {library.name}</h3>
+        <p className="muted small" style={{ marginTop: 0 }}>
+          Tried top to bottom: the first confident match is used. Untick a source to skip it for this library.
+        </p>
+        <div className="source-list">
+          {used.map((s, i) => (
+            <div key={s.name} className="source-row">
+              <input type="checkbox" checked onChange={() => toggle(s.name, false)} />
+              <span className="source-rank">{i + 1}</span>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <strong>{s.label}</strong>{!s.available && <span className="badge" style={{ marginLeft: 6 }}>off server-wide</span>}
+                <div className="muted small">{s.summary}</div>
+              </div>
+              <button className="icon" disabled={i === 0} onClick={() => move(i, -1)} aria-label="Move up">↑</button>
+              <button className="icon" disabled={i === used.length - 1} onClick={() => move(i, 1)} aria-label="Move down">↓</button>
+            </div>
+          ))}
+          {unused.map((s) => (
+            <div key={s.name} className="source-row off">
+              <input type="checkbox" checked={false} onChange={() => toggle(s.name, true)} />
+              <span className="source-rank">–</span>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <strong>{s.label}</strong>{!s.available && <span className="badge" style={{ marginLeft: 6 }}>off server-wide</span>}
+                <div className="muted small">{s.summary}</div>
+              </div>
+            </div>
+          ))}
+        </div>
+        <label className="small" style={{ marginTop: 12, display: "flex", gap: 8, alignItems: "flex-start" }}>
+          <input type="checkbox" style={{ marginTop: 3, flex: "none" }} checked={state.fill_gaps} onChange={(e) => setState({ ...state, fill_gaps: e.target.checked })} />
+          Fill gaps from the next sources (a missing cover, description, publisher… comes from the next source that knows the book)
+        </label>
+        <p className="muted small">Sources marked "off server-wide" are skipped until switched on under Account &amp; metadata → Integrations.</p>
+        {error && <div className="error">{error}</div>}
+        <div className="row" style={{ justifyContent: "space-between", marginTop: 12 }}>
+          <button onClick={() => void save(true)} disabled={!state.custom}>Reset to default</button>
+          <div className="row">
+            <button onClick={onClose}>Cancel</button>
+            <button className="primary" disabled={used.length === 0} onClick={() => void save()}>Save</button>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

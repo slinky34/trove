@@ -1059,6 +1059,15 @@ export const api = {
     request<Service>(`/services/${name}`, { method: "PUT", body: JSON.stringify({ values, enabled }) }),
   removeService: (name: string) => request<void>(`/services/${name}`, { method: "DELETE" }),
 
+  metadataSources: (libraryId: number) =>
+    request<{
+      custom: boolean;
+      fill_gaps: boolean;
+      default: string[];
+      sources: { name: string; label: string; summary: string; used: boolean; available: boolean }[];
+    }>(`/libraries/${libraryId}/metadata-sources`),
+  saveMetadataSources: (libraryId: number, order: string[] | null, fill_gaps: boolean) =>
+    request<unknown>(`/libraries/${libraryId}/metadata-sources`, { method: "PUT", body: JSON.stringify({ order, fill_gaps }) }),
   trackers: () => request<Tracker[]>("/tracking"),
   connectTracker: (provider: string, fields: Record<string, string>) =>
     request<Tracker>(`/tracking/${provider}`, { method: "PUT", body: JSON.stringify({ fields }) }),

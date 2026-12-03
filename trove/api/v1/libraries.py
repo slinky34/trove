@@ -137,6 +137,63 @@ async def update_library(
     return LibraryOut.model_validate(library)
 
 
+class SourcesIn(BaseModel):
+    # Provider names, best first; null = the default order for this library's type.
+    order: list[str] | None = None
+    fill_gaps: bool = True
+
+
+@router.get("/{library_id}/metadata-sources")
+async def get_metadata_sources(
+    library_id: int, session: AsyncSession = Depends(get_session), _: User = Depends(current_admin)
+) -> dict:
+    """This library's metadata sources: every provider for its media type, in the
+    library's order, with whether each is used and switched on server-wide."""
+    from trove.metadata.providers import ORDER, ProviderRegistry, list_specs
+    from trove.metadata.service import metadata_config
+
+    library = await session.get(Library, library_id)
+    if library is None:
+        raise HTTPException(status_code=404, detail="Library not found")
+    cfg = metadata_config(library)
+    specs = [sp for sp in list_specs() if library.media_type in sp.media_types]
+    default = [n for n in ORDER.get(library.media_type, ()) if any(sp.name == n for sp in specs)]
+    order = cfg.get("order")
+    chosen = order if order is not None else default
+    rest = [sp.name for sp in specs if sp.name not in chosen]
+    registry = ProviderRegistry(session)
+    sources = []
+    for name in [*chosen, *rest]:
+        spec = next((sp for sp in specs if sp.name == name), None)
+        if spec is None:
+            continue
+        state = await registry.state(name)
+        sources.append({
+            "name": name, "label": spec.label, "summary": spec.summary,
+            "used": name in chosen, "available": state.usable,
+        })
+    return {"custom": order is not None, "fill_gaps": bool(cfg.get("fill_gaps", True)), "sources": sources,
+            "default": default}
+
+
+@router.put("/{library_id}/metadata-sources")
+async def set_metadata_sources(
+    library_id: int, body: SourcesIn, session: AsyncSession = Depends(get_session), _: User = Depends(current_admin)
+) -> dict:
+    import json
+
+    from trove.metadata.providers import list_specs
+
+    library = await session.get(Library, library_id)
+    if library is None:
+        raise HTTPException(status_code=404, detail="Library not found")
+    known = {sp.name for sp in list_specs() if library.media_type in sp.media_types}
+    order = None if body.order is None else [n for n in dict.fromkeys(body.order) if n in known]
+    library.metadata_sources = json.dumps({"order": order, "fill_gaps": body.fill_gaps})
+    await session.commit()
+    return await get_metadata_sources(library_id, session, _)
+
+
 @router.delete("/{library_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_library(
     library_id: int,

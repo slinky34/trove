@@ -177,15 +177,51 @@ AMAZON = ProviderSpec(
     notes="Off until you enable it. If Amazon shows a robot check, lookups pause until it clears.",
 )
 
-SPECS: tuple[ProviderSpec, ...] = (
-    HARDCOVER, GOOGLEBOOKS, OPENLIBRARY, AMAZON, AUDIBLE, ANILIST, MANGAUPDATES,
+ITUNES = ProviderSpec(
+    name="itunes",
+    label="Apple Books",
+    summary="Apple Books ebooks and audiobooks: large covers, descriptions, genres and ratings.",
+    docs_url="https://performance-partners.apple.com/search-api",
+    media_types=(MediaType.BOOK, MediaType.AUDIOBOOK),
+    fields=(
+        ProviderField(
+            name="country",
+            label="Store country (optional)",
+            secret=False,
+            required=False,
+            help="Two letters, e.g. us, gb, ca, au, de. Default: us.",
+        ),
+    ),
+    default_enabled=True,
 )
 
-# Order tried for each media type (best first). Disabled ones are skipped.
+COMICVINE = ProviderSpec(
+    name="comicvine",
+    label="ComicVine",
+    summary="Western comics: series (volumes) with publisher, start year, description and covers.",
+    docs_url="https://comicvine.gamespot.com/api/",
+    media_types=(MediaType.COMIC,),
+    fields=(
+        ProviderField(
+            name="api_key",
+            label="API key",
+            secret=True,
+            required=True,
+            help="Free from comicvine.gamespot.com/api after signing in.",
+        ),
+    ),
+)
+
+SPECS: tuple[ProviderSpec, ...] = (
+    HARDCOVER, GOOGLEBOOKS, OPENLIBRARY, AMAZON, ITUNES, AUDIBLE, ANILIST, MANGAUPDATES, COMICVINE,
+)
+
+# Default order tried for each media type (best first). Disabled ones are skipped.
+# A library can choose its own (Settings → Libraries → Metadata sources).
 ORDER: dict[MediaType, tuple[str, ...]] = {
-    MediaType.BOOK: ("hardcover", "googlebooks", "amazon", "openlibrary"),
-    MediaType.AUDIOBOOK: ("audible", "hardcover", "googlebooks", "amazon"),
-    MediaType.COMIC: ("anilist", "mangaupdates"),
+    MediaType.BOOK: ("hardcover", "googlebooks", "amazon", "itunes", "openlibrary"),
+    MediaType.AUDIOBOOK: ("audible", "hardcover", "itunes", "googlebooks", "amazon"),
+    MediaType.COMIC: ("anilist", "mangaupdates", "comicvine"),
     MediaType.PODCAST: (),
 }
 _BY_NAME = {spec.name: spec for spec in SPECS}

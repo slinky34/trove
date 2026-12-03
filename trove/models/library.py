@@ -40,6 +40,9 @@ class Library(Base, TimestampMixin):
     fetch_metadata: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     # Comma-separated overrides; empty means "the parser defaults for this media type".
     extensions: Mapped[str | None] = mapped_column(String(512))
+    # JSON {"order": [provider, …] | null, "fill_gaps": bool}: this library's own
+    # metadata sources, best first (null = the default for its media type).
+    metadata_sources: Mapped[str | None] = mapped_column(Text)
     last_scan_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
 
     scans: Mapped[list[ScanJob]] = relationship(

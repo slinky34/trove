@@ -247,7 +247,7 @@ async def item_matches(
     )
     try:
         matches = await service.search(item.media_type, title, author or None, 8,
-                                       user_id=user.id, provider=provider)
+                                       user_id=user.id, provider=provider, library_id=item.library_id)
     except ProviderNotConnected as exc:
         raise _not_connected(exc) from exc
     await session.commit()

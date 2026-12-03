@@ -37,6 +37,7 @@ from trove.metadata.providers import (
     MANGAUPDATES,
     ProviderNotConnected,
     ProviderRegistry,
+    list_specs,
     specs_for_media,
 )
 from trove.models import Author, Item, ItemCredit, MediaType, Series, Tag
@@ -59,14 +60,32 @@ class EnrichmentService:
 
     # -- providers ---------------------------------------------------------
 
-    async def providers_for(self, media_type: MediaType, user_id: int | None = None) -> list[str]:
-        """Usable providers for a media type, best first.
+    async def library_sources(self, library_id: int | None) -> tuple[list[str] | None, bool]:
+        """A library's own source order (None = the default for its type) and
+        whether gaps are filled from the other sources."""
+        if not library_id:
+            return None, True
+        from trove.models import Library
+
+        lib = await self.session.get(Library, library_id)
+        cfg = metadata_config(lib)
+        return cfg.get("order"), bool(cfg.get("fill_gaps", True))
+
+    async def providers_for(self, media_type: MediaType, user_id: int | None = None,
+                            library_id: int | None = None) -> list[str]:
+        """Usable providers for a media type, best first (the library's own
+        order when it has one).
 
         Raises ProviderNotConnected only when none at all is usable, which the
         API turns into a 409 telling the user where to go.
         """
         usable = []
-        for spec in specs_for_media(media_type):
+        order, _ = await self.library_sources(library_id)
+        specs = specs_for_media(media_type)
+        if order is not None:
+            by_name = {sp.name: sp for sp in list_specs() if media_type in sp.media_types}
+            specs = [by_name[n] for n in order if n in by_name]
+        for spec in specs:
             try:
                 await self.registry.require_usable(spec.name, user_id)
             except ProviderNotConnected:
@@ -83,8 +102,9 @@ class EnrichmentService:
         return (await self.providers_for(media_type, user_id))[0]
 
     async def _search_one(self, provider: str, title: str, author: str | None, limit: int,
-                          user_id: int | None) -> list[MetadataMatch]:
-        key = cache.make_key("search", title.lower(), (author or "").lower(), limit)
+                          user_id: int | None, media_type: MediaType | None = None) -> list[MetadataMatch]:
+        kind = media_type.value if media_type is not None and provider == "itunes" else ""
+        key = cache.make_key("search", title.lower(), (author or "").lower(), limit, kind)
         cached = await cache.get(self.session, provider, key)
         if not cache.is_miss(cached):
             return [_from_dict(m) for m in cached] if cached else []
@@ -97,7 +117,7 @@ class EnrichmentService:
                 async with HardcoverClient(token) as client:
                     matches = await client.search(title, author, limit)
             else:
-                async with client_for(provider, await self.registry.credentials(provider)) as client:
+                async with client_for(provider, await self.registry.credentials(provider), kind or None) as client:
                     matches = await client.search(title, author, limit)
         except ProviderNotConnected:
             return []
@@ -144,15 +164,16 @@ class EnrichmentService:
         limit: int = 5,
         user_id: int | None = None,
         provider: str | None = None,
+        library_id: int | None = None,
     ) -> list[MetadataMatch]:
         """Results from every usable provider (or just `provider`), best first."""
-        names = await self.providers_for(media_type, user_id)
+        names = await self.providers_for(media_type, user_id, library_id)
         if provider:
             names = [n for n in names if n == provider]
         out: list[MetadataMatch] = []
         for name in names:
             try:
-                out.extend(await asyncio.wait_for(self._search_one(name, title, author, limit, user_id), SEARCH_TIMEOUT))
+                out.extend(await asyncio.wait_for(self._search_one(name, title, author, limit, user_id, media_type), SEARCH_TIMEOUT))
             except TimeoutError:
                 await self.session.rollback()
                 self.errors.append(f"{_PROVIDER_NAMES.get(name, name)} didn't answer within {SEARCH_TIMEOUT}s")
@@ -172,8 +193,10 @@ class EnrichmentService:
         )
         author = next((a.name for a in item.authors), None)
         best: MetadataMatch | None = None
-        for name in await self.providers_for(item.media_type, user_id):
-            matches = await self._search_one(name, title, author, 5, user_id)
+        names = await self.providers_for(item.media_type, user_id, item.library_id)
+        _, fill_gaps = await self.library_sources(item.library_id)
+        for i, name in enumerate(names):
+            matches = await self._search_one(name, title, author, 5, user_id, item.media_type)
             if not matches:
                 continue
             top = max(matches, key=lambda m: m.confidence)
@@ -184,11 +207,37 @@ class EnrichmentService:
                     full = await self.get(name, top.remote_id, user_id)
                     if full:
                         full.confidence = top.confidence
-                        return full
+                        top = full
+                if fill_gaps:
+                    await self._fill_gaps(top, names[i + 1:], title, author, user_id, item.media_type)
                 return top
             if best is None or top.confidence > best.confidence:
                 best = top
         return best
+
+    async def _fill_gaps(self, match: MetadataMatch, others: list[str], title: str, author: str | None,
+                         user_id: int | None, media_type: MediaType) -> None:
+        """Fill what the chosen match lacks (cover, description, publisher…) from
+        the next sources in order, taking only their confident matches."""
+        fields = ("description", "cover_url", "publisher", "published_at", "page_count", "isbn13",
+                  "language", "series_name", "series_index", "duration_seconds")
+        for name in others:
+            missing = [f for f in fields if getattr(match, f) in (None, "", 0)] + (["tags"] if not match.tags else [])
+            if not missing:
+                return
+            try:
+                matches = await self._search_one(name, title, author, 5, user_id, media_type)
+            except (ProviderNotConnected, ProviderUnavailable):
+                continue
+            hits = [m for m in matches or [] if m.confidence >= AUTO_APPLY_THRESHOLD]
+            if not hits:
+                continue
+            other = max(hits, key=lambda m: m.confidence)
+            for f in missing:
+                value = getattr(other, f)
+                if value not in (None, "", 0, []):
+                    setattr(match, f, value)
+                    match.extra.setdefault("filled_from", {})[f] = name
 
     async def _by_isbn(self, isbn13: str, user_id: int | None) -> MetadataMatch | None:
         for provider in (HARDCOVER.name, "googlebooks"):
@@ -297,14 +346,14 @@ class EnrichmentService:
         title = item.series.name if (item.series and item.media_type == MediaType.COMIC) else item.title
         author = next((a.name for a in item.authors), None)
         try:
-            providers = await self.providers_for(item.media_type, user_id)
+            providers = await self.providers_for(item.media_type, user_id, item.library_id)
         except ProviderNotConnected:
             return False
         for name in providers:
             if name == exclude:
                 continue
             try:
-                matches = await self._search_one(name, title, author, 5, user_id)
+                matches = await self._search_one(name, title, author, 5, user_id, item.media_type)
             except (ProviderNotConnected, ProviderUnavailable):
                 continue
             for m in sorted(matches or [], key=lambda m: m.confidence, reverse=True):
@@ -540,3 +589,15 @@ def _as_dict(match: MetadataMatch) -> dict:
     if isinstance(published, dt.datetime):
         data["published_at"] = published.isoformat()
     return data
+
+
+def metadata_config(library) -> dict:
+    """A library's metadata source settings: {"order": [...] | None, "fill_gaps": bool}."""
+    import json
+
+    raw = getattr(library, "metadata_sources", None) if library is not None else None
+    try:
+        cfg = json.loads(raw) if raw else {}
+    except (TypeError, json.JSONDecodeError):
+        cfg = {}
+    return cfg if isinstance(cfg, dict) else {}

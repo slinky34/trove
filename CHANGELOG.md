@@ -3,6 +3,14 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
+## 0.18.0
+
+### Metadata sources, per library
+- **Settings → Libraries → Sources** on each library: tick the providers it uses and put them in order (BookOrbit-style). Trove tries them top to bottom and takes the first confident match; "Reset to default" goes back to the built-in order for that kind of library.
+- **Fill gaps from the next sources** (on by default): when the chosen match has no cover, description, publisher, page count, ISBN, series or genres, those come from the next source that confidently knows the same book.
+- "Find metadata" on a book or series searches that library's sources in its order.
+- New providers: **Apple Books** (ebooks and audiobooks: large covers, descriptions, genres, ratings; on by default, pick the store country) and **ComicVine** (western comics: publisher, start year, description, covers; needs a free API key).
+
 ## 0.17.0
 
 ### Tracking, per user
