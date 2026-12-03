@@ -52,6 +52,8 @@ export interface Item {
   progress: Progress | null;
   /** Set when this card stands for a whole comic series (Browse all). */
   series_item_count?: number | null;
+  /** Release date, on New chapters cards. */
+  released_at?: string | null;
 }
 
 export interface ItemDetail extends Item {
@@ -708,6 +710,8 @@ export const api = {
   highlights: (id: number) => request<Highlight[]>(`/items/${id}/highlights`),
   continueItems: (params: { media_type?: MediaType; library_id?: number; limit?: number }) =>
     request<Item[]>(`/dashboard/continue?${qs(params)}`),
+  newChapters: (params: { library_id?: number; days?: number; limit?: number }) =>
+    request<Item[]>(`/dashboard/new-chapters?${qs(params)}`),
   stats: () => request<Stats>("/dashboard/stats"),
 
   // -- me ------------------------------------------------------------------
@@ -881,6 +885,35 @@ export const api = {
       xhr.onerror = () => reject(new ApiError(0, "Upload failed"));
       xhr.send(file);
     }),
+  uploadChapters: (
+    seriesId: number,
+    files: File[],
+    opts: { mode: "chapters" | "images"; chapter?: string; title?: string },
+    onProgress?: (sent: number, total: number) => void,
+  ) =>
+    new Promise<{ saved: string[]; folder: string }>((resolve, reject) => {
+      const form = new FormData();
+      files.forEach((f) => form.append("files", f, f.name));
+      form.append("mode", opts.mode);
+      if (opts.chapter) form.append("chapter", opts.chapter);
+      if (opts.title) form.append("title", opts.title);
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", `/api/v1/series/${seriesId}/upload`);
+      xhr.setRequestHeader("Authorization", `Bearer ${auth.access ?? ""}`);
+      xhr.upload.onprogress = (e) => onProgress?.(e.loaded, e.total);
+      xhr.onload = () => {
+        let body: { detail?: string } = {};
+        try {
+          body = JSON.parse(xhr.responseText);
+        } catch {
+          /* not JSON */
+        }
+        if (xhr.status >= 200 && xhr.status < 300) resolve(body as { saved: string[]; folder: string });
+        else reject(new ApiError(xhr.status, body.detail ?? xhr.statusText));
+      };
+      xhr.onerror = () => reject(new ApiError(0, "Upload failed"));
+      xhr.send(form);
+    }),
   importOpml: (file: File) =>
     request<{ queued: number }>("/podcasts/opml", { method: "POST", body: file, headers: { "Content-Type": "text/xml" } }),
   opmlUrl: () => `/api/v1/podcasts/opml?access_token=${auth.access ?? ""}`,
@@ -939,6 +972,10 @@ export const api = {
   duplicates: () => request<DuplicateGroup[]>("/duplicates"),
   mergeDuplicates: (keep: number, remove: number[]) =>
     request<{ kept: number; files_moved: number }>("/duplicates/merge", { method: "POST", body: JSON.stringify({ keep, remove }) }),
+  apiKeys: () => request<ApiKeyRow[]>("/me/api-keys"),
+  createApiKey: (name: string, expires_days?: number) =>
+    request<ApiKeyRow & { key: string }>("/me/api-keys", { method: "POST", body: JSON.stringify({ name, expires_days }) }),
+  revokeApiKey: (id: number) => request<void>(`/me/api-keys/${id}`, { method: "DELETE" }),
   myPermissions: () => request<{ permissions: Record<string, boolean>; library_ids: number[] | null }>("/me/permissions"),
   sendItem: (id: number, email?: string) =>
     request<{ sent_to: string; format: string }>(`/items/${id}/send`, { method: "POST", body: JSON.stringify({ email }) }),
@@ -1044,4 +1081,13 @@ export function formatDuration(seconds: number | null | undefined): string {
   const m = Math.floor((seconds % 3600) / 60);
   const s = Math.floor(seconds % 60);
   return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}` : `${m}:${String(s).padStart(2, "0")}`;
+}
+
+export interface ApiKeyRow {
+  id: number;
+  name: string;
+  prefix: string;
+  created_at: string;
+  last_used_at: string | null;
+  expires_at: string | null;
 }

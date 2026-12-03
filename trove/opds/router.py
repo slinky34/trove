@@ -76,6 +76,17 @@ async def opds_user(request: Request, session: AsyncSession = Depends(get_sessio
             return user
     keys = (ratelimit.client_ip(request), f"user:{username.lower()}")
     ratelimit.check(*keys)
+    from trove import apikeys
+
+    if apikeys.is_key(password):
+        # An API key in place of the password: any username works, the key
+        # decides whose library this is.
+        user = await apikeys.user_for(session, password)
+        if user is None:
+            ratelimit.failed(*keys)
+            raise _challenge()
+        ratelimit.succeeded(*keys)
+        return user
     user = await session.scalar(select(User).where(func.lower(User.username) == username.lower()))
     if user is None or not user.is_active or not verify_password(password, user.password_hash):
         _auth_cache.pop(header, None)

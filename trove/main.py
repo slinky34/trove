@@ -290,12 +290,23 @@ def create_app() -> FastAPI:
 # loading the previous frontend after an upgrade — silently, because the old
 # hashed asset is gone but the cached HTML still references it.
 _NO_CACHE = {"Cache-Control": "no-cache, must-revalidate", "Pragma": "no-cache"}
-# Hashed asset filenames are immutable, so they can be cached hard.
+
+
+# Files at the root (icons, manifest) keep their names across releases, so
+# they're only cached for a day; a new icon then shows up without a hard reload.
+_SHORT = {"Cache-Control": "public, max-age=86400"}
+# Content-hashed bundles ("index-A1b2C3.js") never change, so they're cached hard.
 _IMMUTABLE = {"Cache-Control": "public, max-age=31536000, immutable"}
 
 
 def _cache_headers(filename: str) -> dict[str, str]:
-    return _NO_CACHE if filename.endswith((".html", ".webmanifest")) else _IMMUTABLE
+    import re
+
+    if filename.endswith((".html", ".webmanifest")):
+        return _NO_CACHE
+    if re.search(r"-[A-Za-z0-9_]{6,}\.(js|css|woff2?)$", filename):
+        return _IMMUTABLE
+    return _SHORT
 
 
 def _mount_frontend(app: FastAPI) -> None:

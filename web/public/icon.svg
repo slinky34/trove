@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ff6a5c"/>
+      <stop offset="0.55" stop-color="#fa2d48"/>
+      <stop offset="1" stop-color="#b8123a"/>
+    </linearGradient>
+    <linearGradient id="shine" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff" stop-opacity=".22"/>
+      <stop offset=".5" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <rect width="512" height="512" rx="112" fill="url(#shine)"/>
+  <g transform="translate(256 262)">
+    <!-- soft shadow -->
+    <path d="M-88 -92 H88 L144 -34 L0 138 L-144 -34 Z" fill="#5a0018" opacity=".28" transform="translate(0 14)"/>
+    <!-- gem body -->
+    <path d="M-88 -92 H88 L144 -34 L0 138 L-144 -34 Z" fill="#fff"/>
+    <!-- facets -->
+    <path d="M-88 -92 L-50 -34 L0 -92 Z" fill="#ffe1e6"/>
+    <path d="M88 -92 L50 -34 L0 -92 Z" fill="#ffd0d8"/>
+    <path d="M-144 -34 L-88 -92 L-50 -34 Z" fill="#fff4f6"/>
+    <path d="M144 -34 L88 -92 L50 -34 Z" fill="#ffc2cd"/>
+    <path d="M-144 -34 H-50 L0 138 Z" fill="#fff"/>
+    <path d="M-50 -34 H50 L0 138 Z" fill="#ffe7eb"/>
+    <path d="M50 -34 H144 L0 138 Z" fill="#ffb3c1"/>
+    <path d="M-88 -92 H88 L144 -34 L0 138 L-144 -34 Z" fill="none" stroke="#fff" stroke-width="6" stroke-linejoin="round"/>
+    <!-- sparkle -->
+    <path d="M118 -128 l9 -24 l9 24 l24 9 l-24 9 l-9 24 l-9 -24 l-24 -9 Z" fill="#fff" opacity=".95"/>
+  </g>
+</svg>

@@ -92,6 +92,12 @@ async def _manga_updates() -> None:
     await manga.check_updates()
 
 
+async def _release_dates() -> None:
+    from trove.sources import releases
+
+    await releases.refresh_release_dates()
+
+
 async def _extension_downloads() -> None:
     from trove.sources import manga
 
@@ -132,6 +138,7 @@ def start(app_state) -> None:
         asyncio.create_task(
             _every(settings.manga_update_minutes, _manga_updates, "manga updates", 300)
         ),
+        asyncio.create_task(_every(60, _release_dates, "chapter release dates", 240)),
         asyncio.create_task(_every(2, _book_downloads, "download-client poll", 90)),
         asyncio.create_task(_every(1, _extension_downloads, "extension download poll", 60)),
         asyncio.create_task(_start_extensions()),

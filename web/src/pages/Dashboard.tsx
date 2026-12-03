@@ -24,7 +24,7 @@ import {
   type User,
 } from "../lib/api";
 
-type WidgetType = "stats" | "continue" | "recent" | "library" | "requests" | "series";
+type WidgetType = "stats" | "continue" | "new_chapters" | "recent" | "library" | "requests" | "series";
 
 interface Widget {
   id: string;
@@ -37,6 +37,7 @@ interface Widget {
 const TYPE_LABEL: Record<WidgetType, string> = {
   stats: "Stats",
   continue: "Continue",
+  new_chapters: "New chapters (comics)",
   recent: "Recently added",
   library: "Library shelf (A–Z)",
   requests: "My requests",
@@ -60,6 +61,7 @@ function defaultLayout(libraries: Library[]): Widget[] {
   (["book", "audiobook", "comic", "podcast"] as MediaType[])
     .filter((t) => types.has(t))
     .forEach((t) => out.push({ id: uid(), type: "continue", media_type: t }));
+  if (types.has("comic")) out.push({ id: uid(), type: "new_chapters" });
   libraries.forEach((l) =>
     out.push({ id: uid(), type: l.media_type === "comic" ? "series" : "recent", library_id: l.id }),
   );
@@ -79,6 +81,8 @@ function titleOf(w: Widget, libraries: Library[]): string {
       return lib?.name ?? "Library";
     case "series":
       return lib ? `Recently updated · ${lib.name}` : "Recently updated series";
+    case "new_chapters":
+      return lib ? `New chapters · ${lib.name}` : "New chapters";
     default:
       return TYPE_LABEL[w.type];
   }
@@ -122,7 +126,22 @@ export default function Dashboard({ libraries, user }: { libraries: Library[]; u
       .preferences()
       .then((prefs) => {
         const saved = prefs.dashboard as Widget[] | undefined;
-        setLayout(Array.isArray(saved) && saved.length ? saved : defaultLayout(libraries));
+        if (!(Array.isArray(saved) && saved.length)) {
+          setLayout(defaultLayout(libraries));
+          return;
+        }
+        // 0.14.0 added "New chapters": put it in existing layouts once (after
+        // the Continue shelves); removing it in Customize keeps it removed.
+        if (!prefs.dashboard_new_chapters && libraries.some((l) => l.media_type === "comic")
+            && !saved.some((w) => w.type === "new_chapters")) {
+          const next = [...saved];
+          const lastContinue = next.map((w) => w.type).lastIndexOf("continue");
+          next.splice(lastContinue + 1, 0, { id: uid(), type: "new_chapters" });
+          setLayout(next);
+          void api.savePreferences({ ...prefs, dashboard: next, dashboard_new_chapters: true }).catch(() => undefined);
+          return;
+        }
+        setLayout(saved);
       })
       .catch(() => setLayout(defaultLayout(libraries)));
     // Only on mount: the default is a starting point, not kept in sync.
@@ -183,6 +202,7 @@ export default function Dashboard({ libraries, user }: { libraries: Library[]; u
         <section className={`widget${folded ? " folded" : ""}`} aria-hidden={folded || undefined}>
           <div className="widget-head">
             <h3>{titleOf(w, libraries)}</h3>
+            {!editing && w.type === "new_chapters" && <span className="muted small">Released in the last 30 days</span>}
             {!editing && w.library_id && (w.type === "recent" || w.type === "library" || w.type === "series") && (
               <Link to={`/library/${w.library_id}`} className="small">See All ›</Link>
             )}
@@ -226,7 +246,7 @@ function AddWidget({
   const [mediaType, setMediaType] = useState<string>("");
   const [libraryId, setLibraryId] = useState<string>(libraries[0] ? String(libraries[0].id) : "");
   const needsLibrary = type === "library";
-  const allowsLibrary = type === "recent" || type === "library" || type === "continue" || type === "series";
+  const allowsLibrary = type === "recent" || type === "library" || type === "continue" || type === "series" || type === "new_chapters";
   const allowsMedia = type === "continue" || type === "recent";
 
   return (
@@ -278,6 +298,7 @@ function WidgetBody({ widget, onEmpty }: { widget: Widget; libraries?: Library[]
   if (widget.type === "stats") return <StatsWidget />;
   if (widget.type === "requests") return <RequestsWidget />;
   if (widget.type === "series") return <SeriesShelf libraryId={widget.library_id} />;
+  if (widget.type === "new_chapters") return <NewChaptersShelf libraryId={widget.library_id} />;
   return <Shelf widget={widget} onEmpty={onEmpty} />;
 }
 
@@ -422,6 +443,60 @@ function SeriesShelf({ libraryId }: { libraryId?: number }) {
           <div className="byline">{s.item_count} items</div>
         </Link>
       ))}
+    </ShelfRow>
+  );
+}
+
+/** "Released 3 days ago"-style, from a release date. */
+function releasedAgo(iso: string | null): string {
+  if (!iso) return "";
+  const days = Math.floor((Date.now() - new Date(iso).getTime()) / 86400000);
+  if (days <= 0) return "Today";
+  if (days === 1) return "Yesterday";
+  if (days < 7) return `${days} days ago`;
+  if (days < 14) return "Last week";
+  return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+
+function chapterLabel(item: Item): string {
+  if (item.series_index != null) return `Ch. ${item.series_index % 1 ? item.series_index : item.series_index.toFixed(0)}`;
+  return item.title;
+}
+
+/** Comic chapters by release date (MangaDex / MangaUpdates / the source), one card per series. */
+function NewChaptersShelf({ libraryId }: { libraryId?: number }) {
+  const [rows, setRows] = useState<Item[] | null>(null);
+  useEffect(() => {
+    api
+      .newChapters({ library_id: libraryId, days: 30, limit: 24 })
+      .then(setRows)
+      .catch(() => setRows([]));
+  }, [libraryId]);
+  if (!rows) return <div className="shelf muted">Loading…</div>;
+  if (rows.length === 0)
+    return <div className="shelf-empty muted">No new chapters in the last 30 days.</div>;
+  return (
+    <ShelfRow>
+      {rows.map((it) => {
+        const extra = (it.series_item_count ?? 1) - 1;
+        const unread = it.progress?.status !== "finished" && !(it.progress?.percent);
+        return (
+          <Link key={it.id} to={it.media_type === "comic" ? `/comic/${it.id}` : `/item/${it.id}`} className="card new-chapter-card">
+            <div className="cover-wrap">
+              {it.series_id ? (
+                <img className="cover" src={seriesCoverUrl(it.series_id)} alt="" loading="lazy" />
+              ) : (
+                <div className="cover">{it.title}</div>
+              )}
+              <span className="release-chip">{releasedAgo(it.released_at ?? null)}</span>
+              {unread && <span className="new-dot" title="Not read yet" />}
+              {extra > 0 && <span className="unread-badge" title={`${extra + 1} new chapters`}>+{extra}</span>}
+            </div>
+            <div className="title">{it.series_name ?? it.title}</div>
+            <div className="byline">{chapterLabel(it)}{it.series_name && it.title && !/^chapter\b/i.test(it.title) && it.title !== chapterLabel(it) ? ` · ${it.title}` : ""}</div>
+          </Link>
+        );
+      })}
     </ShelfRow>
   );
 }

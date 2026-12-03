@@ -144,6 +144,16 @@ Keycloak, Pocket ID, Zitadel...).
 
 KOReader (kosync) and OPDS keep using their own passwords, which you set in Settings → Devices.
 
+### API keys for other apps
+
+Settings → Account → API keys makes a personal key (`trove_…`) for an app or script, so it
+never needs your password (handy with single sign-on, where you may not have one). Use it:
+
+- in OPDS apps (Panels, KyBook, Chunky…): catalog `<TROVE_EXTERNAL_URL>/opds`, your username, the key as the password;
+- anywhere else: `Authorization: Bearer <key>` or `X-Api-Key: <key>` on `/api/v1/…`.
+
+A key can do what you can, except manage keys. Only a hash is stored; revoke a key to sign that app out.
+
 ### Security settings
 
 | Variable | Default | Meaning |

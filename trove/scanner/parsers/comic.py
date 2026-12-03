@@ -115,14 +115,17 @@ class ComicParser:
         media.description = text("Summary")
         media.publisher = text("Publisher")
         media.language = text("LanguageISO")
-        year, month = text("Year"), text("Month")
+        year, month, day = text("Year"), text("Month"), text("Day")
         if year and year.isdigit():
-            media.published_at = dt.datetime(
-                int(year),
-                int(month) if month and month.isdigit() else 1,
-                1,
-                tzinfo=dt.UTC,
-            )
+            try:
+                media.published_at = dt.datetime(
+                    int(year),
+                    int(month) if month and month.isdigit() else 1,
+                    int(day) if day and day.isdigit() else 1,
+                    tzinfo=dt.UTC,
+                )
+            except ValueError:
+                media.published_at = None
         for field, role in _COMICINFO_CREDITS.items():
             value = text(field)
             if not value:

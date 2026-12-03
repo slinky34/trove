@@ -207,6 +207,59 @@ async def continue_items(
     return [_to_out(i, progress.get(i.id)) for i in items]
 
 
+@router.get("/dashboard/new-chapters", response_model=list[ItemOut])
+async def new_chapters(
+    library_id: int | None = None,
+    days: int = Query(30, ge=1, le=365),
+    limit: int = Query(24, ge=1, le=60),
+    session: AsyncSession = Depends(get_session),
+    user: User = Depends(current_user),
+) -> list[ItemOut]:
+    """Comic chapters released in the last `days`, newest release first, one
+    card per series (its newest chapter). `series_item_count` on each card is
+    how many chapters of that series came out in the window."""
+    import datetime as dt
+
+    from trove.api.access import library_condition
+
+    now = dt.datetime.now(dt.UTC)
+    since = now - dt.timedelta(days=days)
+    stmt = (
+        select(Item)
+        .where(
+            Item.media_type == MediaType.COMIC,
+            Item.published_at >= since,
+            # A date in the future is a scheduled release, not a new one.
+            Item.published_at <= now + dt.timedelta(days=1),
+        )
+        .order_by(Item.published_at.desc(), Item.series_index.desc().nulls_last())
+        .limit(600)
+        .options(*_LIST_LOAD)
+    )
+    if library_id:
+        stmt = stmt.where(Item.library_id == library_id)
+    if (limit_libs := library_condition(user)) is not None:
+        stmt = stmt.where(limit_libs)
+    rows = list((await session.execute(stmt)).scalars().unique())
+    picked: list[Item] = []
+    counts: dict[int | str, int] = {}
+    for item in rows:
+        key = item.series_id or f"item-{item.id}"
+        if key not in counts:
+            if len(picked) < limit:
+                picked.append(item)
+            counts[key] = 0
+        counts[key] += 1
+    progress = await _progress_map(session, user.id, [i.id for i in picked])
+    out = []
+    for item in picked:
+        o = _to_out(item, progress.get(item.id))
+        o.series_item_count = counts[item.series_id or f"item-{item.id}"]
+        o.released_at = item.published_at
+        out.append(o)
+    return out
+
+
 @router.get("/dashboard/stats")
 async def stats(
     session: AsyncSession = Depends(get_session), user: User = Depends(current_user)

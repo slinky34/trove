@@ -328,6 +328,8 @@ async def reconcile_extension(session: AsyncSession, row: SourceFollow, chapters
         real = real_by_number.get(float(number)) if number is not None and number >= 0 else None
         existing = virtual.get(guid)
         if real is not None:
+            if real.published_at is None and (when := _upload_date(ch)):
+                real.published_at = when
             if existing is not None:
                 # Downloaded and scanned: move reading progress to the file, drop the stand-in.
                 progress = list((await session.execute(
@@ -342,19 +344,17 @@ async def reconcile_extension(session: AsyncSession, row: SourceFollow, chapters
                         await session.delete(p)
                 await session.delete(existing)
             continue
+        if existing is not None and existing.published_at is None:
+            existing.published_at = _upload_date(ch)
         if existing is None:
             title = ch.get("name") or (f"Chapter {number:g}" if number is not None else "Chapter")
-            uploaded = None
-            try:
-                uploaded = dt.datetime.fromtimestamp(int(ch.get("uploadDate") or 0) / 1000, dt.UTC) or None
-            except (TypeError, ValueError, OSError):
-                uploaded = None
+            uploaded = _upload_date(ch)
             session.add(Item(
                 library_id=row.library_id, series_id=series.id, media_type=MediaType.COMIC,
                 uuid=str(uuidlib.uuid4()), title=str(title)[:1024], sort_title=str(title)[:1024],
                 series_index=float(number) if number is not None and number >= 0 else None,
-                guid=guid, cover_path=series.cover_path,
-                added_at=uploaded if uploaded and uploaded.year > 2000 else dt.datetime.now(dt.UTC),
+                guid=guid, cover_path=series.cover_path, published_at=uploaded,
+                added_at=uploaded or dt.datetime.now(dt.UTC),
                 credits=[], tags=[], files=[],
             ))
     # Chapters the source no longer lists (and that were never downloaded).
@@ -362,6 +362,17 @@ async def reconcile_extension(session: AsyncSession, row: SourceFollow, chapters
         if guid not in live:
             await session.delete(it)
     await session.flush()
+
+
+def _upload_date(ch: dict) -> dt.datetime | None:
+    """An extension chapter's upload date (ms since epoch), if it's a real one."""
+    try:
+        ms = int(ch.get("uploadDate") or 0)
+    except (TypeError, ValueError):
+        return None
+    if ms <= 946684800000:  # 2000-01-01: sources use 0 or tiny values for "unknown"
+        return None
+    return dt.datetime.fromtimestamp(ms / 1000, dt.UTC)
 
 
 async def remove_virtual(session: AsyncSession, row: SourceFollow) -> None:

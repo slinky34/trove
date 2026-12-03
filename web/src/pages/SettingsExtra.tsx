@@ -7,6 +7,7 @@ import { Link } from "react-router-dom";
 
 import {
   type AdminUser,
+  type ApiKeyRow,
   ApiError,
   api,
   auth,
@@ -424,6 +425,7 @@ export function AccountPanel() {
           <button className="primary">Change</button>
         </form>
       </Fold>
+      <ApiKeysSection />
       <SsoSection />
       <AniListSection />
       <Fold id="account.feeds" title="Podcast-app feeds">
@@ -435,6 +437,81 @@ export function AccountPanel() {
         </div>
       </Fold>
     </div>
+  );
+}
+
+function ApiKeysSection() {
+  const [keys, setKeys] = useState<ApiKeyRow[] | null>(null);
+  const [name, setName] = useState("");
+  const [expires, setExpires] = useState("");
+  const [fresh, setFresh] = useState<{ name: string; key: string } | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const load = () => api.apiKeys().then(setKeys).catch((e) => setErr(msg(e, "Couldn't load keys")));
+  useEffect(() => {
+    void load();
+  }, []);
+  const base = window.location.origin;
+
+  async function create(e: FormEvent) {
+    e.preventDefault();
+    setErr(null);
+    try {
+      const k = await api.createApiKey(name.trim(), expires ? Number(expires) : undefined);
+      setFresh({ name: k.name, key: k.key });
+      setName("");
+      void load();
+    } catch (error) {
+      setErr(msg(error, "Couldn't make a key"));
+    }
+  }
+
+  return (
+    <Fold id="account.apikeys" title="API keys" meta={keys ? `${keys.length} ${keys.length === 1 ? "key" : "keys"}` : undefined}>
+      <div className="stack" style={{ gap: 10 }}>
+        <p className="muted small" style={{ margin: 0 }}>
+          Let other apps (OPDS readers like Panels or KyBook, scripts, Home Assistant…) sign in as you without your password.
+          In an OPDS app use <code>{base}/opds</code>, your username, and the key as the password. Anything else can send it as{" "}
+          <code>Authorization: Bearer &lt;key&gt;</code> or <code>X-Api-Key: &lt;key&gt;</code>. A key can do anything you can, so revoke ones you stop using.
+        </p>
+        {fresh && (
+          <div className="notice apikey-fresh">
+            <div className="small"><strong>{fresh.name}</strong>: copy it now, it won't be shown again.</div>
+            <div className="row" style={{ flexWrap: "nowrap" }}>
+              <code className="apikey-value">{fresh.key}</code>
+              <button type="button" onClick={() => void navigator.clipboard?.writeText(fresh.key)}>Copy</button>
+            </div>
+          </div>
+        )}
+        <form className="row" onSubmit={create}>
+          <input placeholder="Name, e.g. Panels on iPad" value={name} onChange={(e) => setName(e.target.value)} maxLength={100} required style={{ flex: 1, minWidth: 180 }} />
+          <select value={expires} onChange={(e) => setExpires(e.target.value)} title="Expires">
+            <option value="">Never expires</option>
+            <option value="30">30 days</option>
+            <option value="90">90 days</option>
+            <option value="365">1 year</option>
+          </select>
+          <button className="primary">Create key</button>
+        </form>
+        {err && <div className="error">{err}</div>}
+        {keys && keys.length > 0 && (
+          <div className="apikey-list">
+            {keys.map((k) => (
+              <div key={k.id} className="apikey-row">
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div><strong>{k.name}</strong> <code className="muted small">{k.prefix}…</code></div>
+                  <div className="muted small">
+                    Made {new Date(k.created_at).toLocaleDateString()}
+                    {" · "}{k.last_used_at ? `last used ${new Date(k.last_used_at).toLocaleString()}` : "never used"}
+                    {k.expires_at && ` · expires ${new Date(k.expires_at).toLocaleDateString()}`}
+                  </div>
+                </div>
+                <button className="danger" onClick={() => confirm(`Revoke "${k.name}"? Apps using it will be signed out.`) && api.revokeApiKey(k.id).then(load)}>Revoke</button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </Fold>
   );
 }
 

@@ -115,6 +115,24 @@ async def _manga_search(session: AsyncSession, q: str) -> dict[str, Any]:
     nsfw = bool(cfg.get("manga_nsfw"))
     errors: list[str] = []
 
+    # A pasted link instead of a title.
+    link = parse_manga_link(q)
+    if link is not None:
+        if link.get("mangadex_id"):
+            try:
+                h = await mangadex.manga(link["mangadex_id"])
+            except mangadex.MangaDexError as exc:
+                return {"source": "MangaDex", "results": [], "errors": [f"MangaDex: {exc}"]}
+            return {"source": "MangaDex", "errors": [], "results": [{
+                "id": f"mangadex:{h['id']}", "title": h["title"], "creator": ", ".join(h["authors"][:2]),
+                "year": h["year"], "cover": h["cover"], "subtitle": "MangaDex · from your link",
+                "payload": {"source": "mangadex", "manga_id": h["id"], "description": h["description"][:400]},
+            }]}
+        if not link.get("title"):
+            return {"source": "link", "results": [], "errors": [link["message"]]}
+        q = link["title"]
+        errors.append(f'Searched for "{q}" from the link.')
+
     async def from_mangadex() -> list[dict[str, Any]]:
         try:
             hits = await mangadex.search(q, nsfw=nsfw)
@@ -268,3 +286,49 @@ async def check_requests() -> None:
 async def _can_fulfil(session: AsyncSession, kind: str) -> bool:
     caps = await capabilities(session)
     return bool(caps.get(kind, {}).get("fulfil"))
+
+
+_IMAGE_EXT = (".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif")
+
+
+def parse_manga_link(q: str) -> dict[str, str] | None:
+    """Make sense of a URL pasted into the manga search.
+
+    Returns None for ordinary text; {"mangadex_id"} for a MangaDex title page;
+    {"title"} when a series name can be read from the link's path; otherwise
+    {"message"} explaining why the link can't be used.
+    """
+    import re
+    from urllib.parse import unquote, urlparse
+
+    text = q.strip()
+    if not re.match(r"^https?://", text, re.I):
+        return None
+    url = urlparse(text)
+    host = (url.hostname or "").lower()
+    path = unquote(url.path)
+    m = re.search(r"/title/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})", path, re.I)
+    if host.endswith("mangadex.org") and m:
+        return {"mangadex_id": m.group(1).lower()}
+    if path.lower().endswith(_IMAGE_EXT) or "/images/" in path.lower():
+        return {"message": (
+            "That's a link to an image (a cover or a page), not to a series. Search by the series "
+            "title, paste the series page's link, or add chapter files yourself with "
+            "\"Upload chapters\" on the series page."
+        )}
+    # The most title-like part of the path: /en/comic/solo-leveling → "solo leveling".
+    words = [
+        seg for seg in path.split("/")
+        if re.search(r"[a-z]{3}", seg, re.I)
+        and not re.match(r"(chapter|ch|episode|ep)[-_ .]?\d", seg, re.I)
+        and seg.lower() not in {
+            "comic", "comics", "manga", "manhwa", "series", "title", "titles", "webtoon", "en",
+            "list", "viewer", "episode", "chapter", "read", "detail", "work", "works",
+        }
+    ]
+    if not words:
+        return {"message": f"Couldn't find a series name in that {host or 'link'} link. Search by title instead."}
+    title = re.sub(r"[-_+]+", " ", max(words, key=len))
+    title = re.sub(r"\b(chapter|ch|episode|ep)\s*\d+.*$", "", title, flags=re.I)
+    title = re.sub(r"\.\w{2,5}$", "", title).strip()
+    return {"title": title} if title else {"message": "Couldn't read a series name from that link."}

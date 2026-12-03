@@ -495,10 +495,20 @@ async def fetch_image(url: str, timeout: float = 20.0) -> bytes | None:
     """Download a cover image. Only public addresses (every redirect checked)
     and at most COVER_MAX_BYTES, so a URL can't be used to reach internal
     services or fill memory."""
+    import html
+
+    from trove import __version__
     from trove.safety import UnsafeURL, stream_public
 
+    # Links copied out of a web page often carry "&amp;" for "&".
+    url = html.unescape(url.strip())
+    # Some image CDNs refuse httpx's default user agent; name ourselves instead.
+    headers = {
+        "user-agent": f"Trove/{__version__} (+https://github.com/slinky34/trove)",
+        "accept": "image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8",
+    }
     try:
-        async with httpx.AsyncClient(timeout=timeout) as client:
+        async with httpx.AsyncClient(timeout=timeout, headers=headers) as client:
             return await stream_public(client, url, COVER_MAX_BYTES) or None
     except UnsafeURL as exc:
         log.info("cover fetch refused for %s: %s", url, exc)

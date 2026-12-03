@@ -225,6 +225,9 @@ def _comicinfo(series: dict, ch: dict, language: str) -> str:
         "ScanInformation": ch.get("group") or "",
         "Manga": "YesAndRightToLeft" if rtl else "Yes",
     }
+    released = parse_release(ch.get("published"))
+    if released:
+        fields.update(Year=str(released.year), Month=str(released.month), Day=str(released.day))
     body = "".join(f"<{k}>{escape(v)}</{k}>" for k, v in fields.items() if v)
     return f'<?xml version="1.0" encoding="utf-8"?><ComicInfo>{body}</ComicInfo>'
 
@@ -265,3 +268,16 @@ async def cover_bytes(url: str) -> bytes | None:
             return r.content
     except httpx.HTTPError:
         return None
+
+
+def parse_release(value):
+    """A MangaDex publishAt / MangaUpdates release_date / ISO string → aware datetime."""
+    import datetime as dt
+
+    if not value:
+        return None
+    try:
+        out = dt.datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return out if out.tzinfo else out.replace(tzinfo=dt.UTC)

@@ -22,9 +22,10 @@ from trove.models.progress import (
 )
 from trove.models.provider import ProviderConnection
 from trove.models.requests import KosyncDocument, MediaRequest, PodcastFeed, SourceFollow
-from trove.models.user import KoboDevice, User, UserIntegration
+from trove.models.user import ApiKey, KoboDevice, User, UserIntegration
 
 __all__ = [
+    "ApiKey",
     "Author",
     "Base",
     "Bookmark",

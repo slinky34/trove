@@ -9,9 +9,18 @@ from __future__ import annotations
 import datetime as dt
 import re
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Query,
+    UploadFile,
+)
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from sqlalchemy import func, select
@@ -515,6 +524,138 @@ async def download_chapters(series_id: int, body: DownloadIn, session: AsyncSess
         follow.state = "downloading"
         await session.commit()
     return {"queued": len(ids)}
+
+
+_ARCHIVES = {".cbz", ".zip", ".cbr", ".cb7", ".pdf", ".epub"}
+_IMAGES = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif"}
+_UPLOAD_LIMIT = 2 * 1024 * 1024 * 1024
+
+
+def _chapter_number_from(name: str) -> float | None:
+    m = _CH.search(name) or re.search(r"(\d+(?:\.\d+)?)(?!.*\d)", Path(name).stem)
+    try:
+        return float(m.group(1)) if m else None
+    except ValueError:
+        return None
+
+
+async def _series_folder(session: AsyncSession, s: Series) -> Path:
+    """Where this series' files live: its known folder, the folder of one of
+    its files, or a new folder named after it in the library."""
+    from trove.models import Library
+    from trove.sources.manga import safe_name
+
+    if s.folder_path:
+        return Path(s.folder_path)
+    for it in await _items(session, s.id):
+        if it.files:
+            return Path(it.files[0].path).parent
+    library = await session.get(Library, s.library_id)
+    return Path(library.path) / safe_name(s.name)
+
+
+@router.post("/{series_id}/upload")
+async def upload_chapters(
+    series_id: int,
+    background: BackgroundTasks,
+    files: Annotated[list[UploadFile], File()],
+    # chapters: one file = one chapter; images: all the images = one chapter
+    mode: Annotated[str, Form()] = "chapters",
+    chapter: Annotated[str | None, Form()] = None,
+    title: Annotated[str | None, Form()] = None,
+    session: AsyncSession = Depends(get_session),
+    user: User = Depends(current_user),
+) -> dict:
+    """Add chapter files to a series. Archives keep their pages; a set of
+    images becomes one CBZ. Files are named "<Series> Ch. 0012.cbz" and get a
+    ComicInfo.xml, then the library is rescanned."""
+    import asyncio
+    import shutil
+    import zipfile
+
+    from trove.api.access import allowed_libraries, require
+    from trove.extensions.staging import add_comicinfo
+    from trove.sources.manga import safe_name
+
+    require(user, "upload")
+    s = await session.get(Series, series_id)
+    allowed = allowed_libraries(user)
+    if s is None or (allowed is not None and s.library_id not in allowed):
+        raise HTTPException(404, "Series not found")
+    folder = await _series_folder(session, s)
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise HTTPException(500, f"Can't write to {folder}. Mount the library read-write.") from exc
+
+    def label(n: float) -> str:
+        whole, _, frac = f"{n:g}".partition(".")
+        return f"{int(whole):04d}" + (f".{frac}" if frac else "")
+
+    def target_for(n: float | None, original: str, ext: str) -> Path:
+        stem = f"{s.name} Ch. {label(n)}" if n is not None else Path(original).stem
+        out = folder / (safe_name(stem) + ext)
+        k = 2
+        while out.exists():
+            out = folder / (safe_name(f"{stem} ({k})") + ext)
+            k += 1
+        return out
+
+    forced = None
+    if chapter not in (None, ""):
+        try:
+            forced = float(chapter)
+        except ValueError as exc:
+            raise HTTPException(400, "Chapter number must be a number, like 12 or 12.5") from exc
+
+    saved: list[str] = []
+    if mode == "images":
+        images = [f for f in files if Path(f.filename or "").suffix.lower() in _IMAGES]
+        if not images:
+            raise HTTPException(400, "Choose the chapter's page images (JPG, PNG, WebP…)")
+        images.sort(key=lambda f: [int(t) if t.isdigit() else t.lower() for t in re.split(r"(\d+)", f.filename or "")])
+        dest = target_for(forced, title or "Chapter", ".cbz")
+        tmp = dest.with_suffix(".part")
+        size = 0
+        with zipfile.ZipFile(tmp, "w", zipfile.ZIP_STORED) as zf:
+            for i, f in enumerate(images, 1):
+                data = await f.read()
+                size += len(data)
+                if size > _UPLOAD_LIMIT:
+                    zf.close()
+                    tmp.unlink(missing_ok=True)
+                    raise HTTPException(413, "Too large (2 GB max)")
+                zf.writestr(f"{i:04d}{Path(f.filename or '').suffix.lower()}", data)
+        tmp.replace(dest)
+        add_comicinfo(dest, s.name, {"chapterNumber": forced if forced is not None else -1, "name": title})
+        saved.append(dest.name)
+    else:
+        for f in files:
+            name = f.filename or ""
+            ext = Path(name).suffix.lower()
+            if ext not in _ARCHIVES:
+                raise HTTPException(400, f"{name or 'That file'}: upload CBZ, CBR, CB7, ZIP, PDF or EPUB chapters, or switch to \"pages as images\"")
+            n = forced if forced is not None and len(files) == 1 else _chapter_number_from(name)
+            out_ext = ".cbz" if ext == ".zip" else ext
+            dest = target_for(n, name, out_ext)
+            tmp = dest.with_suffix(".part")
+            with tmp.open("wb") as fh:
+                await asyncio.to_thread(shutil.copyfileobj, f.file, fh, 1024 * 1024)
+            if tmp.stat().st_size > _UPLOAD_LIMIT:
+                tmp.unlink(missing_ok=True)
+                raise HTTPException(413, f"{name}: too large (2 GB max)")
+            tmp.replace(dest)
+            if out_ext == ".cbz":
+                add_comicinfo(dest, s.name, {"chapterNumber": n if n is not None else -1, "name": title if len(files) == 1 else None})
+            saved.append(dest.name)
+    if not s.folder_path:
+        s.folder_path = str(folder)
+        await session.commit()
+
+    from trove.api.v1.libraries import run_scan
+
+    background.add_task(run_scan, s.library_id)
+    return {"saved": saved, "folder": str(folder)}
 
 
 class ChapterEdit(BaseModel):

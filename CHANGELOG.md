@@ -3,6 +3,25 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
+## 0.14.0
+
+### New chapters
+- A **New chapters** shelf on the home page: comic and manga chapters by **release date**, newest first, one card per series with how many came out in the last 30 days. Existing home layouts get it once, after the Continue shelves (remove it in Customize if you don't want it).
+- Release dates come from where the series is followed (MangaDex `publishAt`, an extension's upload date) and from **MangaUpdates** release listings for series matched there. New downloads carry the date in their ComicInfo; chapters already in the library are dated in the background (an hourly job, a few series at a time).
+
+### Upload chapters
+- **Upload chapters** on a series page: chapter files (CBZ, CBR, CB7, ZIP, PDF, EPUB; the number is read from the file name) or **a chapter's pages as images**, which become one CBZ. Files are named like the rest (`Heat Stroke Ch. 0042.cbz`), get a ComicInfo.xml, and the library is rescanned. Needs the upload permission.
+
+### Links
+- Pasting a link in the manga request search works: a MangaDex title link finds that series; other sites' links search for the series name in the link; an image link explains what to paste instead.
+- Cover images from URLs work with CDNs that turned away Trove's downloader (Lezhin's, for one), and links copied with `&amp;` in them are fixed up.
+
+### App icon
+- Trove has an app icon and a web app manifest, so **Add to Home Screen** (iOS, Android) and **Install** (Chrome, Edge) give you a proper Trove app with its own icon, full-screen without browser bars. The browser tab gets the icon too.
+
+### API keys
+- **Settings → Account → API keys**: personal keys for third-party apps and scripts. Use one as the password in OPDS apps, or as `Authorization: Bearer` / `X-Api-Key` with the API. Keys can expire, show when they were last used, and can be revoked. A key can't create or revoke keys.
+
 ## 0.13.0
 
 A quieter home page and a new sidebar.

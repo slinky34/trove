@@ -66,3 +66,6 @@ async def test_index_html_is_not_cached_but_assets_are():
     assert "no-cache" in _cache_headers("index.html")["Cache-Control"]
     assert "immutable" in _cache_headers("index-A1b2C3.js")["Cache-Control"]
     assert "immutable" in _cache_headers("index-A1b2C3.css")["Cache-Control"]
+    # Icons keep their names between releases: cached briefly, not forever.
+    assert "immutable" not in _cache_headers("icon-512.png")["Cache-Control"]
+    assert "no-cache" in _cache_headers("manifest.webmanifest")["Cache-Control"]

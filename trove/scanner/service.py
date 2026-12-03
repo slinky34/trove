@@ -326,7 +326,7 @@ class LibraryScanner:
         item.description = parsed.description or item.description
         item.language = parsed.language or item.language
         item.publisher = parsed.publisher or item.publisher
-        item.published_at = parsed.published_at or item.published_at
+        item.published_at = _keep_finer_date(item.published_at, parsed.published_at)
         item.isbn13 = parsed.isbn13 or item.isbn13
         item.page_count = parsed.page_count or item.page_count
         item.duration_seconds = parsed.duration_seconds or item.duration_seconds
@@ -594,3 +594,18 @@ def _parse_extension_override(value: str | None) -> set[str]:
         if ext:
             out.add(ext if ext.startswith(".") else f".{ext}")
     return out
+
+
+def _keep_finer_date(current, parsed):
+    """A file's date wins, unless it is only a month ("2026-11-01") and the
+    item already has an exact day in that month (e.g. a chapter's release date
+    looked up from MangaDex or MangaUpdates)."""
+    if parsed is None:
+        return current
+    if (
+        current is not None
+        and parsed.day == 1
+        and (current.year, current.month) == (parsed.year, parsed.month)
+    ):
+        return current
+    return parsed

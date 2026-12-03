@@ -108,3 +108,26 @@ class KoboDevice(Base, TimestampMixin):
     enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
 
     user: Mapped[User] = relationship(back_populates="kobo_devices")
+
+
+class ApiKey(Base, TimestampMixin):
+    """A personal key for third-party apps and scripts.
+
+    Works anywhere a sign-in does (Bearer header, X-Api-Key, or as the password
+    in OPDS apps), so an app never needs the account password. Only a SHA-256
+    of the key is stored: keys are long random strings, and the plain key is
+    shown once, when it is made.
+    """
+
+    __tablename__ = "api_keys"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    # First characters of the key, to tell keys apart in the list.
+    prefix: Mapped[str] = mapped_column(String(16), nullable=False)
+    key_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
+    last_used_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))

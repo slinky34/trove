@@ -179,6 +179,8 @@ class ItemOut(ORMModel):
     progress: ProgressOut | None = None
     # Set when comics are collapsed into one card per series (Browse all).
     series_item_count: int | None = None
+    # Set by the New chapters shelf: the chapter's release date.
+    released_at: dt.datetime | None = None
 
 
 class ItemDetail(ItemOut):

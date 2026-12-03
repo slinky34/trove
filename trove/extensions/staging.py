@@ -16,6 +16,7 @@ their database paths updated so reading progress is kept.
 from __future__ import annotations
 
 import asyncio
+import datetime as dt
 import logging
 import os
 import re
@@ -90,6 +91,13 @@ def add_comicinfo(path: Path, series: str, ch: dict | None) -> None:
                 parts.append(f"<Number>{float(number):g}</Number>")
             if ch.get("name"):
                 parts.append(f"<Title>{escape(str(ch['name']))}</Title>")
+            try:
+                ms = int(ch.get("uploadDate") or 0)
+            except (TypeError, ValueError):
+                ms = 0
+            if ms > 946684800000:  # after 2000: a real upload date, not a placeholder
+                d = dt.datetime.fromtimestamp(ms / 1000, dt.UTC)
+                parts.append(f"<Year>{d.year}</Year><Month>{d.month}</Month><Day>{d.day}</Day>")
             if ch.get("scanlator"):
                 parts.append(f"<Translator>{escape(str(ch['scanlator']))}</Translator>")
         xml = ('<?xml version="1.0" encoding="utf-8"?>\n<ComicInfo xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" '

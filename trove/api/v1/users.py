@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from trove.api.deps import current_admin, current_user
+from trove.api.deps import current_admin, current_session_user, current_user
 from trove.config import get_settings
 from trove.db import get_session
 from trove.models import User
@@ -349,3 +349,74 @@ async def delete_anilist(session: AsyncSession = Depends(get_session), user: Use
     if row is not None:
         await session.delete(row)
         await session.commit()
+
+
+# -- personal API keys -------------------------------------------------------------------
+
+
+class ApiKeyIn(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    expires_days: int | None = Field(default=None, ge=1, le=3650)
+
+
+def _key_out(k) -> dict[str, Any]:
+    return {
+        "id": k.id,
+        "name": k.name,
+        "prefix": k.prefix,
+        "created_at": k.created_at,
+        "last_used_at": k.last_used_at,
+        "expires_at": k.expires_at,
+    }
+
+
+@router.get("/me/api-keys")
+async def list_api_keys(
+    session: AsyncSession = Depends(get_session), user: User = Depends(current_session_user)
+) -> list[dict[str, Any]]:
+    from trove.models import ApiKey
+
+    rows = await session.execute(
+        select(ApiKey).where(ApiKey.user_id == user.id).order_by(ApiKey.created_at.desc())
+    )
+    return [_key_out(k) for k in rows.scalars()]
+
+
+@router.post("/me/api-keys", status_code=201)
+async def create_api_key(
+    body: ApiKeyIn, session: AsyncSession = Depends(get_session), user: User = Depends(current_session_user)
+) -> dict[str, Any]:
+    """Make a key. The key itself is in this response only; Trove keeps a hash."""
+    import datetime as dt
+
+    from trove import apikeys
+    from trove.models import ApiKey
+
+    count = await session.scalar(select(func.count()).select_from(ApiKey).where(ApiKey.user_id == user.id))
+    if (count or 0) >= 50:
+        raise HTTPException(400, "That's 50 keys already. Revoke some you no longer use.")
+    key = apikeys.generate()
+    row = ApiKey(
+        user_id=user.id,
+        name=body.name.strip(),
+        prefix=key[: len(apikeys.PREFIX) + 6],
+        key_hash=apikeys.digest(key),
+        expires_at=dt.datetime.now(dt.UTC) + dt.timedelta(days=body.expires_days) if body.expires_days else None,
+    )
+    session.add(row)
+    await session.commit()
+    await session.refresh(row)
+    return {**_key_out(row), "key": key}
+
+
+@router.delete("/me/api-keys/{key_id}", status_code=204)
+async def revoke_api_key(
+    key_id: int, session: AsyncSession = Depends(get_session), user: User = Depends(current_session_user)
+) -> None:
+    from trove.models import ApiKey
+
+    row = await session.get(ApiKey, key_id)
+    if row is None or row.user_id != user.id:
+        raise HTTPException(404, "No such key")
+    await session.delete(row)
+    await session.commit()

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import jwt
-from fastapi import Depends, HTTPException, Query, status
+from fastapi import Depends, Header, HTTPException, Query, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -24,7 +24,17 @@ CREDENTIALS_ERROR = HTTPException(
 async def current_user(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
     session: AsyncSession = Depends(get_session),
+    x_api_key: str | None = Header(default=None),
 ) -> User:
+    from trove import apikeys
+
+    # Personal API keys (Settings → Account), as "Bearer trove_…" or X-Api-Key.
+    key = x_api_key or (credentials.credentials if credentials else None)
+    if apikeys.is_key(key):
+        user = await apikeys.user_for(session, key)
+        if user is None:
+            raise CREDENTIALS_ERROR
+        return user
     if credentials is None or not credentials.credentials:
         raise CREDENTIALS_ERROR
     try:
@@ -61,9 +71,16 @@ async def current_user_or_query_token(
     header.
     """
     if credentials is not None and credentials.credentials:
-        return await current_user(credentials, session)
+        return await current_user(credentials, session, None)
     if not access_token:
         raise CREDENTIALS_ERROR
+    from trove import apikeys
+
+    if apikeys.is_key(access_token):
+        user = await apikeys.user_for(session, access_token)
+        if user is None:
+            raise CREDENTIALS_ERROR
+        return user
     try:
         payload = decode_token(access_token, expect="access")
     except jwt.PyJWTError as exc:
@@ -72,6 +89,20 @@ async def current_user_or_query_token(
     if user is None or not user.is_active or int(payload.get("ver", 0)) != (user.token_version or 0):
         raise CREDENTIALS_ERROR
     return user
+
+
+async def current_session_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    session: AsyncSession = Depends(get_session),
+    x_api_key: str | None = Header(default=None),
+) -> User:
+    """A signed-in person, not an API key: for managing the keys themselves,
+    so a leaked key can't mint more keys."""
+    from trove import apikeys
+
+    if x_api_key or (credentials is not None and apikeys.is_key(credentials.credentials)):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Sign in to Trove to manage API keys")
+    return await current_user(credentials, session, None)
 
 
 async def current_admin(user: User = Depends(current_user)) -> User:

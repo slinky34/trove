@@ -15,6 +15,7 @@ import {
   ListOrdered,
   Pencil,
   Search,
+  Upload,
 } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
@@ -53,7 +54,11 @@ export default function SeriesPage({ user }: { user: User }) {
   const [desc, setDesc] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [dialog, setDialog] = useState<null | "find" | "edit">(null);
+  const [dialog, setDialog] = useState<null | "find" | "edit" | "upload">(null);
+  const [canUpload, setCanUpload] = useState(user.is_admin);
+  useEffect(() => {
+    if (!user.is_admin) api.myPermissions().then((p) => setCanUpload(Boolean(p.permissions.upload))).catch(() => undefined);
+  }, [user.is_admin]);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [reverse, setReverse] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -134,6 +139,7 @@ export default function SeriesPage({ user }: { user: User }) {
                 <Download size={16} /> Download ZIP
               </a>
             )}
+            {canUpload && <button onClick={() => setDialog("upload")}><Upload size={16} /> Upload chapters</button>}
             {user.is_admin && <button onClick={() => setDialog("find")}><Search size={16} /> Find metadata</button>}
             {user.is_admin && <button onClick={() => setDialog("edit")}><Pencil size={16} /> Edit</button>}
             {user.is_admin && <button onClick={() => setEditing(true)}><ListOrdered size={16} /> Edit chapters</button>}
@@ -290,6 +296,17 @@ export default function SeriesPage({ user }: { user: User }) {
             bustCovers();
             setNote("Metadata applied.");
             void load(true);
+          }}
+        />
+      )}
+      {dialog === "upload" && (
+        <UploadChaptersDialog
+          s={s}
+          onClose={() => setDialog(null)}
+          onDone={(n) => {
+            setDialog(null);
+            setNote(`Added ${n} ${n === 1 ? "chapter" : "chapters"}. They'll appear here once the library scan finishes.`);
+            setTimeout(() => void load(true), 4000);
           }}
         />
       )}
@@ -535,6 +552,70 @@ function SeriesEditDialog({ s, onClose, onSaved }: { s: SeriesDetail; onClose: (
         <div className="row" style={{ justifyContent: "flex-end" }}>
           <button type="button" onClick={onClose}>Cancel</button>
           <button className="primary">Save</button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+function UploadChaptersDialog({ s, onClose, onDone }: { s: SeriesDetail; onClose: () => void; onDone: (n: number) => void }) {
+  const [mode, setMode] = useState<"chapters" | "images">("chapters");
+  const [files, setFiles] = useState<File[]>([]);
+  const [chapter, setChapter] = useState("");
+  const [title, setTitle] = useState("");
+  const [sent, setSent] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const one = mode === "images" || files.length === 1;
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (!files.length) return;
+    setError(null);
+    setSent(0);
+    try {
+      const r = await api.uploadChapters(s.id, files, { mode, chapter: one ? chapter : undefined, title: one ? title : undefined },
+        (done, total) => setSent(total ? Math.round((done / total) * 100) : 0));
+      onDone(r.saved.length);
+    } catch (err) {
+      setError(msg(err, "Upload failed"));
+      setSent(null);
+    }
+  }
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <form className="modal" style={{ width: "min(560px, 100%)" }} onClick={(e) => e.stopPropagation()} onSubmit={submit}>
+        <h3>Upload chapters</h3>
+        <p className="muted small" style={{ marginTop: 0 }}>Added to {s.name}, named like “{s.name} Ch. 0012.cbz”.</p>
+        <div className="tabs" style={{ marginBottom: 14 }}>
+          <button type="button" className={`tab${mode === "chapters" ? " active" : ""}`} onClick={() => { setMode("chapters"); setFiles([]); }}>Chapter files</button>
+          <button type="button" className={`tab${mode === "images" ? " active" : ""}`} onClick={() => { setMode("images"); setFiles([]); }}>Pages as images</button>
+        </div>
+        <label className="upload-drop">
+          <input
+            type="file"
+            multiple
+            accept={mode === "images" ? "image/*" : ".cbz,.cbr,.cb7,.zip,.pdf,.epub"}
+            onChange={(e) => setFiles(Array.from(e.target.files ?? []))}
+          />
+          <strong>{files.length ? `${files.length} ${files.length === 1 ? "file" : "files"} chosen` : "Choose files"}</strong>
+          <span className="muted small">
+            {mode === "images"
+              ? "All the pages of one chapter (JPG, PNG, WebP…). They're put in file-name order."
+              : "CBZ, CBR, CB7, ZIP, PDF or EPUB. One file per chapter; numbers are read from the file names."}
+          </span>
+        </label>
+        {one && (
+          <div className="edit-grid" style={{ marginTop: 12 }}>
+            <label>Chapter number<input value={chapter} onChange={(e) => setChapter(e.target.value)} placeholder={mode === "images" ? "e.g. 12" : "From the file name"} inputMode="decimal" /></label>
+            <label>Title (optional)<input value={title} onChange={(e) => setTitle(e.target.value)} /></label>
+          </div>
+        )}
+        {sent !== null && <div className="progress-bar" style={{ margin: "12px 0" }}><div style={{ width: `${sent}%` }} /></div>}
+        {error && <div className="error">{error}</div>}
+        <div className="row" style={{ justifyContent: "flex-end", marginTop: 12 }}>
+          <button type="button" onClick={onClose}>Cancel</button>
+          <button className="primary" disabled={!files.length || sent !== null}>{sent !== null ? `Uploading… ${sent}%` : "Upload"}</button>
         </div>
       </form>
     </div>
