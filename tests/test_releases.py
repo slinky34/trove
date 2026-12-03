@@ -218,3 +218,36 @@ async def test_series_cover_upload(client, session, tmp_path):
     bad = await client.post(f"/api/v1/series/{s.id}/cover", content=b"not an image",
                             headers={"Authorization": f"Bearer {admin}", "Content-Type": "image/png"})
     assert bad.status_code == 400
+
+
+async def test_koreader_plugin_updates_and_device_download(full_client):
+    client = full_client
+    import hashlib
+    import io
+    import zipfile
+
+    from trove.api.v1.koreader import PLUGIN_DIR, plugin_version
+
+    latest = (await client.get("/api/v1/koreader/plugin/latest")).json()
+    assert latest["version"] == plugin_version() and latest["version"] != "0"
+    main = next(f for f in latest["files"] if f["path"] == "main.lua")
+    body = (await client.get("/api/v1/koreader/plugin/file", params={"path": "main.lua"})).content
+    assert hashlib.sha256(body).hexdigest() == main["sha256"] == hashlib.sha256((PLUGIN_DIR / "main.lua").read_bytes()).hexdigest()
+    assert (await client.get("/api/v1/koreader/plugin/file", params={"path": "../_meta.lua"})).status_code == 404
+    assert (await client.get("/api/v1/koreader/plugin/file", params={"path": "/etc/passwd"})).status_code == 404
+
+    token = await _token(client)
+    r = await client.post("/api/v1/koreader/plugin/device", headers={"Authorization": f"Bearer {token}"}, json={"name": "Kobo Libra"})
+    assert r.status_code == 200, r.text
+    with zipfile.ZipFile(io.BytesIO(r.content)) as zf:
+        assert "trove.koplugin/main.lua" in zf.namelist()
+        config = zf.read("trove.koplugin/trove_config.lua").decode()
+    key = config.split('api_key = "')[1].split('"')[0]
+    assert key.startswith("trove_") and 'username = "ann"' in config
+
+    # The key signs the plugin in, and md5(key) is a working KOReader sync password.
+    assert (await client.get("/api/v1/koreader/whoami", headers={"X-Api-Key": key})).json()["username"] == "ann"
+    sync = {"x-auth-user": "ann", "x-auth-key": hashlib.md5(key.encode()).hexdigest(), "Accept": "application/vnd.koreader.v1+json"}
+    assert (await client.get("/kosync/users/auth", headers=sync)).status_code == 200
+    bad = dict(sync, **{"x-auth-key": hashlib.md5(b"nope").hexdigest()})
+    assert (await client.get("/kosync/users/auth", headers=bad)).status_code == 401

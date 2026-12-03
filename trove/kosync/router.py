@@ -53,15 +53,24 @@ async def kosync_user(
     key = f"kosync:{x_auth_user.lower()}"
     ratelimit.check(key)
     user = await session.scalar(select(User).where(User.kosync_username == x_auth_user))
-    if user is None or not user.is_active or not user.kosync_key_hash:
-        ratelimit.failed(key)
-        return None
     # KOReader sends md5(password); that md5 is what we stored the hash of.
-    if not verify_password(x_auth_key.lower(), user.kosync_key_hash):
-        ratelimit.failed(key)
-        return None
-    ratelimit.succeeded(key)
-    return user
+    if (
+        user is not None
+        and user.is_active
+        and user.kosync_key_hash
+        and verify_password(x_auth_key.lower(), user.kosync_key_hash)
+    ):
+        ratelimit.succeeded(key)
+        return user
+    # Or an API key used as the sync password (the Trove plugin sets this up).
+    from trove import apikeys
+
+    by_key = await apikeys.user_for_sync(session, x_auth_user, x_auth_key)
+    if by_key is not None:
+        ratelimit.succeeded(key)
+        return by_key
+    ratelimit.failed(key)
+    return None
 
 
 @router.post("/users/create")

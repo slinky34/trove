@@ -981,6 +981,23 @@ export const api = {
   duplicates: () => request<DuplicateGroup[]>("/duplicates"),
   mergeDuplicates: (keep: number, remove: number[]) =>
     request<{ kept: number; files_moved: number }>("/duplicates/merge", { method: "POST", body: JSON.stringify({ keep, remove }) }),
+  koreaderDevicePlugin: async (name: string) => {
+    const r = await fetch("/api/v1/koreader/plugin/device", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${auth.access ?? ""}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ name }),
+    });
+    if (!r.ok) {
+      let detail = r.statusText;
+      try {
+        detail = (await r.json()).detail ?? detail;
+      } catch {
+        /* not JSON */
+      }
+      throw new ApiError(r.status, detail);
+    }
+    return r.blob();
+  },
   apiKeys: () => request<ApiKeyRow[]>("/me/api-keys"),
   createApiKey: (name: string, expires_days?: number) =>
     request<ApiKeyRow & { key: string }>("/me/api-keys", { method: "POST", body: JSON.stringify({ name, expires_days }) }),

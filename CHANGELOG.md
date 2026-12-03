@@ -3,6 +3,14 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
+## 0.16.0
+
+### KOReader plugin 2.0
+- **Trove Home** in KOReader: a home screen with Continue reading, New chapters and Recently added from your Trove, as covers. Tap a book to download and open it (books already on the device open straight away). Swipe to page, tap a section title for the full list. A tab bar (Home, Library, Search, History, Trove) and a slim status bar with the time, battery and Wi-Fi.
+- **Updates itself**: the plugin checks this server once a day (or on demand) and installs new versions from inside KOReader, checking every file before swapping it in. A new Trove release brings the new plugin with it.
+- **Download for this device** (Settings → KOReader & Kobo): the plugin comes already signed in, with its own API key. Or sign in on the device with your Trove username and password.
+- **No separate sync password**: the plugin's API key also works as the KOReader Progress sync password, and the plugin sets up Progress sync and the OPDS catalog with it. Your existing sync login keeps working.
+
 ## 0.15.0
 
 - **Who can upload chapters** is now a setting. Settings → Users → Chapter uploads: only admins and users you allow, or everyone. Under a user's **Access**, "Upload chapters to comic series" can be limited to certain libraries (for example, just their own). The Upload chapters button only shows where you're allowed to use it. This is separate from "Upload books (Bookdrop)".

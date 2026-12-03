@@ -13,7 +13,6 @@ from pathlib import Path
 
 import httpx
 import pytest
-import pytest_asyncio
 
 from trove.models import Item, Library, MediaFile, MediaType
 from trove.scanner import LibraryScanner
@@ -29,31 +28,6 @@ async def _register(client, username="alice", password="correct-horse-battery"):
 
 def _auth(token: str) -> dict:
     return {"Authorization": f"Bearer {token}"}
-
-
-@pytest_asyncio.fixture
-async def full_client(session):
-    """Like `client`, plus the non-/api routers (kosync, OPDS)."""
-    from fastapi import FastAPI
-
-    from trove.api.router import api_router
-    from trove.db import get_session
-    from trove.kosync.router import router as kosync_router
-    from trove.opds.router import router as opds_router
-
-    app = FastAPI()
-    app.include_router(api_router)
-    app.include_router(kosync_router)
-    app.include_router(opds_router)
-
-    async def override():
-        yield session
-
-    app.dependency_overrides[get_session] = override
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app), base_url="http://test"
-    ) as c:
-        yield c
 
 
 def _wav(path: Path, seconds: float = 1.0) -> Path:

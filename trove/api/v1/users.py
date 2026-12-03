@@ -393,23 +393,13 @@ async def create_api_key(
     body: ApiKeyIn, session: AsyncSession = Depends(get_session), user: User = Depends(current_session_user)
 ) -> dict[str, Any]:
     """Make a key. The key itself is in this response only; Trove keeps a hash."""
-    import datetime as dt
-
     from trove import apikeys
     from trove.models import ApiKey
 
     count = await session.scalar(select(func.count()).select_from(ApiKey).where(ApiKey.user_id == user.id))
     if (count or 0) >= 50:
         raise HTTPException(400, "That's 50 keys already. Revoke some you no longer use.")
-    key = apikeys.generate()
-    row = ApiKey(
-        user_id=user.id,
-        name=body.name.strip(),
-        prefix=key[: len(apikeys.PREFIX) + 6],
-        key_hash=apikeys.digest(key),
-        expires_at=dt.datetime.now(dt.UTC) + dt.timedelta(days=body.expires_days) if body.expires_days else None,
-    )
-    session.add(row)
+    row, key = await apikeys.create(session, user, body.name, body.expires_days)
     await session.commit()
     await session.refresh(row)
     return {**_key_out(row), "key": key}

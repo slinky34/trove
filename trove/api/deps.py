@@ -58,6 +58,7 @@ async def current_user_or_query_token(
     access_token: str | None = Query(default=None),
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
     session: AsyncSession = Depends(get_session),
+    x_api_key: str | None = Header(default=None),
 ) -> User:
     """Auth for endpoints the browser cannot send a header to.
 
@@ -70,8 +71,8 @@ async def current_user_or_query_token(
     is still preferred when present. Anything that mutates state requires the
     header.
     """
-    if credentials is not None and credentials.credentials:
-        return await current_user(credentials, session, None)
+    if x_api_key or (credentials is not None and credentials.credentials):
+        return await current_user(credentials, session, x_api_key)
     if not access_token:
         raise CREDENTIALS_ERROR
     from trove import apikeys

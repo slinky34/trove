@@ -131,3 +131,6 @@ class ApiKey(Base, TimestampMixin):
     key_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
     last_used_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
     expires_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    # SHA-256 of md5(key): KOReader's Progress sync sends md5(password), so a
+    # key can be used as the sync password without Trove keeping the key.
+    sync_digest: Mapped[str | None] = mapped_column(String(64), index=True)

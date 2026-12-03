@@ -187,3 +187,30 @@ _PNG_1PX = bytes.fromhex(
     "01f15c4890000000a49444154789c6300010000050001"
     "0d0a2db40000000049454e44ae426082"
 )
+
+
+@pytest_asyncio.fixture
+async def full_client(session):
+    """Like `client`, plus the non-/api routers (kosync, OPDS)."""
+    from fastapi import FastAPI
+
+    from trove.api.router import api_router
+    from trove.db import get_session
+    from trove.kosync.router import router as kosync_router
+    from trove.opds.router import router as opds_router
+
+    app = FastAPI()
+    app.include_router(api_router)
+    app.include_router(kosync_router)
+    app.include_router(opds_router)
+
+    async def override():
+        yield session
+
+    app.dependency_overrides[get_session] = override
+    import httpx
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as c:
+        yield c

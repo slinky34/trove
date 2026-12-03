@@ -1,132 +1,140 @@
 --[[
 Trove for KOReader.
 
-  * "Connect to Trove" checks your sync login, then points KOReader's built-in
-    Progress sync plugin at Trove and adds Trove to the OPDS catalog list.
-  * Pushes reading status (finished / reading) when you mark a book complete.
-  * Pushes highlights and notes for the open book to Trove (on close, or by hand).
-
-It talks to Trove's kosync endpoint, using the same sync username/password you
-set in Trove -> Settings -> KOReader.
+  * Trove Home: what you're reading, new chapters and recent additions from
+    your Trove, as covers. Tap to download and read.
+  * One sign-in: the plugin gets its own API key, and KOReader's Progress sync
+    and OPDS catalog are pointed at Trove with it.
+  * Sends highlights and reading status to Trove.
+  * Updates itself from your Trove server.
 ]]
 
 local DataStorage = require("datastorage")
+local Dispatcher = require("dispatcher")
 local InfoMessage = require("ui/widget/infomessage")
 local LuaSettings = require("luasettings")
+local Menu = require("ui/widget/menu")
 local MultiInputDialog = require("ui/widget/multiinputdialog")
 local NetworkMgr = require("ui/network/manager")
 local UIManager = require("ui/uimanager")
 local WidgetContainer = require("ui/widget/container/widgetcontainer")
+local lfs = require("libs/libkoreader-lfs")
 local logger = require("logger")
 local md5 = require("ffi/sha2").md5
 local util = require("util")
 local _ = require("gettext")
 local T = require("ffi/util").template
 
+-- Plugin modules have to be required while KOReader is loading the plugin
+-- (that's when the plugin folder is on package.path).
+local Api = require("trove_api")
+local TroveHome = require("trove_home")
+local Updater = require("trove_updater")
+
+local META = dofile((debug.getinfo(1, "S").source:match("^@(.*/)") or "./") .. "_meta.lua")
+local VERSION = META.version or "0"
+
+-- Formats KOReader reads, best first.
+local FORMATS = { "epub", "kepub", "cbz", "pdf", "djvu", "fb2", "mobi", "azw3", "azw", "txt", "rtf", "html" }
+
+-- Shown once per KOReader session unless "return to Home after a book" is on.
+local shown_this_session = false
+
 local Trove = WidgetContainer:extend{
     name = "trove",
     is_doc_only = false,
 }
 
-local function settings()
+local function open_settings()
     return LuaSettings:open(DataStorage:getSettingsDir() .. "/trove.lua")
 end
 
 function Trove:init()
-    self.settings = settings()
+    self.settings = open_settings()
+    self.api = Api.new(self.settings)
+    self.updater = Updater.new(self.api, self.settings, self.path, VERSION)
+    self:adoptBundledConfig()
     self.ui.menu:registerToMainMenu(self)
+    Dispatcher:registerAction("trove_home", {
+        category = "none", event = "ShowTroveHome", title = _("Trove Home"), general = true,
+    })
+
+    if not self.ui.document then
+        -- In the file manager: maybe open Home, maybe check for updates.
+        local want = self.settings:nilOrTrue("start_with_home") and self.api:isConnected()
+        local again = self.settings:nilOrTrue("home_after_book")
+        if want and (not shown_this_session or again) then
+            shown_this_session = true
+            UIManager:nextTick(function() self:showHome() end)
+        end
+        if self.api:isConnected() and self.updater:dueForCheck() and NetworkMgr:isOnline() then
+            UIManager:scheduleIn(5, function() self:checkForUpdate(true) end)
+        end
+    end
 end
 
--- HTTP ---------------------------------------------------------------------
-
-function Trove:request(method, path, body)
-    local http = require("socket.http")
-    local ltn12 = require("ltn12")
-    local socketutil = require("socketutil")
-    local json = require("json")
-
-    local server = self.settings:readSetting("server")
-    if not server then return nil, _("Not connected to Trove yet") end
-    local sink = {}
-    local payload = body and json.encode(body) or nil
-    local headers = {
-        ["Accept"] = "application/vnd.koreader.v1+json",
-        ["x-auth-user"] = self.settings:readSetting("username"),
-        ["x-auth-key"] = self.settings:readSetting("userkey"),
-    }
-    if payload then
-        headers["Content-Type"] = "application/json"
-        headers["Content-Length"] = tostring(#payload)
+--- A plugin downloaded from Trove carries trove_config.lua with the server and
+--- this device's key. Move it into our settings and delete the file.
+function Trove:adoptBundledConfig()
+    local path = self.path and (self.path .. "/trove_config.lua")
+    if not path or lfs.attributes(path, "mode") ~= "file" then return end
+    local ok, cfg = pcall(dofile, path)
+    if ok and type(cfg) == "table" and cfg.server and cfg.api_key then
+        self.settings:saveSetting("server", cfg.server)
+        self.settings:saveSetting("api_key", cfg.api_key)
+        self.settings:saveSetting("username", cfg.username)
+        self.settings:flush()
+        self:configureBuiltins()
+        logger.info("Trove: signed in from the bundled config")
     end
-    socketutil:set_timeout(socketutil.LARGE_BLOCK_TIMEOUT, socketutil.LARGE_TOTAL_TIMEOUT)
-    local ok, code = http.request{
-        url = server:gsub("/+$", "") .. "/kosync" .. path,
-        method = method,
-        headers = headers,
-        source = payload and ltn12.source.string(payload) or nil,
-        sink = ltn12.sink.table(sink),
-    }
-    socketutil:reset_timeout()
-    if not ok then return nil, tostring(code) end
-    local text = table.concat(sink)
-    local decoded = nil
-    if text ~= "" then
-        local parsed_ok, result = pcall(json.decode, text)
-        if parsed_ok then decoded = result end
-    end
-    if code ~= 200 and code ~= 201 then
-        return nil, (decoded and decoded.message) or ("HTTP " .. tostring(code))
-    end
-    return decoded or {}
+    os.remove(path)
 end
 
--- Setup --------------------------------------------------------------------
+-- Setup ------------------------------------------------------------------------
 
-function Trove:configureBuiltins(server, username, userkey, password)
-    -- Built-in Progress sync plugin.
+--- Point KOReader's Progress sync and OPDS catalog at Trove, using the API key.
+function Trove:configureBuiltins()
+    local server = self.api:server()
+    local key = self.settings:readSetting("api_key")
+    local username = self.settings:readSetting("username")
+    if not server or not key or not username then return end
+
     local kosync = G_reader_settings:readSetting("kosync") or {}
-    kosync.custom_server = server:gsub("/+$", "") .. "/kosync"
+    kosync.custom_server = server .. "/kosync"
     kosync.username = username
-    kosync.userkey = userkey
+    kosync.userkey = md5(key)  -- Trove accepts md5(api key) as the sync password
     G_reader_settings:saveSetting("kosync", kosync)
 
-    -- OPDS catalog entry (Trove username/password, not the sync login).
-    local opds_user = self.settings:readSetting("opds_username")
-    local opds_pass = self.settings:readSetting("opds_password")
-    if opds_user and opds_user ~= "" then
-        local servers = G_reader_settings:readSetting("opds_servers") or {}
-        local url = server:gsub("/+$", "") .. "/opds"
-        local found = false
-        for _, s in ipairs(servers) do
-            if s.url == url then
-                s.username, s.password, found = opds_user, opds_pass, true
-            end
+    local servers = G_reader_settings:readSetting("opds_servers") or {}
+    local url = server .. "/opds"
+    local found = false
+    for _, s in ipairs(servers) do
+        if s.url == url then
+            s.username, s.password, found = username, key, true
         end
-        if not found then
-            table.insert(servers, { title = "Trove", url = url, username = opds_user, password = opds_pass })
-        end
-        G_reader_settings:saveSetting("opds_servers", servers)
     end
+    if not found then
+        table.insert(servers, { title = "Trove", url = url, username = username, password = key })
+    end
+    G_reader_settings:saveSetting("opds_servers", servers)
     G_reader_settings:flush()
 end
 
 function Trove:showConnectDialog()
     local dialog
     dialog = MultiInputDialog:new{
-        title = _("Connect to Trove"),
+        title = _("Sign in to Trove"),
         fields = {
             { text = self.settings:readSetting("server") or "", hint = "http://192.168.1.10:11881" },
-            { text = self.settings:readSetting("username") or "", hint = _("Sync username (Trove → Settings → KOReader)") },
-            { text = "", hint = _("Sync password"), text_type = "password" },
-            { text = self.settings:readSetting("opds_username") or "", hint = _("Trove username (for the OPDS catalog, optional)") },
-            { text = "", hint = _("Trove password (optional)"), text_type = "password" },
+            { text = self.settings:readSetting("username") or "", hint = _("Trove username") },
+            { text = "", hint = _("Trove password"), text_type = "password" },
         },
         buttons = {{
             { text = _("Cancel"), id = "close", callback = function() UIManager:close(dialog) end },
-            { text = _("Connect"), is_enter_default = true, callback = function()
+            { text = _("Sign in"), is_enter_default = true, callback = function()
                 local f = dialog:getFields()
                 UIManager:close(dialog)
-                self:connect(f[1], f[2], f[3], f[4], f[5])
+                self:connect(f[1], f[2], f[3])
             end },
         }},
     }
@@ -134,35 +142,392 @@ function Trove:showConnectDialog()
     dialog:onShowKeyboard()
 end
 
-function Trove:connect(server, username, password, opds_user, opds_pass)
+function Trove:connect(server, username, password)
     server = util.trim(server or "")
-    if server == "" or username == "" or password == "" then
-        UIManager:show(InfoMessage:new{ text = _("Server, sync username and password are required.") })
+    username = util.trim(username or "")
+    if server == "" or username == "" or (password or "") == "" then
+        UIManager:show(InfoMessage:new{ text = _("Server, username and password are all needed.") })
         return
     end
     if not server:match("^https?://") then server = "http://" .. server end
-    self.settings:saveSetting("server", server)
-    self.settings:saveSetting("username", username)
-    self.settings:saveSetting("userkey", md5(password))
-    if opds_user and opds_user ~= "" then
-        self.settings:saveSetting("opds_username", opds_user)
-        self.settings:saveSetting("opds_password", opds_pass)
-    end
+    server = server:gsub("/+$", "")
     NetworkMgr:runWhenOnline(function()
-        local result, err = self:request("GET", "/users/auth")
-        if not result then
-            UIManager:show(InfoMessage:new{ text = T(_("Trove didn't accept that login: %1"), err) })
+        local device = (require("device").model or "e-reader")
+        local ok, err = self.api:signIn(server, username, password, device)
+        if not ok then
+            UIManager:show(InfoMessage:new{ text = T(_("Trove didn't accept that: %1"), err) })
             return
         end
         self.settings:flush()
-        self:configureBuiltins(server, username, md5(password))
+        self:configureBuiltins()
         UIManager:show(InfoMessage:new{
-            text = _("Connected. Progress sync now uses Trove and Trove was added to the OPDS catalog. Restart KOReader to apply."),
+            text = _("Signed in. Progress sync and the OPDS catalog now use Trove (restart KOReader to apply). Opening Trove Home…"),
+            timeout = 4,
+        })
+        UIManager:scheduleIn(1, function() self:showHome() end)
+    end)
+end
+
+function Trove:disconnect()
+    self.settings:delSetting("api_key")
+    self.settings:delSetting("home_cache")
+    self.settings:flush()
+    UIManager:show(InfoMessage:new{ text = _("Signed out of Trove on this device. Revoke the key in Trove → Settings → Account → API keys if you won't use it again.") })
+end
+
+-- Books -----------------------------------------------------------------------------
+
+function Trove:downloadDir()
+    local dir = self.settings:readSetting("download_dir")
+    if not dir then
+        local home = G_reader_settings:readSetting("home_dir") or DataStorage:getFullDataDir()
+        dir = home .. "/Trove"
+    end
+    if lfs.attributes(dir, "mode") ~= "directory" then util.makePath(dir) end
+    return dir
+end
+
+function Trove:localPath(item)
+    local known = (self.settings:readSetting("downloads") or {})[tostring(item.id)]
+    if known and lfs.attributes(known, "mode") == "file" then return known end
+    return nil
+end
+
+local function pick_format(item)
+    local have = {}
+    for _, f in ipairs(item.formats or {}) do have[f:lower()] = true end
+    for _, f in ipairs(FORMATS) do
+        if have[f] then return f end
+    end
+    return nil
+end
+
+local function file_name(item, fmt)
+    local base = item.title or ("item-" .. tostring(item.id))
+    if item.media_type == "comic" and item.series_name and not base:find(item.series_name, 1, true) then
+        base = item.series_name .. " - " .. base
+    end
+    base = base:gsub('[\\/:*?"<>|%c]', " "):gsub("%s+", " "):sub(1, 120)
+    return util.trim(base) .. "." .. (fmt == "kepub" and "epub" or fmt)
+end
+
+function Trove:openItem(item)
+    local path = self:localPath(item)
+    if path then return self:openFile(path) end
+    local fmt = pick_format(item)
+    if not fmt then
+        UIManager:show(InfoMessage:new{ text = T(_("“%1” isn't in a format KOReader can open (%2)."),
+            item.title or "", table.concat(item.formats or {}, ", ")) })
+        return
+    end
+    NetworkMgr:runWhenOnline(function()
+        local dest = self:downloadDir() .. "/" .. file_name(item, fmt)
+        local msg = InfoMessage:new{ text = T(_("Downloading “%1”…"), item.title or ""), dismissable = false }
+        UIManager:show(msg)
+        UIManager:forceRePaint()
+        local ok, err = self.api:download(
+            string.format("/api/v1/items/%d/file?fmt=%s&download=true", item.id, fmt), dest)
+        UIManager:close(msg)
+        if not ok then
+            UIManager:show(InfoMessage:new{ text = T(_("Couldn't download it: %1"), err) })
+            return
+        end
+        local downloads = self.settings:readSetting("downloads") or {}
+        downloads[tostring(item.id)] = dest
+        self.settings:saveSetting("downloads", downloads)
+        self.settings:flush()
+        self:openFile(dest)
+    end)
+end
+
+function Trove:openFile(path)
+    if self.home then
+        UIManager:close(self.home)
+        self.home = nil
+    end
+    require("apps/reader/readerui"):showReader(path)
+end
+
+-- Home ----------------------------------------------------------------------------
+
+function Trove:coverPath(kind, id)
+    local dir = DataStorage:getDataDir() .. "/cache/trove-covers"
+    if lfs.attributes(dir, "mode") ~= "directory" then util.makePath(dir) end
+    local path = string.format("%s/%s-%d.jpg", dir, kind, id)
+    if lfs.attributes(path, "mode") == "file" then return path end
+    if not NetworkMgr:isOnline() then return nil end
+    local ok = self.api:download(string.format("/api/v1/%s/%d/cover", kind == "series" and "series" or "items", id), path)
+    return ok and path or nil
+end
+
+function Trove:entryFor(item, kind)
+    local subtitle, badge
+    if kind == "continue" then
+        local pct = item.progress and item.progress.percent
+        subtitle = item.media_type == "comic" and item.title or table.concat(item.authors or {}, ", ")
+        badge = pct and pct > 0 and string.format("%d%%", math.floor(pct + 0.5)) or nil
+    elseif kind == "new" then
+        local n = item.series_index
+        local label = n and (n % 1 == 0 and string.format(_("Ch. %d"), n) or string.format(_("Ch. %s"), n)) or item.title
+        subtitle = label .. (TroveHome.ago(item.released_at) and (" · " .. TroveHome.ago(item.released_at)) or "")
+        local extra = (item.series_item_count or 1) - 1
+        badge = extra > 0 and ("+" .. extra) or nil
+    else
+        subtitle = table.concat(item.authors or {}, ", ")
+        if subtitle == "" then subtitle = item.series_name or "" end
+    end
+    local title = (item.media_type == "comic" and item.series_name) or item.title
+    local cover = (item.media_type == "comic" and item.series_id) and self:coverPath("series", item.series_id)
+        or (item.has_cover and self:coverPath("items", item.id)) or nil
+    return {
+        title = title,
+        subtitle = subtitle,
+        badge = badge,
+        cover = cover,
+        downloaded = self:localPath(item) ~= nil,
+        on_tap = function() self:openItem(item) end,
+    }
+end
+
+--- Fetch the home sections from Trove (or the last copy when offline).
+function Trove:loadSections()
+    local data
+    if NetworkMgr:isOnline() then
+        local cont = self.api:get("/api/v1/dashboard/continue", { limit = 12 })
+        local new = self.api:get("/api/v1/dashboard/new-chapters", { days = 30, limit = 12 })
+        local recent = self.api:get("/api/v1/items", { sort = "added", order = "desc", collapse_series = "true", limit = 12 })
+        if cont or new or recent then
+            data = { continue = cont or {}, new = new or {}, recent = (recent and recent.items) or {} }
+            self.settings:saveSetting("home_cache", data)
+            self.settings:flush()
+        end
+    end
+    data = data or self.settings:readSetting("home_cache") or { continue = {}, new = {}, recent = {} }
+
+    -- Comics: one card per series in Continue reading.
+    local seen, cont = {}, {}
+    for _, it in ipairs(data.continue or {}) do
+        if not (it.media_type == "comic" and it.series_id and seen[it.series_id]) then
+            if it.series_id then seen[it.series_id] = true end
+            if it.media_type ~= "podcast" and it.media_type ~= "audiobook" then table.insert(cont, it) end
+        end
+    end
+    local function list(items, kind)
+        local out = {}
+        for _, it in ipairs(items or {}) do
+            if it.media_type ~= "podcast" and it.media_type ~= "audiobook" then
+                table.insert(out, self:entryFor(it, kind))
+            end
+        end
+        return out
+    end
+    local sections = {
+        { title = _("Continue reading"), entries = list(cont, "continue"), raw = cont, kind = "continue",
+          empty = _("Nothing in progress.") },
+    }
+    if #(data.new or {}) > 0 then
+        table.insert(sections, { title = _("New chapters"), entries = list(data.new, "new"), raw = data.new, kind = "new" })
+    end
+    table.insert(sections, { title = _("Recently added"), entries = list(data.recent, "recent"), raw = data.recent, kind = "recent" })
+    if self.settings:isTrue("hide_empty_sections") then
+        local kept = {}
+        for _, s in ipairs(sections) do if #s.entries > 0 then table.insert(kept, s) end end
+        sections = kept
+    end
+    for _, s in ipairs(sections) do
+        s.on_more = function() self:showList(s.title, s.raw, s.kind) end
+    end
+    return sections
+end
+
+function Trove:tabs(active)
+    return {
+        { text = _("Home"), active = active == "home", callback = function() self:refreshHome() end },
+        { text = _("Library"), callback = function() self:closeHome() self:showLibrary() end },
+        { text = _("Search"), callback = function() self:showSearch() end },
+        { text = _("History"), callback = function() self:closeHome() self:showHistory() end },
+        { text = _("Trove"), callback = function() self:showTroveMenu() end },
+    }
+end
+
+function Trove:showHome()
+    if self.home then return self:refreshHome() end
+    if not self.api:isConnected() then
+        self.home = TroveHome:new{ sections = {}, tabs = self:tabs("home"), on_close = function() self.home = nil end }
+        UIManager:show(self.home)
+        return
+    end
+    local msg = InfoMessage:new{ text = _("Loading Trove…"), dismissable = false }
+    UIManager:show(msg)
+    UIManager:forceRePaint()
+    local ok, sections = pcall(self.loadSections, self)
+    UIManager:close(msg)
+    if not ok then
+        logger.warn("Trove: home failed", sections)
+        sections = {}
+    end
+    self.home = TroveHome:new{
+        sections = sections, tabs = self:tabs("home"),
+        message = not ok and _("Couldn't reach Trove.") or nil,
+        on_close = function() self.home = nil end,
+    }
+    UIManager:show(self.home)
+end
+
+function Trove:refreshHome()
+    if not self.home then return self:showHome() end
+    NetworkMgr:runWhenOnline(function()
+        local ok, sections = pcall(self.loadSections, self)
+        if ok then self.home:refresh(sections) end
+    end)
+end
+
+function Trove:closeHome()
+    if self.home then
+        UIManager:close(self.home)
+        self.home = nil
+    end
+end
+
+function Trove:showLibrary()
+    local FileManager = require("apps/filemanager/filemanager")
+    if not FileManager.instance then
+        FileManager:showFiles(G_reader_settings:readSetting("home_dir"))
+    end
+end
+
+function Trove:showHistory()
+    self:showLibrary()
+    local FileManager = require("apps/filemanager/filemanager")
+    local fm = FileManager.instance
+    if fm and fm.history and fm.history.onShowHist then fm.history:onShowHist() end
+end
+
+--- Everything in a section (or search results) as a list.
+function Trove:showList(title, items, kind)
+    local entries = {}
+    for _, it in ipairs(items or {}) do
+        local mandatory
+        if kind == "new" and it.series_index then
+            mandatory = (TroveHome.ago(it.released_at) or "")
+        elseif it.progress and it.progress.percent and it.progress.percent > 0 then
+            mandatory = string.format("%d%%", math.floor(it.progress.percent + 0.5))
+        end
+        local name = (it.media_type == "comic" and it.series_name and (it.series_name .. " · " .. (it.title or ""))) or it.title
+        table.insert(entries, {
+            text = (self:localPath(it) and "✓ " or "") .. (name or "?"),
+            mandatory = mandatory,
+            callback = function() self:openItem(it) end,
+        })
+    end
+    if #entries == 0 then
+        table.insert(entries, { text = _("Nothing here."), dim = true })
+    end
+    local menu
+    menu = Menu:new{
+        title = title,
+        item_table = entries,
+        is_borderless = true,
+        is_popout = false,
+        covers_fullscreen = true,
+        close_callback = function() UIManager:close(menu) end,
+    }
+    UIManager:show(menu)
+end
+
+function Trove:showSearch()
+    local InputDialog = require("ui/widget/inputdialog")
+    local dialog
+    dialog = InputDialog:new{
+        title = _("Search Trove"),
+        input_hint = _("Title, author or series"),
+        buttons = {{
+            { text = _("Cancel"), id = "close", callback = function() UIManager:close(dialog) end },
+            { text = _("Search"), is_enter_default = true, callback = function()
+                local q = util.trim(dialog:getInputText() or "")
+                UIManager:close(dialog)
+                if q == "" then return end
+                NetworkMgr:runWhenOnline(function()
+                    local page, err = self.api:get("/api/v1/items", { q = q, limit = 60 })
+                    if not page then
+                        UIManager:show(InfoMessage:new{ text = T(_("Search failed: %1"), err) })
+                        return
+                    end
+                    self:showList(T(_("“%1”"), q), page.items, "search")
+                end)
+            end },
+        }},
+    }
+    UIManager:show(dialog)
+    dialog:onShowKeyboard()
+end
+
+function Trove:showTroveMenu()
+    local ButtonDialog = require("ui/widget/buttondialog")
+    local dialog
+    local update = self.settings:readSetting("update_available")
+    local buttons = {
+        {{ text = _("Refresh"), callback = function() UIManager:close(dialog) self:refreshHome() end }},
+        {{ text = update and T(_("Install update %1"), update) or _("Check for updates"),
+           callback = function() UIManager:close(dialog) self:checkForUpdate(false) end }},
+        {{ text = self.api:isConnected() and T(_("Signed in to %1"), self.api:server()) or _("Sign in to Trove…"),
+           callback = function() UIManager:close(dialog) self:showConnectDialog() end }},
+        {{ text = _("Close Trove Home"), callback = function() UIManager:close(dialog) self:closeHome() self:showLibrary() end }},
+    }
+    dialog = ButtonDialog:new{ title = T(_("Trove plugin %1"), VERSION), buttons = buttons }
+    UIManager:show(dialog)
+end
+
+-- Updates ---------------------------------------------------------------------------
+
+function Trove:checkForUpdate(quiet)
+    NetworkMgr:runWhenOnline(function()
+        local latest, err = self.updater:check()
+        if latest == nil then
+            if not quiet then UIManager:show(InfoMessage:new{ text = T(_("Couldn't check for updates: %1"), err) }) end
+            return
+        end
+        if latest == false then
+            if not quiet then UIManager:show(InfoMessage:new{ text = T(_("Trove plugin %1 is up to date."), VERSION), timeout = 3 }) end
+            return
+        end
+        local ConfirmBox = require("ui/widget/confirmbox")
+        UIManager:show(ConfirmBox:new{
+            text = T(_("Trove plugin %1 is available (you have %2).\n\n%3"), latest.version, VERSION,
+                latest.notes ~= "" and latest.notes or ""),
+            ok_text = _("Update"),
+            cancel_text = _("Later"),
+            ok_callback = function() self:installUpdate(latest) end,
         })
     end)
 end
 
--- Document helpers ----------------------------------------------------------
+function Trove:installUpdate(latest)
+    local msg = InfoMessage:new{ text = _("Updating the Trove plugin…"), dismissable = false }
+    UIManager:show(msg)
+    UIManager:forceRePaint()
+    local ok, err = self.updater:install(latest)
+    UIManager:close(msg)
+    if not ok then
+        UIManager:show(InfoMessage:new{ text = T(_("The update didn't install: %1\nThe current version is untouched."), err) })
+        return
+    end
+    local ConfirmBox = require("ui/widget/confirmbox")
+    UIManager:show(ConfirmBox:new{
+        text = T(_("Trove plugin updated to %1. Restart KOReader now to use it?"), latest.version),
+        ok_text = _("Restart"),
+        ok_callback = function() UIManager:restartKOReader() end,
+    })
+end
+
+-- Document helpers (highlights, status) ---------------------------------------------
+
+function Trove:syncHeaders()
+    local username = self.settings:readSetting("username")
+    local key = self.settings:readSetting("api_key")
+    return { ["x-auth-user"] = username, ["x-auth-key"] = key and md5(key) or nil,
+             ["Accept"] = "application/vnd.koreader.v1+json" }
+end
 
 function Trove:documentHash()
     if not self.ui.document then return nil end
@@ -194,14 +559,14 @@ end
 
 function Trove:pushAnnotations(quiet)
     local hash = self:documentHash()
-    if not hash or not self.settings:readSetting("server") then return end
+    if not hash or not self.api:isConnected() then return end
     local props = self.ui.doc_props or {}
     NetworkMgr:runWhenOnline(function()
-        local result, err = self:request("PUT", "/trove/annotations", {
+        local result, err = self.api:request("PUT", "/kosync/trove/annotations", {
             document = hash,
             title = props.display_title or props.title,
             annotations = self:collectAnnotations(),
-        })
+        }, self:syncHeaders())
         if not quiet then
             UIManager:show(InfoMessage:new{
                 text = result and T(_("Sent %1 highlights to Trove."), result.saved or 0)
@@ -209,68 +574,88 @@ function Trove:pushAnnotations(quiet)
                 timeout = 3,
             })
         end
-        if not result then logger.warn("Trove: annotation push failed", err) end
     end)
 end
 
 function Trove:pushStatus(status)
     local hash = self:documentHash()
-    if not hash or not self.settings:readSetting("server") then return end
+    if not hash or not self.api:isConnected() then return end
     NetworkMgr:runWhenOnline(function()
-        local result, err = self:request("PUT", "/trove/status", { document = hash, status = status })
-        if not result then logger.warn("Trove: status push failed", err) end
+        self.api:request("PUT", "/kosync/trove/status", { document = hash, status = status }, self:syncHeaders())
     end)
 end
 
--- Events ---------------------------------------------------------------------
+-- Events -------------------------------------------------------------------------------
+
+function Trove:onShowTroveHome()
+    self:showHome()
+    return true
+end
 
 function Trove:onCloseDocument()
-    if self.settings:isTrue("push_annotations_on_close") and NetworkMgr:isOnline() then
+    if self.settings:nilOrTrue("push_annotations_on_close") and NetworkMgr:isOnline() then
         self:pushAnnotations(true)
     end
 end
 
--- KOReader fires this when the book's status changes in the book status page.
-function Trove:onMarkBook(status)
-    self:pushStatus(status)
-end
+function Trove:onMarkBook(status) self:pushStatus(status) end
+function Trove:onBookStatusChanged(status) self:pushStatus(status) end
 
-function Trove:onBookStatusChanged(status)
-    self:pushStatus(status)
-end
-
--- Menu -----------------------------------------------------------------------
+-- Menu ----------------------------------------------------------------------------------
 
 function Trove:addToMainMenu(menu_items)
+    local function toggle(key, default_on)
+        return {
+            checked_func = function()
+                if default_on then return self.settings:nilOrTrue(key) end
+                return self.settings:isTrue(key)
+            end,
+            callback = function()
+                if default_on then self.settings:flipNilOrTrue(key) else self.settings:flipNilOrFalse(key) end
+                self.settings:flush()
+            end,
+        }
+    end
+    local function with(t, extra) for k, v in pairs(extra) do t[k] = v end return t end
     menu_items.trove = {
         text = _("Trove"),
         sorting_hint = "tools",
         sub_item_table = {
+            { text = _("Trove Home"), callback = function() self:showHome() end },
             {
                 text_func = function()
-                    local server = self.settings:readSetting("server")
-                    return server and T(_("Connected to %1"), server) or _("Connect to Trove…")
+                    return self.api:isConnected() and T(_("Signed in to %1"), self.api:server()) or _("Sign in to Trove…")
                 end,
                 keep_menu_open = true,
                 callback = function() self:showConnectDialog() end,
             },
+            with({ text = _("Open Trove Home when KOReader starts") }, toggle("start_with_home", true)),
+            with({ text = _("Back to Trove Home after closing a book") }, toggle("home_after_book", true)),
+            with({ text = _("Hide empty sections") }, toggle("hide_empty_sections", false)),
+            with({ text = _("Send highlights when closing a book") }, toggle("push_annotations_on_close", true)),
             {
-                text = _("Send highlights for this book"),
+                text = _("Send highlights for this book now"),
                 enabled_func = function() return self.ui.document ~= nil end,
                 callback = function() self:pushAnnotations(false) end,
-            },
-            {
-                text = _("Send highlights when closing a book"),
-                checked_func = function() return self.settings:isTrue("push_annotations_on_close") end,
-                callback = function()
-                    self.settings:flipNilOrFalse("push_annotations_on_close")
-                    self.settings:flush()
-                end,
             },
             {
                 text = _("Mark this book finished in Trove"),
                 enabled_func = function() return self.ui.document ~= nil end,
                 callback = function() self:pushStatus("complete") end,
+            },
+            {
+                text_func = function()
+                    local u = self.settings:readSetting("update_available")
+                    return u and T(_("Install update %1"), u) or T(_("Check for updates (you have %1)"), VERSION)
+                end,
+                callback = function() self:checkForUpdate(false) end,
+                separator = true,
+            },
+            with({ text = _("Check for updates daily") }, toggle("auto_update_check", true)),
+            {
+                text = _("Sign out of Trove"),
+                enabled_func = function() return self.api:isConnected() end,
+                callback = function() self:disconnect() end,
             },
         },
     }

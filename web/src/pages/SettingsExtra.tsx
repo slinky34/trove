@@ -366,6 +366,9 @@ export function KoreaderPanel() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  const [device, setDevice] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [devErr, setDevErr] = useState<string | null>(null);
 
   useEffect(() => {
     api
@@ -390,6 +393,24 @@ export function KoreaderPanel() {
   }
 
   if (!info) return null;
+  async function downloadForDevice() {
+    setBusy(true);
+    setDevErr(null);
+    try {
+      const blob = await api.koreaderDevicePlugin(device.trim());
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "trove.koplugin.zip";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+    } catch (err) {
+      setDevErr(msg(err, "Couldn't prepare the plugin"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <div className="panel">
       <h3>KOReader</h3>
@@ -398,6 +419,33 @@ export function KoreaderPanel() {
         both up in one step, and also sends reading status and highlights back to Trove.
       </p>
 
+      <h4>The Trove plugin (recommended)</h4>
+      <p className="muted small" style={{ marginTop: 0 }}>
+        Adds <strong>Trove Home</strong> to KOReader (what you're reading, new chapters and recent additions as covers; tap to
+        download and read), sets up progress sync and the catalog, sends highlights and reading status back, and
+        updates itself from this server.
+      </p>
+      <div className="row">
+        <input value={device} onChange={(e) => setDevice(e.target.value)} placeholder="Device name, e.g. Kobo Libra" style={{ minWidth: 200 }} />
+        <button className="primary" disabled={!device.trim() || busy} onClick={() => void downloadForDevice()}>
+          {busy ? "Preparing…" : "Download for this device"}
+        </button>
+      </div>
+      {devErr && <div className="error">{devErr}</div>}
+      <ol className="small steps">
+        <li>
+          Unzip it into KOReader's <code>plugins/</code> folder (on a Kobo: <code>.adds/koreader/plugins/</code>), so you get{" "}
+          <code>plugins/trove.koplugin/main.lua</code>. It's already signed in to Trove with its own API key (listed under
+          Account → API keys, where you can revoke it).
+        </li>
+        <li>Restart KOReader. Trove Home opens. From then on the plugin updates itself (Trove tab → Check for updates).</li>
+      </ol>
+      <p className="muted small">
+        Sharing the zip? Use the <a href={info.plugin_url} download>plain plugin</a> instead and sign in on the device
+        (<em>Tools → Trove → Sign in</em>) with a Trove username and password.
+      </p>
+
+      <h4>Without the plugin</h4>
       <h4>1. Choose a sync login</h4>
       <p className="muted small">
         A separate login just for KOReader, because KOReader stores this password on the device.
@@ -422,21 +470,7 @@ export function KoreaderPanel() {
       {saved && <div className="notice">Saved. Use these in KOReader.</div>}
       {error && <div className="error">{error}</div>}
 
-      <h4>2. Install the plugin (recommended)</h4>
-      <ol className="small steps">
-        <li>
-          <a href={info.plugin_url} download>Download trove.koplugin.zip</a> and unzip it into KOReader's{" "}
-          <code>plugins/</code> folder (on a Kobo: <code>.adds/koreader/plugins/</code>), so you get{" "}
-          <code>plugins/trove.koplugin/main.lua</code>.
-        </li>
-        <li>Restart KOReader, then open the menu: <em>Tools → Trove → Connect to Trove</em>.</li>
-        <li>
-          Enter <code>{info.kosync_url.replace(/\/kosync$/, "")}</code>, your sync login and (optionally) your
-          Trove login for the catalog. Restart KOReader once more.
-        </li>
-      </ol>
-
-      <h4>Or set it up by hand</h4>
+      <h4>Then set it up by hand</h4>
       <ul className="small steps">
         <li>
           <strong>Progress sync:</strong> open a book, then <em>Tools → Progress sync → Custom sync server</em>:{" "}
