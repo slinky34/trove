@@ -3,6 +3,12 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
+## 0.27.1
+
+### Comic reader
+- The page slider works in vertical (webtoon) mode: dragging it now scrolls the strip to that page.
+- The reading-mode picker in the reader's top bar showed as a blank white box with the light theme. It's dark like the rest of the reader bar now.
+
 ## 0.27.0
 
 ### KOReader plugin 3.0: one plugin in place of BookOrbit, SimpleUI and Bookshelf

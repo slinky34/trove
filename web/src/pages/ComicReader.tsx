@@ -162,6 +162,15 @@ export default function ComicReader() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode, count]);
 
+  /** The page slider. In vertical mode the strip has to scroll there too;
+   * the scroll watcher above then keeps the number in step. */
+  function jumpTo(n: number) {
+    setPage(n);
+    if (mode === "webtoon" && strip.current) {
+      strip.current.querySelector<HTMLImageElement>(`img[data-index="${n}"]`)?.scrollIntoView({ block: "start" });
+    }
+  }
+
   function changeMode(next: Mode) {
     setMode(next);
     if (item) {
@@ -281,7 +290,7 @@ export default function ComicReader() {
             min={0}
             max={Math.max(0, count - 1)}
             value={page}
-            onChange={(e) => setPage(Number(e.target.value))}
+            onChange={(e) => jumpTo(Number(e.target.value))}
             style={{ flex: 1, direction: mode === "rtl" ? "rtl" : "ltr" }}
           />
           {page + shown - 1 >= count - 1 && siblings.next && (
