@@ -145,6 +145,10 @@ def test_side_stories_keep_their_place():
     c = classify(item("Episode 101 (Side Story 1)"))
     assert c["kind"] == "chapter" and c["number"] == 101.0 and c["side"] is True
     assert classify(item("Chapter 12"))["side"] is False
+    for t in ("side.1", "Side 2", "side_3"):
+        c = classify(item(t, 1.0))
+        assert c["kind"] == "special" and c["side"] is True, t
+    assert classify(item("side.1"))["number"] == 1.0
     assert missing_numbers([1, 2, 3]) == []
 
 

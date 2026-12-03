@@ -3,6 +3,11 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
+## 0.23.6
+
+### Comics
+- Side stories named like "side.1", "Side 2" or "side_3" are recognised: they go to **Side stories & extras** as "Side story 1", 2, 3…, in their own order, instead of showing up as Chapter 1 next to the real Chapter 1.
+
 ## 0.23.5
 
 ### Security

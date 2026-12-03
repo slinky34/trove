@@ -43,6 +43,7 @@ function entryLabel(e: SeriesEntry): string {
   const n = e.number != null ? `${e.number}` : "";
   if (e.kind === "volume") return `Volume ${n}`;
   if (e.kind === "chapter") return e.volume != null ? `Vol. ${e.volume} Ch. ${n}` : `Chapter ${n}`;
+  if (e.side && e.number != null) return `Side story ${n}`;
   return e.title;
 }
 

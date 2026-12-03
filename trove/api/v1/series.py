@@ -47,9 +47,9 @@ router = APIRouter(prefix="/series", tags=["series"])
 
 _VOL = re.compile(r"(?:^|[\s_\-\[(.])(?:v|vol\.?|volume)\s*(\d+(?:\.\d+)?)", re.I)
 _CH = re.compile(r"(?:^|[\s_\-\[(.])(?:c|ch\.?|chap\.?|chapter|#|ep\.?|episode)\s*(\d+(?:\.\d+)?)", re.I)
-_SPECIAL = re.compile(r"\b(special|extra|omake|one[\s\-]?shot|bonus|side[\s\-]?story|prologue|sp\d*)\b", re.I)
+_SPECIAL = re.compile(r"\b(special|extra|omake|one[\s\-]?shot|bonus|side[\s\-]?stor(?:y|ies)|side(?=[\s._\-]*\d)|prologue|sp\d*)\b", re.I)
 # Side stories, extras and specials keep their own number: "Side Story 3", "Extra 2".
-_SIDE_NUM = re.compile(r"\b(?:side[\s\-]?stor(?:y|ies)|extra|special|bonus|omake|sp)\s*#?\s*(\d+(?:\.\d+)?)", re.I)
+_SIDE_NUM = re.compile(r"\b(?:side[\s\-]?stor(?:y|ies)|side|extra|special|bonus|omake|sp)[\s._\-]*#?\s*(\d+(?:\.\d+)?)", re.I)
 
 
 def classify(item: Item) -> dict[str, Any]:
@@ -66,6 +66,12 @@ def classify(item: Item) -> dict[str, Any]:
     vol = next((float(m.group(1)) for n in names if (m := _VOL.search(n))), None)
     ch = next((float(m.group(1)) for n in names if (m := _CH.search(n))), None)
     side = bool(_SPECIAL.search(text))
+    title_side = _SIDE_NUM.search(item.title or "")
+    if title_side and not _CH.search(item.title or ""):
+        # The title itself says "side.1" / "Side Story 2": that's the side
+        # story's own number, not main chapter 1 (which a file name like
+        # "c001 side.1" would otherwise suggest).
+        return {"kind": "special", "volume": vol, "number": float(title_side.group(1)), "side": True}
     if side and ch is None:
         m = _SIDE_NUM.search(text)
         return {"kind": "special", "volume": vol, "number": float(m.group(1)) if m else None, "side": True}
