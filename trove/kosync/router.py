@@ -139,6 +139,12 @@ async def put_progress(
     row.timestamp = now
 
     item_id = await _mirror(session, user.id, document, percentage, row.device)
+    if item_id is not None:
+        from trove import sessions
+
+        await sessions.record(session, user.id, item_id, sessions.device_label(None, f"KOReader ({row.device})"
+                                                                               if row.device else "KOReader"),
+                              round(percentage * 100, 2))
     await session.commit()
     if item_id is not None:
         from trove import tracking

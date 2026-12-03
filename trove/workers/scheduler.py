@@ -98,6 +98,17 @@ async def _release_dates() -> None:
     await releases.refresh_release_dates()
 
 
+async def _watch() -> None:
+    from trove import watcher
+
+    try:
+        await watcher.watch_forever()
+    except asyncio.CancelledError:
+        raise
+    except Exception:
+        log.exception("folder watcher crashed")
+
+
 async def _people() -> None:
     from trove import people
 
@@ -150,6 +161,7 @@ def start(app_state) -> None:
         asyncio.create_task(_every(1, _extension_downloads, "extension download poll", 60)),
         asyncio.create_task(_start_extensions()),
         asyncio.create_task(periodic_scan_loop()),
+        asyncio.create_task(_watch()),
         asyncio.create_task(_every(settings.podcast_refresh_minutes, _podcasts, "podcast refresh")),
         asyncio.create_task(
             _every(settings.request_check_minutes, _requests, "request check", 120)

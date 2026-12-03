@@ -5,7 +5,7 @@ from __future__ import annotations
 import datetime as dt
 import logging
 
-from fastapi import APIRouter, BackgroundTasks, Depends
+from fastapi import APIRouter, BackgroundTasks, Depends, Request
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -65,6 +65,7 @@ async def set_progress(
     item_id: int,
     payload: ProgressUpdate,
     background: BackgroundTasks,
+    request: Request,
     session: AsyncSession = Depends(get_session),
     user: User = Depends(current_user),
 ) -> ProgressOut:
@@ -91,6 +92,12 @@ async def set_progress(
         progress.audio_position_seconds = payload.audio_position_seconds
     progress.source = payload.source
     progress.last_read_at = now
+    from trove import sessions
+
+    await sessions.record(
+        session, user.id, item_id, sessions.device_label(request.headers.get("user-agent")),
+        payload.audio_position_seconds if payload.audio_position_seconds is not None else payload.percent, now,
+    )
 
     if payload.status is not None:
         progress.status = payload.status
@@ -218,3 +225,31 @@ async def push_to_hardcover(
     session.add_all([progress, integration])
     await session.commit()
     return changed
+
+
+@router.get("/sessions/recent")
+async def recent_sessions(
+    item_id: int | None = None,
+    limit: int = 50,
+    session: AsyncSession = Depends(get_session),
+    user: User = Depends(current_user),
+) -> list[dict]:
+    """Your sittings with books and audiobooks, newest first (optionally one item's)."""
+    from trove.models import ListeningSession
+
+    stmt = (
+        select(ListeningSession, Item.title, Item.media_type)
+        .join(Item, Item.id == ListeningSession.item_id)
+        .where(ListeningSession.user_id == user.id, ListeningSession.seconds >= 30)
+        .order_by(ListeningSession.ended_at.desc())
+        .limit(min(max(limit, 1), 200))
+    )
+    if item_id:
+        stmt = stmt.where(ListeningSession.item_id == item_id)
+    rows = (await session.execute(stmt)).all()
+    return [
+        {"id": s.id, "item_id": s.item_id, "title": title, "media_type": mt.value if hasattr(mt, "value") else mt,
+         "device": s.device, "started_at": s.started_at, "ended_at": s.ended_at, "seconds": round(s.seconds),
+         "start_position": s.start_position, "end_position": s.end_position}
+        for s, title, mt in rows
+    ]

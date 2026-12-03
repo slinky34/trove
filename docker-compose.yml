@@ -51,6 +51,10 @@ services:
       TROVE_OIDC_AUTO_REGISTER: "${TROVE_OIDC_AUTO_REGISTER:-true}"
       TROVE_OIDC_ONLY: "${TROVE_OIDC_ONLY:-false}"
       TROVE_SCAN_INTERVAL_MINUTES: "${TROVE_SCAN_INTERVAL_MINUTES:-60}"
+      # Scan as soon as files change. Set TROVE_WATCH_POLLING=true when the library is
+      # on a network share (SMB/NFS) or Docker Desktop, where change events don't arrive.
+      TROVE_WATCH_FOLDERS: "${TROVE_WATCH_FOLDERS:-true}"
+      TROVE_WATCH_POLLING: "${TROVE_WATCH_POLLING:-false}"
       TROVE_PODCAST_REFRESH_MINUTES: "${TROVE_PODCAST_REFRESH_MINUTES:-60}"
       TROVE_REQUEST_CHECK_MINUTES: "${TROVE_REQUEST_CHECK_MINUTES:-10}"
       # Leave unset for SQLite. See the postgres profile below.

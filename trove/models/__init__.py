@@ -16,6 +16,7 @@ from trove.models.progress import (
     Collection,
     CollectionEntry,
     KoboSyncState,
+    ListeningSession,
     MetadataCache,
     ReadingDay,
     ReadingProgress,
@@ -25,6 +26,7 @@ from trove.models.requests import KosyncDocument, MediaRequest, PodcastFeed, Sou
 from trove.models.user import ApiKey, KoboDevice, TrackingExclusion, User, UserIntegration
 
 __all__ = [
+    "ListeningSession",
     "ApiKey",
     "Author",
     "Base",

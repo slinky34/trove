@@ -57,7 +57,7 @@ ENV PYTHONUNBUFFERED=1 \
 # passwd/util-linux provide usermod/groupmod/setpriv, used by the entrypoint to
 # match the host user's UID/GID.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        tini unar curl passwd util-linux \
+        tini unar curl passwd util-linux ffmpeg \
     && rm -rf /var/lib/apt/lists/*
 # The base image's own pip is unused at runtime, but keep it patched.
 RUN python -m pip install --no-cache-dir --upgrade pip

@@ -66,6 +66,9 @@ class Settings(BaseSettings):
     # --- Scanning ---------------------------------------------------------
     scan_on_startup: bool = True
     scan_interval_minutes: int = 360  # 0 disables periodic rescans
+    # Scan a library as soon as files change in it (inotify; polling for network shares).
+    watch_folders: bool = True
+    watch_polling: bool = False
     scan_workers: int = 4
 
     # --- Metadata providers ----------------------------------------------

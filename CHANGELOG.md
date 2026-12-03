@@ -3,6 +3,15 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
+## 0.21.0
+
+### Audiobook tools (Audiobookshelf-style)
+- **Chapter editor** on an audiobook's page (admins): edit titles and start times, add or remove chapters, or **look them up on Audible** by the book's ASIN (or one you type). Trove warns when Audible's runtime doesn't match your files, a sign of a different edition. Saved chapters survive rescans.
+- **Write tags to files**: title, author, narrator, year, genre, description and cover go into the audio files themselves (MP3, M4B/M4A, FLAC, OGG/Opus, WAV), so other players show them too.
+- **Merge into M4B**: a multi-file audiobook becomes one M4B with chapters and cover, in the background (see Activity). AAC parts are joined without re-encoding. The original files are kept in a hidden `.originals` folder, and listening progress carries over. The image now includes ffmpeg.
+- **Listening and reading sessions**: every sitting is recorded with its device (browser, KOReader with the device's name, …), how long, and from where to where. Shown on each book's page.
+- **Watch folders**: a library is scanned as soon as files appear, change or go, once things have been quiet for 45 seconds. `TROVE_WATCH_FOLDERS` (on by default) and `TROVE_WATCH_POLLING=true` for network shares and Docker Desktop, where change events don't arrive. The periodic scan stays as a safety net.
+
 ## 0.20.2
 
 ### Fixed

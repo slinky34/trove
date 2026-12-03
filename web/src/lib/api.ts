@@ -1062,6 +1062,17 @@ export const api = {
     request<Service>(`/services/${name}`, { method: "PUT", body: JSON.stringify({ values, enabled }) }),
   removeService: (name: string) => request<void>(`/services/${name}`, { method: "DELETE" }),
 
+  lookupChapters: (id: number, asin?: string) =>
+    request<{ chapters: Chapter[]; runtime: number; accurate: boolean; asin: string; duration: number | null; mismatch: boolean }>(
+      `/items/${id}/chapters/lookup?${qs({ asin })}`),
+  saveChapters: (id: number, chapters: Chapter[]) =>
+    request<{ chapters: Chapter[] }>(`/items/${id}/chapters`, { method: "PUT", body: JSON.stringify(chapters) }),
+  writeAudioTags: (id: number) => request<{ written: number }>(`/items/${id}/write-tags`, { method: "POST" }),
+  mergeAudiobook: (id: number) => request<{ queued: boolean }>(`/items/${id}/merge`, { method: "POST" }),
+  sessions: (itemId?: number) =>
+    request<{ id: number; item_id: number; title: string; media_type: string; device: string | null; started_at: string;
+      ended_at: string; seconds: number; start_position: number | null; end_position: number | null }[]>(
+      `/progress/sessions/recent?${qs({ item_id: itemId, limit: 50 })}`),
   importFrom: (source: string, fields: Record<string, string>, dry_run: boolean, user_id?: number) =>
     request<{
       matched: number; books_seen: number; progress: number; finished: number; bookmarks: number;

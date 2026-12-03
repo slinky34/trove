@@ -1157,3 +1157,5 @@ html[data-theme="light"] .tab.active { background: #fff; box-shadow: 0 1px 3px r
 .source-rank { width: 20px; text-align: center; font-weight: 700; color: var(--accent); }
 .source-row button.icon { width: 30px; height: 30px; min-width: 30px; padding: 0; }
 .series-strip { margin-bottom: 22px; }
+.audio-tools { margin-top: 8px; gap: 8px; }
+.chapter-edit { display: flex; flex-direction: column; gap: 6px; max-height: 50vh; overflow-y: auto; margin-top: 12px; padding-right: 4px; }

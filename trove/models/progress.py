@@ -186,3 +186,20 @@ class ReadingDay(Base):
     )
     day: Mapped[dt.date] = mapped_column(Date, index=True, nullable=False)
     seconds: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+
+
+class ListeningSession(Base):
+    """One sitting with a book or audiobook (Audiobookshelf-style sessions):
+    when, on what device, from where to where."""
+
+    __tablename__ = "listening_sessions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
+    item_id: Mapped[int] = mapped_column(ForeignKey("items.id", ondelete="CASCADE"), index=True, nullable=False)
+    device: Mapped[str | None] = mapped_column(String(64))
+    started_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    ended_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), index=True, nullable=False)
+    seconds: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    start_position: Mapped[float | None] = mapped_column(Float)  # audio seconds, or percent for books
+    end_position: Mapped[float | None] = mapped_column(Float)
