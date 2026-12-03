@@ -92,6 +92,14 @@ class LibraryScanner:
             extra = _parse_extension_override(library.extensions)
 
             root = Path(library.path)
+            from trove import calibre
+
+            self.calibre = None
+            if library.media_type == MediaType.BOOK and calibre.is_calibre_library(root):
+                try:
+                    self.calibre = await asyncio.to_thread(calibre.CalibreLibrary.load, root)
+                except Exception as exc:  # noqa: BLE001 - fall back to reading the files
+                    log.warning("couldn't read Calibre's metadata.db in %s: %s", root, exc)
             candidates = await asyncio.to_thread(
                 lambda: list(walk(root, library.media_type, extra))
             )
@@ -188,7 +196,14 @@ class LibraryScanner:
         # Tracks added to an existing audiobook folder (or whose rows were lost)
         # force a re-parse so they get attached below.
         new_tracks = [t for t in candidate.files if str(t) not in known] if existing is not None else []
-        if existing is not None and _unchanged(existing, stat) and not new_tracks:
+        cal_book = self.calibre.book_for(primary) if getattr(self, "calibre", None) else None
+        # A Calibre book edited in Calibre since the last scan is re-read.
+        cal_newer = bool(
+            cal_book and cal_book.last_modified and existing is not None and existing.updated_at
+            and cal_book.last_modified > (existing.updated_at if existing.updated_at.tzinfo
+                                          else existing.updated_at.replace(tzinfo=dt.UTC))
+        )
+        if existing is not None and _unchanged(existing, stat) and not new_tracks and not cal_newer:
             if existing.missing:
                 existing.missing = False
                 self.session.add(existing)
@@ -236,6 +251,11 @@ class LibraryScanner:
             if parsed.series_index is None or parsed.title == parsed.series_name:
                 parsed.series_index = _chapter_number(primary.stem)
 
+        if cal_book is not None:
+            from trove import calibre
+
+            calibre.overlay(cal_book, parsed, primary.parent)
+
         if parsed.cover_bytes is None and candidate.sidecar_cover is not None:
             try:
                 parsed.cover_bytes = candidate.sidecar_cover.read_bytes()
@@ -245,6 +265,16 @@ class LibraryScanner:
 
         if existing is not None:
             await self._update_item(existing, parsed, stat, candidate)
+            if cal_book is not None:
+                existing.updated_at = dt.datetime.now(dt.UTC)
+                self.session.add(existing)
+                if cal_newer and parsed.cover_bytes:
+                    # The cover may have been changed in Calibre.
+                    item = await self.session.get(Item, existing.item_id)
+                    if item is not None and not item.metadata_locked:
+                        item.cover_path = store_cover(
+                            f"{item.uuid}-{len(parsed.cover_bytes)}", parsed.cover_bytes, parsed.cover_ext
+                        ) or item.cover_path
             if new_tracks:
                 self._attach_tracks(existing.item_id, candidate, parsed, set(map(str, new_tracks)))
             stats.updated += 1

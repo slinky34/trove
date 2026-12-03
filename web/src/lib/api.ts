@@ -1062,6 +1062,11 @@ export const api = {
     request<Service>(`/services/${name}`, { method: "PUT", body: JSON.stringify({ values, enabled }) }),
   removeService: (name: string) => request<void>(`/services/${name}`, { method: "DELETE" }),
 
+  importFrom: (source: string, fields: Record<string, string>, dry_run: boolean, user_id?: number) =>
+    request<{
+      matched: number; books_seen: number; progress: number; finished: number; bookmarks: number;
+      shelves: number; ratings: number; unmatched: string[]; unmatched_count: number; dry_run: boolean;
+    }>(`/tools/import/${source}`, { method: "POST", body: JSON.stringify({ fields, dry_run, user_id }) }),
   metadataSources: (libraryId: number) =>
     request<{
       custom: boolean;

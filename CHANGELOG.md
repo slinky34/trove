@@ -3,6 +3,12 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
+## 0.20.0
+
+### Moving in
+- **Calibre libraries**: add the Calibre library folder (the one with `metadata.db`) as a Books library and Trove takes each book's details from Calibre instead of guessing from the files: title and sort title, authors, series and number, tags, publisher, date, description, ISBN and other identifiers, language and Calibre's cover. Books edited in Calibre are re-read on the next scan. The database is only opened read-only.
+- **Settings → Email, backups & tools → Move in from another app**: bring your reading state over from **Calibre-Web** (read status and shelves, from its app.db), **Audiobookshelf** (listening progress, finished books, bookmarks, collections; with a folder mapping if its paths differ from Trove's) and **Kavita** (chapters read, want to read, ratings, collections). "Check what matches" shows what would come over, and what isn't in Trove, before anything is written. Trove's own progress wins when it's further along.
+
 ## 0.19.0
 
 ### People and series pages (Audiobookshelf-style)

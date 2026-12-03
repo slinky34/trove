@@ -79,6 +79,7 @@ export default function SettingsPage({
           )}
           {tab === "system" && (
             <>
+              <ImportPanel />
               <EmailPanel />
               <NotificationsPanel />
               <BackupsPanel />
@@ -807,6 +808,112 @@ function SourcesDialog({ library, onClose }: { library: Library; onClose: () => 
           </div>
         </div>
       </div>
+    </div>
+  );
+}
+
+const IMPORT_SOURCES: { id: string; label: string; help: string; fields: { name: string; label: string; secret?: boolean; multiline?: boolean }[] }[] = [
+  {
+    id: "calibre-web",
+    label: "Calibre-Web",
+    help: "First add your Calibre library folder (the one with metadata.db) as a Books library and scan it: Trove reads Calibre's details directly. Then point this at Calibre-Web's app.db (mount its config folder) to bring over read status and shelves.",
+    fields: [
+      { name: "app_db", label: "Path to app.db, e.g. /config/calibre-web/app.db" },
+      { name: "username", label: "Calibre-Web username (blank = the first user)" },
+    ],
+  },
+  {
+    id: "audiobookshelf",
+    label: "Audiobookshelf",
+    help: "Listening progress, finished books, bookmarks and collections for the account whose API token you use (Audiobookshelf → Settings → Users → your account → API token).",
+    fields: [
+      { name: "url", label: "Address, e.g. http://192.168.1.10:13378" },
+      { name: "token", label: "API token", secret: true },
+      { name: "path_map", label: "If its folders differ from Trove's: one per line, theirs=Trove's, e.g. /audiobooks=/library/audiobooks", multiline: true },
+    ],
+  },
+  {
+    id: "kavita",
+    label: "Kavita",
+    help: "Chapters read, want to read, ratings and collections for the account whose API key you use (Kavita → User settings → 3rd Party Clients). Series are matched by name and chapter number.",
+    fields: [
+      { name: "url", label: "Address, e.g. http://192.168.1.10:5000" },
+      { name: "api_key", label: "API key", secret: true },
+    ],
+  },
+];
+
+type ImportReport = {
+  matched: number; books_seen: number; progress: number; finished: number; bookmarks: number;
+  shelves: number; ratings: number; unmatched: string[]; unmatched_count: number; dry_run: boolean;
+};
+
+function ImportPanel() {
+  const [source, setSource] = useState(IMPORT_SOURCES[0].id);
+  const [fields, setFields] = useState<Record<string, string>>({});
+  const [users, setUsers] = useState<{ id: number; username: string }[]>([]);
+  const [target, setTarget] = useState<string>("");
+  const [report, setReport] = useState<ImportReport | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    api.users().then((u) => setUsers(u)).catch(() => undefined);
+  }, []);
+  const spec = IMPORT_SOURCES.find((x) => x.id === source)!;
+  async function run(dry: boolean) {
+    setBusy(true);
+    setError(null);
+    try {
+      setReport(await api.importFrom(source, fields, dry, target ? Number(target) : undefined));
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "Import failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="panel">
+      <h3>Move in from another app</h3>
+      <p className="muted small" style={{ marginTop: 0 }}>
+        Brings reading state over from the app you're replacing. Nothing in the other app is changed. Check first: it shows what matches before anything is written.
+      </p>
+      <div className="tabs">
+        {IMPORT_SOURCES.map((x) => (
+          <button key={x.id} className={`tab${source === x.id ? " active" : ""}`} onClick={() => { setSource(x.id); setFields({}); setReport(null); setError(null); }}>{x.label}</button>
+        ))}
+      </div>
+      <p className="muted small">{spec.help}</p>
+      <div className="stack" style={{ gap: 8 }}>
+        {spec.fields.map((f) => f.multiline ? (
+          <textarea key={f.name} rows={2} placeholder={f.label} value={fields[f.name] ?? ""} onChange={(e) => setFields((x) => ({ ...x, [f.name]: e.target.value }))} />
+        ) : (
+          <input key={f.name} type={f.secret ? "password" : "text"} placeholder={f.label} value={fields[f.name] ?? ""} onChange={(e) => setFields((x) => ({ ...x, [f.name]: e.target.value }))} />
+        ))}
+        <label className="row small">
+          Into Trove account
+          <select value={target} onChange={(e) => setTarget(e.target.value)}>
+            <option value="">Mine</option>
+            {users.map((u) => <option key={u.id} value={u.id}>{u.username}</option>)}
+          </select>
+        </label>
+      </div>
+      <div className="row" style={{ marginTop: 12 }}>
+        <button disabled={busy} onClick={() => void run(true)}>{busy ? "Checking…" : "Check what matches"}</button>
+        <button className="primary" disabled={busy || !report || !report.dry_run} onClick={() => void run(false)}>Import</button>
+      </div>
+      {error && <div className="error">{error}</div>}
+      {report && (
+        <div className="notice" style={{ marginTop: 12 }}>
+          <strong>{report.dry_run ? "Would import" : "Imported"}:</strong> {report.matched} of {report.books_seen} matched ·{" "}
+          {report.finished} finished · {report.progress} in progress · {report.bookmarks} bookmarks · {report.shelves} shelves
+          {report.ratings ? ` · ${report.ratings} ratings` : ""}
+          {report.unmatched_count > 0 && (
+            <div className="small muted" style={{ marginTop: 6 }}>
+              Not in Trove ({report.unmatched_count}): {report.unmatched.join(", ")}{report.unmatched_count > report.unmatched.length ? "…" : ""}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

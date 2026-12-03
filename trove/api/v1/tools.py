@@ -10,6 +10,7 @@ import shutil
 from pathlib import Path
 from typing import Any
 
+import httpx
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
@@ -98,6 +99,40 @@ async def bookdrop_delete(name: str, _: User = Depends(current_admin)) -> None:
         shutil.rmtree(target)
     else:
         target.unlink()
+
+
+# -- import from another app ------------------------------------------------------------
+
+
+class ImportIn_(BaseModel):
+    fields: dict[str, str] = {}
+    # Whose reading state it becomes (default: you).
+    user_id: int | None = None
+    dry_run: bool = True
+
+
+@router.post("/tools/import/{source}")
+async def import_from(source: str, body: ImportIn_, session: AsyncSession = Depends(get_session),
+                      admin: User = Depends(current_admin)) -> dict:
+    """Bring reading state over from Calibre-Web, Audiobookshelf or Kavita. A dry run
+    (the default) only reports what would match."""
+    from trove import imports
+
+    importer = imports.IMPORTERS.get(source)
+    if importer is None:
+        raise HTTPException(404, "Unknown app")
+    target = admin.id
+    if body.user_id and body.user_id != admin.id:
+        if await session.get(User, body.user_id) is None:
+            raise HTTPException(404, "No such user")
+        target = body.user_id
+    try:
+        report = await importer(session, target, body.fields, body.dry_run)
+    except imports.ImportError_ as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except httpx.HTTPError as exc:
+        raise HTTPException(502, f"Couldn't reach it: {exc}") from exc
+    return report.out()
 
 
 # -- send to e-reader -------------------------------------------------------------------
