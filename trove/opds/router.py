@@ -58,6 +58,15 @@ def _challenge() -> HTTPException:
 
 
 async def opds_user(request: Request, session: AsyncSession = Depends(get_session)) -> User:
+    user = await _opds_user(request, session)
+    from trove.api.access import permissions
+
+    if not permissions(user).get("opds"):
+        raise HTTPException(403, "OPDS access is turned off for this account")
+    return user
+
+
+async def _opds_user(request: Request, session: AsyncSession) -> User:
     header = request.headers.get("authorization", "")
     if not header.lower().startswith("basic "):
         raise _challenge()

@@ -34,6 +34,11 @@ export default function ItemDetailPage({ user }: { user: User }) {
   const [note, setNote] = useState<string | null>(null);
   const [convertTo, setConvertTo] = useState<string[]>([]);
   const [version, setVersion] = useState(0);
+  const [canEdit, setCanEdit] = useState(user.is_admin);
+  useEffect(() => {
+    if (user.is_admin) return;
+    api.myPermissions().then((p) => setCanEdit(Boolean(p.permissions.edit_metadata))).catch(() => undefined);
+  }, [user.is_admin]);
   const reload = () => setVersion((v) => v + 1);
 
   useEffect(() => {
@@ -241,9 +246,9 @@ export default function ItemDetailPage({ user }: { user: User }) {
                 <Send size={16} /> Send to device
               </button>
             )}
-            <button onClick={() => setDialog("edit")}><Pencil size={16} /> Edit</button>
-            <button onClick={() => setDialog("find")}><Search size={16} /> Find metadata</button>
-            <button className="icon" title="Refresh metadata from its source" onClick={() => void refresh()}><RefreshCw size={16} /></button>
+            {canEdit && <button onClick={() => setDialog("edit")}><Pencil size={16} /> Edit</button>}
+            {canEdit && <button onClick={() => setDialog("find")}><Search size={16} /> Find metadata</button>}
+            {canEdit && <button className="icon" title="Refresh metadata from its source" onClick={() => void refresh()}><RefreshCw size={16} /></button>}
           </div>
           <TrackingToggle itemId={item.id} media={item.media_type} />
           {item.media_type === "audiobook" && <AudioTools item={item} isAdmin={user.is_admin} onChanged={() => setVersion((v) => v + 1)} />}

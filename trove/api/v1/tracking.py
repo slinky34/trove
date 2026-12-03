@@ -54,8 +54,10 @@ class ConnectIn(BaseModel):
 @router.put("/tracking/{provider}")
 async def connect(provider: str, body: ConnectIn, session: AsyncSession = Depends(get_session),
                   user: User = Depends(current_user)) -> dict:
+    from trove.api.access import require
     from trove.tracking.providers import CONNECT, TrackerError
 
+    require(user, "tracking")
     if provider not in TRACKERS:
         raise HTTPException(404, "Unknown tracker")
     try:

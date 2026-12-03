@@ -1313,3 +1313,6 @@ html[data-theme="light"] .tab.active { background: #fff; box-shadow: 0 1px 3px r
 .source-chip.showing { background: var(--accent-soft, rgba(250,45,72,.15)); }
 .source-chip .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
 .autofill-btn { background: linear-gradient(135deg, #f0a020, #ff7a3d); color: #1a1205; border: 0; font-weight: 700; }
+.perm-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; margin-top: 8px; }
+.perm-group { border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+.perm-group-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 2px; }

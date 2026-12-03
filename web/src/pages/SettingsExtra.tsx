@@ -139,10 +139,12 @@ export function UsersPanel({ me }: { me: User }) {
     e.preventDefault();
     setError(null);
     try {
-      await api.createUser({ username, password, is_admin: isAdmin, auto_approve_requests: autoApprove });
+      const made = await api.createUser({ username, password, is_admin: isAdmin, auto_approve_requests: autoApprove });
       setUsername("");
       setPassword("");
       await refresh();
+      // Straight on to which libraries they see and what they may do (BookOrbit-style).
+      if (!made.is_admin) setAccess(made);
     } catch (err) {
       setError(msg(err, "Couldn't create the user"));
     }
@@ -239,11 +241,19 @@ export function UsersPanel({ me }: { me: User }) {
   );
 }
 
-const PERM_LABEL: Record<string, string> = {
-  download: "Download files",
-  upload: "Upload books (Bookdrop)",
-  upload_chapters: "Upload chapters to comic series",
-  request: "Make requests",
+const PERM_GROUPS: { title: string; perms: [string, string][] }[] = [
+  { title: "Library & books", perms: [["download", "Download books"], ["upload", "Upload books (Bookdrop)"],
+    ["upload_chapters", "Upload chapters to comic series"], ["edit_metadata", "Edit metadata and covers"]] },
+  { title: "Requests", perms: [["request", "Request books, audiobooks and manga"]] },
+  { title: "Devices & access", perms: [["kobo", "Kobo sync"], ["koreader", "KOReader sync"], ["opds", "OPDS access"],
+    ["api_keys", "Create API keys"]] },
+  { title: "Integrations", perms: [["tracking", "Tracking sync (Hardcover, AniList…)"],
+    ["send_email", "Send to device / email"]] },
+];
+const PERM_LABEL: Record<string, string> = Object.fromEntries(PERM_GROUPS.flatMap((g) => g.perms));
+const STANDARD_PERMS: Record<string, boolean> = {
+  download: true, upload: false, upload_chapters: false, edit_metadata: false, request: true,
+  kobo: true, koreader: true, opds: true, api_keys: true, tracking: true, send_email: true,
 };
 
 function AccessDialog({ user, libraries, onClose, onSave }: {
@@ -287,15 +297,25 @@ function AccessDialog({ user, libraries, onClose, onSave }: {
             ))}
           </div>
         )}
-        <h4>Can</h4>
-        <div className="stack" style={{ gap: 6 }}>
-          {Object.keys(PERM_LABEL).map((k) => (
+        <div className="row" style={{ alignItems: "center", marginTop: 14 }}>
+          <h4 style={{ margin: 0, flex: 1 }}>Permissions <span className="muted small">{Object.keys(PERM_LABEL).filter((k) => perms[k]).length} of {Object.keys(PERM_LABEL).length}</span></h4>
+          <div className="seg-toggle">
+            <button onClick={() => setPerms(Object.fromEntries(Object.keys(PERM_LABEL).map((k) => [k, false])))}>None</button>
+            <button onClick={() => setPerms({ ...STANDARD_PERMS })}>Standard</button>
+            <button onClick={() => setPerms(Object.fromEntries(Object.keys(PERM_LABEL).map((k) => [k, true])))}>Everything</button>
+          </div>
+        </div>
+        <div className="perm-groups">
+          {PERM_GROUPS.map((g) => (
+            <div key={g.title} className="perm-group">
+              <div className="perm-group-head"><strong>{g.title}</strong><span className="muted small">{g.perms.filter(([k]) => perms[k]).length}/{g.perms.length}</span></div>
+              {g.perms.map(([k]) => (
             <div key={k}>
               <label className="row small">
                 <input type="checkbox" checked={Boolean(perms[k])} onChange={(e) => setPerms((p) => ({ ...p, [k]: e.target.checked }))} />
                 {PERM_LABEL[k]}
               </label>
-              {k === "upload_chapters" && perms.upload_chapters && (
+              {k === "upload_chapters" && Boolean(perms.upload_chapters) && (
                 <div className="perm-sub">
                   <label className="row small">
                     <input type="radio" checked={chapterAll} onChange={() => setChapterAll(true)} /> Into any library they can see
@@ -319,6 +339,8 @@ function AccessDialog({ user, libraries, onClose, onSave }: {
                   )}
                 </div>
               )}
+            </div>
+              ))}
             </div>
           ))}
         </div>

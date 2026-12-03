@@ -778,7 +778,7 @@ export const api = {
 
   // -- users (admin) -------------------------------------------------------
   users: () => request<AdminUser[]>("/users"),
-  createUser: (body: { username: string; password: string; is_admin?: boolean; auto_approve_requests?: boolean }) =>
+  createUser: (body: { username: string; password: string; is_admin?: boolean; auto_approve_requests?: boolean; library_ids?: number[] | null; permissions?: Record<string, boolean> }) =>
     request<AdminUser>("/users", { method: "POST", body: JSON.stringify(body) }),
   updateUser: (id: number, body: Partial<AdminUser> & { password?: string }) =>
     request<AdminUser>(`/users/${id}`, { method: "PATCH", body: JSON.stringify(body) }),

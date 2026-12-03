@@ -78,6 +78,10 @@ async def kobo_device(
     if owner is None or not owner.is_active:
         # A disabled account's devices stop syncing too.
         raise HTTPException(status_code=401, detail="Account disabled")
+    from trove.api.access import permissions
+
+    if not permissions(owner).get("kobo"):
+        raise HTTPException(status_code=401, detail="Kobo sync is turned off for this account")
     device.last_seen_at = dt.datetime.now(dt.UTC)
     session.add(device)
     await session.commit()

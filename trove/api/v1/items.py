@@ -10,7 +10,12 @@ from sqlalchemy import case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from trove.api.deps import Pagination, current_admin, current_user, current_user_or_query_token
+from trove.api.deps import (
+    Pagination,
+    current_user,
+    current_user_or_query_token,
+    metadata_editor,
+)
 from trove.covers import cover_path
 from trove.db import get_session
 from trove.models import (
@@ -256,7 +261,7 @@ async def update_item(
     item_id: int,
     payload: ItemUpdate,
     session: AsyncSession = Depends(get_session),
-    user: User = Depends(current_admin),
+    user: User = Depends(metadata_editor),
 ) -> ItemDetail:
     item = await session.get(Item, item_id, options=list(_DETAIL_LOADERS), populate_existing=True)
     if item is None:
@@ -358,7 +363,7 @@ async def set_cover(
     item_id: int,
     request: Request,
     session: AsyncSession = Depends(get_session),
-    user: User = Depends(current_admin),
+    user: User = Depends(metadata_editor),
 ) -> dict:
     """Replace the cover: an uploaded image (raw body) or {"url": "..."}."""
     from trove.covers import store_cover

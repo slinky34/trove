@@ -146,3 +146,21 @@ def test_side_stories_keep_their_place():
     assert c["kind"] == "chapter" and c["number"] == 101.0 and c["side"] is True
     assert classify(item("Chapter 12"))["side"] is False
     assert missing_numbers([1, 2, 3]) == []
+
+
+async def test_permissions_gate_metadata_edits_and_devices(client, session, tmp_path):
+    h, a, b, dune, *_ = await _setup(client, session, tmp_path)
+    r = await client.post("/api/v1/users", headers=h, json={
+        "username": "bob", "password": "correct-horse-battery", "library_ids": [a.id],
+        "permissions": {"edit_metadata": False, "opds": False, "api_keys": False}})
+    assert r.status_code == 201 and r.json()["library_ids"] == [a.id]
+    tok = (await client.post("/api/v1/auth/login", json={"username": "bob", "password": "correct-horse-battery"})).json()
+    bh = {"Authorization": f"Bearer {tok['access_token']}"}
+    assert (await client.patch(f"/api/v1/items/{dune.id}", headers=bh, json={"title": "X"})).status_code == 403
+    assert (await client.post("/api/v1/me/api-keys", headers=bh, json={"name": "k"})).status_code == 403
+    bob = r.json()["id"]
+    await client.patch(f"/api/v1/users/{bob}", headers=h, json={"permissions": {"edit_metadata": True}})
+    assert (await client.patch(f"/api/v1/items/{dune.id}", headers=bh, json={"title": "Dune!"})).status_code == 200
+    perms = (await client.get("/api/v1/me/permissions", headers=bh)).json()
+    assert perms["permissions"]["edit_metadata"] is True and perms["permissions"]["opds"] is False
+    assert perms["library_ids"] == [a.id]

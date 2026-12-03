@@ -1096,7 +1096,8 @@ async def test_library_access_and_permissions(client, session, make_epub, tmp_pa
     # Default: everything visible, can download, can request, can't upload.
     assert (await client.get("/api/v1/items", headers=_auth(bob))).json()["total"] == 2
     perms = (await client.get("/api/v1/me/permissions", headers=_auth(bob))).json()
-    assert perms["permissions"] == {"download": True, "upload": False, "upload_chapters": False, "request": True}
+    assert {k: perms["permissions"][k] for k in ("download", "upload", "upload_chapters", "request")} == {
+        "download": True, "upload": False, "upload_chapters": False, "request": True}
 
     r = await client.patch(f"/api/v1/users/{uid}", headers=_auth(admin),
                            json={"library_ids": [lib_a.id], "permissions": {"download": False, "request": False}})

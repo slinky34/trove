@@ -152,6 +152,7 @@ async def send_item(item_id: int, body: SendIn, session: AsyncSession = Depends(
     await check_item_async(session, user, item)
     # Emailing a file is a download.
     require(user, "download")
+    require(user, "send_email")
     prefs = json.loads(user.preferences or "{}") if user.preferences else {}
     to = (body.email or prefs.get("ereader_email") or "").strip()
     if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", to):

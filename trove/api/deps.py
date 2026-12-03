@@ -133,3 +133,11 @@ class Pagination:
     ) -> None:
         self.limit = limit
         self.offset = offset
+
+
+async def metadata_editor(user: User = Depends(current_user)) -> User:
+    """Admins, or people given "Edit metadata" in Users → Access."""
+    from trove.api.access import require
+
+    require(user, "edit_metadata")
+    return user

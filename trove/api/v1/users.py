@@ -44,6 +44,9 @@ class UserCreate(BaseModel):
     display_name: str | None = None
     is_admin: bool = False
     auto_approve_requests: bool = False
+    # Optional at creation (BookOrbit-style): libraries ([] or null = all) and permissions.
+    library_ids: list[int] | None = None
+    permissions: dict[str, bool] | None = None
 
 
 class UserPatch(BaseModel):
@@ -125,7 +128,12 @@ async def create_user(
         display_name=payload.display_name,
         is_admin=payload.is_admin,
         auto_approve_requests=payload.auto_approve_requests,
+        library_ids=json.dumps(sorted(set(payload.library_ids))) if payload.library_ids else None,
     )
+    if payload.permissions:
+        from trove.api.access import DEFAULT_PERMS
+
+        user.permissions = json.dumps({k: bool(v) for k, v in payload.permissions.items() if k in DEFAULT_PERMS})
     session.add(user)
     await session.commit()
     await session.refresh(user)
@@ -403,6 +411,9 @@ async def create_api_key(
     body: ApiKeyIn, session: AsyncSession = Depends(get_session), user: User = Depends(current_session_user)
 ) -> dict[str, Any]:
     """Make a key. The key itself is in this response only; Trove keeps a hash."""
+    from trove.api.access import require
+
+    require(user, "api_keys")
     from trove import apikeys
     from trove.models import ApiKey
 

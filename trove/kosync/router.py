@@ -41,6 +41,12 @@ def _unauthorized() -> JSONResponse:
     return _json({"code": 2001, "message": "Unauthorized"}, 401)
 
 
+def _sync_allowed(user: User) -> bool:
+    from trove.api.access import permissions
+
+    return bool(permissions(user).get("koreader"))
+
+
 async def kosync_user(
     x_auth_user: str | None = Header(default=None),
     x_auth_key: str | None = Header(default=None),
@@ -61,14 +67,14 @@ async def kosync_user(
         and verify_password(x_auth_key.lower(), user.kosync_key_hash)
     ):
         ratelimit.succeeded(key)
-        return user
+        return user if _sync_allowed(user) else None
     # Or an API key used as the sync password (the Trove plugin sets this up).
     from trove import apikeys
 
     by_key = await apikeys.user_for_sync(session, x_auth_user, x_auth_key)
     if by_key is not None:
         ratelimit.succeeded(key)
-        return by_key
+        return by_key if _sync_allowed(by_key) else None
     ratelimit.failed(key)
     return None
 

@@ -21,7 +21,14 @@ from sqlalchemy import and_, exists, func, select
 from trove.models import Item, Tag, User
 from trove.models.catalog import item_tags
 
-DEFAULT_PERMS = {"download": True, "upload": False, "upload_chapters": False, "request": True}
+# What a new (non-admin) account may do unless an admin changes it. Grouped in
+# the Access dialog: library & books, requests, devices & access, integrations.
+DEFAULT_PERMS = {
+    "download": True, "upload": False, "upload_chapters": False, "edit_metadata": False,
+    "request": True,
+    "kobo": True, "koreader": True, "opds": True, "api_keys": True,
+    "tracking": True, "send_email": True,
+}
 
 
 def _perm_json(user: User) -> dict[str, Any]:

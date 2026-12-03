@@ -3,6 +3,13 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
+## 0.23.3
+
+### Users (BookOrbit-style)
+- **Access** is grouped (Library & books, Requests, Devices & access, Integrations) with **None / Standard / Everything** presets, and opens right after you add a user so you can pick their libraries and permissions straight away.
+- New permissions: **Edit metadata and covers** (off by default; lets non-admins use Edit, Find metadata and Auto-fill), **Kobo sync**, **KOReader sync**, **OPDS access**, **Create API keys**, **Tracking sync** and **Send to device**. All but Edit metadata are on by default, so existing users keep what they had.
+- Which libraries each user sees was already in Access; it can now also be set when the account is created (API).
+
 ## 0.23.2
 
 ### Find metadata (BookOrbit-style)
