@@ -12,6 +12,8 @@ import {
   type AuthorDetail,
   authorImageUrl,
   type Item,
+  seriesCoverUrl,
+  type SeriesCard,
   type Shelf,
   type User,
 } from "../lib/api";
@@ -195,7 +197,7 @@ export function AuthorsPage() {
         {rows.map((a) => (
           <Link key={a.id} to={`/author/${a.id}`} className="card author-card">
             <div className="author-avatar">
-              {a.has_image ? <img src={authorImageUrl(a.id)} alt="" loading="lazy" /> : <span>{initials(a.name)}</span>}
+              {a.has_image ? <img src={authorImageUrl(a.id, a.image_v)} alt="" loading="lazy" /> : <span>{initials(a.name)}</span>}
             </div>
             <div className="title" style={{ textAlign: "center" }}>{a.name}</div>
             <div className="byline" style={{ textAlign: "center" }}>{a.count} {a.count === 1 ? "title" : "titles"}</div>
@@ -225,7 +227,7 @@ export function AuthorPage({ user }: { user: User }) {
     <>
       <div className="detail-hero">
         <div className="author-avatar big">
-          {a.has_image ? <img src={authorImageUrl(a.id)} alt="" /> : <span>{initials(a.name)}</span>}
+          {a.has_image ? <img src={authorImageUrl(a.id, a.image_v)} alt="" /> : <span>{initials(a.name)}</span>}
         </div>
         <div className="detail-info">
           <div className="small muted row" style={{ gap: 6 }}><UserRound size={14} /> {a.roles.join(" · ")}</div>
@@ -241,7 +243,7 @@ export function AuthorPage({ user }: { user: User }) {
                 setBusy(true);
                 try {
                   setA(await api.fetchAuthor(a.id));
-                  setNote("Updated from Open Library.");
+                  setNote("Photo and biography updated.");
                 } catch (err) {
                   setNote(err instanceof ApiError ? err.message : "Lookup failed");
                 } finally {
@@ -265,7 +267,83 @@ export function AuthorPage({ user }: { user: User }) {
         </div>
       </div>
       {note && <div className="notice">{note}</div>}
-      <div className="grid">{a.items.map((i) => <ItemCard key={i.id} item={i} />)}</div>
+      <AuthorWorks a={a} />
+    </>
+  );
+}
+
+const ROLE_TITLE: Record<string, string> = {
+  Author: "Books", Writer: "Written", Artist: "Art", Narrator: "Narrated", Translator: "Translated", Illustrator: "Illustrated",
+};
+
+/** An author's titles by what they did (wrote, narrated…), series first as one card each. */
+function AuthorWorks({ a }: { a: AuthorDetail }) {
+  const byId = new Map(a.items.map((i) => [i.id, i]));
+  const groups = Object.entries(a.by_role ?? { Author: a.items.map((i) => i.id) });
+  return (
+    <>
+      {groups.map(([role, ids]) => {
+        const items = ids.map((id) => byId.get(id)).filter((i): i is Item => Boolean(i));
+        const series = new Map<number, Item[]>();
+        const single: Item[] = [];
+        for (const it of items) {
+          if (it.series_id) series.set(it.series_id, [...(series.get(it.series_id) ?? []), it]);
+          else single.push(it);
+        }
+        return (
+          <section key={role} className="widget">
+            <div className="widget-head"><h3>{groups.length > 1 ? ROLE_TITLE[role] ?? role : "Titles"}</h3><span className="muted small">{items.length}</span></div>
+            {series.size > 0 && (
+              <div className="grid series-strip">
+                {[...series.entries()].map(([sid, list]) => (
+                  <Link key={sid} to={`/series/${sid}`} className="card series-card">
+                    <div className="cover-wrap"><img className="cover" src={seriesCoverUrl(sid)} alt="" loading="lazy" /></div>
+                    <div className="title">{list[0].series_name}</div>
+                    <div className="byline">{list.length} in your library</div>
+                  </Link>
+                ))}
+              </div>
+            )}
+            {single.length > 0 && <div className="grid">{single.map((i) => <ItemCard key={i.id} item={i} />)}</div>}
+          </section>
+        );
+      })}
+    </>
+  );
+}
+
+/** Every series across your libraries (Audiobookshelf's Series tab). */
+export function SeriesBrowsePage() {
+  const [q, setQ] = useState("");
+  const [rows, setRows] = useState<SeriesCard[] | null>(null);
+  const [total, setTotal] = useState(0);
+  useEffect(() => {
+    const t = setTimeout(() => {
+      api.seriesList({ q: q || undefined, limit: 300 })
+        .then((p) => { setRows(p.items); setTotal(p.total ?? p.items.length); })
+        .catch(() => setRows([]));
+    }, q ? 200 : 0);
+    return () => clearTimeout(t);
+  }, [q]);
+  return (
+    <>
+      <div className="page-head">
+        <h2 style={{ flex: 1 }}>Series</h2>
+        <input placeholder="Search series…" value={q} onChange={(e) => setQ(e.target.value)} style={{ minWidth: 220 }} />
+      </div>
+      <div className="muted small" style={{ marginBottom: 14 }}>{total} series</div>
+      <div className="grid">
+        {(rows ?? []).map((s) => (
+          <Link key={s.id} to={`/series/${s.id}`} className="card series-card">
+            <div className="cover-wrap">
+              {s.has_cover ? <img className="cover" src={seriesCoverUrl(s.id)} alt="" loading="lazy" /> : <div className="cover">{s.name}</div>}
+              {s.unread_count > 0 && <span className="unread-badge">{s.unread_count}</span>}
+            </div>
+            <div className="title">{s.name}</div>
+            <div className="byline">{s.item_count} {s.item_count === 1 ? "item" : "items"}</div>
+          </Link>
+        ))}
+      </div>
     </>
   );
 }

@@ -12,6 +12,7 @@ import {
   Home,
   Inbox,
   Layers,
+  Library as LibraryIcon,
   LibraryBig,
   LogOut,
   Menu,
@@ -58,7 +59,7 @@ import PdfReader from "./pages/PdfReader";
 import PodcastsPage from "./pages/Podcasts";
 import ReaderPage from "./pages/Reader";
 import RequestsPage from "./pages/Requests";
-import { AuthorPage, AuthorsPage, ShelfPage, WantToReadPage } from "./pages/Collections";
+import { AuthorPage, AuthorsPage, SeriesBrowsePage, ShelfPage, WantToReadPage } from "./pages/Collections";
 import SeriesPage from "./pages/Series";
 import UploadPage from "./pages/Upload";
 import SettingsPage from "./pages/Settings";
@@ -191,6 +192,7 @@ function Shell({
                 <NavItem to="/reading" icon={Clock} label="In progress" />
                 <NavItem to="/all" icon={LibraryBig} label="Browse all" />
                 <NavItem to="/authors" icon={Users} label="Authors" />
+                <NavItem to="/series-all" icon={LibraryIcon} label="Series" />
                 <NavItem to="/want-to-read" icon={BookmarkPlus} label="Want to read" />
               </nav>
 
@@ -254,6 +256,7 @@ function Shell({
                   <Route path="/want-to-read" element={<WantToReadPage />} />
                   <Route path="/upload" element={<UploadPage />} />
                   <Route path="/authors" element={<AuthorsPage />} />
+                  <Route path="/series-all" element={<SeriesBrowsePage />} />
                   <Route path="/stats" element={<StatsPage />} />
                   <Route path="/about" element={<AboutPage />} />
                   <Route path="/music/artist/:artistId" element={<ArtistPage />} />

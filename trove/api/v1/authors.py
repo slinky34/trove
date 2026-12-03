@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from typing import Any
 
-import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
@@ -13,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from trove.api.deps import current_admin, current_user, current_user_or_query_token
 from trove.api.v1.items import _DETAIL_LOADERS, _progress_map, _to_out
-from trove.covers import cover_path, store_cover
+from trove.covers import cover_path
 from trove.db import get_session
 from trove.models import Author, Item, ItemCredit, User
 
@@ -42,7 +41,7 @@ async def list_authors(
     return {
         "total": len(rows),
         "items": [
-            {"id": a.id, "name": a.name, "count": n, "has_image": bool(a.image_path)}
+            {"id": a.id, "name": a.name, "count": n, "has_image": bool(a.image_path), "image_v": _v(a)}
             for a, n in page
         ],
     }
@@ -76,10 +75,23 @@ async def author_detail(author_id: int, session: AsyncSession = Depends(get_sess
     items = list(dict.fromkeys(i for i, _ in pairs))
     roles = sorted({ROLES.get(r, r) for _, r in pairs})
     progress = await _progress_map(session, user.id, [i.id for i in items])
+    by_role: dict[str, list[int]] = {}
+    for i, r in pairs:
+        ids = by_role.setdefault(ROLES.get(r, r), [])
+        if i.id not in ids:
+            ids.append(i.id)
     return {
         "id": a.id, "name": a.name, "biography": a.biography, "has_image": bool(a.image_path),
-        "roles": roles, "items": [_to_out(i, progress.get(i.id)).model_dump() for i in items],
+        "image_v": _v(a), "roles": roles, "by_role": by_role,
+        "items": [_to_out(i, progress.get(i.id)).model_dump() for i in items],
     }
+
+
+def _v(a: Author) -> str:
+    """Changes when the photo does, so browsers fetch the new one."""
+    import hashlib
+
+    return hashlib.md5((a.image_path or "").encode()).hexdigest()[:8]  # noqa: S324 - cache key
 
 
 @router.get("/{author_id}/image")
@@ -135,29 +147,16 @@ async def update_author(author_id: int, body: AuthorPatch, session: AsyncSession
 @router.post("/{author_id}/fetch")
 async def fetch_author(author_id: int, session: AsyncSession = Depends(get_session),
                        user: User = Depends(current_user)) -> dict[str, Any]:
-    """Look the author up on Open Library for a biography and photo."""
+    """Look this person up (Audible, AniList, Wikipedia, Open Library) for a photo
+    and biography, replacing what's there."""
+    from trove import people
+
     a = await session.get(Author, author_id)
     if a is None:
         raise HTTPException(404)
-    try:
-        async with httpx.AsyncClient(timeout=20, headers={"User-Agent": "Trove/0.3"}, follow_redirects=True) as c:
-            r = await c.get("https://openlibrary.org/search/authors.json", params={"q": a.name, "limit": 1})
-            docs = r.json().get("docs") or []
-            if not docs:
-                raise HTTPException(404, "Open Library doesn't know this author")
-            key = docs[0]["key"]
-            detail = (await c.get(f"https://openlibrary.org/authors/{key}.json")).json()
-            bio = detail.get("bio")
-            if isinstance(bio, dict):
-                bio = bio.get("value")
-            if bio and not a.biography:
-                a.biography = str(bio)[:8000]
-            photos = [p for p in detail.get("photos") or [] if isinstance(p, int) and p > 0]
-            if photos and not a.image_path:
-                img = await c.get(f"https://covers.openlibrary.org/a/id/{photos[0]}-L.jpg")
-                if img.status_code == 200 and len(img.content) > 1000:
-                    a.image_path = store_cover(f"author-{a.id}", img.content, ".jpg")
-    except httpx.HTTPError as exc:
-        raise HTTPException(502, f"Open Library: {exc}") from exc
+    used = await people.enrich_person(session, a, force=True)
+    if not used:
+        await session.commit()
+        raise HTTPException(404, f"Couldn't find a photo or biography for {a.name}")
     await session.commit()
     return await author_detail(author_id, session, user)

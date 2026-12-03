@@ -1156,3 +1156,4 @@ html[data-theme="light"] .tab.active { background: #fff; box-shadow: 0 1px 3px r
 .source-row.off { opacity: 0.6; }
 .source-rank { width: 20px; text-align: center; font-weight: 700; color: var(--accent); }
 .source-row button.icon { width: 30px; height: 30px; min-width: 30px; padding: 0; }
+.series-strip { margin-bottom: 22px; }

@@ -61,6 +61,8 @@ class Author(Base):
     biography: Mapped[str | None] = mapped_column(Text)
     image_path: Mapped[str | None] = mapped_column(String(512))
     hardcover_id: Mapped[str | None] = mapped_column(String(32), index=True)
+    # Last automatic photo/bio lookup, so people nobody knows aren't asked about daily.
+    looked_up_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
 
     credits: Mapped[list[ItemCredit]] = relationship(
         back_populates="author", cascade="all, delete-orphan"

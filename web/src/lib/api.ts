@@ -437,6 +437,7 @@ export interface AuthorCard {
   name: string;
   count: number;
   has_image: boolean;
+  image_v?: string;
 }
 
 export interface AuthorDetail {
@@ -444,7 +445,9 @@ export interface AuthorDetail {
   name: string;
   biography: string | null;
   has_image: boolean;
+  image_v?: string;
   roles: string[];
+  by_role?: Record<string, number[]>;
   items: Item[];
 }
 
@@ -455,8 +458,8 @@ export interface Facets {
   year_max: number | null;
 }
 
-export function authorImageUrl(id: number): string {
-  return `/api/v1/authors/${id}/image?access_token=${auth.access ?? ""}`;
+export function authorImageUrl(id: number, v?: string): string {
+  return `/api/v1/authors/${id}/image?access_token=${auth.access ?? ""}${v ? `&v=${v}` : ""}`;
 }
 
 export interface DropItem {

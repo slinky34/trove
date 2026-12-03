@@ -3,6 +3,14 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
+## 0.19.0
+
+### People and series pages (Audiobookshelf-style)
+- **Photos and biographies fill themselves in** for authors, narrators, comic writers and artists: Audible's author pages (via Audnexus) for audiobook people, AniList for manga creators, then Wikipedia (only articles about writers, narrators, artists and the like, so a namesake isn't used) and Open Library. A background job works through people without a photo or bio, a few at a time, and doesn't re-ask about unknown people for two weeks. Anything you set by hand stays.
+- **Get bio & photo** on a person's page now asks all of those sources and replaces what's there.
+- **Author pages** group a person's titles by what they did (books, narrated, written, art), with their **series as one card each**.
+- **Series** in the sidebar: every series across your libraries (books, audiobooks and comics), searchable.
+
 ## 0.18.0
 
 ### Metadata sources, per library
