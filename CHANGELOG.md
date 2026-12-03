@@ -3,6 +3,17 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
+## 0.24.0
+
+### Faster manhwa on e-readers (KOReader plugin 2.4.0)
+- Chapters download with their pages **shrunk to the device's screen width, in grayscale** (about half the size), so page turns and scrolling on a Kobo no longer wait on huge colour images. Trove keeps the converted copy, so the next download is instant. Turn it off in Trove settings on the device.
+- Downloaded chapters show the **series cover** in KOReader's file browser, history and SimpleUI instead of their first page.
+- A **download sheet** (BookOrbit-style) when you tap a book that isn't on the device: format and size, folder and file name, Download and read, Download only, Details, Change download folder.
+
+### Updates are quicker to pull and build
+- The image is ~200 MB smaller (a static ffmpeg instead of Debian's, which brought X11 and GPU libraries).
+- Releases build each architecture on its own native machine (arm64 was emulated before) and only once per release, so a new version is ready to pull sooner.
+
 ## 0.23.6
 
 ### Comics

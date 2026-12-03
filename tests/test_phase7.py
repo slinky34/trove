@@ -168,3 +168,27 @@ async def test_permissions_gate_metadata_edits_and_devices(client, session, tmp_
     perms = (await client.get("/api/v1/me/permissions", headers=bh)).json()
     assert perms["permissions"]["edit_metadata"] is True and perms["permissions"]["opds"] is False
     assert perms["library_ids"] == [a.id]
+
+
+def test_eink_copy_is_grayscale_and_screen_width(tmp_path):
+    import io
+    import zipfile
+
+    from PIL import Image
+
+    from trove import eink
+
+    src = tmp_path / "ch1.cbz"
+    with zipfile.ZipFile(src, "w") as z:
+        for n in range(2):
+            buf = io.BytesIO()
+            Image.new("RGB", (1600, 6000), (200, 30, 30)).save(buf, "PNG")
+            z.writestr(f"{n:03}.png", buf.getvalue())
+        z.writestr("ComicInfo.xml", "<ComicInfo/>")
+    out = eink.build(src, tmp_path / "out.cbz", eink.pick_width(1072))
+    with zipfile.ZipFile(out) as z:
+        names = z.namelist()
+        assert names == ["000.jpg", "001.jpg", "ComicInfo.xml"]
+        with Image.open(io.BytesIO(z.read("000.jpg"))) as im:
+            assert im.mode == "L" and im.width == 1072 and im.height == 4020
+    assert eink.pick_width(1080) == 1072 and eink.pick_width(0) == 1264

@@ -1,0 +1,64 @@
+"""Comic chapters made light for e-readers.
+
+Webtoon pages are often 800–1600 px wide colour images several thousand pixels
+tall. An e-reader has to decode and scale every one, which is what makes page
+turns crawl on a Kobo. This re-packs a CBZ/ZIP with each page in grayscale,
+no wider than the device's screen, as a plain JPEG. Results are cached on disk.
+"""
+
+from __future__ import annotations
+
+import io
+import logging
+import zipfile
+from pathlib import Path
+
+from trove.config import get_settings
+
+log = logging.getLogger(__name__)
+IMAGE_EXT = (".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".avif")
+SIZES = (600, 758, 1072, 1264, 1404, 1680, 1860)  # common e-reader widths
+
+
+def pick_width(requested: int) -> int:
+    """Snap to a known screen width (so the cache isn't one file per pixel)."""
+    return min(SIZES, key=lambda w: (abs(w - requested), w)) if requested > 0 else 1264
+
+
+def cached_path(item_id: int, src: Path, width: int) -> Path:
+    stamp = int(src.stat().st_mtime)
+    d = get_settings().cache_dir / "eink"
+    d.mkdir(parents=True, exist_ok=True)
+    return d / f"{item_id}-{width}-{stamp}.cbz"
+
+
+def build(src: Path, dest: Path, width: int) -> Path:
+    from PIL import Image
+
+    tmp = dest.with_suffix(".part")
+    with zipfile.ZipFile(src) as zin, zipfile.ZipFile(tmp, "w", zipfile.ZIP_STORED) as zout:
+        for info in sorted(zin.infolist(), key=lambda i: i.filename):
+            if info.is_dir():
+                continue
+            name = info.filename
+            data = zin.read(info)
+            if not name.lower().endswith(IMAGE_EXT):
+                if name.lower().endswith(".xml"):  # ComicInfo.xml
+                    zout.writestr(name, data)
+                continue
+            try:
+                with Image.open(io.BytesIO(data)) as im:
+                    im = im.convert("L")
+                    if im.width > width:
+                        im = im.resize((width, max(1, round(im.height * width / im.width))), Image.LANCZOS)
+                    buf = io.BytesIO()
+                    im.save(buf, "JPEG", quality=80, optimize=True)
+                zout.writestr(Path(name).with_suffix(".jpg").as_posix(), buf.getvalue())
+            except Exception:  # noqa: BLE001 - keep a page we can't convert as it was
+                zout.writestr(name, data)
+    tmp.replace(dest)
+    # Old sizes/versions of this chapter: keep the cache small.
+    for old in dest.parent.glob(f"{dest.name.split('-')[0]}-*.cbz"):
+        if old != dest and old.stat().st_mtime < dest.stat().st_mtime - 7 * 86400:
+            old.unlink(missing_ok=True)
+    return dest

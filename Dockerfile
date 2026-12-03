@@ -57,8 +57,11 @@ ENV PYTHONUNBUFFERED=1 \
 # passwd/util-linux provide usermod/groupmod/setpriv, used by the entrypoint to
 # match the host user's UID/GID.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        tini unar curl passwd util-linux ffmpeg \
+        tini unar curl passwd util-linux \
     && rm -rf /var/lib/apt/lists/*
+# ffmpeg (audiobook merge + chapters): a static build, ~550 MB smaller than
+# Debian's ffmpeg package, which drags in X11, GPU and codec libraries.
+COPY --from=mwader/static-ffmpeg:7.1 /ffmpeg /ffprobe /usr/local/bin/
 # The base image's own pip is unused at runtime, but keep it patched.
 RUN python -m pip install --no-cache-dir --upgrade pip
 

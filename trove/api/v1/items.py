@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
@@ -37,6 +38,7 @@ from trove.schemas import (
 )
 
 router = APIRouter(tags=["catalog"])
+log = logging.getLogger(__name__)
 
 _DETAIL_LOADERS = (
     selectinload(Item.credits).selectinload(ItemCredit.author),
@@ -422,6 +424,8 @@ async def download_file(
     fmt: str | None = Query(default=None, description="epub, pdf, cbz, m4b..."),
     sequence: int = Query(default=0, ge=0),
     download: bool = Query(default=False, description="True for a real download (vs. reading)"),
+    eink_width: int | None = Query(default=None, ge=200, le=4000,
+                                   description="Comics: shrink pages to this screen width, in grayscale"),
     session: AsyncSession = Depends(get_session),
     user: User = Depends(current_user_or_query_token),
 ) -> Response:
@@ -460,6 +464,22 @@ async def download_file(
         )
 
     filename = f"{_safe_filename(item.title)}.{media_file.fmt}"
+    if eink_width and media_file.fmt in ("cbz", "zip"):
+        import asyncio
+
+        from trove import eink
+
+        width = eink.pick_width(eink_width)
+        target = eink.cached_path(item.id, path, width)
+        if not target.is_file():
+            try:
+                await asyncio.to_thread(eink.build, path, target, width)
+            except Exception:  # noqa: BLE001 - fall back to the original file
+                log.warning("couldn't make an e-ink copy of %s", path, exc_info=True)
+                target = None
+        if target is not None:
+            path = target
+            filename = f"{_safe_filename(item.title)}.cbz"
     return FileResponse(
         path,
         media_type=MEDIA_TYPES.get(media_file.fmt, "application/octet-stream"),

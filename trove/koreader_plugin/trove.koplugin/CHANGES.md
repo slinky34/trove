@@ -1,5 +1,11 @@
 # Trove plugin for KOReader
 
+## 2.4.0
+
+- Faster manhwa: chapters download with their pages shrunk to your screen's width and in grayscale, so page turns and scrolling no longer wait on huge colour images. (Tools → Trove settings to turn it off.)
+- Downloaded chapters show the series cover (in the file browser, history and SimpleUI) instead of their first page.
+- Tapping a book that isn't on the device opens a download sheet: format and size, where it will be saved and the file name, with Download and read, Download only, Details and Change download folder. Switch the sheet off in Trove settings to download straight away.
+
 ## 2.3.0
 
 - Fixed: a server address typed without http:// (like 192.168.1.10:11881) made every request fail with "invalid host 'nil'", leaving Home empty. Addresses are now completed automatically.

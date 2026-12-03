@@ -247,9 +247,96 @@ local function file_name(item, fmt)
     return util.trim(base) .. "." .. (fmt == "kepub" and "epub" or fmt)
 end
 
+--- Tap on a book: open it if it's here, otherwise show what will be
+--- downloaded and where (BookOrbit-style sheet), unless that's switched off.
 function Trove:openItem(item)
     local path = self:localPath(item)
     if path then return self:openFile(path) end
+    if self.settings:nilOrTrue("ask_before_download") then
+        return self:showItemSheet(item)
+    end
+    self:downloadItem(item, true)
+end
+
+local function human_size(n)
+    if not n or n <= 0 then return nil end
+    if n >= 1024 * 1024 then return string.format("%.1f MB", n / 1048576) end
+    return string.format("%d KB", math.floor(n / 1024))
+end
+
+function Trove:showItemSheet(item)
+    local ButtonDialog = require("ui/widget/buttondialog")
+    local fmt = pick_format(item)
+    if not fmt then
+        UIManager:show(InfoMessage:new{ text = T(_("“%1” isn't in a format KOReader can open (%2)."),
+            item.title or "", table.concat(item.formats or {}, ", ")) })
+        return
+    end
+    local detail = self.api:getCached(string.format("/api/v1/items/%d", item.id)) or {}
+    local size
+    for _, f in ipairs(detail.files or {}) do
+        if f.fmt == fmt then size = human_size(f.size_bytes) end
+    end
+    local folder = self:downloadDir()
+    local name = file_name(item, fmt)
+    local lines = {}
+    local by = table.concat(item.authors or {}, ", ")
+    if by ~= "" then table.insert(lines, by) end
+    table.insert(lines, T(_("%1%2 · not on this device"), fmt:upper(), size and (", " .. size) or ""))
+    if item.media_type == "comic" and self.settings:nilOrTrue("comic_eink") then
+        table.insert(lines, _("Pages shrunk to this screen, in grayscale (faster)"))
+    end
+    table.insert(lines, T(_("Save to: %1"), folder:gsub("^.*/([^/]+/[^/]+)$", "…/%1")))
+    table.insert(lines, T(_("File: %1"), name))
+    local dialog
+    dialog = ButtonDialog:new{
+        title = (item.title or "?") .. "\n" .. table.concat(lines, "\n"),
+        title_align = "left",
+        buttons = {
+            {
+                { text = _("Download and read"), callback = function() UIManager:close(dialog) self:downloadItem(item, true) end },
+            },
+            {
+                { text = _("Download only"), callback = function() UIManager:close(dialog) self:downloadItem(item, false) end },
+                { text = _("Details"), callback = function()
+                    UIManager:close(dialog)
+                    local desc = detail.description and detail.description:gsub("<[^>]+>", "") or _("No description.")
+                    local tags = table.concat(detail.tags or {}, ", ")
+                    UIManager:show(InfoMessage:new{
+                        text = (item.title or "") .. "\n\n" .. desc .. (tags ~= "" and ("\n\n" .. tags) or ""),
+                        show_icon = false,
+                    })
+                end },
+            },
+            {
+                { text = _("Change download folder"), callback = function() UIManager:close(dialog) self:chooseDownloadDir() end },
+                { text = _("Cancel"), callback = function() UIManager:close(dialog) end },
+            },
+        },
+    }
+    UIManager:show(dialog)
+end
+
+function Trove:chooseDownloadDir()
+    local PathChooser = require("ui/widget/pathchooser")
+    UIManager:show(PathChooser:new{
+        select_file = false,
+        path = self:downloadDir(),
+        onConfirm = function(dir)
+            self.settings:saveSetting("download_dir", dir)
+            self.settings:flush()
+            UIManager:show(InfoMessage:new{ text = T(_("Trove downloads go to %1"), dir), timeout = 3 })
+        end,
+    })
+end
+
+--- The page width to ask Trove to shrink comic pages to (the short side of the screen).
+local function screen_width()
+    local Screen = require("device").screen
+    return math.min(Screen:getWidth(), Screen:getHeight())
+end
+
+function Trove:downloadItem(item, open_after)
     local fmt = pick_format(item)
     if not fmt then
         UIManager:show(InfoMessage:new{ text = T(_("“%1” isn't in a format KOReader can open (%2)."),
@@ -261,8 +348,11 @@ function Trove:openItem(item)
         local msg = InfoMessage:new{ text = T(_("Downloading “%1”…"), item.title or ""), dismissable = false }
         UIManager:show(msg)
         UIManager:forceRePaint()
-        local ok, err = self.api:download(
-            string.format("/api/v1/items/%d/file?fmt=%s&download=true", item.id, fmt), dest)
+        local url = string.format("/api/v1/items/%d/file?fmt=%s&download=true", item.id, fmt)
+        if item.media_type == "comic" and (fmt == "cbz" or fmt == "zip") and self.settings:nilOrTrue("comic_eink") then
+            url = url .. "&eink_width=" .. screen_width()
+        end
+        local ok, err = self.api:download(url, dest)
         UIManager:close(msg)
         if not ok then
             UIManager:show(InfoMessage:new{ text = T(_("Couldn't download it: %1"), err) })
@@ -278,10 +368,42 @@ function Trove:openItem(item)
             meta[dest] = { id = item.id, series_id = item.series_id, number = item.series_index,
                            series = item.series_name }
             self.settings:saveSetting("comic_files", meta)
+            self:saveSeriesCover(item, dest)
         end
         self.settings:flush()
-        self:openFile(dest)
+        if open_after then
+            self:openFile(dest)
+        else
+            UIManager:show(InfoMessage:new{ text = T(_("Downloaded “%1”."), item.title or ""), timeout = 2 })
+        end
     end)
+end
+
+--- Chapters show the series cover in the file browser, SimpleUI and history
+--- instead of their first page: KOReader uses a cover.jpg in the book's
+--- sidecar folder (.sdr) as its custom cover.
+function Trove:saveSeriesCover(item, dest)
+    if not item.series_id then return end
+    local ok_ds, DocSettings = pcall(require, "docsettings")
+    if not ok_ds or not DocSettings.getSidecarDir then return end
+    local sdr = DocSettings:getSidecarDir(dest)
+    if lfs.attributes(sdr, "mode") ~= "directory" then util.makePath(sdr) end
+    local cached = self:coverPath("series", item.series_id)
+    if not cached then return end
+    local src = io.open(cached, "rb")
+    if not src then return end
+    local data = src:read("*a")
+    src:close()
+    local out = io.open(sdr .. "/cover.jpg", "wb")
+    if out then
+        out:write(data)
+        out:close()
+    end
+    -- Drop the cached cover KOReader already pulled from the first page.
+    local ok_bim, BookInfoManager = pcall(require, "bookinfomanager")
+    if ok_bim and BookInfoManager and BookInfoManager.deleteBookInfo then
+        pcall(BookInfoManager.deleteBookInfo, BookInfoManager, dest)
+    end
 end
 
 function Trove:openFile(path)
@@ -943,7 +1065,7 @@ function Trove:openNextChapter(quiet)
         UIManager:show(InfoMessage:new{
             text = T(_("Next: %1"), nxt.title or ""), timeout = 1,
         })
-        UIManager:scheduleIn(0.5, function() self:openItem(nxt) end)
+        UIManager:scheduleIn(0.5, function() self:downloadItem(nxt, true) end)
     end)
     return true
 end
@@ -1079,6 +1201,9 @@ function Trove:addToMainMenu(menu_items)
                 end,
             },
             with({ text = _("Comics: go to the next chapter at the end") }, toggle("comic_auto_next", true)),
+            with({ text = _("Comics: shrink pages for this screen (faster page turns)") }, toggle("comic_eink", true)),
+            with({ text = _("Ask before downloading (show the download sheet)") }, toggle("ask_before_download", true)),
+            { text = _("Download folder…"), keep_menu_open = true, callback = function() self:chooseDownloadDir() end },
             {
                 text = _("Next chapter"),
                 enabled_func = function() return self:comicMeta() ~= nil end,
