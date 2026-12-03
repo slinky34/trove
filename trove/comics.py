@@ -117,7 +117,7 @@ def read_entry(path: Path, name: str) -> bytes:
         raise ArchiveError(f"{path.name}: cannot read {name}: {exc}") from exc
 
 
-# (path, mtime) -> sorted page names. Listing a big CBR shells out to unar, so
+# (path, mtime) -> sorted page names. Listing a big CBR shells out to 7-Zip, so
 # the reader turning pages must not repeat it for every page.
 _cache: OrderedDict[tuple[str, float], list[str]] = OrderedDict()
 _lock = threading.Lock()

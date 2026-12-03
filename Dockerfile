@@ -21,14 +21,26 @@ WORKDIR /build
 COPY pyproject.toml ./
 COPY trove/__init__.py ./trove/__init__.py
 RUN python -m venv /opt/venv && /opt/venv/bin/pip install --upgrade pip \
-    && /opt/venv/bin/pip install .[postgres]
+    && /opt/venv/bin/pip install .[postgres] \
+    && /opt/venv/bin/pip uninstall -y pip
 
 # ---- manga extension engine (optional) -----------------------------------
 # Mihon/Tachiyomi extensions are Android APKs that need a JVM, so the image
 # carries a JRE and Suwayomi-Server, run privately by Trove when manga
 # extensions are switched on. Build with --build-arg WITH_EXTENSIONS=false
 # for a smaller image without them.
-FROM eclipse-temurin:21-jre AS jre
+# A trimmed Java runtime with just the modules Suwayomi uses (from jdeps) plus
+# the ones extensions reach at runtime (TLS, logging, XML, locales): about
+# 70 MB smaller than the full JRE.
+FROM eclipse-temurin:21-jdk AS jre
+RUN jlink --add-modules java.base,java.desktop,java.instrument,java.naming,java.net.http,java.prefs,java.rmi,\
+java.scripting,java.security.jgss,java.sql,jdk.attach,jdk.javadoc,jdk.jdi,jdk.jfr,jdk.management,jdk.net,\
+jdk.unsupported,java.logging,java.xml,java.management,java.compiler,jdk.crypto.ec,jdk.crypto.cryptoki,\
+jdk.localedata,jdk.charsets,jdk.zipfs,jdk.httpserver,java.transaction.xa,jdk.management.agent,jdk.naming.dns,\
+jdk.unsupported.desktop,java.security.sasl,java.smartcardio,java.xml.crypto,jdk.xml.dom,jdk.dynalink,\
+jdk.sctp,jdk.security.auth,jdk.security.jgss \
+    --strip-debug --no-man-pages --no-header-files --compress=zip-6 --output /opt/java/openjdk-min \
+    && rm -rf /opt/java/openjdk && mv /opt/java/openjdk-min /opt/java/openjdk
 
 FROM python:3.12-slim AS suwayomi
 ARG WITH_EXTENSIONS=true
@@ -52,18 +64,37 @@ ENV PYTHONUNBUFFERED=1 \
     PYTHONPATH=/app \
     TROVE_DATA_DIR=/data
 
-# unar: CBR/CB7 extraction (used by rarfile once the RAR parser lands).
 # tini: correct signal handling so docker stop is not a 10s wait.
 # passwd/util-linux provide usermod/groupmod/setpriv, used by the entrypoint to
 # match the host user's UID/GID.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        tini unar curl passwd util-linux \
+        tini curl passwd util-linux \
     && rm -rf /var/lib/apt/lists/*
 # ffmpeg (audiobook merge + chapters): a static build, ~550 MB smaller than
 # Debian's ffmpeg package, which drags in X11, GPU and codec libraries.
 COPY --from=mwader/static-ffmpeg:7.1 /ffmpeg /ffprobe /usr/local/bin/
-# The base image's own pip is unused at runtime, but keep it patched.
-RUN python -m pip install --no-cache-dir --upgrade pip
+ARG TARGETARCH
+# Nothing installs packages at runtime: drop the base image's pip.
+RUN python -m pip uninstall -y pip >/dev/null 2>&1 || true
+
+# CBR (RAR) pages: the official static 7-Zip, which reads every RAR version,
+# solid and multi-volume archives included (rarfile uses it as "7zz"). It
+# replaces Debian's unar, which pulled in ~270 MB of GNUstep, Perl and
+# image libraries.
+ARG SEVENZIP_VERSION=2409
+RUN case "${TARGETARCH:-$(dpkg --print-architecture)}" in \
+        amd64) asset=linux-x64;   sum=914c7e20ad5ef8e4d3cf08620ff8894b28fe11b7eb99809d6930870fbe48a281 ;; \
+        arm64) asset=linux-arm64; sum=fbe331697c9417bbc06fc92d3f4576dca6a5a1442fad7ae810304446a9153e2c ;; \
+        *)     asset="" ;; \
+    esac; \
+    if [ -n "$asset" ]; then \
+        curl -fsSL -o /tmp/7z.tar.xz \
+          "https://github.com/ip7z/7zip/releases/download/24.09/7z${SEVENZIP_VERSION}-${asset}.tar.xz" \
+        && echo "${sum}  /tmp/7z.tar.xz" | sha256sum -c - \
+        && python -c "import tarfile; tarfile.open('/tmp/7z.tar.xz').extract('7zzs', '/tmp', filter='data')" \
+        && install -m 0755 /tmp/7zzs /usr/local/bin/7zz && rm -f /tmp/7z.tar.xz /tmp/7zzs \
+        && /usr/local/bin/7zz i >/dev/null; \
+    else echo "no 7-Zip build for this platform; CBR files won't open"; fi
 
 # kepubify converts EPUB -> KEPUB so Kobo devices report per-chapter progress.
 ARG KEPUBIFY_VERSION=v4.0.4

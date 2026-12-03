@@ -3,6 +3,14 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
+## 0.25.2
+
+### Smaller image, faster pulls
+- The Docker image is about 30% smaller (1.86 GB at 0.23 → 1.30 GB), so pulls and redeploys are quicker. Nothing was removed:
+  - CBR/RAR comics are now read with 7-Zip instead of unar, which dropped a large chain of build tools. Solid RAR and multi-volume RAR still open.
+  - The Java runtime for manga extensions is now trimmed to the parts it uses. Search and chapter lists were checked against live sources.
+  - pip is removed from the final image (it is never used at runtime).
+
 ## 0.25.1
 
 ### Online-only and downloaded comics stay one series

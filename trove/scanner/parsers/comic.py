@@ -142,7 +142,7 @@ class ComicParser:
 class RarComicParser:
     """CBR/CB7 (and misnamed archives), via trove.comics.
 
-    RAR extraction uses the `unar` binary installed in the image; 7z uses py7zr.
+    RAR extraction uses the static 7-Zip (`7zz`) installed in the image; 7z uses py7zr.
     """
 
     extensions = (".cbr", ".rar", ".cb7", ".7z")
