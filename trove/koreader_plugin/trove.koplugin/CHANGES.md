@@ -1,5 +1,10 @@
 # Trove plugin for KOReader
 
+## 2.1.0
+
+- Manhwa and webtoons read as one continuous vertical strip: fit to width, no gaps between pages. Trove spots webtoon chapters by their tall pages; set any series to vertical, right to left (manga) or left to right from Tools → Trove → reading mode.
+- At the end of a chapter the next one opens by itself (downloading it from Trove first). Turn it off in Tools → Trove, or use "Next chapter" any time.
+
 ## 2.0.0
 
 - Trove Home: a home screen with Continue reading, New chapters and Recently added from your Trove, as covers. Tap a book to download it and start reading; books already on the device open straight away.

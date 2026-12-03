@@ -235,6 +235,14 @@ function Trove:openItem(item)
         local downloads = self.settings:readSetting("downloads") or {}
         downloads[tostring(item.id)] = dest
         self.settings:saveSetting("downloads", downloads)
+        -- What the reader needs to know about a comic file: its series, for the
+        -- reading mode and "next chapter".
+        if item.media_type == "comic" then
+            local meta = self.settings:readSetting("comic_files") or {}
+            meta[dest] = { id = item.id, series_id = item.series_id, number = item.series_index,
+                           series = item.series_name }
+            self.settings:saveSetting("comic_files", meta)
+        end
         self.settings:flush()
         self:openFile(dest)
     end)
@@ -592,6 +600,129 @@ function Trove:pushStatus(status)
     end)
 end
 
+-- Comics: reading modes and the next chapter -----------------------------------------
+-- Modes per series: "auto" (webtoon when pages are tall strips), "webtoon"
+-- (continuous vertical scroll, fit to width, no gaps), "rtl" (manga) or "ltr".
+
+function Trove:comicMeta()
+    local doc = self.ui.document
+    if not doc or not doc.file then return nil end
+    local meta = (self.settings:readSetting("comic_files") or {})[doc.file]
+    return meta
+end
+
+function Trove:seriesMode(series_id)
+    local modes = self.settings:readSetting("series_modes") or {}
+    return modes[tostring(series_id)] or "auto"
+end
+
+function Trove:setSeriesMode(series_id, mode)
+    local modes = self.settings:readSetting("series_modes") or {}
+    modes[tostring(series_id)] = mode
+    self.settings:saveSetting("series_modes", modes)
+    self.settings:flush()
+    self:applyComicMode()
+end
+
+--- Webtoon chapters are tall strips; the first page is often a credits card, so
+--- look at the first few pages and go vertical when most of them are tall.
+local function looks_like_webtoon(doc)
+    local ok_n, n = pcall(function() return doc:getPageCount() end)
+    n = ok_n and n or 1
+    local tall, seen = 0, 0
+    for page = 1, math.min(n, 6) do
+        local ok, dims = pcall(function() return doc:getNativePageDimensions(page) end)
+        if ok and dims and dims.w and dims.w > 0 then
+            seen = seen + 1
+            if dims.h / dims.w >= 2.2 then tall = tall + 1 end
+        end
+    end
+    return seen > 0 and tall * 2 >= seen
+end
+
+function Trove:applyComicMode()
+    local meta = self:comicMeta()
+    if not meta or not self.ui.paging then return end
+    local Event = require("ui/event")
+    local mode = self:seriesMode(meta.series_id)
+    if mode == "auto" then
+        mode = looks_like_webtoon(self.ui.document) and "webtoon" or "page"
+    end
+    logger.info("Trove: comic reading mode", mode, "for series", meta.series_id)
+    local view, ds = self.ui.view, self.ui.doc_settings
+    if mode == "webtoon" then
+        self.ui:handleEvent(Event:new("SetZoomMode", "pagewidth"))
+        if view.page_gap then view.page_gap.height = 0 end
+        ds:saveSetting("kopt_page_gap_height", 0)
+        self.ui.document.configurable.page_scroll = 1
+        ds:saveSetting("kopt_page_scroll", 1)
+        self.ui:handleEvent(Event:new("SetScrollMode", true))
+        view.inverse_reading_order = false
+    else
+        if view.page_scroll then
+            self.ui.document.configurable.page_scroll = 0
+            ds:saveSetting("kopt_page_scroll", 0)
+            self.ui:handleEvent(Event:new("SetScrollMode", false))
+        end
+        view.inverse_reading_order = (mode == "rtl")
+        ds:saveSetting("inverse_reading_order", mode == "rtl")
+    end
+    UIManager:setDirty(view.dialog or "all", "full")
+end
+
+--- The next chapter (or volume) after the open one, from Trove. Skips chapters
+--- that are only streamed from a source and have no file to download.
+function Trove:nextChapter(meta)
+    local detail = self.api:get(string.format("/api/v1/series/%d", meta.series_id))
+    if not detail then return nil end
+    local list = {}
+    for _, kind in ipairs({ "volumes", "chapters", "specials" }) do
+        for _, e in ipairs(detail[kind] or {}) do table.insert(list, e) end
+    end
+    local found = false
+    for _, e in ipairs(list) do
+        if found and not e.streamed and #(e.formats or {}) > 0 then return e end
+        if e.id == meta.id then found = true end
+    end
+    return nil
+end
+
+function Trove:openNextChapter(quiet)
+    local meta = self:comicMeta()
+    if not meta or not meta.series_id then return false end
+    NetworkMgr:runWhenOnline(function()
+        local nxt = self:nextChapter(meta)
+        logger.info("Trove: next chapter after", meta.id, "is", nxt and nxt.id)
+        if not nxt then
+            if not quiet then
+                UIManager:show(InfoMessage:new{ text = _("That was the last chapter in Trove."), timeout = 3 })
+            end
+            return
+        end
+        -- Close KOReader's own end-of-book dialog: we're moving on.
+        local top = UIManager:getTopmostVisibleWidget()
+        if top and top.name == "end_document" then UIManager:close(top) end
+        UIManager:show(InfoMessage:new{
+            text = T(_("Next: %1"), nxt.title or ""), timeout = 1,
+        })
+        UIManager:scheduleIn(0.5, function() self:openItem(nxt) end)
+    end)
+    return true
+end
+
+function Trove:onReaderReady()
+    if self:comicMeta() then
+        -- After the document has laid itself out.
+        UIManager:nextTick(function() self:applyComicMode() end)
+    end
+end
+
+function Trove:onEndOfBook()
+    if self:comicMeta() and self.settings:nilOrTrue("comic_auto_next") then
+        self:openNextChapter(true)
+    end
+end
+
 -- Events -------------------------------------------------------------------------------
 
 function Trove:onShowTroveHome()
@@ -639,6 +770,34 @@ function Trove:addToMainMenu(menu_items)
             with({ text = _("Open Trove Home when KOReader starts") }, toggle("start_with_home", true)),
             with({ text = _("Back to Trove Home after closing a book") }, toggle("home_after_book", true)),
             with({ text = _("Hide empty sections") }, toggle("hide_empty_sections", false)),
+            {
+                text = _("Comics: reading mode for this series"),
+                enabled_func = function() return self:comicMeta() ~= nil end,
+                sub_item_table_func = function()
+                    local meta = self:comicMeta()
+                    local items = {}
+                    for _, m in ipairs({
+                        { "auto", _("Automatic (vertical for webtoon strips)") },
+                        { "webtoon", _("Vertical scroll (webtoon, manhwa)") },
+                        { "rtl", _("Right to left (manga)") },
+                        { "ltr", _("Left to right") },
+                    }) do
+                        table.insert(items, {
+                            text = m[2],
+                            radio = true,
+                            checked_func = function() return meta and self:seriesMode(meta.series_id) == m[1] end,
+                            callback = function() if meta then self:setSeriesMode(meta.series_id, m[1]) end end,
+                        })
+                    end
+                    return items
+                end,
+            },
+            with({ text = _("Comics: go to the next chapter at the end") }, toggle("comic_auto_next", true)),
+            {
+                text = _("Next chapter"),
+                enabled_func = function() return self:comicMeta() ~= nil end,
+                callback = function() self:openNextChapter(false) end,
+            },
             with({ text = _("Send highlights when closing a book") }, toggle("push_annotations_on_close", true)),
             {
                 text = _("Send highlights for this book now"),

@@ -3,6 +3,10 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
+## 0.20.1
+
+- **KOReader plugin 2.1** (installs itself from the plugin's update check): manhwa and webtoons read as one continuous vertical strip, fit to width with no gaps; Trove spots webtoon chapters by their tall pages, and any series can be set to vertical, right to left (manga) or left to right. At the end of a chapter the next one opens by itself, downloaded from Trove first; or use Tools → Trove → Next chapter.
+
 ## 0.20.0
 
 ### Moving in
