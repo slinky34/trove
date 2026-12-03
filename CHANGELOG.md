@@ -5,6 +5,8 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 ## 0.16.0
 
+- Comic cards (Continue comics and other home shelves) show the **series cover** instead of the chapter's first page.
+
 ### KOReader plugin 2.0
 - **Trove Home** in KOReader: a home screen with Continue reading, New chapters and Recently added from your Trove, as covers. Tap a book to download and open it (books already on the device open straight away). Swipe to page, tap a section title for the full list. A tab bar (Home, Library, Search, History, Trove) and a slim status bar with the time, battery and Wi-Fi.
 - **Updates itself**: the plugin checks this server once a day (or on demand) and installs new versions from inside KOReader, checking every file before swapping it in. A new Trove release brings the new plugin with it.

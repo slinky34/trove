@@ -17,7 +17,8 @@ export function openPath(item: Item): string | null {
 }
 
 export default function ItemCard({ item, wide = false }: { item: Item; wide?: boolean }) {
-  const cover = coverUrl(item);
+  // A comic chapter's own "cover" is just its first page: show the series cover.
+  const cover = item.media_type === "comic" && item.series_id ? seriesCoverUrl(item.series_id) : coverUrl(item);
   const percent = item.progress?.percent ?? 0;
   const player = usePlayer();
   const audio = isAudio(item);
