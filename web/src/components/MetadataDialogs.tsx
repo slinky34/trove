@@ -160,6 +160,7 @@ export function EditMetadataDialog({
     locked: item.metadata_locked,
     kind: item.chapter_kind ?? "",
     volume: item.volume_number != null ? String(item.volume_number) : "",
+    custom: Object.entries(item.custom_fields ?? {}).map(([k, v]) => `${k}: ${v}`).join("\n"),
   });
   const [coverUrlInput, setCoverUrlInput] = useState("");
   const [file, setFile] = useState<File | null>(null);
@@ -186,6 +187,12 @@ export function EditMetadataDialog({
         tags: list(f.tags),
         description: f.description || null,
         metadata_locked: f.locked,
+        custom_fields: Object.fromEntries(
+          f.custom.split("\n").map((line) => {
+            const at = line.indexOf(":");
+            return at > 0 ? [line.slice(0, at).trim(), line.slice(at + 1).trim()] : ["", ""];
+          }).filter(([k, v]) => k && v),
+        ),
         ...(item.media_type === "comic"
           ? {
               chapter_kind: (f.kind || null) as "volume" | "chapter" | "special" | null,
@@ -233,6 +240,8 @@ export function EditMetadataDialog({
           {!audio && item.media_type !== "comic" && <label>ISBN-13<input value={f.isbn} onChange={set("isbn")} /></label>}
           <label className="wide">Tags / genres <span className="muted">(comma-separated)</span><input value={f.tags} onChange={set("tags")} /></label>
           <label className="wide">Description<textarea rows={6} value={f.description} onChange={set("description")} /></label>
+          <label className="wide">Custom fields <span className="muted">(one per line, “Name: value”; Calibre's custom columns show here)</span>
+            <textarea rows={3} value={f.custom} onChange={set("custom")} placeholder={"Read in: 2019\nShelf: Living room"} /></label>
           <label>Cover image URL<input value={coverUrlInput} onChange={(e) => setCoverUrlInput(e.target.value)} placeholder="https://…" /></label>
           <label>…or upload a cover<input type="file" accept="image/*" onChange={(e) => setFile(e.target.files?.[0] ?? null)} /></label>
         </div>

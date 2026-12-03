@@ -1,6 +1,6 @@
-import { Check, CheckSquare, Filter, X } from "lucide-react";
+import { Check, CheckSquare, Filter, LayoutGrid, Table2, X } from "lucide-react";
 import { useEffect, useState } from "react";
-import { useParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 
 import ItemCard from "../components/ItemCard";
 import SeriesLibrary from "../components/SeriesLibrary";
@@ -28,7 +28,20 @@ export default function LibraryPage({
   const [sort, setSort] = useState("title");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [filters, setFilters] = useState<{ statuses?: string; tags?: string; formats?: string; min_rating?: string; authors?: string }>({});
+  const [filters, setFilters] = useState<{ statuses?: string; tags?: string; formats?: string; min_rating?: string; authors?: string; publishers?: string; languages?: string }>({});
+  const [layout, setLayout] = useState<"grid" | "table">(() => {
+    try {
+      return (localStorage.getItem("trove.librarylayout") as "grid" | "table") || "grid";
+    } catch {
+      return "grid";
+    }
+  });
+  const switchLayout = (next: "grid" | "table") => {
+    setLayout(next);
+    try {
+      localStorage.setItem("trove.librarylayout", next);
+    } catch { /* private mode */ }
+  };
   const [showFilters, setShowFilters] = useState(false);
   const [facets, setFacets] = useState<Facets | null>(null);
   const [selecting, setSelecting] = useState(false);
@@ -134,6 +147,10 @@ export default function LibraryPage({
                 <button className={selecting ? "primary" : ""} onClick={() => { setSelecting((v) => !v); setSelected(new Set()); }}>
                   <CheckSquare size={16} /> Select
                 </button>
+                <div className="seg-toggle" role="group" aria-label="Layout">
+                  <button className={layout === "grid" ? "on" : ""} title="Covers" onClick={() => switchLayout("grid")}><LayoutGrid size={16} /></button>
+                  <button className={layout === "table" ? "on" : ""} title="Table" onClick={() => switchLayout("table")}><Table2 size={16} /></button>
+                </div>
               </>
             )}
           </>
@@ -170,6 +187,24 @@ export default function LibraryPage({
               {[3, 4, 4.5, 5].map((n) => <option key={n} value={n}>{n}★ and up</option>)}
             </select>
           </label>
+          {facets?.publishers && facets.publishers.length > 0 && (
+            <label>
+              Publisher
+              <select value={filters.publishers ?? ""} onChange={(e) => setFilters((f) => ({ ...f, publishers: e.target.value || undefined }))}>
+                <option value="">Any</option>
+                {facets.publishers.map((t) => <option key={t} value={t}>{t}</option>)}
+              </select>
+            </label>
+          )}
+          {facets?.languages && facets.languages.length > 1 && (
+            <label>
+              Language
+              <select value={filters.languages ?? ""} onChange={(e) => setFilters((f) => ({ ...f, languages: e.target.value || undefined }))}>
+                <option value="">Any</option>
+                {facets.languages.map((t) => <option key={t} value={t}>{languageName(t)}</option>)}
+              </select>
+            </label>
+          )}
           <label>
             Author
             <input value={filters.authors ?? ""} onChange={(e) => setFilters((f) => ({ ...f, authors: e.target.value || undefined }))} placeholder="Name contains…" />
@@ -219,6 +254,14 @@ export default function LibraryPage({
         <SeriesLibrary libraryId={library.id} query={query} />
       ) : view === "series" && library ? (
         <SeriesGrid libraryId={library.id} query={query} />
+      ) : layout === "table" ? (
+        <ItemTable items={items} selecting={selecting} selected={selected}
+          onToggle={(id) => setSelected((set) => {
+            const n = new Set(set);
+            if (n.has(id)) n.delete(id);
+            else n.add(id);
+            return n;
+          })} />
       ) : (
         <div className="grid">
           {items.map((item) =>
@@ -334,4 +377,63 @@ function SeriesCover({ series }: { series: SeriesRow }) {
   }, [series.id]);
   const url = item ? coverUrl(item) : null;
   return url ? <img className="cover" src={url} alt="" loading="lazy" /> : <div className="cover">{series.name}</div>;
+}
+
+
+function languageName(code: string): string {
+  try {
+    return new Intl.DisplayNames(undefined, { type: "language" }).of(code) ?? code;
+  } catch {
+    return code;
+  }
+}
+
+/** Calibre-Web style list: one row per book, sortable by the server's sort. */
+function ItemTable({ items, selecting, selected, onToggle }: {
+  items: Item[]; selecting: boolean; selected: Set<number>; onToggle: (id: number) => void;
+}) {
+  return (
+    <div className="table-wrap">
+      <table className="item-table">
+        <thead>
+          <tr>
+            {selecting && <th />}
+            <th>Title</th>
+            <th>Author</th>
+            <th>Series</th>
+            <th>Year</th>
+            <th>Publisher</th>
+            <th>Language</th>
+            <th>Format</th>
+            <th>Progress</th>
+          </tr>
+        </thead>
+        <tbody>
+          {items.map((i) => {
+            const pct = i.progress?.percent ?? 0;
+            return (
+              <tr key={i.id} className={selected.has(i.id) ? "selected" : ""} onClick={selecting ? () => onToggle(i.id) : undefined}>
+                {selecting && <td><input type="checkbox" readOnly checked={selected.has(i.id)} /></td>}
+                <td className="t-title">
+                  {(() => {
+                    const asSeries = i.media_type === "comic" && i.series_id && i.series_item_count;
+                    const label = asSeries ? (i.series_name ?? i.title) : i.title;
+                    return selecting ? label : <Link to={asSeries ? `/series/${i.series_id}` : `/item/${i.id}`}>{label}</Link>;
+                  })()}
+                  {i.series_item_count && i.series_item_count > 1 ? <span className="muted small"> · {i.series_item_count} items</span> : null}
+                </td>
+                <td>{i.authors.join(", ")}</td>
+                <td>{i.series_name && !(i.media_type === "comic" && i.series_item_count) ? `${i.series_name}${i.series_index != null ? ` #${i.series_index}` : ""}` : ""}</td>
+                <td>{i.year ?? ""}</td>
+                <td>{i.publisher ?? ""}</td>
+                <td>{i.language ? languageName(i.language) : ""}</td>
+                <td className="t-fmt">{i.formats.map((f) => f.toUpperCase()).join(" ")}</td>
+                <td>{pct > 0 ? (pct >= 99 ? "Finished" : `${Math.round(pct)}%`) : ""}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
 }

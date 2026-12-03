@@ -54,6 +54,9 @@ export interface Item {
   series_item_count?: number | null;
   /** Release date, on New chapters cards. */
   released_at?: string | null;
+  publisher?: string | null;
+  language?: string | null;
+  year?: number | null;
 }
 
 export interface ItemDetail extends Item {
@@ -66,6 +69,9 @@ export interface ItemDetail extends Item {
   metadata_locked: boolean;
   chapters: Chapter[];
   enclosure_url: string | null;
+  custom_fields?: Record<string, string>;
+  /** The same book in another form (ebook ↔ audiobook). */
+  editions?: { id: number; media_type: MediaType; title: string; formats: string[]; narrators: string[] }[];
   chapter_kind: "volume" | "chapter" | "special" | null;
   volume_number: number | null;
   files: { id: number; fmt: string; size_bytes: number; sequence: number; duration_seconds: number | null; missing: boolean }[];
@@ -347,6 +353,7 @@ export interface ItemEdit {
   tags?: string[];
   published_year?: number | null;
   metadata_locked?: boolean;
+  custom_fields?: Record<string, string> | null;
 }
 
 export interface SeriesCard {
@@ -372,6 +379,8 @@ export interface SeriesEntry extends Item {
 }
 
 export interface SeriesDetail extends SeriesCard {
+  /** Numbers absent between the first and last you have, as ranges. */
+  missing?: { volumes: string[]; chapters: string[] };
   /** This user may upload chapters into this series. */
   can_upload?: boolean;
   description: string | null;
@@ -454,6 +463,8 @@ export interface AuthorDetail {
 export interface Facets {
   tags: string[];
   formats: string[];
+  publishers?: string[];
+  languages?: string[];
   year_min: number | null;
   year_max: number | null;
 }
@@ -989,6 +1000,7 @@ export const api = {
     request<{ id: number }>(`/series/${id}/links`, { method: "POST", body: JSON.stringify({ target_id, relation }) }),
   deleteSeriesLink: (id: number, linkId: number) => request<void>(`/series/${id}/links/${linkId}`, { method: "DELETE" }),
   lookupSeriesLinks: (id: number) => request<{ found: number }>(`/series/${id}/links/lookup`, { method: "POST" }),
+  yearInReview: (year: number) => request<YearReview>(`/stats/year/${year}`),
   reorderShelf: (id: number, item_ids: number[]) =>
     request<{ ordered: number }>(`/shelves/${id}/order`, { method: "PUT", body: JSON.stringify({ item_ids }) }),
   notificationsTest: () => request<{ ok: boolean; detail: string }>("/notifications/test", { method: "POST" }),
@@ -999,6 +1011,7 @@ export const api = {
       no_metadata: { item_id: number; title: string }[];
       empty_series: { series_id: number; name: string }[];
       stuck_requests: { id: number; title: string; since: string | null }[];
+      series_gaps?: { series_id: number; name: string; volumes: string[]; chapters: string[] }[];
     }>("/library-health"),
   cleanLibrary: (body: { missing_files?: boolean; empty_series?: boolean }) =>
     request<{ missing_files: number; empty_series: number }>("/library-health/clean", { method: "POST", body: JSON.stringify(body) }),
@@ -1048,8 +1061,8 @@ export const api = {
     return r.blob();
   },
   apiKeys: () => request<ApiKeyRow[]>("/me/api-keys"),
-  createApiKey: (name: string, expires_days?: number) =>
-    request<ApiKeyRow & { key: string }>("/me/api-keys", { method: "POST", body: JSON.stringify({ name, expires_days }) }),
+  createApiKey: (name: string, expires_days?: number, scope: { read_only?: boolean; library_ids?: number[] | null } = {}) =>
+    request<ApiKeyRow & { key: string }>("/me/api-keys", { method: "POST", body: JSON.stringify({ name, expires_days, ...scope }) }),
   revokeApiKey: (id: number) => request<void>(`/me/api-keys/${id}`, { method: "DELETE" }),
   myPermissions: () => request<{ permissions: Record<string, boolean>; library_ids: number[] | null }>("/me/permissions"),
   sendItem: (id: number, email?: string) =>
@@ -1196,6 +1209,8 @@ export function formatDuration(seconds: number | null | undefined): string {
 }
 
 export interface ApiKeyRow {
+  read_only?: boolean;
+  library_ids?: number[] | null;
   id: number;
   name: string;
   prefix: string;
@@ -1217,4 +1232,28 @@ export interface Tracker {
   library_ids: number[] | null;
   last_sync_at: string | null;
   last_error: string | null;
+}
+
+export interface YearCard { id: number; title: string; media_type: MediaType; authors: string[]; has_cover: boolean }
+export interface YearReview {
+  year: number;
+  seconds: number;
+  active_days: number;
+  books_finished: number;
+  audiobooks_finished: number;
+  comics_finished: number;
+  pages_read: number;
+  seconds_listened: number;
+  goal: { target: number; done: number };
+  busiest_month: number | null;
+  by_month_seconds: number[];
+  by_weekday_seconds: number[];
+  top_authors: { name: string; count: number }[];
+  top_series: { name: string; count: number }[];
+  first: YearCard | null;
+  last: YearCard | null;
+  longest: (YearCard & { pages: number }) | null;
+  top_rated: YearCard[];
+  finished: YearCard[];
+  achievements: { id: string; title: string; how: string; earned: boolean }[];
 }

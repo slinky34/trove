@@ -298,6 +298,7 @@ class LibraryScanner:
             published_at=parsed.published_at,
             isbn13=parsed.isbn13,
             asin=parsed.asin,
+            custom_fields=json.dumps(parsed.custom_fields) if parsed.custom_fields else None,
             series_index=parsed.series_index,
             page_count=parsed.page_count,
             duration_seconds=parsed.duration_seconds,
@@ -364,6 +365,8 @@ class LibraryScanner:
             item.chapters = json.dumps(parsed.chapters)
         if parsed.series_index is not None:
             item.series_index = parsed.series_index
+        if parsed.custom_fields:
+            item.custom_fields = merge_custom_fields(item.custom_fields, parsed.custom_fields)
         if parsed.cover_bytes and not item.cover_path:
             item.cover_path = store_cover(item.uuid, parsed.cover_bytes, parsed.cover_ext)
 
@@ -639,3 +642,15 @@ def _keep_finer_date(current, parsed):
     ):
         return current
     return parsed
+
+
+def merge_custom_fields(current: str | None, incoming: dict[str, str]) -> str:
+    """Calibre's columns refresh on every scan; fields added in Trove stay."""
+    try:
+        data = json.loads(current) if current else {}
+    except ValueError:
+        data = {}
+    if not isinstance(data, dict):
+        data = {}
+    data.update(incoming)
+    return json.dumps(data)

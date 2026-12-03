@@ -33,7 +33,16 @@ def _perm_json(user: User) -> dict[str, Any]:
 
 
 def allowed_libraries(user: User) -> list[int] | None:
-    """Library ids the user may see, or None for all of them."""
+    """Library ids the user may see, or None for all of them. An API key limited
+    to some libraries narrows this further."""
+    key_ids = getattr(user, "_key_libraries", None)
+    base = _user_libraries(user)
+    if key_ids is None:
+        return base
+    return key_ids if base is None else [i for i in key_ids if i in base]
+
+
+def _user_libraries(user: User) -> list[int] | None:
     if user.is_admin or not user.library_ids:
         return None
     try:

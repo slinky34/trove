@@ -363,6 +363,8 @@ async def delete_anilist(session: AsyncSession = Depends(get_session), user: Use
 class ApiKeyIn(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     expires_days: int | None = Field(default=None, ge=1, le=3650)
+    read_only: bool = False
+    library_ids: list[int] | None = None
 
 
 def _key_out(k) -> dict[str, Any]:
@@ -373,7 +375,15 @@ def _key_out(k) -> dict[str, Any]:
         "created_at": k.created_at,
         "last_used_at": k.last_used_at,
         "expires_at": k.expires_at,
+        "read_only": bool(k.read_only),
+        "library_ids": apikeys_scope(k),
     }
+
+
+def apikeys_scope(k) -> list[int] | None:
+    from trove.apikeys import scope_libraries
+
+    return scope_libraries(k)
 
 
 @router.get("/me/api-keys")
@@ -399,7 +409,14 @@ async def create_api_key(
     count = await session.scalar(select(func.count()).select_from(ApiKey).where(ApiKey.user_id == user.id))
     if (count or 0) >= 50:
         raise HTTPException(400, "That's 50 keys already. Revoke some you no longer use.")
-    row, key = await apikeys.create(session, user, body.name, body.expires_days)
+    libs = body.library_ids or None
+    if libs:
+        from trove.api.access import allowed_libraries
+
+        mine = allowed_libraries(user)
+        if mine is not None and any(i not in mine for i in libs):
+            raise HTTPException(400, "You can only limit a key to libraries you can see")
+    row, key = await apikeys.create(session, user, body.name, body.expires_days, body.read_only, libs)
     await session.commit()
     await session.refresh(row)
     return {**_key_out(row), "key": key}

@@ -9,7 +9,7 @@ from __future__ import annotations
 import datetime as dt
 from typing import Any
 
-from sqlalchemy import and_, exists, or_, select
+from sqlalchemy import and_, exists, func, or_, select
 from sqlalchemy.sql.elements import ColumnElement
 
 from trove.models import (
@@ -28,6 +28,7 @@ from trove.models import (
 FILTER_KEYS = (
     "q", "media_types", "library_ids", "statuses", "tags", "authors", "author_id",
     "formats", "added_within_days", "min_rating", "year_from", "year_to", "series_ids",
+    "publishers", "languages",
 )
 
 
@@ -76,6 +77,12 @@ def conditions(user_id: int, f: dict[str, Any]) -> list[ColumnElement]:
     if formats:
         out.append(exists().where(MediaFile.item_id == Item.id, MediaFile.fmt.in_(formats),
                                   MediaFile.missing.is_(False)))
+    publishers = _list(f.get("publishers"))
+    if publishers:
+        out.append(Item.publisher.in_(publishers))
+    languages = _list(f.get("languages"))
+    if languages:
+        out.append(func.lower(Item.language).in_([x.lower() for x in languages]))
     if f.get("added_within_days"):
         since = dt.datetime.now(dt.UTC) - dt.timedelta(days=int(f["added_within_days"]))
         out.append(Item.added_at >= since)

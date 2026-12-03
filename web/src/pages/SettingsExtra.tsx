@@ -648,6 +648,12 @@ function ApiKeysSection() {
   const [expires, setExpires] = useState("");
   const [fresh, setFresh] = useState<{ name: string; key: string } | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [readOnly, setReadOnly] = useState(false);
+  const [libs, setLibs] = useState<number[]>([]);
+  const [libraries, setLibraries] = useState<Library[]>([]);
+  useEffect(() => {
+    api.libraries().then(setLibraries).catch(() => undefined);
+  }, []);
   const load = () => api.apiKeys().then(setKeys).catch((e) => setErr(msg(e, "Couldn't load keys")));
   useEffect(() => {
     void load();
@@ -658,7 +664,8 @@ function ApiKeysSection() {
     e.preventDefault();
     setErr(null);
     try {
-      const k = await api.createApiKey(name.trim(), expires ? Number(expires) : undefined);
+      const k = await api.createApiKey(name.trim(), expires ? Number(expires) : undefined,
+        { read_only: readOnly, library_ids: libs.length ? libs : null });
       setFresh({ name: k.name, key: k.key });
       setName("");
       void load();
@@ -673,7 +680,7 @@ function ApiKeysSection() {
         <p className="muted small" style={{ margin: 0 }}>
           Let other apps (OPDS readers like Panels or KyBook, scripts, Home Assistant…) sign in as you without your password.
           In an OPDS app use <code>{base}/opds</code>, your username, and the key as the password. Anything else can send it as{" "}
-          <code>Authorization: Bearer &lt;key&gt;</code> or <code>X-Api-Key: &lt;key&gt;</code>. A key can do anything you can, so revoke ones you stop using.
+          <code>Authorization: Bearer &lt;key&gt;</code> or <code>X-Api-Key: &lt;key&gt;</code>. A key can do anything you can unless you make it read-only or limit it to some libraries; revoke ones you stop using.
         </p>
         {fresh && (
           <div className="notice apikey-fresh">
@@ -693,6 +700,22 @@ function ApiKeysSection() {
             <option value="365">1 year</option>
           </select>
           <button className="primary">Create key</button>
+          <div className="row small" style={{ flexBasis: "100%", gap: 14 }}>
+            <label className="row"><input type="checkbox" checked={readOnly} onChange={(e) => setReadOnly(e.target.checked)} /> Read-only (can browse and download, can't change anything)</label>
+            {libraries.length > 1 && (
+              <>
+                <span className="muted">Libraries:</span>
+                {libraries.map((l) => (
+                  <label key={l.id} className="row">
+                    <input type="checkbox" checked={libs.includes(l.id)}
+                      onChange={(e) => setLibs((cur) => (e.target.checked ? [...cur, l.id] : cur.filter((i) => i !== l.id)))} />
+                    {l.name}
+                  </label>
+                ))}
+                {libs.length === 0 && <span className="muted">(none ticked = all)</span>}
+              </>
+            )}
+          </div>
         </form>
         {err && <div className="error">{err}</div>}
         {keys && keys.length > 0 && (
@@ -705,6 +728,8 @@ function ApiKeysSection() {
                     Made {new Date(k.created_at).toLocaleDateString()}
                     {" · "}{k.last_used_at ? `last used ${new Date(k.last_used_at).toLocaleString()}` : "never used"}
                     {k.expires_at && ` · expires ${new Date(k.expires_at).toLocaleDateString()}`}
+                    {k.read_only && " · read-only"}
+                    {k.library_ids?.length ? ` · ${k.library_ids.map((i) => libraries.find((l) => l.id === i)?.name ?? `#${i}`).join(", ")} only` : ""}
                   </div>
                 </div>
                 <button className="danger" onClick={() => confirm(`Revoke "${k.name}"? Apps using it will be signed out.`) && api.revokeApiKey(k.id).then(load)}>Revoke</button>
@@ -1433,6 +1458,10 @@ export function LibraryHealthPanel() {
         title="Empty series"
         rows={h.empty_series.map((m) => ({ key: String(m.series_id), node: <span>{m.name}</span> }))}
         action={<button onClick={async () => { const r = await api.cleanLibrary({ empty_series: true }); setNote(`Removed ${r.empty_series} empty series.`); void load(); }}>Remove empty series</button>}
+      />
+      <Section
+        title="Series with missing volumes or chapters"
+        rows={(h.series_gaps ?? []).map((m) => ({ key: String(m.series_id), node: <><Link to={`/series/${m.series_id}`}>{m.name}</Link>{" "}<span className="muted">{[m.volumes.length ? `Vol. ${m.volumes.join(", ")}` : "", m.chapters.length ? `Ch. ${m.chapters.join(", ")}` : ""].filter(Boolean).join(" · ")}</span></> }))}
       />
       <Section title="Requests stuck downloading for 2+ days" rows={h.stuck_requests.map((m) => ({ key: String(m.id), node: <Link to="/requests">{m.title}</Link> }))} />
       {note && <div className="notice">{note}</div>}

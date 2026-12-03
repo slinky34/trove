@@ -1,5 +1,5 @@
-import { BookOpen, Clock, Download, Lock, Pencil, Play, RefreshCw, Search, Send, FileOutput, ListPlus, Rss } from "lucide-react";
-import { useEffect, useState } from "react";
+import { BookOpen, Clock, Headphones, Download, Lock, Pencil, Play, RefreshCw, Search, Send, FileOutput, ListPlus, Rss } from "lucide-react";
+import { Fragment, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
 import { isAudio } from "../components/ItemCard";
@@ -110,6 +110,18 @@ export default function ItemDetailPage({ user }: { user: User }) {
             {item.formats.map((f) => <span key={f} className="badge" style={{ textTransform: "uppercase" }}>{f}</span>)}
             {item.metadata_locked && <span className="badge" title="Locked against automatic changes"><Lock size={12} /> Locked</span>}
           </div>
+          {item.editions && item.editions.length > 0 && (
+            <div className="editions row small">
+              {item.editions.map((e) => (
+                <Link key={e.id} to={`/item/${e.id}`} className="edition-chip">
+                  {e.media_type === "audiobook" ? <Headphones size={14} /> : <BookOpen size={14} />}
+                  {e.media_type === "audiobook" ? "Also an audiobook" : "Also an ebook"}
+                  {e.media_type === "audiobook" && e.narrators.length > 0 && <span className="muted">· {e.narrators[0]}</span>}
+                  {e.media_type !== "audiobook" && e.formats.length > 0 && <span className="muted">· {e.formats.map((f) => f.toUpperCase()).join(", ")}</span>}
+                </Link>
+              ))}
+            </div>
+          )}
           {percent > 0 && (
             <div style={{ maxWidth: 420 }}>
               <div className="progress-bar"><div style={{ width: `${Math.min(100, percent)}%` }} /></div>
@@ -361,6 +373,7 @@ export default function ItemDetailPage({ user }: { user: User }) {
             {item.isbn13 && <><dt>ISBN</dt><dd>{item.isbn13}</dd></>}
             {item.duration_seconds != null && <><dt>Length</dt><dd>{formatDuration(item.duration_seconds)}</dd></>}
             {item.page_count != null && <><dt>Pages</dt><dd>{item.page_count}</dd></>}
+            {Object.entries(item.custom_fields ?? {}).map(([k, v]) => <Fragment key={k}><dt>{k}</dt><dd>{v}</dd></Fragment>)}
             <dt>Added</dt><dd>{new Date(item.added_at).toLocaleDateString()}</dd>
           </dl>
           {item.files.length > 0 && (

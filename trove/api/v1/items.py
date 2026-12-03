@@ -103,6 +103,8 @@ async def list_items(
     year_from: int | None = None,
     year_to: int | None = None,
     added_within_days: int | None = None,
+    publishers: str | None = None,
+    languages: str | None = None,
     session: AsyncSession = Depends(get_session),
     user: User = Depends(current_user),
 ) -> ItemPage:
@@ -139,7 +141,7 @@ async def list_items(
     filters.extend(conditions(user.id, {
         "tags": tags, "authors": authors, "author_id": author_id, "statuses": statuses,
         "formats": formats, "min_rating": min_rating, "year_from": year_from, "year_to": year_to,
-        "added_within_days": added_within_days,
+        "added_within_days": added_within_days, "publishers": publishers, "languages": languages,
     }))
     is_comic_in_series = (Item.media_type == MediaType.COMIC) & Item.series_id.is_not(None)
     if collapse_series and series_id is None:
@@ -187,9 +189,7 @@ async def get_item(
     return ItemDetail(
         **base.model_dump(),
         description=item.description,
-        publisher=item.publisher,
         published_at=item.published_at,
-        language=item.language,
         isbn13=item.isbn13,
         hardcover_id=item.hardcover_id,
         mangaupdates_id=item.mangaupdates_id,
@@ -200,7 +200,45 @@ async def get_item(
         enclosure_url=item.enclosure_url,
         chapter_kind=item.chapter_kind,
         volume_number=item.volume_number,
+        editions=await _editions(session, user, item),
+        custom_fields=_custom(item),
     )
+
+
+def _custom(item: Item) -> dict[str, str]:
+    import json
+
+    try:
+        data = json.loads(item.custom_fields) if item.custom_fields else {}
+    except ValueError:
+        return {}
+    return {str(k): str(v) for k, v in data.items()} if isinstance(data, dict) else {}
+
+
+async def _editions(session: AsyncSession, user: User, item: Item) -> list[dict]:
+    """The same book in another form (ebook ↔ audiobook): same title, a shared
+    author. Shown on the book's page so one can switch between reading and
+    listening."""
+    if item.media_type not in (MediaType.BOOK, MediaType.AUDIOBOOK):
+        return []
+    from trove.api.access import library_condition
+
+    stmt = (select(Item).options(*_DETAIL_LOADERS)
+            .where(Item.id != item.id, Item.media_type.in_((MediaType.BOOK, MediaType.AUDIOBOOK)),
+                   or_(func.lower(Item.title) == item.title.lower(),
+                       func.lower(Item.sort_title) == (item.sort_title or "").lower())))
+    if (cond := library_condition(user)) is not None:
+        stmt = stmt.where(cond)
+    mine = {a.name.lower() for a in item.authors}
+    out = []
+    for other in (await session.execute(stmt.limit(10))).scalars():
+        theirs = {a.name.lower() for a in other.authors}
+        if mine and theirs and not (mine & theirs):
+            continue
+        out.append({"id": other.id, "media_type": other.media_type.value, "title": other.title,
+                    "formats": sorted({f.fmt for f in other.files if not f.missing}),
+                    "narrators": [a.name for a in other.narrators]})
+    return out
 
 
 def _chapters(item: Item) -> list[dict]:
@@ -227,6 +265,12 @@ async def update_item(
     series_name = changes.pop("series_name", None) if "series_name" in changes else ...
     tags = changes.pop("tags", None)
     year = changes.pop("published_year", None) if "published_year" in changes else ...
+    if "custom_fields" in changes:
+        import json
+
+        fields = {str(k).strip()[:80]: str(v).strip()[:2000]
+                  for k, v in (changes.pop("custom_fields") or {}).items() if str(k).strip() and str(v).strip()}
+        item.custom_fields = json.dumps(fields) if fields else None
     for field, value in changes.items():
         setattr(item, field, value)
     if changes.get("title") and not changes.get("sort_title"):
@@ -469,6 +513,9 @@ def _to_out(item: Item, progress: ReadingProgress | None) -> ItemOut:
         added_at=item.added_at,
         formats=sorted({f.fmt for f in item.files if not f.missing}),
         progress=ProgressOut.model_validate(progress) if progress else None,
+        publisher=item.publisher,
+        language=item.language,
+        year=item.published_at.year if item.published_at else None,
     )
 
 

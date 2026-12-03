@@ -3,7 +3,7 @@ import { BookOpen, Flame, Headphones, Image, Mic, Timer, Trophy } from "lucide-r
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 
-import { api, type ReadingStats as Stats } from "../lib/api";
+import { api, coverUrl, type ReadingStats as Stats, type YearReview } from "../lib/api";
 
 const TYPE_LABEL: Record<string, { label: string; icon: JSX.Element }> = {
   book: { label: "Reading books", icon: <BookOpen size={16} /> },
@@ -84,6 +84,8 @@ export default function StatsPage() {
       </div>
 
       <GoalPanel goal={stats.goal} onSaved={() => api.readingStats(range).then(setStats)} />
+
+      <YearInReview />
 
       <div className="panel" style={{ marginTop: 18, overflowX: "auto" }}>
         <h3 style={{ marginTop: 0 }}>Activity</h3>
@@ -211,6 +213,73 @@ function HistoryPanel() {
             <span style={{ flex: "none" }}>{TYPE_LABEL[r.media_type]?.icon}</span>
             <Link to={`/item/${r.item_id}`} style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.title}</Link>
             <span className="muted">{fmtHours(r.seconds)}{r.percent != null ? ` · ${Math.round(r.percent)}%` : ""}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+function YearInReview() {
+  const now = new Date().getFullYear();
+  const [year, setYear] = useState(now);
+  const [r, setR] = useState<YearReview | null>(null);
+  useEffect(() => {
+    setR(null);
+    api.yearInReview(year).then(setR).catch(() => undefined);
+  }, [year]);
+  if (!r) return <div className="panel year-review muted">Loading your year…</div>;
+  const max = Math.max(1, ...r.by_month_seconds);
+  const earned = r.achievements.filter((a) => a.earned).length;
+  return (
+    <div className="panel year-review">
+      <div className="row" style={{ alignItems: "center" }}>
+        <h3 style={{ margin: 0, flex: 1 }}>{r.year} in review</h3>
+        <button className="icon-btn" onClick={() => setYear((y) => y - 1)} aria-label="Previous year">‹</button>
+        <button className="icon-btn" onClick={() => setYear((y) => Math.min(now, y + 1))} disabled={year >= now} aria-label="Next year">›</button>
+      </div>
+      <div className="yr-hero">
+        <div><b>{r.books_finished}</b><span>books finished{r.audiobooks_finished ? ` (${r.audiobooks_finished} listened)` : ""}</span></div>
+        <div><b>{fmtHours(r.seconds)}</b><span>reading and listening</span></div>
+        <div><b>{r.pages_read.toLocaleString()}</b><span>pages read</span></div>
+        <div><b>{r.comics_finished}</b><span>comic chapters and volumes</span></div>
+        <div><b>{r.active_days}</b><span>days with reading</span></div>
+      </div>
+      <div className="yr-months" aria-label="Time by month">
+        {r.by_month_seconds.map((s, i) => (
+          <div key={i} className={`yr-bar${r.busiest_month === i + 1 ? " top" : ""}`} title={`${MONTH_NAMES[i]}: ${fmtHours(s)}`}>
+            <span style={{ height: `${(s / max) * 100}%` }} />
+            <small>{MONTHS[i]}</small>
+          </div>
+        ))}
+      </div>
+      <div className="yr-facts small">
+        {r.busiest_month && <div>Your biggest month was <b>{MONTH_NAMES[r.busiest_month - 1]}</b>.</div>}
+        {r.top_authors[0] && <div>Most read author: <b>{r.top_authors[0].name}</b> ({r.top_authors[0].count})</div>}
+        {r.top_series[0] && <div>Most read series: <b>{r.top_series[0].name}</b> ({r.top_series[0].count} chapters)</div>}
+        {r.longest && <div>Longest book: <Link to={`/item/${r.longest.id}`}>{r.longest.title}</Link> ({r.longest.pages} pages)</div>}
+        {r.first && <div>First finished: <Link to={`/item/${r.first.id}`}>{r.first.title}</Link></div>}
+        {r.goal.target > 0 && <div>Goal: {r.goal.done} of {r.goal.target}{r.goal.done >= r.goal.target ? " 🎉" : ""}</div>}
+      </div>
+      {r.finished.length > 0 && (
+        <div className="yr-covers">
+          {r.finished.slice(0, 40).map((c) => (
+            <Link key={c.id} to={`/item/${c.id}`} title={c.title}>
+              {c.has_cover ? <img src={coverUrl({ id: c.id, has_cover: true }) ?? ""} alt={c.title} loading="lazy" /> : <span>{c.title}</span>}
+            </Link>
+          ))}
+        </div>
+      )}
+      <h4 style={{ margin: "18px 0 8px" }}>Achievements <span className="muted small">{earned} of {r.achievements.length}</span></h4>
+      <div className="achievements">
+        {r.achievements.map((a) => (
+          <div key={a.id} className={`achievement${a.earned ? " earned" : ""}`} title={a.how}>
+            <Trophy size={18} />
+            <div><b>{a.title}</b><span>{a.how}</span></div>
           </div>
         ))}
       </div>

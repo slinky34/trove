@@ -306,7 +306,36 @@ async def series_detail(series_id: int, session: AsyncSession = Depends(get_sess
         "volumes": [e for e in entries if e["kind"] == "volume"],
         "chapters": [e for e in entries if e["kind"] == "chapter"],
         "specials": [e for e in entries if e["kind"] == "special"],
+        "missing": {
+            "volumes": missing_numbers([e["number"] for e in entries if e["kind"] == "volume"], s.total_volumes),
+            "chapters": missing_numbers([e["number"] for e in entries if e["kind"] == "chapter"]),
+        },
     }
+
+
+def missing_numbers(numbers: list, total: int | None = None) -> list[str]:
+    """Whole numbers absent between the first and last you have (or up to the
+    series' known total), as compact ranges: ["3", "7–9"]. Half chapters (6.5)
+    are extras, never counted as missing."""
+    have = {int(n) for n in numbers if isinstance(n, int | float) and float(n).is_integer()}
+    if not have:
+        return []
+    lo, hi = min(min(have), 1), max(max(have), total or 0)
+    gaps = [n for n in range(lo, hi + 1) if n not in have and n > 0]
+    if len(gaps) > 500:
+        return []
+    out: list[str] = []
+    start = prev = None
+    for n in gaps + [None]:
+        if start is None:
+            start = prev = n
+            continue
+        if n is not None and n == prev + 1:
+            prev = n
+            continue
+        out.append(str(start) if start == prev else f"{start}–{prev}")
+        start = prev = n
+    return out
 
 
 def _label(e: dict) -> str:

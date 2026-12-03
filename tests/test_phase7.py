@@ -1,0 +1,133 @@
+"""Phase 7: scoped API keys, proxy sign-in, filters + editions, gaps, year in review."""
+
+from __future__ import annotations
+
+import datetime as dt
+import uuid
+
+from trove.api.v1.series import missing_numbers
+from trove.models import (
+    Author,
+    Item,
+    ItemCredit,
+    Library,
+    MediaType,
+    ReadingProgress,
+    ReadStatus,
+    Series,
+)
+
+
+async def _setup(client, session, tmp_path):
+    r = await client.post("/api/v1/auth/register", json={"username": "ann", "password": "correct-horse-battery"})
+    h = {"Authorization": f"Bearer {r.json()['access_token']}"}
+    a = Library(name="Books", path=str(tmp_path / "a"), media_type=MediaType.BOOK)
+    b = Library(name="Audio", path=str(tmp_path / "b"), media_type=MediaType.AUDIOBOOK)
+    session.add_all([a, b])
+    await session.flush()
+    herbert = Author(name="Frank Herbert")
+    session.add(herbert)
+    dune = Item(library_id=a.id, media_type=MediaType.BOOK, uuid=str(uuid.uuid4()), title="Dune", sort_title="Dune",
+                publisher="Ace", language="en", page_count=600,
+                published_at=dt.datetime(1965, 1, 1, tzinfo=dt.UTC))
+    dune_audio = Item(library_id=b.id, media_type=MediaType.AUDIOBOOK, uuid=str(uuid.uuid4()), title="Dune",
+                      sort_title="Dune", publisher="Macmillan Audio", language="en")
+    other = Item(library_id=a.id, media_type=MediaType.BOOK, uuid=str(uuid.uuid4()), title="Dune",
+                 sort_title="Dune", language="fr")  # a different "Dune", different author
+    session.add_all([dune, dune_audio, other])
+    await session.flush()
+    session.add_all([ItemCredit(item_id=dune.id, author_id=herbert.id, role="author", position=0),
+                     ItemCredit(item_id=dune_audio.id, author_id=herbert.id, role="author", position=0)])
+    other_author = Author(name="Someone Else")
+    session.add(other_author)
+    await session.flush()
+    session.add(ItemCredit(item_id=other.id, author_id=other_author.id, role="author", position=0))
+    await session.commit()
+    return h, a, b, dune, dune_audio, other
+
+
+async def test_scoped_api_keys(client, session, tmp_path):
+    h, a, b, dune, dune_audio, _ = await _setup(client, session, tmp_path)
+    key = (await client.post("/api/v1/me/api-keys", headers=h,
+                             json={"name": "ro", "read_only": True, "library_ids": [a.id]})).json()
+    assert key["read_only"] is True and key["library_ids"] == [a.id]
+    kh = {"X-Api-Key": key["key"]}
+    titles = {(i["id"]) for i in (await client.get("/api/v1/items", headers=kh)).json()["items"]}
+    assert dune.id in titles and dune_audio.id not in titles
+    assert (await client.get(f"/api/v1/items/{dune_audio.id}", headers=kh)).status_code in (403, 404)
+    r = await client.patch(f"/api/v1/items/{dune.id}", headers=kh, json={"title": "Changed"})
+    assert r.status_code == 403 and "read-only" in r.text
+    # a normal key still writes
+    full = (await client.post("/api/v1/me/api-keys", headers=h, json={"name": "rw"})).json()
+    r = await client.post("/api/v1/items/status", headers={"X-Api-Key": full["key"]},
+                          json={"item_ids": [dune.id], "status": "reading"})
+    assert r.status_code == 200
+
+
+async def test_proxy_sign_in(client, monkeypatch):
+    from trove.config import get_settings
+
+    s = get_settings()
+    assert (await client.post("/api/v1/auth/proxy", headers={"Remote-User": "bob"})).status_code == 401
+    monkeypatch.setattr(s, "auth_proxy_header", "Remote-User")
+    monkeypatch.setattr(s, "auth_proxy_trusted", "10.0.0.0/8")
+    # the test client's address isn't in the trusted range
+    assert (await client.post("/api/v1/auth/proxy", headers={"Remote-User": "bob"})).status_code == 401
+    monkeypatch.setattr(s, "auth_proxy_trusted", "127.0.0.1, testclient")
+    from trove import proxyauth
+
+    monkeypatch.setattr(proxyauth, "trusted", lambda host: True)
+    r = await client.post("/api/v1/auth/proxy", headers={"Remote-User": "bob", "Remote-Name": "Bob B"})
+    assert r.status_code == 200
+    me = (await client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {r.json()['access_token']}"})).json()
+    assert me["username"] == "bob" and me["is_admin"] is True  # first account
+    assert (await client.post("/api/v1/auth/proxy")).status_code == 401  # no header
+
+
+def test_proxy_trusted_ranges(monkeypatch):
+    from trove import proxyauth
+    from trove.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "auth_proxy_trusted", "172.18.0.0/16, 192.168.1.5")
+    assert proxyauth.trusted("172.18.4.2") and proxyauth.trusted("192.168.1.5")
+    assert not proxyauth.trusted("192.168.1.6") and not proxyauth.trusted("garbage") and not proxyauth.trusted(None)
+
+
+async def test_filters_editions_and_table_fields(client, session, tmp_path):
+    h, a, b, dune, dune_audio, other = await _setup(client, session, tmp_path)
+    items = (await client.get("/api/v1/items?publishers=Ace", headers=h)).json()["items"]
+    assert [i["id"] for i in items] == [dune.id] and items[0]["year"] == 1965 and items[0]["publisher"] == "Ace"
+    assert [i["id"] for i in (await client.get("/api/v1/items?languages=FR", headers=h)).json()["items"]] == [other.id]
+    facets = (await client.get("/api/v1/facets", headers=h)).json()
+    assert "Ace" in facets["publishers"] and set(facets["languages"]) == {"en", "fr"}
+    detail = (await client.get(f"/api/v1/items/{dune.id}", headers=h)).json()
+    assert [e["id"] for e in detail["editions"]] == [dune_audio.id]
+    assert detail["publisher"] == "Ace"
+
+
+def test_missing_numbers():
+    assert missing_numbers([1, 2, 5, 6, 9]) == ["3–4", "7–8"]
+    assert missing_numbers([3, 4]) == ["1–2"]
+    assert missing_numbers([1, 2, 2.5, 3]) == []
+    assert missing_numbers([1, 2], total=4) == ["3–4"]
+    assert missing_numbers([0, 1, 3]) == ["2"]
+
+
+async def test_series_gaps_and_year_review(client, session, tmp_path):
+    h, a, b, dune, *_ = await _setup(client, session, tmp_path)
+    s = Series(library_id=a.id, name="Dune Chronicles")
+    session.add(s)
+    await session.flush()
+    for n in (1, 2, 4):
+        session.add(Item(library_id=a.id, media_type=MediaType.BOOK, uuid=str(uuid.uuid4()), title=f"D{n}",
+                         sort_title=f"D{n}", series_id=s.id, series_index=float(n)))
+    session.add(ReadingProgress(user_id=1, item_id=dune.id, status=ReadStatus.FINISHED, percent=100.0,
+                                finished_at=dt.datetime(2026, 3, 2, tzinfo=dt.UTC), rating=5))
+    await session.commit()
+    health = (await client.get("/api/v1/library-health", headers=h)).json()
+    assert health["series_gaps"] == [{"series_id": s.id, "name": "Dune Chronicles", "volumes": ["3"], "chapters": []}]
+    yr = (await client.get("/api/v1/stats/year/2026", headers=h)).json()
+    assert yr["books_finished"] == 1 and yr["pages_read"] == 600 and yr["longest"]["id"] == dune.id
+    assert yr["first"]["title"] == "Dune" and yr["top_rated"][0]["id"] == dune.id
+    earned = {x["id"] for x in yr["achievements"] if x["earned"]}
+    assert "first_finish" in earned and "ten_books" not in earned

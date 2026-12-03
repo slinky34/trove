@@ -41,6 +41,11 @@ services:
       TROVE_OIDC_ADMIN_GROUP: "${TROVE_OIDC_ADMIN_GROUP:-}"
       TROVE_OIDC_AUTO_REGISTER: "${TROVE_OIDC_AUTO_REGISTER:-true}"
       TROVE_OIDC_ONLY: "${TROVE_OIDC_ONLY:-false}"
+      # Sign-in by a reverse proxy (Authelia/Authentik forward auth): the header
+      # with the username, and the proxy's address(es) it's trusted from.
+      TROVE_AUTH_PROXY_HEADER: "${TROVE_AUTH_PROXY_HEADER:-}"
+      TROVE_AUTH_PROXY_TRUSTED: "${TROVE_AUTH_PROXY_TRUSTED:-}"
+      TROVE_AUTH_PROXY_ADMIN_GROUP: "${TROVE_AUTH_PROXY_ADMIN_GROUP:-}"
       TROVE_LOG_LEVEL: ${TROVE_LOG_LEVEL:-INFO}
       # Optional: keeps the credential key out of the data volume (trove keygen).
       TROVE_ENCRYPTION_KEYS: ${TROVE_ENCRYPTION_KEYS:-}

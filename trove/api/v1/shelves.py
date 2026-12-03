@@ -353,7 +353,13 @@ async def facets(library_id: int | None = None, session: AsyncSession = Depends(
     )
     fmt_q = select(MediaFile.fmt).join(Item, Item.id == MediaFile.item_id).distinct()
     year_q = select(func.min(Item.published_at), func.max(Item.published_at))
+    pub_q = (select(Item.publisher).where(Item.publisher.is_not(None), Item.publisher != "")
+             .group_by(Item.publisher).order_by(func.count(Item.id).desc()).limit(150))
+    lang_q = (select(func.lower(Item.language)).where(Item.language.is_not(None), Item.language != "")
+              .group_by(func.lower(Item.language)).order_by(func.count(Item.id).desc()).limit(60))
     if library_id is not None:
+        pub_q = pub_q.where(Item.library_id == library_id)
+        lang_q = lang_q.where(Item.library_id == library_id)
         tag_q = tag_q.where(Item.library_id == library_id)
         fmt_q = fmt_q.where(Item.library_id == library_id)
         year_q = year_q.where(Item.library_id == library_id)
@@ -363,6 +369,8 @@ async def facets(library_id: int | None = None, session: AsyncSession = Depends(
         "formats": sorted((await session.execute(fmt_q)).scalars()),
         "year_min": lo.year if lo else None,
         "year_max": hi.year if hi else None,
+        "publishers": sorted((await session.execute(pub_q)).scalars(), key=str.lower),
+        "languages": list((await session.execute(lang_q)).scalars()),
     }
 
 

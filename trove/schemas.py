@@ -181,6 +181,10 @@ class ItemOut(ORMModel):
     series_item_count: int | None = None
     # Set by the New chapters shelf: the chapter's release date.
     released_at: dt.datetime | None = None
+    # For the table view.
+    publisher: str | None = None
+    language: str | None = None
+    year: int | None = None
 
 
 class ItemDetail(ItemOut):
@@ -198,6 +202,8 @@ class ItemDetail(ItemOut):
     volume_number: float | None = None
     chapters: list[dict] = []
     enclosure_url: str | None = None
+    editions: list[dict] = []
+    custom_fields: dict[str, str] = {}
 
 
 class ItemUpdate(BaseModel):
@@ -216,6 +222,7 @@ class ItemUpdate(BaseModel):
     isbn13: str | None = None
     series_index: float | None = None
     metadata_locked: bool | None = None
+    custom_fields: dict[str, str] | None = None
 
 
 class Page(BaseModel):

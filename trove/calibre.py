@@ -40,6 +40,7 @@ class CalibreBook:
     identifiers: dict[str, str] = field(default_factory=dict)
     languages: list[str] = field(default_factory=list)
     rating: float | None = None  # 0-5 stars
+    custom: dict[str, str] = field(default_factory=dict)  # custom columns, by display name
 
 
 def _date(value: str | None) -> dt.datetime | None:
@@ -61,6 +62,24 @@ def _text(comments: str | None) -> str | None:
     text = re.sub(r"<(br|/p|/div|/li)\s*/?>", "\n", comments, flags=re.I)
     text = html.unescape(re.sub(r"<[^>]+>", "", text))
     return re.sub(r"\n{3,}", "\n\n", text).strip() or None
+
+
+def _custom_value(datatype: str, raw) -> str | None:
+    if raw is None or raw == "":
+        return None
+    if datatype == "bool":
+        return "Yes" if raw else "No"
+    if datatype == "rating":
+        stars = (float(raw) or 0) / 2
+        return f"{stars:g}★" if stars else None
+    if datatype == "datetime":
+        d = _date(str(raw))
+        return d.date().isoformat() if d else None
+    if datatype == "comments":
+        return _text(str(raw))
+    if datatype == "float":
+        return f"{float(raw):g}"
+    return str(raw).strip() or None
 
 
 def is_calibre_library(root: Path) -> bool:
@@ -129,6 +148,37 @@ class CalibreLibrary:
             "SELECT l.book, r.rating FROM books_ratings_link l JOIN ratings r ON r.id = l.rating"
         ):
             book.rating = (rating or 0) / 2 or None  # Calibre stores half-stars 0-10
+        self._read_custom(db)
+
+    def _read_custom(self, db: sqlite3.Connection) -> None:
+        """Calibre's custom columns ("Read in", "Shelf", "My rating", ...)."""
+        try:
+            cols = db.execute(
+                "SELECT id, name, datatype, normalized FROM custom_columns WHERE mark_for_delete = 0"
+            ).fetchall()
+        except sqlite3.Error:
+            return
+        for cid, name, datatype, normalized in cols:
+            if datatype == "composite" or not isinstance(cid, int):
+                continue  # computed from templates; nothing stored
+            if normalized:
+                sql = (f"SELECT l.book, v.value FROM books_custom_column_{cid}_link l "
+                       f"JOIN custom_column_{cid} v ON v.id = l.value ORDER BY l.id")
+            else:
+                sql = f"SELECT book, value FROM custom_column_{cid}"
+            try:
+                rows = db.execute(sql).fetchall()
+            except sqlite3.Error:
+                continue
+            values: dict[int, list[str]] = {}
+            for bid, raw in rows:
+                text = _custom_value(datatype, raw)
+                if text:
+                    values.setdefault(bid, []).append(text)
+            for bid, vals in values.items():
+                book = self.by_id.get(bid)
+                if book is not None:
+                    book.custom[str(name)[:80]] = ", ".join(vals)[:2000]
 
     def book_for(self, file_path: Path) -> CalibreBook | None:
         """The Calibre book a file belongs to (its folder is the book's path)."""
@@ -168,6 +218,8 @@ def overlay(book: CalibreBook, parsed, folder: Path) -> None:
         parsed.asin = book.identifiers["amazon"]
     parsed.identifiers.update({f"calibre:{k}": v for k, v in book.identifiers.items()})
     parsed.identifiers["calibre_id"] = str(book.id)
+    if book.custom:
+        parsed.custom_fields.update(book.custom)
     if book.languages:
         code = book.languages[0]
         parsed.language = _ISO639.get(code, code[:2])

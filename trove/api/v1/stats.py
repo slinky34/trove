@@ -146,6 +146,114 @@ async def my_stats(
     }
 
 
+ACHIEVEMENTS = [
+    # (id, title, how, test(summary) -> bool)
+    ("first_finish", "First chapter of many", "Finish a book", lambda s: s["finished_all"] >= 1),
+    ("ten_books", "Bookworm", "Finish 10 books or audiobooks", lambda s: s["finished_books_all"] >= 10),
+    ("fifty_books", "Library card worn out", "Finish 50 books or audiobooks", lambda s: s["finished_books_all"] >= 50),
+    ("hundred_books", "Centurion", "Finish 100 books or audiobooks", lambda s: s["finished_books_all"] >= 100),
+    ("streak_7", "Week of words", "Read 7 days in a row", lambda s: s["longest_streak"] >= 7),
+    ("streak_30", "Habit formed", "Read 30 days in a row", lambda s: s["longest_streak"] >= 30),
+    ("hours_100", "Hundred hours", "Spend 100 hours reading or listening", lambda s: s["seconds_all"] >= 100 * 3600),
+    ("listener", "All ears", "Finish 5 audiobooks", lambda s: s["finished_audio_all"] >= 5),
+    ("binge", "One more chapter", "Finish 50 comic chapters or volumes", lambda s: s["finished_comics_all"] >= 50),
+    ("goal", "Goal getter", "Reach your yearly reading goal", lambda s: s["goal_met"]),
+    ("highlighter", "Margin notes", "Make 25 highlights", lambda s: s["highlights"] >= 25),
+]
+
+
+@router.get("/stats/year/{year}")
+async def year_in_review(year: int, session: AsyncSession = Depends(get_session),
+                         user: User = Depends(current_user)) -> dict[str, Any]:
+    """A year at a glance (Spotify Wrapped for books) plus achievements."""
+    from trove.models import Bookmark
+
+    if not 1990 <= year <= 2200:
+        raise HTTPException(400, "Pick a sensible year")
+    start, end = dt.date(year, 1, 1), dt.date(year, 12, 31)
+    days = (await session.execute(
+        select(ReadingDay.day, ReadingDay.seconds, Item.media_type)
+        .join(Item, Item.id == ReadingDay.item_id)
+        .where(ReadingDay.user_id == user.id, ReadingDay.day >= start, ReadingDay.day <= end)
+    )).all()
+    per_month: dict[int, float] = defaultdict(float)
+    per_weekday: dict[int, float] = defaultdict(float)
+    total = 0.0
+    for day, secs, _mt in days:
+        per_month[day.month] += secs or 0
+        per_weekday[day.weekday()] += secs or 0
+        total += secs or 0
+    fin = (await session.execute(
+        select(Item, ReadingProgress.finished_at, ReadingProgress.rating)
+        .join(ReadingProgress, ReadingProgress.item_id == Item.id)
+        .where(ReadingProgress.user_id == user.id, ReadingProgress.status == ReadStatus.FINISHED,
+               ReadingProgress.finished_at.is_not(None))
+        .options(selectinload(Item.credits).selectinload(ItemCredit.author), selectinload(Item.series))
+    )).all()
+    this_year = [(it, at, r) for it, at, r in fin if at.year == year]
+    this_year.sort(key=lambda t: t[1])
+    books = [(it, at, r) for it, at, r in this_year if it.media_type in (MediaType.BOOK, MediaType.AUDIOBOOK)]
+    authors = Counter(a.name for it, _, _ in books for a in it.authors)
+    pages = sum(it.page_count or 0 for it, _, _ in books if it.media_type == MediaType.BOOK)
+    listened = sum(it.duration_seconds or 0 for it, _, _ in books if it.media_type == MediaType.AUDIOBOOK)
+    longest = max((it for it, _, _ in books if it.page_count), key=lambda it: it.page_count, default=None)
+    top_rated = [it for it, _, r in sorted(books, key=lambda t: -(t[2] or 0)) if (r or 0) >= 4][:5]
+    comics = [it for it, _, _ in this_year if it.media_type == MediaType.COMIC]
+    series_counts = Counter(it.series.name for it in comics if it.series)
+
+    # Achievements look at everything, not just this year.
+    all_days = set((await session.execute(
+        select(ReadingDay.day).where(ReadingDay.user_id == user.id).distinct())).scalars())
+    _, longest_streak = _streaks(all_days, dt.date.today())
+    import json as _json
+
+    try:
+        goal_target = int((_json.loads(user.preferences or "{}") or {}).get("reading_goal") or 0)
+    except (ValueError, TypeError, _json.JSONDecodeError):
+        goal_target = 0
+    summary = {
+        "finished_all": len(fin),
+        "finished_books_all": sum(1 for it, _, _ in fin if it.media_type in (MediaType.BOOK, MediaType.AUDIOBOOK)),
+        "finished_audio_all": sum(1 for it, _, _ in fin if it.media_type == MediaType.AUDIOBOOK),
+        "finished_comics_all": sum(1 for it, _, _ in fin if it.media_type == MediaType.COMIC),
+        "longest_streak": longest_streak,
+        "seconds_all": await session.scalar(
+            select(func.coalesce(func.sum(ReadingDay.seconds), 0)).where(ReadingDay.user_id == user.id)) or 0,
+        "goal_met": bool(goal_target) and len(books) >= goal_target,
+        "highlights": await session.scalar(select(func.count()).select_from(Bookmark).where(
+            Bookmark.user_id == user.id, Bookmark.highlight_text.is_not(None))) or 0,
+    }
+
+    def card(it: Item) -> dict[str, Any]:
+        return {"id": it.id, "title": it.title, "media_type": it.media_type.value,
+                "authors": [a.name for a in it.authors], "has_cover": bool(it.cover_path)}
+
+    busiest = max(per_month.items(), key=lambda kv: kv[1], default=(None, 0))[0]
+    return {
+        "year": year,
+        "seconds": round(total),
+        "active_days": len({d for d, _, _ in days}),
+        "books_finished": len(books),
+        "audiobooks_finished": sum(1 for it, _, _ in books if it.media_type == MediaType.AUDIOBOOK),
+        "comics_finished": len(comics),
+        "pages_read": pages,
+        "seconds_listened": round(listened),
+        "goal": {"target": goal_target, "done": len(books)},
+        "busiest_month": busiest,
+        "by_month_seconds": [round(per_month.get(m, 0)) for m in range(1, 13)],
+        "by_weekday_seconds": [round(per_weekday.get(d, 0)) for d in range(7)],
+        "top_authors": [{"name": n, "count": c} for n, c in authors.most_common(5)],
+        "top_series": [{"name": n, "count": c} for n, c in series_counts.most_common(5)],
+        "first": card(books[0][0]) if books else None,
+        "last": card(books[-1][0]) if books else None,
+        "longest": {**card(longest), "pages": longest.page_count} if longest else None,
+        "top_rated": [card(it) for it in top_rated],
+        "finished": [card(it) for it, _, _ in books],
+        "achievements": [{"id": i, "title": t, "how": h, "earned": bool(test(summary))}
+                         for i, t, h, test in ACHIEVEMENTS],
+    }
+
+
 @router.get("/stats/history")
 async def history(
     limit: int = Query(default=60, ge=1, le=500),
@@ -343,13 +451,45 @@ async def library_health(
             .limit(100)
         )
     ).all()
+    gaps = await _series_gaps(session)
     return {
+        "series_gaps": gaps,
         "missing_files": [{"path": p, "item_id": i, "title": t} for p, i, t in missing],
         "no_cover": [{"item_id": i, "title": t} for i, t in no_cover],
         "no_metadata": [{"item_id": i, "title": t} for i, t in no_meta],
         "empty_series": [{"series_id": i, "name": n} for i, n in empty_series],
         "stuck_requests": [{"id": i, "title": t, "since": u.isoformat() if u else None} for i, t, u in stuck],
     }
+
+
+async def _series_gaps(session: AsyncSession, limit: int = 200) -> list[dict[str, Any]]:
+    """Series with numbers missing between the first and last you have
+    (Kavita's "missing volumes"), for books and comics alike."""
+    from sqlalchemy.orm import selectinload
+
+    from trove.api.v1.series import classify, missing_numbers
+    from trove.models import Series
+
+    rows = (await session.execute(
+        select(Item).where(Item.series_id.is_not(None), Item.media_type != MediaType.PODCAST)
+        .options(selectinload(Item.files))
+    )).scalars()
+    by_series: dict[int, dict[str, list]] = {}
+    for it in rows:
+        c = classify(it) if it.media_type == MediaType.COMIC else {"kind": "volume", "number": it.series_index}
+        if c["kind"] in ("volume", "chapter") and c["number"] is not None:
+            by_series.setdefault(it.series_id, {"volume": [], "chapter": []})[c["kind"]].append(c["number"])
+    out = []
+    names = {sid: (n, total) for sid, n, total in (await session.execute(
+        select(Series.id, Series.name, Series.total_volumes).where(Series.id.in_(list(by_series) or [-1])))).all()}
+    for sid, nums in by_series.items():
+        name, total = names.get(sid, ("?", None))
+        vols = missing_numbers(nums["volume"], total)
+        chs = missing_numbers(nums["chapter"])
+        if vols or chs:
+            out.append({"series_id": sid, "name": name, "volumes": vols[:20], "chapters": chs[:20]})
+    out.sort(key=lambda r: r["name"].lower())
+    return out[:limit]
 
 
 @router.post("/library-health/clean")

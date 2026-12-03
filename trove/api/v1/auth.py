@@ -117,6 +117,19 @@ async def login(payload: LoginRequest, request: Request,
     return _issue(user)
 
 
+@router.post("/proxy", response_model=TokenPair)
+async def proxy_login(request: Request, session: AsyncSession = Depends(get_session)) -> TokenPair:
+    """Sign in as whoever the trusted reverse proxy says (Remote-User)."""
+    from trove import proxyauth
+
+    try:
+        user = await proxyauth.user_from_headers(session, request.client.host if request.client else None,
+                                                 request.headers)
+    except proxyauth.ProxyAuthError as exc:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, str(exc)) from exc
+    return _issue(user)
+
+
 @router.post("/refresh", response_model=TokenPair)
 async def refresh(
     payload: RefreshRequest, session: AsyncSession = Depends(get_session)
@@ -139,7 +152,10 @@ async def refresh(
 async def status_(session: AsyncSession = Depends(get_session)) -> dict:
     """Public: lets the sign-in page offer "create account" only when it can work."""
     users = await session.scalar(select(func.count()).select_from(User)) or 0
-    return {"setup_required": users == 0, "open_registration": get_settings().open_registration}
+    from trove import proxyauth
+
+    return {"setup_required": users == 0, "open_registration": get_settings().open_registration,
+            "proxy_auth": proxyauth.enabled()}
 
 
 @router.get("/me", response_model=UserOut)

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import jwt
-from fastapi import Depends, Header, HTTPException, Query, status
+from fastapi import Depends, Header, HTTPException, Query, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -21,7 +21,12 @@ CREDENTIALS_ERROR = HTTPException(
 )
 
 
+READ_ONLY_ERROR = HTTPException(status.HTTP_403_FORBIDDEN, "This API key is read-only")
+SAFE_METHODS = ("GET", "HEAD", "OPTIONS")
+
+
 async def current_user(
+    request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
     session: AsyncSession = Depends(get_session),
     x_api_key: str | None = Header(default=None),
@@ -34,6 +39,8 @@ async def current_user(
         user = await apikeys.user_for(session, key)
         if user is None:
             raise CREDENTIALS_ERROR
+        if getattr(user, "_key_read_only", False) and request.method not in SAFE_METHODS:
+            raise READ_ONLY_ERROR
         return user
     if credentials is None or not credentials.credentials:
         raise CREDENTIALS_ERROR
@@ -55,6 +62,7 @@ async def current_user(
 
 
 async def current_user_or_query_token(
+    request: Request,
     access_token: str | None = Query(default=None),
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
     session: AsyncSession = Depends(get_session),
@@ -72,7 +80,7 @@ async def current_user_or_query_token(
     header.
     """
     if x_api_key or (credentials is not None and credentials.credentials):
-        return await current_user(credentials, session, x_api_key)
+        return await current_user(request, credentials, session, x_api_key)
     if not access_token:
         raise CREDENTIALS_ERROR
     from trove import apikeys
@@ -81,6 +89,8 @@ async def current_user_or_query_token(
         user = await apikeys.user_for(session, access_token)
         if user is None:
             raise CREDENTIALS_ERROR
+        if getattr(user, "_key_read_only", False) and request.method not in SAFE_METHODS:
+            raise READ_ONLY_ERROR
         return user
     try:
         payload = decode_token(access_token, expect="access")
@@ -93,6 +103,7 @@ async def current_user_or_query_token(
 
 
 async def current_session_user(
+    request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
     session: AsyncSession = Depends(get_session),
     x_api_key: str | None = Header(default=None),
@@ -103,7 +114,7 @@ async def current_session_user(
 
     if x_api_key or (credentials is not None and apikeys.is_key(credentials.credentials)):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Sign in to Trove to manage API keys")
-    return await current_user(credentials, session, None)
+    return await current_user(request, credentials, session, None)
 
 
 async def current_admin(user: User = Depends(current_user)) -> User:

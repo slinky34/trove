@@ -3,6 +3,23 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
+## 0.23.0
+
+### Library power tools
+- **Table view**: switch any library (or Browse all) between covers and a Calibre-Web style table with title, author, series, year, publisher, language, format and progress.
+- **Browse by publisher and language** in Filters.
+- **Missing volumes**: a series page lists the volume and chapter numbers you don't have (Kavita style), and Settings → Library health lists every series with gaps.
+- **Editions**: an ebook and its audiobook (same title, same author) link to each other ("Also an audiobook" / "Also an ebook") on the book's page.
+- **Custom fields**: Calibre's custom columns ("Read in", "Shelf", yes/no, ratings, dates…) show in a book's details, and you can add your own in Edit. Rescans refresh Calibre's columns and keep yours.
+
+### Stats
+- **Year in review**: books, time, pages and comics finished, a month by month chart, your biggest month, most read author and series, longest book, and the covers of everything you finished. Step back through past years.
+- **Achievements**: eleven to earn, from your first finished book to a 30 day streak and 100 hours.
+
+### Sign-in and access
+- **Scoped API keys**: make a key read-only (it can browse and download but not change anything) or limit it to some libraries.
+- **Sign in through your reverse proxy** (Authelia, Authentik, oauth2-proxy forward auth): set `TROVE_AUTH_PROXY_HEADER` (e.g. `Remote-User`) and `TROVE_AUTH_PROXY_TRUSTED` (your proxy's address or network). Trove only believes the header from those addresses. Optional `TROVE_AUTH_PROXY_ADMIN_GROUP` (from `Remote-Groups`).
+
 ## 0.22.1
 
 ### Fixes

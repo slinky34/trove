@@ -174,6 +174,8 @@ class Item(Base, TimestampMixin):
     chapter_kind: Mapped[str | None] = mapped_column(String(8))
     volume_number: Mapped[float | None] = mapped_column(Float)
     # "provider:remote_id" of the record last applied, so Refresh can re-pull it.
+    # Extra fields, {"Read in": "2019", ...}: Calibre custom columns, or your own.
+    custom_fields: Mapped[str | None] = mapped_column(Text)
     metadata_source: Mapped[str | None] = mapped_column(String(128))
     metadata_fetched_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
     added_at: Mapped[dt.datetime] = mapped_column(

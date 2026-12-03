@@ -591,7 +591,7 @@ async def test_source_settings_hide_secrets(client):
 
 async def test_auth_status_reports_setup_state(client):
     first = (await client.get("/api/v1/auth/status")).json()
-    assert first == {"setup_required": True, "open_registration": False}
+    assert first == {"setup_required": True, "open_registration": False, "proxy_auth": False}
     await _register(client)
     assert (await client.get("/api/v1/auth/status")).json()["setup_required"] is False
 

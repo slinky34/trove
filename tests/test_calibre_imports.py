@@ -50,6 +50,20 @@ def _calibre(root: Path, make_epub) -> None:
     INSERT INTO identifiers VALUES (1, 1, 'isbn', '978-0-441-17271-9');
     INSERT INTO languages VALUES (1, 'eng');
     INSERT INTO books_languages_link VALUES (1, 1, 1, 0);
+    CREATE TABLE custom_columns (id INTEGER PRIMARY KEY, label TEXT, name TEXT, datatype TEXT, mark_for_delete BOOL,
+                                 is_multiple BOOL, normalized BOOL);
+    INSERT INTO custom_columns VALUES (1, 'readin', 'Read in', 'int', 0, 0, 0);
+    INSERT INTO custom_columns VALUES (2, 'shelf', 'Shelf', 'text', 0, 1, 1);
+    INSERT INTO custom_columns VALUES (3, 'owned', 'Owned', 'bool', 0, 0, 0);
+    INSERT INTO custom_columns VALUES (4, 'calc', 'Computed', 'composite', 0, 0, 0);
+    CREATE TABLE custom_column_1 (id INTEGER PRIMARY KEY, book INTEGER, value INTEGER);
+    INSERT INTO custom_column_1 VALUES (1, 1, 2019);
+    CREATE TABLE custom_column_2 (id INTEGER PRIMARY KEY, value TEXT);
+    CREATE TABLE books_custom_column_2_link (id INTEGER PRIMARY KEY, book INTEGER, value INTEGER);
+    INSERT INTO custom_column_2 VALUES (1, 'Living room'), (2, 'Favourites');
+    INSERT INTO books_custom_column_2_link VALUES (1, 1, 1), (2, 1, 2);
+    CREATE TABLE custom_column_3 (id INTEGER PRIMARY KEY, book INTEGER, value BOOL);
+    INSERT INTO custom_column_3 VALUES (1, 1, 1);
     """)
     db.commit()
     db.close()
@@ -76,6 +90,9 @@ async def test_a_calibre_library_takes_details_from_metadata_db(session, tmp_pat
     assert item.isbn13 == "9780441172719" and item.publisher == "Chilton" and item.language == "en"
     assert item.description == "Desert planet." and item.published_at.year == 1965
     assert "Science Fiction" in [t.name for t in item.tags]
+    import json
+
+    assert json.loads(item.custom_fields) == {"Read in": "2019", "Shelf": "Living room, Favourites", "Owned": "Yes"}
 
 
 async def test_calibre_web_read_status_and_shelves(client, session, tmp_path, make_epub):

@@ -37,6 +37,7 @@ class ParsedMedia:
     isbn13: str | None = None
     asin: str | None = None
     identifiers: dict[str, str] = field(default_factory=dict)
+    custom_fields: dict[str, str] = field(default_factory=dict)
     tags: list[str] = field(default_factory=list)
     page_count: int | None = None
     duration_seconds: float | None = None

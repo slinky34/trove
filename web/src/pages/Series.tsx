@@ -162,6 +162,14 @@ export default function SeriesPage({ user }: { user: User }) {
             </p>
           )}
           <SeriesLinks seriesId={s.id} admin={user.is_admin} />
+          {s.missing && (s.missing.volumes.length > 0 || s.missing.chapters.length > 0) && (
+            <div className="missing-note small">
+              <strong>Missing:</strong>{" "}
+              {s.missing.volumes.length > 0 && <span>Vol. {s.missing.volumes.slice(0, 12).join(", ")}{s.missing.volumes.length > 12 ? "…" : ""}</span>}
+              {s.missing.volumes.length > 0 && s.missing.chapters.length > 0 && " · "}
+              {s.missing.chapters.length > 0 && <span>Ch. {s.missing.chapters.slice(0, 12).join(", ")}{s.missing.chapters.length > 12 ? "…" : ""}</span>}
+            </div>
+          )}
         </div>
       </div>
 

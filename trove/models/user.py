@@ -146,6 +146,10 @@ class ApiKey(Base, TimestampMixin):
     key_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
     last_used_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
     expires_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    # Scope: a read-only key can't change anything; library_ids (JSON list)
+    # narrows what the key sees to those libraries.
+    read_only: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, server_default="0")
+    library_ids: Mapped[str | None] = mapped_column(Text)
     # SHA-256 of md5(key): KOReader's Progress sync sends md5(password), so a
     # key can be used as the sync password without Trove keeping the key.
     sync_digest: Mapped[str | None] = mapped_column(String(64), index=True)

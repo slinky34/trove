@@ -58,6 +58,17 @@ class Settings(BaseSettings):
     # Hide the username/password form (/#/login?local=1 still shows it).
     oidc_only: bool = False
 
+    # --- Reverse-proxy sign-in (Authelia, Authentik, oauth2-proxy forward auth) ---
+    # The header your proxy puts the signed-in username in, e.g. "Remote-User".
+    # Only trusted from the proxy's own addresses below (comma-separated IPs or
+    # CIDRs, e.g. "172.18.0.0/16"); with none set, proxy sign-in stays off.
+    auth_proxy_header: str | None = None
+    auth_proxy_trusted: str = ""
+    auth_proxy_name_header: str | None = "Remote-Name"
+    auth_proxy_groups_header: str | None = "Remote-Groups"
+    auth_proxy_admin_group: str | None = None
+    auth_proxy_auto_register: bool = True
+
     # Let user-supplied URLs (podcast feeds, cover URLs) reach private/LAN
     # addresses. Off by default: such URLs could otherwise be used to read
     # internal services through Trove (SSRF).

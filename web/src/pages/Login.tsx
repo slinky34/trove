@@ -55,6 +55,17 @@ export default function LoginPage({ onAuthenticated }: { onAuthenticated: () => 
         if (!s) return;
         setStatus(s);
         if (s.setup_required) setRegistering(true);
+        // Behind Authelia/Authentik forward auth: the proxy already knows who
+        // this is, so sign straight in.
+        if (s.proxy_auth && !params.get("local")) {
+          fetch("/api/v1/auth/proxy", { method: "POST" })
+            .then(async (r) => {
+              if (!r.ok) return;
+              auth.save(await r.json());
+              onAuthenticated();
+            })
+            .catch(() => undefined);
+        }
       })
       .catch(() => undefined);
   }, []);
