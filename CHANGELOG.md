@@ -3,6 +3,17 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
+## 0.17.0
+
+### Tracking, per user
+- **Settings → Account → Tracking**: connect your own **Hardcover**, **The StoryGraph**, **AniList** and **MangaUpdates** accounts. Each user has their own.
+- When you start, finish or make progress on something, on the web, in KOReader or on a Kobo, each connected tracker that handles that kind of book is updated in the background: Hardcover and StoryGraph get books and audiobooks (status, and progress on StoryGraph), AniList and MangaUpdates get manga chapters. Progress is only re-sent when it really changes, not on every page turn.
+- **Choose libraries** per tracker (all, or only some), and **keep a book or a whole series out** of tracking with the "Sync to …" switch on its page.
+- Books not yet matched are matched on first sync: Hardcover by ISBN or a confident title and author search, StoryGraph by search, MangaUpdates by series name.
+- Your Hardcover token is also used for your own metadata searches.
+- The StoryGraph has no public API: Trove uses your browser sign-in cookie, so it's marked experimental and can stop working when StoryGraph changes its site.
+- The old AniList box in Account is now part of Tracking (existing AniList connections carry over).
+
 ## 0.16.0
 
 - Comic cards (Continue comics and other home shelves) show the **series cover** instead of the chapter's first page.

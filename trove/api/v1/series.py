@@ -364,9 +364,9 @@ async def mark_read(series_id: int, body: ReadMark, background: BackgroundTasks,
         p.last_read_at, p.source = now, "web"
     await session.commit()
     if body.read and ids:
-        from trove.api.v1.progress import anilist_sync
+        from trove import tracking
 
-        background.add_task(anilist_sync, user.id, ids[0])
+        background.add_task(tracking.sync_in_background, user.id, ids[0])
     return {"updated": len(ids)}
 
 

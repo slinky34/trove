@@ -18,6 +18,7 @@ import {
   type User,
 } from "../lib/api";
 import { usePlayer } from "../lib/player";
+import TrackingToggle from "../components/TrackingToggle";
 
 const COMIC_FORMATS = ["cbz", "cbr", "cb7", "zip", "rar", "7z"];
 
@@ -231,6 +232,7 @@ export default function ItemDetailPage({ user }: { user: User }) {
             <button onClick={() => setDialog("find")}><Search size={16} /> Find metadata</button>
             <button className="icon" title="Refresh metadata from its source" onClick={() => void refresh()}><RefreshCw size={16} /></button>
           </div>
+          <TrackingToggle itemId={item.id} media={item.media_type} />
 
           {item.tags.length > 0 && (
             <div className="row small" style={{ gap: 6 }}>

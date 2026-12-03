@@ -22,7 +22,7 @@ from trove.models.progress import (
 )
 from trove.models.provider import ProviderConnection
 from trove.models.requests import KosyncDocument, MediaRequest, PodcastFeed, SourceFollow
-from trove.models.user import ApiKey, KoboDevice, User, UserIntegration
+from trove.models.user import ApiKey, KoboDevice, TrackingExclusion, User, UserIntegration
 
 __all__ = [
     "ApiKey",
@@ -52,6 +52,7 @@ __all__ = [
     "SourceFollow",
     "Tag",
     "User",
+    "TrackingExclusion",
     "UserIntegration",
     "item_tags",
     "utcnow",

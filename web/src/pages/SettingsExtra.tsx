@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronUp } from "lucide-react";
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 
 import Fold from "../components/Fold";
@@ -8,6 +8,7 @@ import { Link } from "react-router-dom";
 import {
   type AdminUser,
   type ApiKeyRow,
+  type Tracker,
   ApiError,
   api,
   auth,
@@ -515,9 +516,9 @@ export function AccountPanel() {
           <button className="primary">Change</button>
         </form>
       </Fold>
+      <TrackingSection />
       <ApiKeysSection />
       <SsoSection />
-      <AniListSection />
       <Fold id="account.feeds" title="Podcast-app feeds">
         <div className="row">
           <span className="muted small" style={{ flex: 1 }}>
@@ -527,6 +528,116 @@ export function AccountPanel() {
         </div>
       </Fold>
     </div>
+  );
+}
+
+const FIELD_LABEL: Record<string, string> = {
+  token: "Access token",
+  username: "Username",
+  password: "Password",
+  remember_token: "remember_user_token cookie",
+};
+
+const HOW_TO: Record<string, ReactNode> = {
+  hardcover: <>Copy your token from <a href="https://hardcover.app/account/api" target="_blank" rel="noreferrer">hardcover.app/account/api</a>.</>,
+  anilist: <>Create an API client at <a href="https://anilist.co/settings/developer" target="_blank" rel="noreferrer">anilist.co/settings/developer</a> with redirect URL <code>https://anilist.co/api/v2/oauth/pin</code>, open <code>https://anilist.co/api/v2/oauth/authorize?client_id=ID&amp;response_type=token</code>, and paste the token.</>,
+  mangaupdates: <>Your mangaupdates.com login. Trove signs in once and keeps the session, not your password.</>,
+  storygraph: <>Sign in at <a href="https://app.thestorygraph.com" target="_blank" rel="noreferrer">app.thestorygraph.com</a>, open your browser's developer tools → Application/Storage → Cookies, and copy the value of <code>remember_user_token</code>.</>,
+};
+
+function TrackingSection() {
+  const [rows, setRows] = useState<Tracker[] | null>(null);
+  const [libs, setLibs] = useState<Library[]>([]);
+  const [open, setOpen] = useState<string | null>(null);
+  const [fields, setFields] = useState<Record<string, string>>({});
+  const [err, setErr] = useState<string | null>(null);
+  const load = () => api.trackers().then(setRows).catch(() => undefined);
+  useEffect(() => {
+    void load();
+    api.libraries().then(setLibs).catch(() => undefined);
+  }, []);
+  if (!rows) return null;
+  const connected = rows.filter((r) => r.connected).length;
+
+  async function connect(t: Tracker) {
+    setErr(null);
+    try {
+      await api.connectTracker(t.provider, fields);
+      setOpen(null);
+      setFields({});
+      await load();
+    } catch (e) {
+      setErr(msg(e, "Couldn't connect"));
+    }
+  }
+  const patch = (t: Tracker, body: { sync?: boolean; library_ids?: number[] | null }) =>
+    api.updateTracker(t.provider, body).then(load).catch((e) => setErr(msg(e, "Couldn't save")));
+
+  return (
+    <Fold id="account.tracking" title="Tracking" meta={`${connected} of ${rows.length} connected`}>
+      <p className="muted small" style={{ marginTop: 0 }}>
+        Your own accounts. When you start, finish or make progress on something (here, in KOReader or on a Kobo), Trove updates
+        each connected tracker that handles that kind of book. Keep a single book or series out from its page.
+      </p>
+      {err && <div className="error">{err}</div>}
+      <div className="tracker-list">
+        {rows.map((t) => {
+          const kinds = libs.filter((l) => t.media.includes(l.media_type));
+          const all = !t.library_ids;
+          return (
+            <div key={t.provider} className="tracker-row">
+              <div className="row" style={{ justifyContent: "space-between", flexWrap: "nowrap" }}>
+                <div>
+                  <strong>{t.label}</strong>{t.experimental && <span className="badge" style={{ marginLeft: 6 }}>experimental</span>}
+                  <div className="muted small">
+                    {t.connected
+                      ? <>Connected{t.username ? ` as ${t.username}` : ""}{t.last_sync_at ? ` · last sync ${new Date(t.last_sync_at).toLocaleString()}` : ""}</>
+                      : t.note}
+                  </div>
+                  {t.last_error && <div className="error small">{t.last_error}</div>}
+                </div>
+                {t.connected ? (
+                  <div className="row" style={{ flexWrap: "nowrap" }}>
+                    <label className="row small"><input type="checkbox" checked={t.sync} onChange={(e) => void patch(t, { sync: e.target.checked })} /> Sync</label>
+                    <button className="danger" onClick={() => confirm(`Disconnect ${t.label}?`) && api.disconnectTracker(t.provider).then(load)}>Disconnect</button>
+                  </div>
+                ) : (
+                  <button onClick={() => { setOpen(open === t.provider ? null : t.provider); setFields({}); setErr(null); }}>Connect</button>
+                )}
+              </div>
+              {open === t.provider && !t.connected && (
+                <form className="stack" style={{ gap: 8, marginTop: 10 }} onSubmit={(e) => { e.preventDefault(); void connect(t); }}>
+                  <p className="muted small" style={{ margin: 0 }}>{HOW_TO[t.provider]}</p>
+                  <div className="row">
+                    {t.fields.map((f) => (
+                      <input key={f} placeholder={FIELD_LABEL[f] ?? f} type={f === "password" ? "password" : "text"}
+                        value={fields[f] ?? ""} onChange={(e) => setFields((x) => ({ ...x, [f]: e.target.value }))} required style={{ flex: 1, minWidth: 180 }} />
+                    ))}
+                    <button className="primary">Connect</button>
+                  </div>
+                </form>
+              )}
+              {t.connected && t.sync && kinds.length > 1 && (
+                <div className="tracker-libs small">
+                  <span className="muted">Libraries:</span>
+                  <label className="row"><input type="radio" checked={all} onChange={() => void patch(t, { library_ids: null })} /> All</label>
+                  <label className="row"><input type="radio" checked={!all} onChange={() => void patch(t, { library_ids: kinds.map((l) => l.id) })} /> Only:</label>
+                  {!all && kinds.map((l) => (
+                    <label key={l.id} className="row">
+                      <input type="checkbox" checked={t.library_ids!.includes(l.id)} onChange={(e) => {
+                        const next = e.target.checked ? [...t.library_ids!, l.id] : t.library_ids!.filter((i) => i !== l.id);
+                        if (next.length) void patch(t, { library_ids: next });
+                      }} />
+                      {l.name}
+                    </label>
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </Fold>
   );
 }
 
@@ -601,71 +712,6 @@ function ApiKeysSection() {
           </div>
         )}
       </div>
-    </Fold>
-  );
-}
-
-function AniListSection() {
-  const [info, setInfo] = useState<Awaited<ReturnType<typeof api.anilist>> | null>(null);
-  const [token, setToken] = useState("");
-  const [clientId, setClientId] = useState(() => localStorage.getItem("trove.anilistClient") ?? "");
-  const [err, setErr] = useState<string | null>(null);
-  useEffect(() => {
-    api.anilist().then(setInfo).catch(() => undefined);
-  }, []);
-  if (!info) return null;
-  return (
-    <Fold id="account.anilist" title="AniList" meta={info.connected ? <span className="ok">Connected as {info.username}</span> : "Not connected"}>
-      {info.connected ? (
-        <div className="row">
-          <span className="small" style={{ flex: 1 }}>
-            Syncing manga progress to <strong>{info.username}</strong>.
-            {info.last_sync_at && <span className="muted"> Last sync {new Date(info.last_sync_at).toLocaleString()}.</span>}
-            {info.last_error && <span className="error"> {info.last_error}</span>}
-          </span>
-          <button onClick={() => api.deleteAnilist().then(() => setInfo({ connected: false }))}>Disconnect</button>
-        </div>
-      ) : (
-        <div className="stack" style={{ gap: 8 }}>
-          <p className="muted small" style={{ margin: 0 }}>
-            Finishing a chapter updates your AniList list. To get a token: create an API client at{" "}
-            <a href="https://anilist.co/settings/developer" target="_blank" rel="noreferrer">anilist.co/settings/developer</a> with
-            redirect URL <code>https://anilist.co/api/v2/oauth/pin</code>, enter its client ID here, authorise, and paste the token.
-          </p>
-          <div className="row">
-            <input placeholder="AniList client ID" value={clientId} onChange={(e) => setClientId(e.target.value.trim())} style={{ width: 160 }} />
-            <a
-              className="button"
-              target="_blank"
-              rel="noreferrer"
-              href={clientId ? `https://anilist.co/api/v2/oauth/authorize?client_id=${encodeURIComponent(clientId)}&response_type=token` : undefined}
-              onClick={() => localStorage.setItem("trove.anilistClient", clientId)}
-              aria-disabled={!clientId}
-            >
-              Authorise on AniList
-            </a>
-          </div>
-          <div className="row">
-            <input type="password" placeholder="Paste the access token" value={token} onChange={(e) => setToken(e.target.value)} style={{ flex: 1 }} />
-            <button
-              className="primary"
-              disabled={token.length < 20}
-              onClick={async () => {
-                setErr(null);
-                try {
-                  setInfo(await api.setAnilist(token));
-                  setToken("");
-                } catch (e) {
-                  setErr(msg(e, "Couldn't connect"));
-                }
-              }}
-            >
-              Connect
-            </button>
-          </div>
-          {err && <div className="error">{err}</div>}
-        </div>
-      )}
     </Fold>
   );
 }

@@ -31,6 +31,7 @@ import {
   type SeriesEntry,
   type User,
 } from "../lib/api";
+import TrackingToggle from "../components/TrackingToggle";
 
 type Tab = "volumes" | "chapters" | "specials";
 const MODE_LABEL = { none: "Library only (read online)", new: "Download new chapters", all: "Download everything" };
@@ -140,6 +141,7 @@ export default function SeriesPage({ user }: { user: User }) {
             {user.is_admin && <button onClick={() => setDialog("edit")}><Pencil size={16} /> Edit</button>}
             {user.is_admin && <button onClick={() => setEditing(true)}><ListOrdered size={16} /> Edit chapters</button>}
           </div>
+          <TrackingToggle seriesId={s.id} media="comic" />
 
           {s.genres.length > 0 && (
             <div className="row small" style={{ gap: 6 }}>

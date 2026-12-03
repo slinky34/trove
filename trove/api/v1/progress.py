@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from trove.api.deps import current_user
 from trove.db import get_session
-from trove.models import Item, MediaType, ReadingProgress, ReadStatus, User, UserIntegration
+from trove.models import Item, ReadingProgress, ReadStatus, User, UserIntegration
 from trove.schemas import ProgressOut, ProgressUpdate
 
 log = logging.getLogger(__name__)
@@ -107,14 +107,11 @@ async def set_progress(
     await session.commit()
     await session.refresh(progress)
 
-    # Best-effort: a Hardcover outage must never fail the reader's save.
-    try:
-        await push_to_hardcover(session, user.id, item, progress)
-    except Exception:  # noqa: BLE001
-        log.warning("hardcover progress push failed for item %s", item_id, exc_info=True)
+    # Trackers (Hardcover, StoryGraph, AniList, MangaUpdates) after the response:
+    # a tracker outage must never fail or slow the reader's save.
+    from trove import tracking
 
-    if item.media_type == MediaType.COMIC and item.series_id and progress.status == ReadStatus.FINISHED:
-        background.add_task(anilist_sync, user.id, item.id)
+    background.add_task(tracking.sync_in_background, user.id, item.id)
 
     return ProgressOut.model_validate(progress)
 

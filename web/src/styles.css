@@ -1145,3 +1145,8 @@ html[data-theme="light"] .tab.active { background: #fff; box-shadow: 0 1px 3px r
 .cover-upload-box:hover { border-color: var(--accent); }
 .cover-upload-box img { width: 30px; height: 44px; object-fit: cover; border-radius: 4px; }
 .cover-upload-box span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tracker-list { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+.tracker-row { padding: 12px 14px; }
+.tracker-row + .tracker-row { border-top: 1px solid var(--border); }
+.tracker-libs { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; margin-top: 10px; }
+.tracking-toggle { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-2); margin-top: 6px; }

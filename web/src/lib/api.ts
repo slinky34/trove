@@ -1059,6 +1059,18 @@ export const api = {
     request<Service>(`/services/${name}`, { method: "PUT", body: JSON.stringify({ values, enabled }) }),
   removeService: (name: string) => request<void>(`/services/${name}`, { method: "DELETE" }),
 
+  trackers: () => request<Tracker[]>("/tracking"),
+  connectTracker: (provider: string, fields: Record<string, string>) =>
+    request<Tracker>(`/tracking/${provider}`, { method: "PUT", body: JSON.stringify({ fields }) }),
+  updateTracker: (provider: string, body: { sync?: boolean; library_ids?: number[] | null }) =>
+    request<Tracker>(`/tracking/${provider}`, { method: "PATCH", body: JSON.stringify(body) }),
+  disconnectTracker: (provider: string) => request<void>(`/tracking/${provider}`, { method: "DELETE" }),
+  itemTracking: (id: number) => request<{ excluded: boolean; by_series: boolean }>(`/items/${id}/tracking`),
+  setItemTracking: (id: number, excluded: boolean) =>
+    request<{ excluded: boolean }>(`/items/${id}/tracking`, { method: "PUT", body: JSON.stringify({ excluded }) }),
+  seriesTracking: (id: number) => request<{ excluded: boolean }>(`/series/${id}/tracking`),
+  setSeriesTracking: (id: number, excluded: boolean) =>
+    request<{ excluded: boolean }>(`/series/${id}/tracking`, { method: "PUT", body: JSON.stringify({ excluded }) }),
   linkHardcover: (access_token: string) =>
     request<unknown>("/metadata/integrations", {
       method: "PUT",
@@ -1116,4 +1128,19 @@ export interface ApiKeyRow {
   created_at: string;
   last_used_at: string | null;
   expires_at: string | null;
+}
+
+export interface Tracker {
+  provider: string;
+  label: string;
+  note: string;
+  experimental: boolean;
+  media: string[];
+  fields: string[];
+  connected: boolean;
+  username: string | null;
+  sync: boolean;
+  library_ids: number[] | null;
+  last_sync_at: string | null;
+  last_error: string | null;
 }

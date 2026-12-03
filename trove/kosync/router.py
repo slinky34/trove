@@ -138,8 +138,12 @@ async def put_progress(
     row.device_id = str(body.get("device_id") or "")[:128] or None
     row.timestamp = now
 
-    await _mirror(session, user.id, document, percentage, row.device)
+    item_id = await _mirror(session, user.id, document, percentage, row.device)
     await session.commit()
+    if item_id is not None:
+        from trove import tracking
+
+        tracking.schedule(user.id, item_id)
     return _json({"document": document, "timestamp": now})
 
 
@@ -172,13 +176,14 @@ async def get_progress(
 
 async def _mirror(
     session: AsyncSession, user_id: int, document: str, percentage: float, device: str | None
-) -> None:
-    """Copy the percentage onto the matching library item, if there is one."""
+) -> int | None:
+    """Copy the percentage onto the matching library item, if there is one.
+    Returns the item id."""
     media_file = await session.scalar(
         select(MediaFile).where(MediaFile.koreader_hash == document).limit(1)
     )
     if media_file is None:
-        return
+        return None
     now = dt.datetime.now(dt.UTC)
     progress = await session.scalar(
         select(ReadingProgress).where(
@@ -196,6 +201,7 @@ async def _mirror(
         progress.finished_at = progress.finished_at or now
     elif percentage > 0:
         progress.status = ReadStatus.READING
+    return media_file.item_id
 
 
 # -- Trove plugin extensions -------------------------------------------------
@@ -249,6 +255,9 @@ async def put_status(
         progress.percent = 100.0
         progress.finished_at = progress.finished_at or now
     await session.commit()
+    from trove import tracking
+
+    tracking.schedule(user.id, item_id)
     return _json({"item_id": item_id, "status": status.value})
 
 

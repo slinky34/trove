@@ -148,6 +148,8 @@ class Item(Base, TimestampMixin):
     hardcover_id: Mapped[str | None] = mapped_column(String(32), index=True)
     hardcover_edition_id: Mapped[str | None] = mapped_column(String(32))
     mangaupdates_id: Mapped[str | None] = mapped_column(String(32), index=True)
+    # The StoryGraph book id once matched (no public API, so it is found by search).
+    storygraph_id: Mapped[str | None] = mapped_column(String(64))
     # Kobo identifies books by UUID and refuses to sync anything without a stable one.
     uuid: Mapped[str] = mapped_column(String(36), unique=True, index=True, nullable=False)
 

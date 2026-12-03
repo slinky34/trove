@@ -71,8 +71,23 @@ class UserIntegration(Base, TimestampMixin):
     sync_progress: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     last_sync_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
     last_error: Mapped[str | None] = mapped_column(Text)
+    # Tracking: JSON list of library ids to sync from; null = every library.
+    library_ids: Mapped[str | None] = mapped_column(Text)
 
     user: Mapped[User] = relationship(back_populates="integrations")
+
+
+class TrackingExclusion(Base, TimestampMixin):
+    """A book or series a user keeps out of every tracker (Hardcover, StoryGraph,
+    AniList, MangaUpdates)."""
+
+    __tablename__ = "tracking_exclusions"
+    __table_args__ = (UniqueConstraint("user_id", "item_id", "series_id"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
+    item_id: Mapped[int | None] = mapped_column(ForeignKey("items.id", ondelete="CASCADE"), index=True)
+    series_id: Mapped[int | None] = mapped_column(ForeignKey("series.id", ondelete="CASCADE"), index=True)
 
 
 class KoboDevice(Base, TimestampMixin):
