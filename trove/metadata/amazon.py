@@ -12,6 +12,7 @@ around it.
 
 from __future__ import annotations
 
+import asyncio
 import datetime as dt
 import html
 import json
@@ -100,7 +101,7 @@ def parse_search(page: str, domain: str, query_title: str, author: str | None) -
 def _detail(page: str, label: str) -> str | None:
     """Value from the product details (new 'rpi' carousel or the old bullets)."""
     key = label.lower().replace(" ", "_").replace("-", "")
-    m = re.search(rf'id="rpi-attribute-book_details-{key}".*?class="rpi-attribute-value"[^>]*>(.*?)</div>', page, re.S)
+    m = re.search(rf'id="rpi-attribute-book_details-{key}".{{0,3000}}?class="rpi-attribute-value"[^>]*>(.*?)</div>', page, re.S)
     if m:
         return _text(m.group(1)) or None
     m = re.search(rf"{re.escape(label)}\s*(?:&rlm;|\u200f)?\s*:?\s*(?:&lrm;|\u200e)?\s*</span>\s*<span[^>]*>(.*?)</span>", page, re.S | re.I)
@@ -115,7 +116,8 @@ def parse_product(page: str, asin: str, domain: str) -> MetadataMatch | None:
     subtitle_m = re.search(r'id="productSubtitle"[^>]*>(.*?)</span>', page, re.S)
 
     authors: list[str] = []
-    for m in re.finditer(r'<span class="author[^"]*"[^>]*>(.*?)</span>\s*</span>', page, re.S):
+    narrators: list[str] = []
+    for m in re.finditer(r'<span class="author[^"]*"[^>]*>(.{0,3000}?)</span>\s*</span>', page, re.S):
         block = m.group(1)
         name_m = re.search(r"<a[^>]*>(.*?)</a>", block, re.S)
         role_m = re.search(r'class="contribution"[^>]*>(.*?)</span>', block, re.S)
@@ -123,13 +125,17 @@ def parse_product(page: str, asin: str, domain: str) -> MetadataMatch | None:
         role = _text(role_m.group(1)).lower() if role_m else "(author)"
         if name and "author" in role and name not in authors:
             authors.append(name)
-    narrators = [_text(n) for n in re.findall(r'<span class="author[^"]*".*?<a[^>]*>(.*?)</a>.*?\(Narrator\)', page, re.S)][:3]
+        elif name and "narrator" in role and name not in narrators:
+            narrators.append(name)
+    # (Narrators used to be found with one regex over the whole page; on a real
+    # product page that took minutes and froze the server.)
+    narrators = narrators[:3]
 
     desc = None
     for pattern in (
-        r'id="bookDescription_feature_div".*?<noscript>(.*?)</noscript>',
-        r'data-a-expander-name="book_description_expander".*?<div[^>]*>(.*?)</div>\s*</div>',
-        r'id="bookDescription_feature_div"[^>]*>(.*?)</div>\s*</div>',
+        r'id="bookDescription_feature_div".{0,5000}?<noscript>(.{0,20000}?)</noscript>',
+        r'data-a-expander-name="book_description_expander".{0,2000}?<div[^>]*>(.{0,20000}?)</div>\s*</div>',
+        r'id="bookDescription_feature_div"[^>]*>(.{0,20000}?)</div>\s*</div>',
     ):
         m = re.search(pattern, page, re.S)
         if m:
@@ -171,13 +177,13 @@ def parse_product(page: str, asin: str, domain: str) -> MetadataMatch | None:
     language = (_detail(page, "Language") or "").lower() or None
 
     series_name, series_index = None, None
-    m = re.search(r'id="(?:seriesBulletWidget_feature_div|rpi-attribute-book_details-series)".*?(?:Book|Part)\s+([\d.]+)\s+of\s+[\d.]+\s*:?\s*(.*?)</', page, re.S)
+    m = re.search(r'id="(?:seriesBulletWidget_feature_div|rpi-attribute-book_details-series)".{0,3000}?(?:Book|Part)\s+([\d.]+)\s+of\s+[\d.]+\s*:?\s*(.*?)</', page, re.S)
     if m:
         series_index = float(m.group(1))
         series_name = _text(m.group(2)) or None
 
     tags = []
-    for m in re.finditer(r'class="a-link-normal a-color-tertiary"[^>]*>(.*?)</a>', page, re.S):
+    for m in re.finditer(r'class="a-link-normal a-color-tertiary"[^>]*>(.{0,300}?)</a>', page, re.S):
         t = _text(m.group(1))
         if t and t not in tags and t.lower() not in ("books", "kindle store", "kindle ebooks"):
             tags.append(t)
@@ -250,13 +256,14 @@ class AmazonClient:
         page = await self._page(f"{self.base}/s?k={quote_plus(q[:200])}&i=stripbooks")
         if not page:
             return []
-        return parse_search(page, self.domain, title, author)[:limit]
+        # Parsing runs off the event loop: a big page must never stall the server.
+        return (await asyncio.to_thread(parse_search, page, self.domain, title, author))[:limit]
 
     async def get(self, remote_id: str) -> MetadataMatch | None:
         if not re.fullmatch(r"[A-Z0-9]{10}", remote_id or ""):
             return None
         page = await self._page(f"{self.base}/dp/{remote_id}")
-        return parse_product(page, remote_id, self.domain) if page else None
+        return await asyncio.to_thread(parse_product, page, remote_id, self.domain) if page else None
 
     async def get_by_isbn(self, isbn13: str) -> MetadataMatch | None:
         hits = await self.search(isbn13)

@@ -54,3 +54,30 @@ async def test_library_order_and_gap_filling(client, session, tmp_path, monkeypa
     assert asked == ["openlibrary", "itunes"]
     assert match.provider == "openlibrary" and match.remote_id == "OL1"
     assert match.description == "Desert planet." and match.extra["filled_from"]["cover_url"] == "itunes"
+
+
+def test_amazon_product_page_parses_quickly_without_narrators():
+    """Regression: a narrator regex over the whole page took minutes on real Amazon
+    pages, froze the server and made the container unhealthy."""
+    import time
+
+    from trove.metadata.amazon import parse_product
+
+    filler = "<div>" + "x" * 200 + "</div>"
+    authors = '<span class="author notFaded"><span><a href="/a">Krystal Clark</a><span class="contribution"><span>(Author)</span></span></span></span>'
+    page = ('<span id="productTitle"> Alpha Inmates </span>' + authors + (filler + '<span class="author">') * 3000
+            + filler * 2000)
+    start = time.monotonic()
+    match = parse_product(page, "B0D7L8S7B1", "com")
+    assert time.monotonic() - start < 2
+    assert match.title == "Alpha Inmates" and match.authors == ["Krystal Clark"] and match.narrators == []
+
+
+def test_long_store_titles_are_shortened_for_searching():
+    from trove.metadata.service import search_title
+
+    t = ("Alpha Inmates' Omega Hucow: A Reverse Harem Romance Omegaverse Romance Captive Romance "
+         "(Reverse Harem Pregnancy Shorts Book 1)")
+    assert search_title(t) == "Alpha Inmates' Omega Hucow"
+    assert search_title("Dune") == "Dune"
+    assert search_title("Mistborn: The Final Empire") == "Mistborn: The Final Empire"

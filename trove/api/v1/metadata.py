@@ -272,8 +272,12 @@ async def apply_match(
     item = await _load_item(session, item_id)
     service = EnrichmentService(session)
     _spec(payload.provider)
+    import asyncio
+
     try:
-        match = await service.get(payload.provider, payload.remote_id, user.id)
+        match = await asyncio.wait_for(service.get(payload.provider, payload.remote_id, user.id), 45)
+    except TimeoutError as exc:
+        raise HTTPException(status_code=504, detail="The provider took too long to answer; try again") from exc
     except ProviderNotConnected as exc:
         raise _not_connected(exc) from exc
     except ProviderUnavailable as exc:
@@ -283,7 +287,10 @@ async def apply_match(
     if match is None:
         raise HTTPException(status_code=404, detail="Provider has no record with that id")
     match.confidence = 1.0
-    await service.apply(item, match, force=True)
+    try:
+        await asyncio.wait_for(service.apply(item, match, force=True), 60)
+    except TimeoutError as exc:
+        raise HTTPException(status_code=504, detail="Applying took too long (cover download?); try again") from exc
     await session.commit()
     return MatchOut(**_match_fields(match))
 

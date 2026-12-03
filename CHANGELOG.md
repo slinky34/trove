@@ -3,6 +3,13 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
+## 0.20.2
+
+### Fixed
+- **The container went unhealthy (and "Use this" seemed to do nothing) when applying an Amazon match.** Reading the narrators off an Amazon product page used one regular expression over the whole page; on real pages it ran for minutes and froze the server, so health checks timed out. Narrators are now read from each author entry, every Amazon pattern is bounded, and page parsing runs off the server's main loop. The same page now takes under 2 seconds.
+- **Find metadata is much faster**: providers are searched at the same time instead of one after another, and long store titles ("Title: A … Romance (… Book 1)") are shortened to the real title before searching, while results are still scored against what you typed.
+- Applying a match gives up with a clear message after 45 seconds instead of hanging.
+
 ## 0.20.1
 
 - **KOReader plugin 2.1** (installs itself from the plugin's update check): manhwa and webtoons read as one continuous vertical strip, fit to width with no gaps; Trove spots webtoon chapters by their tall pages, and any series can be set to vertical, right to left (manga) or left to right. At the end of a chapter the next one opens by itself, downloaded from Trove first; or use Tools → Trove → Next chapter.

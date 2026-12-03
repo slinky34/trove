@@ -19,6 +19,7 @@ from __future__ import annotations
 import asyncio
 import datetime as dt
 import logging
+import re
 
 import httpx
 from sqlalchemy import select
@@ -28,7 +29,7 @@ from sqlalchemy.orm import selectinload
 from trove.config import get_settings
 from trove.covers import store_cover
 from trove.metadata import cache
-from trove.metadata.base import MetadataMatch, ProviderError, ProviderUnavailable
+from trove.metadata.base import MetadataMatch, ProviderError, ProviderUnavailable, score_match
 from trove.metadata.free import client_for
 from trove.metadata.hardcover import HardcoverClient
 from trove.metadata.mangaupdates import MangaUpdatesClient
@@ -170,15 +171,35 @@ class EnrichmentService:
         names = await self.providers_for(media_type, user_id, library_id)
         if provider:
             names = [n for n in names if n == provider]
+        query = search_title(title)
+        await self.session.commit()  # release SQLite before the providers run side by side
+
+        async def one(name: str) -> tuple[list[MetadataMatch], list[str]]:
+            """Each provider with its own session, so they can run at the same time."""
+            from trove.db import session_scope
+
+            async with session_scope() as s:
+                svc = EnrichmentService(s)
+                try:
+                    found = await asyncio.wait_for(
+                        svc._search_one(name, query, author, limit, user_id, media_type), SEARCH_TIMEOUT)
+                except TimeoutError:
+                    return [], [f"{_PROVIDER_NAMES.get(name, name)} didn't answer within {SEARCH_TIMEOUT}s"]
+                except Exception as exc:  # noqa: BLE001 - one provider never sinks the search
+                    log.warning("%s search failed: %s", name, exc)
+                    return [], [_friendly(name, str(exc))]
+                return found, svc.errors
+
         out: list[MetadataMatch] = []
-        for name in names:
-            try:
-                out.extend(await asyncio.wait_for(self._search_one(name, title, author, limit, user_id, media_type), SEARCH_TIMEOUT))
-            except TimeoutError:
-                await self.session.rollback()
-                self.errors.append(f"{_PROVIDER_NAMES.get(name, name)} didn't answer within {SEARCH_TIMEOUT}s")
+        for found, errors in await asyncio.gather(*(one(n) for n in names)):
+            out.extend(found)
+            self.errors.extend(errors)
+        if query != title:
+            for m in out:  # score against what the user typed, not the shortened query
+                m.confidence = max(m.confidence, score_match(title, m.title))
         # Stable sort keeps provider priority among equally good matches.
-        return sorted(out, key=lambda m: -m.confidence)
+        order = {n: i for i, n in enumerate(names)}
+        return sorted(out, key=lambda m: (-round(m.confidence, 2), order.get(m.provider, 99)))
 
     async def match_item(self, item: Item, user_id: int | None = None) -> MetadataMatch | None:
         """Best record for an item: ISBN first, then each provider in priority
@@ -601,3 +622,16 @@ def metadata_config(library) -> dict:
     except (TypeError, json.JSONDecodeError):
         cfg = {}
     return cfg if isinstance(cfg, dict) else {}
+
+
+def search_title(title: str) -> str:
+    """What to send to providers for a long store-style title: drop a trailing
+    "(Series Name Book 1)" and the marketing subtitle after a colon, which make
+    catalogue searches slow and miss ("Alpha Inmates' Omega Hucow: A Reverse
+    Harem Romance … (… Book 1)" → "Alpha Inmates' Omega Hucow")."""
+    t = re.sub(r"\s*[\(\[][^\)\]]*\b(book|vol\.?|volume|part|series)\b[^\)\]]*[\)\]]\s*$", "", title, flags=re.I).strip()
+    if ":" in t and len(t) > 40:
+        head = t.split(":", 1)[0].strip()
+        if len(head) >= 3:
+            t = head
+    return t or title
