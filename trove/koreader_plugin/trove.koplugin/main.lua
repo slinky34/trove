@@ -238,13 +238,61 @@ local function pick_format(item)
     return nil
 end
 
-local function file_name(item, fmt)
+local function clean(name)
+    return util.trim((tostring(name or ""):gsub('[\\/:*?"<>|%c]', " "):gsub("%s+", " "):sub(1, 120)))
+end
+
+--- File naming chosen in Trove (Settings → KOReader & Kobo → File naming).
+local function file_name(item, fmt, prefs)
+    prefs = prefs or {}
     local base = item.title or ("item-" .. tostring(item.id))
     if item.media_type == "comic" and item.series_name and not base:find(item.series_name, 1, true) then
         base = item.series_name .. " - " .. base
     end
-    base = base:gsub('[\\/:*?"<>|%c]', " "):gsub("%s+", " "):sub(1, 120)
-    return util.trim(base) .. "." .. (fmt == "kepub" and "epub" or fmt)
+    if prefs.file == "index_title" and item.series_index then
+        base = string.format("%05.2f - %s", item.series_index, base)
+    elseif prefs.file == "author_title" and item.authors and item.authors[1] then
+        base = item.authors[1] .. " - " .. base
+    end
+    return clean(base) .. "." .. (fmt == "kepub" and "epub" or fmt)
+end
+
+--- Where a download goes: the Trove folder, or a sub-folder per author or series.
+function Trove:folderFor(item)
+    local dir = self:downloadDir()
+    local prefs = self.settings:readSetting("server_prefs") or {}
+    local sub
+    if prefs.folder == "author" and item.authors and item.authors[1] then
+        sub = clean(item.authors[1])
+    elseif prefs.folder == "series" and item.series_name then
+        sub = clean(item.series_name)
+    end
+    if sub and sub ~= "" then
+        dir = dir .. "/" .. sub
+        if lfs.attributes(dir, "mode") ~= "directory" then util.makePath(dir) end
+    end
+    return dir
+end
+
+--- Once per session: tell Trove which device and plugin version this is, and
+--- pick up the plugin settings made in Trove.
+function Trove:hello()
+    if self.said_hello or not self.api:isConnected() then return end
+    local device_id = G_reader_settings:readSetting("device_id")
+    if not device_id then
+        device_id = string.format("trove-%x%x", os.time(), math.random(0, 0xffffff))
+        G_reader_settings:saveSetting("device_id", device_id)
+    end
+    local Device = require("device")
+    local reply = self.api:request("POST", "/api/v1/koreader/hello", {
+        device_id = device_id, model = Device.model or (Device.isKobo and Device:isKobo() and "Kobo") or "KOReader",
+        version = VERSION,
+    })
+    if reply and reply.settings then
+        self.settings:saveSetting("server_prefs", reply.settings)
+        self.settings:flush()
+        self.said_hello = true
+    end
 end
 
 --- Tap on a book: open it if it's here, otherwise show what will be
@@ -277,8 +325,8 @@ function Trove:showItemSheet(item)
     for _, f in ipairs(detail.files or {}) do
         if f.fmt == fmt then size = human_size(f.size_bytes) end
     end
-    local folder = self:downloadDir()
-    local name = file_name(item, fmt)
+    local folder = self:folderFor(item)
+    local name = file_name(item, fmt, self.settings:readSetting("server_prefs"))
     local lines = {}
     local by = table.concat(item.authors or {}, ", ")
     if by ~= "" then table.insert(lines, by) end
@@ -344,7 +392,7 @@ function Trove:downloadItem(item, open_after)
         return
     end
     NetworkMgr:runWhenOnline(function()
-        local dest = self:downloadDir() .. "/" .. file_name(item, fmt)
+        local dest = self:folderFor(item) .. "/" .. file_name(item, fmt, self.settings:readSetting("server_prefs"))
         local msg = InfoMessage:new{ text = T(_("Downloading “%1”…"), item.title or ""), dismissable = false }
         UIManager:show(msg)
         UIManager:forceRePaint()
@@ -479,6 +527,7 @@ end
 --- still opens (with what was there last time) without Wi-Fi.
 function Trove:loadSections()
     self.cover_failures = 0
+    pcall(self.hello, self)
     local data, first_err, stale = { continue = {}, new = {}, recent = {}, want = {} }, nil, false
     local function fetch(key, path, params, pick)
         if not self:sectionOn(key) then return end
@@ -772,7 +821,9 @@ end
 --- Everything in a section (or search results) as a list.
 function Trove:showList(title, items, kind)
     local entries = {}
+    local hide_audio = (self.settings:readSetting("server_prefs") or {}).hide_audiobooks ~= false
     for _, it in ipairs(items or {}) do
+      if not (hide_audio and (it.media_type == "audiobook" or it.media_type == "podcast")) then
         local mandatory
         if kind == "new" and it.series_index then
             mandatory = (TroveHome.ago(it.released_at) or "")
@@ -785,6 +836,7 @@ function Trove:showList(title, items, kind)
             mandatory = mandatory,
             callback = function() self:openItem(it) end,
         })
+      end
     end
     self:pushMenu(title, entries)
 end

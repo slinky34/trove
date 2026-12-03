@@ -139,6 +139,122 @@ async def whoami(user: User = Depends(current_user)) -> dict:
     return {"username": user.username, "display_name": user.display_name, "plugin_version": plugin_version()}
 
 
+class HelloIn(BaseModel):
+    device_id: str = Field(min_length=1, max_length=128)
+    model: str | None = Field(default=None, max_length=128)
+    version: str | None = Field(default=None, max_length=32)
+
+
+@router.post("/koreader/hello")
+async def hello(body: HelloIn, session: AsyncSession = Depends(get_session),
+                user: User = Depends(current_user)) -> dict:
+    """The plugin says which device and version it is, and gets this user's
+    plugin settings (file naming, hiding audiobooks) back."""
+    from trove import kodevices
+
+    await kodevices.seen(session, user.id, body.device_id, model=body.model, plugin_version=body.version)
+    await session.commit()
+    return {"settings": kodevices.prefs(user), "plugin_version": plugin_version()}
+
+
+@router.get("/koreader/overview")
+async def overview(session: AsyncSession = Depends(get_session), user: User = Depends(current_user)) -> dict:
+    """BookOrbit-style status: sync login, devices, and what's been synced."""
+    from sqlalchemy import func
+
+    from trove import kodevices
+    from trove.models import Item, KoreaderDevice, KosyncDocument, ListeningSession, MediaFile
+
+    docs = (await session.execute(select(KosyncDocument).where(KosyncDocument.user_id == user.id))).scalars().all()
+    hashes = [d.document for d in docs]
+    matched = set()
+    if hashes:
+        matched = set((await session.execute(
+            select(MediaFile.koreader_hash).where(MediaFile.koreader_hash.in_(hashes)))).scalars())
+    last = max((d.timestamp for d in docs), default=0)
+    highlights = await session.scalar(select(func.count()).select_from(Bookmark).where(
+        Bookmark.user_id == user.id, Bookmark.color.like("koreader%"), Bookmark.highlight_text.is_not(None))) or 0
+    events = await session.scalar(select(func.count()).select_from(ListeningSession).where(
+        ListeningSession.user_id == user.id, ListeningSession.device.like("KOReader%"))) or 0
+    devices = (await session.execute(select(KoreaderDevice).where(KoreaderDevice.user_id == user.id)
+                                     .order_by(KoreaderDevice.last_seen_at.desc().nulls_last()))).scalars().all()
+    titles = {}
+    ids = [d.last_item_id for d in devices if d.last_item_id]
+    if ids:
+        titles = dict((await session.execute(select(Item.id, Item.title).where(Item.id.in_(ids)))).all())
+    per_device_docs: dict[str, int] = {}
+    for d in docs:
+        if d.device_id:
+            per_device_docs[d.device_id] = per_device_docs.get(d.device_id, 0) + 1
+    latest = plugin_version()
+    return {
+        "username": user.kosync_username or user.username,
+        "login_set": bool(user.kosync_key_hash),
+        "last_sync": last or None,
+        "synced_books": len(docs),
+        "matched_books": sum(1 for h in hashes if h in matched),
+        "unmatched_books": sum(1 for h in hashes if h not in matched),
+        "highlights": highlights,
+        "reading_events": events,
+        "latest_plugin": latest,
+        "settings": kodevices.prefs(user),
+        "devices": [{
+            "id": d.id, "name": d.name or d.model or "KOReader", "model": d.model, "plugin_version": d.plugin_version,
+            "up_to_date": bool(d.plugin_version) and d.plugin_version == latest,
+            "last_seen_at": d.last_seen_at, "last_book": titles.get(d.last_item_id), "retired": d.retired,
+            "synced_books": per_device_docs.get(d.device_id, 0),
+        } for d in devices],
+    }
+
+
+class DeviceEdit(BaseModel):
+    name: str | None = Field(default=None, max_length=128)
+    retired: bool | None = None
+
+
+@router.patch("/koreader/devices/{device_id}")
+async def edit_device(device_id: int, body: DeviceEdit, session: AsyncSession = Depends(get_session),
+                      user: User = Depends(current_user)) -> dict:
+    from trove.models import KoreaderDevice
+
+    d = await session.get(KoreaderDevice, device_id)
+    if d is None or d.user_id != user.id:
+        raise HTTPException(404, "No such device")
+    if body.name is not None:
+        d.name = body.name.strip() or None
+    if body.retired is not None:
+        d.retired = body.retired
+    await session.commit()
+    return {"ok": True}
+
+
+class PluginPrefsIn(BaseModel):
+    hide_audiobooks: bool | None = None
+    folder: str | None = None
+    file: str | None = None
+
+
+@router.put("/koreader/settings")
+async def save_plugin_settings(body: PluginPrefsIn, session: AsyncSession = Depends(get_session),
+                               user: User = Depends(current_user)) -> dict:
+    import json
+
+    from trove import kodevices
+
+    try:
+        data = json.loads(user.preferences or "{}") or {}
+    except ValueError:
+        data = {}
+    mine = kodevices.prefs(user)
+    for k, v in body.model_dump(exclude_none=True).items():
+        mine[k] = v
+    data["koreader"] = mine
+    u = await session.get(User, user.id)
+    u.preferences = json.dumps(data)
+    await session.commit()
+    return kodevices.prefs(u)
+
+
 from trove.highlights import color_of, source_of  # noqa: E402
 
 

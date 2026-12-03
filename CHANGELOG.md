@@ -3,6 +3,14 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
+## 0.25.0
+
+### KOReader settings (BookOrbit-style), plugin 2.5.0
+- **KOReader status** at the top of Settings → KOReader & Kobo: who you sync as, last sync, synced, matched and unmatched books, reading sessions and highlights.
+- **Devices**: every KOReader that syncs or opens the plugin, with its plugin version (Up to date / Update to …), last sync and last book. **Rename** or **Retire** (hide, keeping what it synced).
+- **Plugin library**: hide audiobook-only books in the plugin.
+- **File naming**: save downloads in the Trove folder or a folder per author or series, and name files by title, "01.00 - Title" or "Author - Title", with a live example. Devices pick it up the next time the plugin opens.
+
 ## 0.24.1
 
 ### Comics: the official chapter order

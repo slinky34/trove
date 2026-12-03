@@ -23,7 +23,13 @@ from trove.models.progress import (
     ReadingProgress,
 )
 from trove.models.provider import ProviderConnection
-from trove.models.requests import KosyncDocument, MediaRequest, PodcastFeed, SourceFollow
+from trove.models.requests import (
+    KoreaderDevice,
+    KosyncDocument,
+    MediaRequest,
+    PodcastFeed,
+    SourceFollow,
+)
 from trove.models.user import ApiKey, KoboDevice, TrackingExclusion, User, UserIntegration
 
 __all__ = [
@@ -39,6 +45,7 @@ __all__ = [
     "KoboDevice",
     "KoboSyncState",
     "KosyncDocument",
+    "KoreaderDevice",
     "Library",
     "MediaFile",
     "MediaRequest",

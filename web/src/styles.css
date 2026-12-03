@@ -1337,3 +1337,8 @@ html[data-theme="light"] .tab.active { background: #fff; box-shadow: 0 1px 3px r
 .card-widget .widget-head > .row { flex-wrap: wrap; width: 100%; }
 .card-widget .widget-head > .row input { width: 100% !important; flex: 1 1 100%; }
 .official-order { margin-top: 8px; }
+.ko-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.ko-stats > div { background: var(--surface-2, rgba(127,127,127,.08)); border-radius: 12px; padding: 10px 14px; display: flex; flex-direction: column; gap: 2px; }
+.ko-stats b { font-size: 20px; }
+.ko-device { display: flex; gap: 12px; align-items: center; border: 1px solid var(--border); border-radius: 12px; padding: 10px 14px; }
+.ko-device.retired { opacity: .55; }

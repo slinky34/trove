@@ -12,6 +12,7 @@ import {
   DeviceEmailPanel,
   EmailPanel,
   ExtensionsPanel,
+  KoreaderOverviewPanel,
   KoreaderPanel,
   ServicesPanel,
   SourcesPanel,
@@ -72,6 +73,7 @@ export default function SettingsPage({
           {tab === "users" && <UsersPanel me={user} />}
           {tab === "devices" && (
             <>
+              <KoreaderOverviewPanel />
               <DeviceEmailPanel />
               <KoreaderPanel />
               <KoboDevices />

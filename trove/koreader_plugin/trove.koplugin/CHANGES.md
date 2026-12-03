@@ -1,5 +1,11 @@
 # Trove plugin for KOReader
 
+## 2.5.0
+
+- Shows up under Settings → KOReader & Kobo in Trove with its device name and plugin version, so you can see every device, when it last synced and what it last read.
+- File naming set in Trove: save downloads straight in the Trove folder or in a folder per author or series, and name files by title, "01.00 - Title" or "Author - Title".
+- Audiobooks stay out of search results (Trove setting).
+
 ## 2.4.1
 
 - https:// servers go through KOReader's own web client, the same one its OPDS and progress-sync use.

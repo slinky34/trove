@@ -133,3 +133,20 @@ class SourceFollow(Base, TimestampMixin):
     series_id: Mapped[int | None] = mapped_column(ForeignKey("series.id", ondelete="SET NULL"))
     # Chapter ids known at the time of following, for download_mode == "new".
     known_chapters: Mapped[str | None] = mapped_column(Text)
+
+
+class KoreaderDevice(Base):
+    """A KOReader install, seen through progress sync or the Trove plugin."""
+
+    __tablename__ = "koreader_devices"
+    __table_args__ = (UniqueConstraint("user_id", "device_id"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
+    device_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    model: Mapped[str | None] = mapped_column(String(128))
+    name: Mapped[str | None] = mapped_column(String(128))
+    plugin_version: Mapped[str | None] = mapped_column(String(32))
+    last_seen_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    last_item_id: Mapped[int | None] = mapped_column(Integer)
+    retired: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, server_default="0")

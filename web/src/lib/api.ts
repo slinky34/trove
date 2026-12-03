@@ -1051,6 +1051,11 @@ export const api = {
       latest: { version: string; url: string | null; published_at: string | null; newer: boolean } | null;
     }>("/about"),
   cancelScan: (libraryId: number) => request<{ cancelling: boolean }>(`/libraries/${libraryId}/scan/cancel`, { method: "POST" }),
+  koreaderOverview: () => request<KoreaderOverview>("/koreader/overview"),
+  editKoreaderDevice: (id: number, body: { name?: string; retired?: boolean }) =>
+    request<{ ok: boolean }>(`/koreader/devices/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
+  saveKoreaderSettings: (body: Partial<KoreaderPrefs>) =>
+    request<KoreaderPrefs>("/koreader/settings", { method: "PUT", body: JSON.stringify(body) }),
   refreshMetadata: (item_ids: number[]) =>
     request<{ queued: number }>("/items/refresh-metadata", { method: "POST", body: JSON.stringify({ item_ids }) }),
   cancelActivity: (path: string) => request<{ cancelling: boolean }>(path, { method: "POST" }),
@@ -1275,4 +1280,20 @@ export interface YearReview {
   top_rated: YearCard[];
   finished: YearCard[];
   achievements: { id: string; title: string; how: string; earned: boolean }[];
+}
+
+export interface KoreaderPrefs { hide_audiobooks: boolean; folder: "flat" | "author" | "series"; file: "title" | "index_title" | "author_title" }
+export interface KoreaderOverview {
+  username: string;
+  login_set: boolean;
+  last_sync: number | null;
+  synced_books: number;
+  matched_books: number;
+  unmatched_books: number;
+  highlights: number;
+  reading_events: number;
+  latest_plugin: string;
+  settings: KoreaderPrefs;
+  devices: { id: number; name: string; model: string | null; plugin_version: string | null; up_to_date: boolean;
+    last_seen_at: string | null; last_book: string | null; retired: boolean; synced_books: number }[];
 }

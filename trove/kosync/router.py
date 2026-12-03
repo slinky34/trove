@@ -145,6 +145,9 @@ async def put_progress(
     row.timestamp = now
 
     item_id = await _mirror(session, user.id, document, percentage, row.device)
+    from trove import kodevices
+
+    await kodevices.seen(session, user.id, row.device_id, model=row.device, item_id=item_id)
     if item_id is not None:
         from trove import sessions
 

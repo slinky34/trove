@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronUp } from "lucide-react";
+import { ChevronDown, ChevronUp, RefreshCw, Tablet } from "lucide-react";
 import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 
@@ -19,6 +19,8 @@ import {
   type DuplicateGroup,
   type KoreaderInfo,
   type Library,
+  type KoreaderOverview,
+  type KoreaderPrefs,
   type Service,
   type User,
 } from "../lib/api";
@@ -382,6 +384,102 @@ function AccessDialog({ user, libraries, onClose, onSave }: {
 }
 
 // -- KOReader --------------------------------------------------------------------
+
+function ago(when: string | number | null | undefined): string {
+  if (!when) return "never";
+  const t = typeof when === "number" ? when * 1000 : new Date(when).getTime();
+  const s = Math.max(0, (Date.now() - t) / 1000);
+  if (s < 90) return "just now";
+  if (s < 3600) return `${Math.round(s / 60)}m ago`;
+  if (s < 86400) return `${Math.round(s / 3600)}h ago`;
+  return `${Math.round(s / 86400)}d ago`;
+}
+
+/** BookOrbit-style KOReader overview: sync status, devices, activity, plugin settings. */
+export function KoreaderOverviewPanel() {
+  const [o, setO] = useState<KoreaderOverview | null>(null);
+  const [showRetired, setShowRetired] = useState(false);
+  const load = () => api.koreaderOverview().then(setO).catch(() => undefined);
+  useEffect(() => {
+    void load();
+  }, []);
+  if (!o) return null;
+  const save = (body: Partial<KoreaderPrefs>) => api.saveKoreaderSettings(body).then((p) => setO({ ...o, settings: p }));
+  const example = { title: "Anyone But You", author: "A. N. Boyden", series: "The Disaster Billionaires", index: "01.00" };
+  const folder = o.settings.folder === "author" ? `Trove/${example.author}/` : o.settings.folder === "series" ? `Trove/${example.series}/` : "Trove/";
+  const file = o.settings.file === "index_title" ? `${example.index} - ${example.title}` : o.settings.file === "author_title" ? `${example.author} - ${example.title}` : example.title;
+  const devices = o.devices.filter((d) => showRetired || !d.retired);
+  return (
+    <div className="panel stack" style={{ gap: 14 }}>
+      <div className="row" style={{ alignItems: "center" }}>
+        <h3 style={{ margin: 0, flex: 1 }}>KOReader status</h3>
+        <button onClick={() => void load()}><RefreshCw size={14} /> Refresh</button>
+      </div>
+      <div className="ko-stats">
+        <div><span className="muted small">Sync as</span><b>{o.username}</b></div>
+        <div><span className="muted small">Last sync</span><b>{ago(o.last_sync)}</b></div>
+        <div><span className="muted small">Synced books</span><b>{o.synced_books}</b></div>
+        <div><span className="muted small">Devices</span><b>{o.devices.filter((d) => !d.retired).length}</b></div>
+      </div>
+      <div className="ko-stats">
+        <div><span className="muted small">Matched books</span><b>{o.matched_books}</b></div>
+        <div><span className="muted small">Reading sessions</span><b>{o.reading_events}</b></div>
+        <div><span className="muted small">Highlights</span><b>{o.highlights}</b></div>
+        <div title="Books KOReader synced that aren't in a Trove library"><span className="muted small">Unmatched books</span><b>{o.unmatched_books}</b></div>
+      </div>
+
+      <h4 style={{ margin: "6px 0 0" }}>Devices</h4>
+      <p className="muted small" style={{ margin: 0 }}>Retiring a device hides it here and keeps everything it synced.</p>
+      {devices.length === 0 && <p className="muted small">No devices yet. They appear after their first sync, or when the Trove plugin opens.</p>}
+      {devices.map((d) => (
+        <div key={d.id} className={`ko-device${d.retired ? " retired" : ""}`}>
+          <Tablet size={20} />
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div className="row" style={{ gap: 8 }}>
+              <strong>{d.name}</strong>
+              {d.plugin_version && <span className="muted small">plugin v{d.plugin_version}</span>}
+              {d.plugin_version && <span className={`badge${d.up_to_date ? "" : " processing"}`}>{d.up_to_date ? "Up to date" : `Update to ${o.latest_plugin}`}</span>}
+            </div>
+            <div className="muted small">
+              {d.model && d.model !== d.name ? `${d.model} · ` : ""}Last sync {ago(d.last_seen_at)} · {d.synced_books} books
+              {d.last_book && <> · Last book: <em>{d.last_book}</em></>}
+            </div>
+          </div>
+          <button onClick={() => { const n = prompt("Name this device", d.name); if (n !== null) void api.editKoreaderDevice(d.id, { name: n }).then(load); }}>Rename</button>
+          <button className={d.retired ? "" : "danger"} onClick={() => void api.editKoreaderDevice(d.id, { retired: !d.retired }).then(load)}>{d.retired ? "Restore" : "Retire"}</button>
+        </div>
+      ))}
+      {o.devices.some((d) => d.retired) && (
+        <button className="linklike small" onClick={() => setShowRetired((v) => !v)}>{showRetired ? "Hide retired devices" : "Show retired devices"}</button>
+      )}
+
+      <h4 style={{ margin: "6px 0 0" }}>Plugin library</h4>
+      <label className="row small">
+        <input type="checkbox" checked={o.settings.hide_audiobooks} onChange={(e) => void save({ hide_audiobooks: e.target.checked })} />
+        Hide audiobook-only books (KOReader can't play audio)
+      </label>
+
+      <h4 style={{ margin: "6px 0 0" }}>File naming</h4>
+      <div className="row small" style={{ gap: 10 }}>
+        <label>Folder{" "}
+          <select value={o.settings.folder} onChange={(e) => void save({ folder: e.target.value as KoreaderPrefs["folder"] })}>
+            <option value="flat">Trove</option>
+            <option value="author">Trove / Author</option>
+            <option value="series">Trove / Series</option>
+          </select>
+        </label>
+        <label>File name{" "}
+          <select value={o.settings.file} onChange={(e) => void save({ file: e.target.value as KoreaderPrefs["file"] })}>
+            <option value="title">Title</option>
+            <option value="index_title">01.00 - Title (series number)</option>
+            <option value="author_title">Author - Title</option>
+          </select>
+        </label>
+      </div>
+      <div className="muted small">Example: <code>{folder}{file}.epub</code> · Devices pick this up the next time the plugin opens.</div>
+    </div>
+  );
+}
 
 export function KoreaderPanel() {
   const [info, setInfo] = useState<KoreaderInfo | null>(null);

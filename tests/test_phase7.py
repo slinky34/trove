@@ -230,3 +230,21 @@ def test_official_sites():
     assert site_of("https://example.com") is None
     assert _classify("Episode 12", "The fall") == (12.0, False)
     assert _classify("Episode 40", "Side Story 2")[1] is True
+
+
+async def test_koreader_overview_devices_and_settings(client, session, tmp_path):
+    h, *_ = await _setup(client, session, tmp_path)
+    r = await client.post("/api/v1/koreader/hello", headers=h,
+                          json={"device_id": "abc123", "model": "Kobo_spaColour", "version": "2.5.0"})
+    assert r.status_code == 200 and r.json()["settings"]["folder"] == "flat"
+    o = (await client.get("/api/v1/koreader/overview", headers=h)).json()
+    dev = o["devices"][0]
+    assert dev["name"] == "Kobo_spaColour" and dev["plugin_version"] == "2.5.0"
+    assert (await client.patch(f"/api/v1/koreader/devices/{dev['id']}", headers=h,
+                               json={"name": "Kobo Clara Colour", "retired": True})).status_code == 200
+    o = (await client.get("/api/v1/koreader/overview", headers=h)).json()
+    assert o["devices"][0]["name"] == "Kobo Clara Colour" and o["devices"][0]["retired"] is True
+    p = (await client.put("/api/v1/koreader/settings", headers=h, json={"folder": "series", "file": "index_title"})).json()
+    assert p == {"hide_audiobooks": True, "folder": "series", "file": "index_title"}
+    r = await client.post("/api/v1/koreader/hello", headers=h, json={"device_id": "abc123", "version": "2.5.0"})
+    assert r.json()["settings"]["folder"] == "series"
