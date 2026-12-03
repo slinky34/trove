@@ -143,6 +143,19 @@ export function ShelfDialog({
   const [libraries, setLibraries] = useState<Library[]>([]);
   const [facets, setFacets] = useState<Facets | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [cbl, setCbl] = useState<Awaited<ReturnType<typeof api.importCbl>> | null>(null);
+
+  async function importCbl(file: File | undefined) {
+    if (!file) return;
+    setError(null);
+    try {
+      const r = await api.importCbl(file);
+      window.dispatchEvent(new Event("trove:shelves-changed"));
+      setCbl(r);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Couldn't import that reading list");
+    }
+  }
 
   useEffect(() => {
     api.libraries().then(setLibraries).catch(() => undefined);
@@ -188,6 +201,35 @@ export function ShelfDialog({
             <button type="button" className={smart ? "active" : ""} onClick={() => setSmart(true)}>
               <Sparkles size={15} /> Smart: fills itself from rules
             </button>
+          </div>
+        )}
+        {!shelf && !smart && (
+          <div className="small muted" style={{ margin: "8px 0" }}>
+            Or import a comic reading list:{" "}
+            <label className="button" style={{ display: "inline-flex" }}>
+              Choose .cbl file
+              <input type="file" accept=".cbl,.xml" hidden onChange={(e) => void importCbl(e.target.files?.[0])} />
+            </label>
+          </div>
+        )}
+        {cbl && (
+          <div className="notice">
+            <strong>{cbl.name}</strong>: found {cbl.matched} of {cbl.total} issues in your libraries.
+            {cbl.missing.length > 0 && (
+              <details style={{ marginTop: 6 }}>
+                <summary>{cbl.missing.length} missing</summary>
+                <ul className="small">
+                  {cbl.missing.slice(0, 100).map((m, i) => <li key={i}>{m.series} #{m.number}{m.year ? ` (${m.year})` : ""}</li>)}
+                </ul>
+              </details>
+            )}
+            <div style={{ marginTop: 8 }}>
+              <button type="button" className="primary" onClick={() => void api.shelves().then((all) => {
+                const made = all.find((x) => x.id === cbl.shelf_id);
+                if (made) onSaved(made);
+                else onClose();
+              })}>Open the reading list</button>
+            </div>
           </div>
         )}
         {smart && (

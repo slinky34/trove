@@ -7,7 +7,7 @@ import json
 import uuid as uuidlib
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -364,3 +364,19 @@ async def facets(library_id: int | None = None, session: AsyncSession = Depends(
         "year_min": lo.year if lo else None,
         "year_max": hi.year if hi else None,
     }
+
+
+@router.post("/shelves/import-cbl", status_code=201)
+async def import_reading_list(request: Request, session: AsyncSession = Depends(get_session),
+                              user: User = Depends(current_user)) -> dict:
+    """Body: the raw .cbl file. Makes an ordered shelf of the issues found."""
+    from trove.api.access import allowed_libraries
+    from trove.readinglists import ReadingListError, import_cbl
+
+    data = await request.body()
+    if len(data) > 5_000_000:
+        raise HTTPException(413, "That reading list is too big")
+    try:
+        return await import_cbl(session, user.id, data, allowed_libraries(user))
+    except ReadingListError as e:
+        raise HTTPException(400, str(e)) from e

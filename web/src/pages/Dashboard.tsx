@@ -20,11 +20,12 @@ import {
   type MediaType,
   seriesCoverUrl,
   type SeriesCard,
+  type Shelf as ShelfInfo,
   type Stats,
   type User,
 } from "../lib/api";
 
-type WidgetType = "stats" | "continue" | "new_chapters" | "recent" | "library" | "requests" | "series";
+type WidgetType = "stats" | "continue" | "new_chapters" | "recent" | "library" | "requests" | "series" | "shelf";
 
 interface Widget {
   id: string;
@@ -32,6 +33,8 @@ interface Widget {
   title?: string;
   media_type?: MediaType;
   library_id?: number;
+  shelf_id?: number;
+  shelf_name?: string;
 }
 
 const TYPE_LABEL: Record<WidgetType, string> = {
@@ -42,6 +45,7 @@ const TYPE_LABEL: Record<WidgetType, string> = {
   library: "Library shelf (A–Z)",
   requests: "My requests",
   series: "Recently updated series (comics)",
+  shelf: "A shelf or smart shelf",
 };
 
 const MEDIA_LABEL: Record<MediaType, string> = {
@@ -83,6 +87,8 @@ function titleOf(w: Widget, libraries: Library[]): string {
       return lib ? `Recently updated · ${lib.name}` : "Recently updated series";
     case "new_chapters":
       return lib ? `New chapters · ${lib.name}` : "New chapters";
+    case "shelf":
+      return w.shelf_name ?? "Shelf";
     default:
       return TYPE_LABEL[w.type];
   }
@@ -245,6 +251,14 @@ function AddWidget({
   const [type, setType] = useState<WidgetType>("continue");
   const [mediaType, setMediaType] = useState<string>("");
   const [libraryId, setLibraryId] = useState<string>(libraries[0] ? String(libraries[0].id) : "");
+  const [shelves, setShelves] = useState<ShelfInfo[]>([]);
+  const [shelfId, setShelfId] = useState<string>("");
+  useEffect(() => {
+    api.shelves().then((rows) => {
+      setShelves(rows);
+      if (rows[0]) setShelfId(String(rows[0].id));
+    }).catch(() => undefined);
+  }, []);
   const needsLibrary = type === "library";
   const allowsLibrary = type === "recent" || type === "library" || type === "continue" || type === "series" || type === "new_chapters";
   const allowsMedia = type === "continue" || type === "recent";
@@ -266,6 +280,14 @@ function AddWidget({
           <option value="podcast">Podcasts</option>
         </select>
       )}
+      {type === "shelf" && (
+        <select value={shelfId} onChange={(e) => setShelfId(e.target.value)}>
+          {shelves.length === 0 && <option value="">No shelves yet</option>}
+          {shelves.map((sh) => (
+            <option key={sh.id} value={sh.id}>{sh.name}{sh.smart ? " (smart)" : ""}</option>
+          ))}
+        </select>
+      )}
       {allowsLibrary && (
         <select value={libraryId} onChange={(e) => setLibraryId(e.target.value)}>
           {!needsLibrary && <option value="">All libraries</option>}
@@ -276,13 +298,14 @@ function AddWidget({
       )}
       <button
         className="primary"
-        disabled={needsLibrary && !libraryId}
+        disabled={(needsLibrary && !libraryId) || (type === "shelf" && !shelfId)}
         onClick={() =>
           onAdd({
             id: uid(),
             type,
             media_type: allowsMedia && mediaType ? (mediaType as MediaType) : undefined,
             library_id: allowsLibrary && libraryId ? Number(libraryId) : undefined,
+            ...(type === "shelf" ? { shelf_id: Number(shelfId), shelf_name: shelves.find((sh) => String(sh.id) === shelfId)?.name } : {}),
           })
         }
       >
@@ -299,7 +322,23 @@ function WidgetBody({ widget, onEmpty }: { widget: Widget; libraries?: Library[]
   if (widget.type === "requests") return <RequestsWidget />;
   if (widget.type === "series") return <SeriesShelf libraryId={widget.library_id} />;
   if (widget.type === "new_chapters") return <NewChaptersShelf libraryId={widget.library_id} />;
+  if (widget.type === "shelf") return <UserShelf shelfId={widget.shelf_id} />;
   return <Shelf widget={widget} onEmpty={onEmpty} />;
+}
+
+function UserShelf({ shelfId }: { shelfId?: number }) {
+  const [items, setItems] = useState<Item[] | null>(null);
+  useEffect(() => {
+    if (!shelfId) return setItems([]);
+    api.shelfItems(shelfId, 0, 30).then((p) => setItems(p.items)).catch(() => setItems([]));
+  }, [shelfId]);
+  if (!items) return <div className="shelf muted">Loading…</div>;
+  if (items.length === 0) return <div className="shelf-empty muted">This shelf is empty (or was deleted).</div>;
+  return (
+    <ShelfRow>
+      {items.map((item) => <ItemCard key={item.id} item={item} />)}
+    </ShelfRow>
+  );
 }
 
 function Shelf({ widget, onEmpty }: { widget: Widget; onEmpty?: (empty: boolean) => void }) {

@@ -541,6 +541,7 @@ const FIELD_LABEL: Record<string, string> = {
 const HOW_TO: Record<string, ReactNode> = {
   hardcover: <>Copy your token from <a href="https://hardcover.app/account/api" target="_blank" rel="noreferrer">hardcover.app/account/api</a>.</>,
   anilist: <>Create an API client at <a href="https://anilist.co/settings/developer" target="_blank" rel="noreferrer">anilist.co/settings/developer</a> with redirect URL <code>https://anilist.co/api/v2/oauth/pin</code>, open <code>https://anilist.co/api/v2/oauth/authorize?client_id=ID&amp;response_type=token</code>, and paste the token.</>,
+  readwise: <>Copy your token from <a href="https://readwise.io/access_token" target="_blank" rel="noreferrer">readwise.io/access_token</a>. New highlights go to Readwise as you make them; the Highlights page can send everything at once.</>,
   mangaupdates: <>Your mangaupdates.com login. Trove signs in once and keeps the session, not your password.</>,
   storygraph: <>Sign in at <a href="https://app.thestorygraph.com" target="_blank" rel="noreferrer">app.thestorygraph.com</a>, open your browser's developer tools → Application/Storage → Cookies, and copy the value of <code>remember_user_token</code>.</>,
 };

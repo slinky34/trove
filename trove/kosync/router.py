@@ -284,6 +284,10 @@ async def put_annotations(
     item_id = await _item_for(session, str(body.get("document") or ""))
     if item_id is None:
         return _json({"code": 2004, "message": "That book isn't in a Trove library"}, 404)
+    known = set((await session.execute(
+        select(Bookmark.highlight_text).where(
+            Bookmark.user_id == user.id, Bookmark.item_id == item_id, Bookmark.color.like("koreader%"))
+    )).scalars())
     await session.execute(
         delete(Bookmark).where(
             Bookmark.user_id == user.id,
@@ -292,11 +296,11 @@ async def put_annotations(
         )
     )
     saved = 0
+    fresh: list[Bookmark] = []
     for a in (body.get("annotations") or [])[:5000]:
         if not isinstance(a, dict):
             continue
-        session.add(
-            Bookmark(
+        row = Bookmark(
                 user_id=user.id,
                 item_id=item_id,
                 locator=str(a.get("locator") or a.get("page") or "")[:4000] or "koreader",
@@ -306,8 +310,16 @@ async def put_annotations(
                 # The colour column doubles as the source marker, so a re-push
                 # replaces KOReader's highlights without touching web ones.
                 color=("koreader:" + str(a.get("color") or "yellow"))[:16],
-            )
         )
+        session.add(row)
+        if row.highlight_text and row.highlight_text not in known:
+            fresh.append(row)
         saved += 1
     await session.commit()
+    if fresh:
+        import asyncio
+
+        from trove.highlights import push_readwise_background
+
+        asyncio.get_running_loop().create_task(push_readwise_background(user.id, [b.id for b in fresh]))
     return _json({"item_id": item_id, "saved": saved})

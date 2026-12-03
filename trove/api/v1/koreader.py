@@ -134,6 +134,9 @@ async def whoami(user: User = Depends(current_user)) -> dict:
     return {"username": user.username, "display_name": user.display_name, "plugin_version": plugin_version()}
 
 
+from trove.highlights import color_of, source_of  # noqa: E402
+
+
 @router.get("/items/{item_id}/highlights")
 async def highlights(
     item_id: int, session: AsyncSession = Depends(get_session), user: User = Depends(current_user)
@@ -150,7 +153,9 @@ async def highlights(
             "note": b.note,
             "chapter": b.title,
             "locator": b.locator,
-            "source": "koreader" if (b.color or "").startswith("koreader") else "web",
+            "source": source_of(b),
+            "color": color_of(b),
+            "percent": b.percent,
             "created_at": b.created_at,
         }
         for b in rows.scalars()

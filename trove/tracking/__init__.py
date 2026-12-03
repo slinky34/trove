@@ -49,6 +49,10 @@ TRACKERS: dict[str, Tracker] = {
             "Manga and manhwa chapters read, per series.",
         ),
         Tracker(
+            "readwise", "Readwise", (), ("token",),
+            "Your highlights and notes, from the web reader, KOReader and Kobo, as you make them.",
+        ),
+        Tracker(
             "mangaupdates", "MangaUpdates", (MediaType.COMIC,), ("username", "password"),
             "Manga and manhwa chapters read, on your reading list. Your password is only used to "
             "sign in once; Trove keeps the session, not the password.",

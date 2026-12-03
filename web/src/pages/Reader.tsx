@@ -1,8 +1,77 @@
 import ePub, { type Book, type Rendition } from "epubjs";
+import { ArrowLeft, ChevronLeft, ChevronRight, Highlighter, List, Trash2, Type, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
-import { api, auth } from "../lib/api";
+import { api, auth, type Highlight } from "../lib/api";
+
+/** Reading look, kept per browser (like a Kindle's Aa menu). */
+interface ReaderPrefs {
+  theme: "light" | "sepia" | "dark" | "black";
+  font: "publisher" | "serif" | "sans" | "dyslexic";
+  size: number; // percent
+  line: number; // line-height
+  width: number; // max text width in px
+}
+const DEFAULT_PREFS: ReaderPrefs = { theme: "light", font: "publisher", size: 100, line: 1.6, width: 720 };
+const THEMES: Record<ReaderPrefs["theme"], { bg: string; fg: string; label: string }> = {
+  light: { bg: "#ffffff", fg: "#1d1d1f", label: "Light" },
+  sepia: { bg: "#f4ecd8", fg: "#5b4636", label: "Sepia" },
+  dark: { bg: "#1e1f22", fg: "#d7d7db", label: "Dark" },
+  black: { bg: "#000000", fg: "#c8c8c8", label: "Black" },
+};
+const FONTS: Record<ReaderPrefs["font"], { css: string | null; label: string }> = {
+  publisher: { css: null, label: "Publisher" },
+  serif: { css: "Georgia, 'Iowan Old Style', 'Palatino Linotype', serif", label: "Serif" },
+  sans: { css: "-apple-system, 'Segoe UI', Inter, Roboto, sans-serif", label: "Sans" },
+  dyslexic: { css: "'OpenDyslexic', 'Comic Sans MS', 'Atkinson Hyperlegible', sans-serif", label: "Readable" },
+};
+const HL_COLORS: Record<string, string> = {
+  yellow: "#ffd60a", green: "#5ad17a", blue: "#5ab0ff", pink: "#ff7eb6", purple: "#b18cff", orange: "#ff9f43",
+};
+
+function loadPrefs(): ReaderPrefs {
+  try {
+    return { ...DEFAULT_PREFS, ...(JSON.parse(localStorage.getItem("trove.reader") ?? "{}") as Partial<ReaderPrefs>) };
+  } catch {
+    return DEFAULT_PREFS;
+  }
+}
+
+function applyPrefs(rendition: Rendition, prefs: ReaderPrefs) {
+  const t = THEMES[prefs.theme];
+  const themes = rendition.themes;
+  themes.override("color", t.fg, true);
+  themes.override("background", t.bg, true);
+  themes.override("line-height", String(prefs.line), true);
+  // epub.js sizes the body itself in scrolled flow, so the text column is made
+  // with side padding (percent of the frame) rather than max-width + auto margins.
+
+  const font = FONTS[prefs.font].css;
+  if (font) themes.override("font-family", font, true);
+  else themes.override("font-family", "", false);
+  themes.fontSize(`${prefs.size}%`);
+  // Links and text that set their own dark colours stay readable on dark themes.
+  // (A stylesheet rule with !important: epub.js later writes its own inline
+  // padding without !important, which would replace an inline override.)
+  themes.default({
+    body: { padding: `24px max(28px, calc((100% - ${prefs.width}px) / 2)) 96px !important` },
+    "a, a:link, a:visited": { color: prefs.theme === "light" || prefs.theme === "sepia" ? "#1a5fb4" : "#8ab4f8 !important" },
+    "p, li, span, div, h1, h2, h3, h4, h5, h6, blockquote": prefs.theme === "dark" || prefs.theme === "black"
+      ? { color: "inherit !important", background: "transparent !important" } : {},
+    ...(font ? { "p, li, span, div, blockquote": { "font-family": "inherit !important" } } : {}),
+    "::selection": { background: "rgba(255, 214, 10, 0.45)" },
+  });
+}
+
+interface TocEntry { label: string; href: string; depth: number }
+
+function flattenToc(items: { label: string; href: string; subitems?: unknown[] }[], depth = 0): TocEntry[] {
+  return items.flatMap((i) => [
+    { label: i.label.trim(), href: i.href, depth },
+    ...flattenToc((i.subitems ?? []) as { label: string; href: string; subitems?: unknown[] }[], depth + 1),
+  ]);
+}
 
 /**
  * EPUB reader.
@@ -33,6 +102,34 @@ export default function ReaderPage() {
   const [percent, setPercent] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [prefs, setPrefs] = useState<ReaderPrefs>(loadPrefs);
+  const [panel, setPanel] = useState<"none" | "look" | "toc" | "notes">("none");
+  const [toc, setToc] = useState<TocEntry[]>([]);
+  const [chapter, setChapter] = useState("");
+  const [highlights, setHighlights] = useState<Highlight[]>([]);
+  const [selection, setSelection] = useState<{ cfi: string; text: string } | null>(null);
+  const [note, setNote] = useState("");
+  const bookRef = useRef<Book | null>(null);
+  const tocRef = useRef<TocEntry[]>([]);
+  const prefsRef = useRef(prefs);
+  prefsRef.current = prefs;
+
+  const chapterFor = useCallback((href: string | undefined): string => {
+    if (!href) return "";
+    const base = href.split("#")[0];
+    const hit = [...tocRef.current].reverse().find((t) => t.href.split("#")[0].endsWith(base) || base.endsWith(t.href.split("#")[0]));
+    return hit?.label ?? "";
+  }, []);
+
+  const paint = useCallback((h: Highlight) => {
+    const r = renditionRef.current;
+    if (!r || !h.locator?.startsWith("epubcfi")) return;
+    try {
+      r.annotations.remove(h.locator, "highlight");
+    } catch { /* not drawn yet */ }
+    r.annotations.highlight(h.locator, { id: h.id }, () => setPanel("notes"), "trove-hl",
+      { fill: HL_COLORS[h.color ?? "yellow"] ?? HL_COLORS.yellow, "fill-opacity": "0.35", "mix-blend-mode": "multiply" });
+  }, []);
 
   /** Write a position immediately, bypassing the debounce. */
   const flush = useCallback(
@@ -94,6 +191,13 @@ export default function ReaderPage() {
 
         const book = ePub(buffer);
         localBook = book;
+        bookRef.current = book;
+        void book.loaded.navigation.then((nav) => {
+          if (cancelled) return;
+          const flat = flattenToc(nav.toc as unknown as { label: string; href: string; subitems?: unknown[] }[]);
+          tocRef.current = flat;
+          setToc(flat);
+        });
         if (cancelled) return;
 
         // Scrolled flow rather than epub.js's paginated columns. Pagination
@@ -109,6 +213,19 @@ export default function ReaderPage() {
         });
         localRendition = rendition;
         renditionRef.current = rendition;
+        applyPrefs(rendition, prefsRef.current);
+
+        rendition.on("selected", (cfiRange: string, contents: { window: Window }) => {
+          void book.getRange(cfiRange).then((range) => {
+            const text = range?.toString().trim();
+            if (!cancelled && text) {
+              setSelection({ cfi: cfiRange, text });
+              setNote("");
+            }
+          });
+          // keep the browser's own selection menu out of the way on touch screens
+          void contents;
+        });
 
         const record = (cfi: string, immediate = false) => {
           // percentageFromCfi throws (rather than returning null) before
@@ -138,6 +255,7 @@ export default function ReaderPage() {
           if (cancelled || !location?.start?.cfi) return;
           lastCfi = location.start.cfi;
           record(location.start.cfi);
+          setChapter(chapterFor((location.start as unknown as { href?: string }).href));
         });
 
         // Resume exactly where the reader left off; a CFI is precise, a
@@ -145,6 +263,13 @@ export default function ReaderPage() {
         await rendition.display(detail.progress?.locator ?? undefined);
         if (cancelled) return;
         setLoading(false);
+
+        void api.highlights(id).then((rows) => {
+          if (cancelled) return;
+          const mine = rows.filter((h) => h.text);
+          setHighlights(mine);
+          mine.forEach(paint);
+        }).catch(() => undefined);
 
         // currentLocation() returns a promise when the view is not ready yet, so
         // it is always awaited.
@@ -209,7 +334,41 @@ export default function ReaderPage() {
       // reader on top of the first.
       if (viewportRef.current) viewportRef.current.innerHTML = "";
     };
-  }, [id, save, flush]);
+  }, [id, save, flush, chapterFor, paint]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("trove.reader", JSON.stringify(prefs));
+    } catch { /* private mode */ }
+    if (renditionRef.current) applyPrefs(renditionRef.current, prefs);
+  }, [prefs]);
+
+  async function saveHighlight(color: string) {
+    if (!selection) return;
+    const r = renditionRef.current;
+    const loc = r ? ((await Promise.resolve(r.currentLocation())) as unknown as { start?: { href?: string } }) : null;
+    let pct: number | undefined;
+    try {
+      pct = Math.round((bookRef.current?.locations.percentageFromCfi(selection.cfi) || 0) * 1000) / 10;
+    } catch { pct = undefined; }
+    const h = await api.addHighlight(id, {
+      locator: selection.cfi, text: selection.text, note: note.trim() || null,
+      chapter: chapterFor(loc?.start?.href) || null, color, percent: pct,
+    });
+    setHighlights((prev) => [...prev, h]);
+    paint(h);
+    setSelection(null);
+    const win = (r?.getContents() as unknown as { window: Window }[] | undefined)?.[0]?.window;
+    win?.getSelection()?.removeAllRanges();
+  }
+
+  async function removeHighlight(h: Highlight) {
+    await api.deleteBookmark(h.id);
+    if (h.locator) renditionRef.current?.annotations.remove(h.locator, "highlight");
+    setHighlights((prev) => prev.filter((x) => x.id !== h.id));
+  }
+
+  const theme = THEMES[prefs.theme];
 
   // Arrow keys and space are what people actually use to turn pages.
   useEffect(() => {
@@ -222,15 +381,19 @@ export default function ReaderPage() {
   }, []);
 
   return (
-    <div className="reader">
+    <div className={`reader reader-${prefs.theme}`} style={{ ["--page-bg" as string]: theme.bg, ["--page-fg" as string]: theme.fg }}>
       <header>
-        <Link to={`/item/${id}`}>
-          <button>← Back</button>
-        </Link>
-        <strong>{title}</strong>
+        <Link to={`/item/${id}`} className="icon-btn" title="Back"><ArrowLeft size={18} /></Link>
+        <div className="reader-titles">
+          <strong>{title}</strong>
+          {chapter && <span className="muted">{chapter}</span>}
+        </div>
         <div className="spacer" />
-        <button onClick={() => renditionRef.current?.prev()}>Previous</button>
-        <button onClick={() => renditionRef.current?.next()}>Next</button>
+        <button className={`icon-btn${panel === "toc" ? " active" : ""}`} title="Contents" onClick={() => setPanel(panel === "toc" ? "none" : "toc")}><List size={18} /></button>
+        <button className={`icon-btn${panel === "notes" ? " active" : ""}`} title="Highlights and notes" onClick={() => setPanel(panel === "notes" ? "none" : "notes")}>
+          <Highlighter size={18} />{highlights.length > 0 && <span className="badge-dot">{highlights.length}</span>}
+        </button>
+        <button className={`icon-btn${panel === "look" ? " active" : ""}`} title="Text and theme" onClick={() => setPanel(panel === "look" ? "none" : "look")}><Type size={18} /></button>
       </header>
 
       {/* The viewport is always mounted and always empty as far as React is
@@ -238,9 +401,94 @@ export default function ReaderPage() {
           would be reconciled away on the next render. Status text is a sibling
           overlay instead. */}
       <div className="viewport-wrap">
+        <button className="page-turn left" onClick={() => renditionRef.current?.prev()} aria-label="Previous"><ChevronLeft size={22} /></button>
         <div className="viewport" ref={viewportRef} />
+        <button className="page-turn right" onClick={() => renditionRef.current?.next()} aria-label="Next"><ChevronRight size={22} /></button>
         {loading && !error && <div className="reader-overlay muted">Opening…</div>}
         {error && <div className="reader-overlay error">{error}</div>}
+
+        {panel === "look" && (
+          <aside className="reader-panel look">
+            <div className="panel-head"><strong>Text and theme</strong><button className="icon-btn" onClick={() => setPanel("none")}><X size={16} /></button></div>
+            <div className="theme-swatches">
+              {(Object.keys(THEMES) as ReaderPrefs["theme"][]).map((k) => (
+                <button key={k} className={`swatch${prefs.theme === k ? " on" : ""}`} style={{ background: THEMES[k].bg, color: THEMES[k].fg }}
+                  onClick={() => setPrefs({ ...prefs, theme: k })}>Aa<small>{THEMES[k].label}</small></button>
+              ))}
+            </div>
+            <label>Font</label>
+            <div className="seg">
+              {(Object.keys(FONTS) as ReaderPrefs["font"][]).map((k) => (
+                <button key={k} className={prefs.font === k ? "on" : ""} style={{ fontFamily: FONTS[k].css ?? undefined }}
+                  onClick={() => setPrefs({ ...prefs, font: k })}>{FONTS[k].label}</button>
+              ))}
+            </div>
+            <label>Size <span className="muted">{prefs.size}%</span></label>
+            <input type="range" min={70} max={200} step={5} value={prefs.size} onChange={(e) => setPrefs({ ...prefs, size: Number(e.target.value) })} />
+            <label>Line spacing <span className="muted">{prefs.line.toFixed(1)}</span></label>
+            <input type="range" min={1.1} max={2.4} step={0.1} value={prefs.line} onChange={(e) => setPrefs({ ...prefs, line: Number(e.target.value) })} />
+            <label>Page width <span className="muted">{prefs.width}px</span></label>
+            <input type="range" min={480} max={1200} step={20} value={prefs.width} onChange={(e) => setPrefs({ ...prefs, width: Number(e.target.value) })} />
+            <button className="ghost" onClick={() => setPrefs(DEFAULT_PREFS)}>Reset</button>
+          </aside>
+        )}
+
+        {panel === "toc" && (
+          <aside className="reader-panel">
+            <div className="panel-head"><strong>Contents</strong><button className="icon-btn" onClick={() => setPanel("none")}><X size={16} /></button></div>
+            {toc.length === 0 && <p className="muted">This book has no table of contents.</p>}
+            <ul className="toc">
+              {toc.map((t, n) => (
+                <li key={n} style={{ paddingLeft: t.depth * 14 }} className={t.label === chapter ? "on" : ""}>
+                  <button onClick={() => { void renditionRef.current?.display(t.href); setPanel("none"); }}>{t.label}</button>
+                </li>
+              ))}
+            </ul>
+          </aside>
+        )}
+
+        {panel === "notes" && (
+          <aside className="reader-panel">
+            <div className="panel-head">
+              <strong>Highlights</strong>
+              <Link to={`/highlights?item_id=${id}`} className="muted small">All highlights</Link>
+              <button className="icon-btn" onClick={() => setPanel("none")}><X size={16} /></button>
+            </div>
+            {highlights.length === 0 && <p className="muted">Select text to highlight it or add a note.</p>}
+            <ul className="hl-list">
+              {highlights.map((h) => (
+                <li key={h.id} style={{ borderColor: HL_COLORS[h.color ?? "yellow"] }}>
+                  <button className="hl-text" disabled={!h.locator?.startsWith("epubcfi")}
+                    onClick={() => { if (h.locator) void renditionRef.current?.display(h.locator); }}>
+                    “{h.text}”
+                  </button>
+                  {h.note && <p className="hl-note">{h.note}</p>}
+                  <div className="hl-meta muted">
+                    {h.chapter && <span>{h.chapter}</span>}
+                    {h.source !== "web" && <span className="chip">{h.source === "koreader" ? "KOReader" : "Kobo"}</span>}
+                    <span className="spacer" />
+                    {h.source === "web" && <button className="icon-btn" title="Delete" onClick={() => void removeHighlight(h)}><Trash2 size={14} /></button>}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </aside>
+        )}
+
+        {selection && (
+          <div className="hl-toolbar">
+            <p className="hl-quote">“{selection.text.length > 160 ? `${selection.text.slice(0, 160)}…` : selection.text}”</p>
+            <input placeholder="Add a note (optional)" value={note} onChange={(e) => setNote(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && void saveHighlight("yellow")} />
+            <div className="row">
+              {Object.entries(HL_COLORS).map(([name, hex]) => (
+                <button key={name} className="hl-dot" title={`Highlight ${name}`} style={{ background: hex }} onClick={() => void saveHighlight(name)} />
+              ))}
+              <span className="spacer" />
+              <button className="ghost" onClick={() => setSelection(null)}>Cancel</button>
+            </div>
+          </div>
+        )}
       </div>
 
       <footer>

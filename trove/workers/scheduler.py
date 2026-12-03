@@ -115,6 +115,12 @@ async def _people() -> None:
     await people.enrich_missing()
 
 
+async def _series_links() -> None:
+    from trove import serieslinks
+
+    await serieslinks.backfill()
+
+
 async def _extension_downloads() -> None:
     from trove.sources import manga
 
@@ -157,6 +163,7 @@ def start(app_state) -> None:
         ),
         asyncio.create_task(_every(60, _release_dates, "chapter release dates", 240)),
         asyncio.create_task(_every(30, _people, "author photos and bios", 420)),
+        asyncio.create_task(_every(60, _series_links, "series relationships", 900)),
         asyncio.create_task(_every(2, _book_downloads, "download-client poll", 90)),
         asyncio.create_task(_every(1, _extension_downloads, "extension download poll", 60)),
         asyncio.create_task(_start_extensions()),

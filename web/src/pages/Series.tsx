@@ -31,6 +31,7 @@ import {
   type SeriesEntry,
   type User,
 } from "../lib/api";
+import SeriesLinks from "../components/SeriesLinks";
 import TrackingToggle from "../components/TrackingToggle";
 
 type Tab = "volumes" | "chapters" | "specials";
@@ -160,6 +161,7 @@ export default function SeriesPage({ user }: { user: User }) {
               {s.description}
             </p>
           )}
+          <SeriesLinks seriesId={s.id} admin={user.is_admin} />
         </div>
       </div>
 

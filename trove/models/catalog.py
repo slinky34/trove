@@ -112,6 +112,7 @@ class Series(Base, TimestampMixin):
     folder_path: Mapped[str | None] = mapped_column(String(1024))
 
     items: Mapped[list[Item]] = relationship(back_populates="series", cascade="all, delete-orphan")
+    links_looked_up_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class Item(Base, TimestampMixin):
@@ -226,3 +227,19 @@ class MediaFile(Base, TimestampMixin):
     koreader_hash: Mapped[str | None] = mapped_column(String(32), index=True)
 
     item: Mapped[Item] = relationship(back_populates="files")
+
+
+class SeriesLink(Base):
+    """"Read next": a series' sequel, prequel, spin-off, side story or adaptation.
+    `target_id` is set when the other series is in a library here; otherwise
+    `title` (and `anilist_id`) say what it is. Source: manual or anilist."""
+
+    __tablename__ = "series_links"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    series_id: Mapped[int] = mapped_column(ForeignKey("series.id", ondelete="CASCADE"), index=True, nullable=False)
+    target_id: Mapped[int | None] = mapped_column(ForeignKey("series.id", ondelete="CASCADE"))
+    relation: Mapped[str] = mapped_column(String(32), nullable=False)
+    title: Mapped[str | None] = mapped_column(String(512))
+    anilist_id: Mapped[str | None] = mapped_column(String(32))
+    source: Mapped[str] = mapped_column(String(16), default="manual", nullable=False)

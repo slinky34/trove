@@ -3,6 +3,25 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
+## 0.22.0
+
+### Reading (Kindle/BookOrbit-style web reader)
+- **Text and theme** menu in the EPUB reader: Light, Sepia, Dark and Black pages; Publisher, Serif, Sans or a more readable font; size, line spacing and page width. Remembered per browser.
+- **Contents** drawer to jump to any chapter; the current chapter shows under the title.
+- **Highlights and notes**: select text, pick a colour, add a note. Highlights are drawn in the book and listed in a side panel (KOReader highlights for the book show there too).
+
+### Highlights page
+- One place for every highlight and note from the web reader, KOReader and Kobo, grouped by book: search, filter by colour or where it was made.
+- **Export** as Markdown, CSV or JSON.
+- **Readwise**: connect it in Settings → Tracking with your token. New highlights (web and KOReader) are sent as you make them; "Readwise" on the Highlights page sends everything.
+
+### Comics
+- **Reading lists**: import a `.cbl` file (the ComicRack format Kavita and Komga use) from New shelf. Trove matches series and issue numbers in your libraries, keeps the list's order, and tells you which issues are missing.
+- **Related series**: sequels, prequels, spin-offs and side stories on a series page. Link them yourself, or let Trove look them up on AniList (automatically for series with an AniList id, or with the AniList button).
+
+### Home
+- New **shelf widget**: put any shelf or smart shelf on the dashboard (Customize → A shelf or smart shelf).
+
 ## 0.21.0
 
 ### Audiobook tools (Audiobookshelf-style)

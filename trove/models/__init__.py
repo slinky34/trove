@@ -7,6 +7,7 @@ from trove.models.catalog import (
     ItemCredit,
     MediaFile,
     Series,
+    SeriesLink,
     Tag,
     item_tags,
 )
@@ -51,6 +52,7 @@ __all__ = [
     "ScanJob",
     "ScanStatus",
     "Series",
+    "SeriesLink",
     "SourceFollow",
     "Tag",
     "User",

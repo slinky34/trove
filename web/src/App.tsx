@@ -27,6 +27,7 @@ import {
   Sun,
   UploadCloud,
   Users,
+  Highlighter,
 } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -57,6 +58,7 @@ import LibraryPage from "./pages/Library";
 import LoginPage from "./pages/Login";
 import PdfReader from "./pages/PdfReader";
 import PodcastsPage from "./pages/Podcasts";
+import HighlightsPage from "./pages/Highlights";
 import ReaderPage from "./pages/Reader";
 import RequestsPage from "./pages/Requests";
 import { AuthorPage, AuthorsPage, SeriesBrowsePage, ShelfPage, WantToReadPage } from "./pages/Collections";
@@ -194,6 +196,7 @@ function Shell({
                 <NavItem to="/authors" icon={Users} label="Authors" />
                 <NavItem to="/series-all" icon={LibraryIcon} label="Series" />
                 <NavItem to="/want-to-read" icon={BookmarkPlus} label="Want to read" />
+                <NavItem to="/highlights" icon={Highlighter} label="Highlights" />
               </nav>
 
               <NavSection id="libraries" label="Libraries" rail={rail}>
@@ -257,6 +260,7 @@ function Shell({
                   <Route path="/upload" element={<UploadPage />} />
                   <Route path="/authors" element={<AuthorsPage />} />
                   <Route path="/series-all" element={<SeriesBrowsePage />} />
+                  <Route path="/highlights" element={<HighlightsPage />} />
                   <Route path="/stats" element={<StatsPage />} />
                   <Route path="/about" element={<AboutPage />} />
                   <Route path="/music/artist/:artistId" element={<ArtistPage />} />

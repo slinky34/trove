@@ -488,6 +488,34 @@ export interface Highlight {
   note: string | null;
   chapter: string | null;
   source: string;
+  color?: string;
+  locator?: string;
+  percent?: number | null;
+  created_at?: string;
+}
+
+export interface HighlightRow extends Highlight {
+  item_id: number;
+  book: string;
+  authors: string[];
+}
+
+export interface SeriesLinkRow {
+  id: number;
+  relation: string;
+  source: string;
+  series_id: number | null;
+  title: string | null;
+  anilist_id: string | null;
+  in_library: boolean;
+}
+
+export interface HighlightFilter { q?: string; source?: string; color?: string; item_id?: number }
+
+function hlQuery(f: HighlightFilter): string {
+  const p = new URLSearchParams();
+  Object.entries(f).forEach(([k, v]) => v !== undefined && v !== "" && p.set(k, String(v)));
+  return p.toString();
 }
 
 export interface Library {
@@ -943,6 +971,22 @@ export const api = {
       `/stats/history?limit=${limit}`,
     ),
   seriesZipUrl: (id: number) => `/api/v1/series/${id}/zip?access_token=${auth.access ?? ""}`,
+  allHighlights: (f: HighlightFilter = {}) => request<HighlightRow[]>(`/highlights?${hlQuery(f)}`),
+  highlightsExportUrl: (format: "markdown" | "csv" | "json", f: HighlightFilter = {}) =>
+    `/api/v1/highlights/export?format=${format}&${hlQuery(f)}&access_token=${auth.access ?? ""}`,
+  addHighlight: (itemId: number, body: { locator: string; text: string; note?: string | null; chapter?: string | null; color?: string; percent?: number }) =>
+    request<Highlight>(`/items/${itemId}/highlights`, { method: "POST", body: JSON.stringify(body) }),
+  editHighlight: (id: number, body: { note?: string | null; color?: string }) =>
+    request<unknown>(`/bookmarks/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
+  sendToReadwise: () => request<{ sent: number }>("/highlights/readwise", { method: "POST" }),
+  importCbl: (file: File) =>
+    request<{ shelf_id: number; name: string; total: number; matched: number; missing: { series: string; number: string; year: string | null }[] }>(
+      "/shelves/import-cbl", { method: "POST", body: file, headers: { "Content-Type": "application/xml" } }),
+  seriesLinks: (id: number) => request<SeriesLinkRow[]>(`/series/${id}/links`),
+  addSeriesLink: (id: number, target_id: number, relation: string) =>
+    request<{ id: number }>(`/series/${id}/links`, { method: "POST", body: JSON.stringify({ target_id, relation }) }),
+  deleteSeriesLink: (id: number, linkId: number) => request<void>(`/series/${id}/links/${linkId}`, { method: "DELETE" }),
+  lookupSeriesLinks: (id: number) => request<{ found: number }>(`/series/${id}/links/lookup`, { method: "POST" }),
   reorderShelf: (id: number, item_ids: number[]) =>
     request<{ ordered: number }>(`/shelves/${id}/order`, { method: "PUT", body: JSON.stringify({ item_ids }) }),
   notificationsTest: () => request<{ ok: boolean; detail: string }>("/notifications/test", { method: "POST" }),

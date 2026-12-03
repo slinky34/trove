@@ -793,3 +793,66 @@ async def series_zip(series_id: int, session: AsyncSession = Depends(get_session
         media_type="application/zip",
         headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename)}.zip"},
     )
+
+
+# -- relationships ------------------------------------------------------------------------------
+
+
+class SeriesLinkIn(BaseModel):
+    target_id: int
+    relation: str = "sequel"
+
+
+@router.get("/{series_id}/links")
+async def series_links(series_id: int, session: AsyncSession = Depends(get_session),
+                       user: User = Depends(current_user)) -> list[dict]:
+    from trove.api.access import allowed_libraries
+    from trove.serieslinks import links_for
+
+    if await session.get(Series, series_id) is None:
+        raise HTTPException(404, "Series not found")
+    return await links_for(session, series_id, allowed_libraries(user))
+
+
+@router.post("/{series_id}/links", status_code=201)
+async def add_series_link(series_id: int, body: SeriesLinkIn, session: AsyncSession = Depends(get_session),
+                          user: User = Depends(current_admin)) -> dict:
+    from trove.models import SeriesLink
+    from trove.serieslinks import MANUAL
+
+    if body.relation not in MANUAL:
+        raise HTTPException(400, f"Relation must be one of: {', '.join(MANUAL)}")
+    if body.target_id == series_id or await session.get(Series, series_id) is None \
+            or await session.get(Series, body.target_id) is None:
+        raise HTTPException(404, "Series not found")
+    link = SeriesLink(series_id=series_id, target_id=body.target_id, relation=body.relation, source="manual")
+    session.add(link)
+    await session.commit()
+    return {"id": link.id}
+
+
+@router.delete("/{series_id}/links/{link_id}", status_code=204)
+async def delete_series_link(series_id: int, link_id: int, session: AsyncSession = Depends(get_session),
+                             user: User = Depends(current_admin)) -> None:
+    from trove.models import SeriesLink
+
+    link = await session.get(SeriesLink, link_id)
+    if link is None or series_id not in (link.series_id, link.target_id):
+        raise HTTPException(404, "No such link")
+    await session.delete(link)
+    await session.commit()
+
+
+@router.post("/{series_id}/links/lookup")
+async def lookup_series_links(series_id: int, session: AsyncSession = Depends(get_session),
+                              user: User = Depends(current_admin)) -> dict:
+    from trove.serieslinks import lookup_anilist
+
+    s = await session.get(Series, series_id)
+    if s is None:
+        raise HTTPException(404, "Series not found")
+    try:
+        n = await lookup_anilist(session, s)
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(502, f"AniList lookup failed: {e}") from e
+    return {"found": n}

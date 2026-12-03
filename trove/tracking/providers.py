@@ -322,13 +322,25 @@ async def push_storygraph(session: AsyncSession, integration: UserIntegration, i
     return True
 
 
+async def _connect_readwise(fields: dict[str, str]) -> dict[str, Any]:
+    from trove.highlights import connect_readwise
+
+    return await connect_readwise(fields)
+
+
+async def _push_none(session: AsyncSession, integration: UserIntegration, item: Item) -> bool:
+    return False  # Readwise gets highlights, not reading progress
+
+
 CONNECT = {
+    "readwise": _connect_readwise,
     "hardcover": connect_hardcover,
     "storygraph": connect_storygraph,
     "anilist": connect_anilist,
     "mangaupdates": connect_mangaupdates,
 }
 PUSH = {
+    "readwise": _push_none,
     "hardcover": push_hardcover,
     "storygraph": push_storygraph,
     "anilist": push_anilist,
