@@ -9,7 +9,7 @@ import { ArrowDown, ArrowUp, Check, GripVertical, ChevronLeft, ChevronRight, Col
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 
-import ItemCard from "../components/ItemCard";
+import ItemCard, { chapterPath } from "../components/ItemCard";
 import QuickEdit from "../components/QuickEdit";
 import {
   api,
@@ -699,7 +699,7 @@ function NewChaptersShelf({ libraryId }: { libraryId?: number }) {
         const extra = (it.series_item_count ?? 1) - 1;
         const unread = it.progress?.status !== "finished" && !(it.progress?.percent);
         return (
-          <Link key={it.id} to={it.media_type === "comic" ? `/comic/${it.id}` : `/item/${it.id}`} className="card new-chapter-card">
+          <Link key={it.id} to={it.media_type === "comic" ? chapterPath(it) : `/item/${it.id}`} className="card new-chapter-card">
             <div className="cover-wrap">
               {it.series_id ? (
                 <img className="cover" src={seriesCoverUrl(it.series_id)} alt="" loading="lazy" />

@@ -21,6 +21,7 @@ import {
 import { type FormEvent, useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 
+import { chapterPath } from "../components/ItemCard";
 import {
   ApiError,
   api,
@@ -40,8 +41,9 @@ const MODE_LABEL = { none: "Library only (read online)", new: "Download new chap
 
 const msg = (err: unknown, fallback: string) => (err instanceof ApiError ? err.message : fallback);
 
-function entryLabel(e: SeriesEntry): string {
+function entryLabel(e: SeriesEntry, books = false): string {
   const n = e.number != null ? `${e.number}` : "";
+  if (books) return e.number != null && e.kind !== "special" ? `Book ${n}` : e.title;
   if (e.kind === "volume") return `Volume ${n}`;
   if (e.kind === "chapter") return e.volume != null ? `Vol. ${e.volume} Ch. ${n}` : `Chapter ${n}`;
   if (e.side && e.number != null) return `Side story ${n}`;
@@ -81,6 +83,8 @@ export default function SeriesPage({ user }: { user: User }) {
   if (error) return <div className="error">{error}</div>;
   if (!s) return <p className="muted">Loading…</p>;
 
+  const books = !!s.media_type && s.media_type !== "comic";
+  const label = (e: SeriesEntry) => entryLabel(e, books);
   const lists: Record<Tab, SeriesEntry[]> = { volumes: s.volumes, chapters: s.chapters, specials: s.specials };
   const entries = reverse ? [...lists[tab]].reverse() : lists[tab];
   const allRead = s.item_count > 0 && s.read_count >= s.item_count;
@@ -127,7 +131,10 @@ export default function SeriesPage({ user }: { user: User }) {
 
           <div className="actions">
             {s.continue_item_id && (
-              <button className="primary big" onClick={() => navigate(`/comic/${s.continue_item_id}`)}>
+              <button className="primary big" onClick={() => {
+                const c = [...s.volumes, ...s.chapters, ...s.specials].find((e) => e.id === s.continue_item_id);
+                navigate(c ? chapterPath(c) : `/comic/${s.continue_item_id}`);
+              }}>
                 <BookOpen size={18} /> {s.read_count || s.in_progress ? "Continue" : "Start"} {s.continue_label}
               </button>
             )}
@@ -142,9 +149,9 @@ export default function SeriesPage({ user }: { user: User }) {
             {s.can_upload && <button onClick={() => setDialog("upload")}><Upload size={16} /> Upload chapters</button>}
             {user.is_admin && <button onClick={() => setDialog("find")}><Search size={16} /> Find metadata</button>}
             {user.is_admin && <button onClick={() => setDialog("edit")}><Pencil size={16} /> Edit</button>}
-            {user.is_admin && <button onClick={() => setEditing(true)}><ListOrdered size={16} /> Edit chapters</button>}
+            {user.is_admin && <button onClick={() => setEditing(true)}><ListOrdered size={16} /> {books ? "Edit order" : "Edit chapters"}</button>}
           </div>
-          <TrackingToggle seriesId={s.id} media="comic" />
+          <TrackingToggle seriesId={s.id} media={books ? s.media_type! : "comic"} />
 
           {s.genres.length > 0 && (
             <div className="row small" style={{ gap: 6 }}>
@@ -164,7 +171,7 @@ export default function SeriesPage({ user }: { user: User }) {
             </p>
           )}
           <SeriesLinks seriesId={s.id} admin={user.is_admin} />
-          {user.is_admin && <OfficialOrder s={s} onDone={(m) => { setNote(m); void load(true); }} />}
+          {user.is_admin && !books && <OfficialOrder s={s} onDone={(m) => { setNote(m); void load(true); }} />}
           {user.is_admin && <MergeSeries s={s} onDone={(m) => { setNote(m); void load(true); }} />}
           {s.missing && (s.missing.volumes.length > 0 || s.missing.chapters.length > 0) && (
             <div className="missing-note small">
@@ -263,7 +270,7 @@ export default function SeriesPage({ user }: { user: User }) {
           .filter((t) => lists[t].length > 0)
           .map((t) => (
             <button key={t} className={tab === t ? "tab active" : "tab"} onClick={() => setTab(t)}>
-              {t === "specials" ? "Side stories & extras" : t[0].toUpperCase() + t.slice(1)} <span className="muted">({lists[t].length})</span>
+              {books ? (t === "specials" ? "Extras" : "Books") : t === "specials" ? "Side stories & extras" : t[0].toUpperCase() + t.slice(1)} <span className="muted">({lists[t].length})</span>
             </button>
           ))}
         <span style={{ flex: 1 }} />
@@ -284,9 +291,9 @@ export default function SeriesPage({ user }: { user: User }) {
         <div className="grid">
           {entries.map((e) => (
             <div key={e.id} className={`card${e.read ? " is-read" : ""}`}>
-              <Link to={`/comic/${e.id}`} className="card-link">
-                {coverUrl(e) ? <img className="cover" src={coverUrl(e)!} alt="" loading="lazy" /> : <div className="cover">{entryLabel(e)}</div>}
-                <div className="title">{entryLabel(e)}</div>
+              <Link to={chapterPath(e)} className="card-link">
+                {coverUrl(e) ? <img className="cover" src={coverUrl(e)!} alt="" loading="lazy" /> : <div className="cover">{label(e)}</div>}
+                <div className="title">{label(e)}</div>
                 <div className="byline">{e.read ? "Read" : e.streamed ? "Online" : e.page_count ? `${e.page_count} pages` : ""}</div>
               </Link>
               {(e.progress?.percent ?? 0) > 0 && !e.read && (
@@ -314,10 +321,10 @@ export default function SeriesPage({ user }: { user: User }) {
                   title="Select to download"
                 />
               )}
-              <Link to={`/comic/${e.id}`} className="chapter-main">
-                <span className="chapter-title">{entryLabel(e)}</span>
+              <Link to={chapterPath(e)} className="chapter-main">
+                <span className="chapter-title">{label(e)}</span>
                 {e.side && <span className="badge side-badge">Side story</span>}
-                {(e.official_title || e.title) && (e.official_title || e.title) !== entryLabel(e) && <span className="muted small"> {e.official_title || e.title}</span>}
+                {(e.official_title || e.title) && (e.official_title || e.title) !== label(e) && <span className="muted small"> {e.official_title || e.title}</span>}
               </Link>
               {e.streamed && <span className="badge" title="Read from the source; not downloaded">online</span>}
               {!e.read && (e.progress?.percent ?? 0) > 0 && (

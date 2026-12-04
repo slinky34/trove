@@ -3,6 +3,11 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
+## 0.28.1
+
+- **Book series open the right reader.** Tapping a book in a book or audiobook series (or Start/Continue) used to open the comic reader, which said "This item has no comic archive". EPUBs now open in the book reader, PDFs in the PDF reader, and audiobooks on their page. Old links to the comic reader forward to the right one.
+- **Book series read like books.** Entries show as Book 1, Book 2 under a Books tab, the button says Continue Book N, and comic-only tools (upload chapters, official chapter order) are hidden. Comics kept in a book library still show as chapters.
+
 ## 0.28.0
 
 ### Trove on your phone

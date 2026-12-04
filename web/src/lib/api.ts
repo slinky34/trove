@@ -387,6 +387,8 @@ export interface SeriesEntry extends Item {
 }
 
 export interface SeriesDetail extends SeriesCard {
+  /** The library's type: "comic" for manga/manhwa; books and audiobooks list books, not chapters. */
+  media_type?: string;
   /** The publisher page the chapter order comes from (WEBTOON, Tapas). */
   official_url?: string | null;
   /** Numbers absent between the first and last you have, as ranges. */

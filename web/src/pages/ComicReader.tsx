@@ -13,6 +13,7 @@ import { ChevronLeft, SkipBack, SkipForward } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 
+import { readerPath } from "../components/ItemCard";
 import { api, type ItemDetail, pageUrl } from "../lib/api";
 
 type Mode = "ltr" | "rtl" | "webtoon";
@@ -47,8 +48,16 @@ export default function ComicReader() {
     let cancelled = false;
     setError(null);
     setItem(null);
-    Promise.all([api.item(id), api.pageCount(id)])
-      .then(([detail, pages]) => {
+    api
+      .item(id)
+      .then(async (detail) => {
+        // Not a comic archive (an EPUB or PDF chapter, or audio): open it in its own reader.
+        const path = readerPath(detail) ?? `/item/${detail.id}`;
+        if (!path.startsWith("/comic/")) {
+          if (!cancelled) navigate(path, { replace: true });
+          return;
+        }
+        const pages = await api.pageCount(id);
         if (cancelled) return;
         setItem(detail);
         setCount(pages.count);
@@ -79,7 +88,7 @@ export default function ComicReader() {
     return () => {
       cancelled = true;
     };
-  }, [id]);
+  }, [id, navigate]);
 
   // Save progress, debounced, whenever the page changes.
   useEffect(() => {

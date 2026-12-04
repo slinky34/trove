@@ -305,8 +305,24 @@ async def series_detail(series_id: int, session: AsyncSession = Depends(get_sess
     from trove.sources import settings as source_settings
 
     everyone = bool((await source_settings.load(session)).get("chapter_upload_everyone"))
+    from trove.models import Library
+
+    lib = await session.get(Library, s.library_id)
+    media = lib.media_type.value if lib is not None and hasattr(lib.media_type, "value") else str(lib.media_type) if lib else "comic"
+    archives = {"cbz", "zip", "cbr", "rar", "cb7", "7z"}
+    if any(e["streamed"] or e["media_type"] == "comic" or archives & set(e["formats"]) for e in entries):
+        media = "comic"  # comics kept in a book library are still chapters
+    if media != "comic":
+        # A book or audiobook series: its entries are books, not chapters.
+        for e in entries:
+            if e["kind"] == "chapter":
+                e["kind"] = "volume"
+    continue_label = _label(nxt) if nxt else None
+    if nxt and media != "comic":
+        continue_label = f"Book {_num(nxt['number'])}" if nxt["number"] is not None else nxt["title"]
     return {
-        "can_upload": can_upload_chapters(user, s.library_id, everyone),
+        "media_type": media,
+        "can_upload": media == "comic" and can_upload_chapters(user, s.library_id, everyone),
         "follow": {
             "id": follow.id, "download_mode": follow.download_mode, "source": follow.source,
             "state": follow.state, "auto_update": follow.auto_update,
@@ -324,7 +340,7 @@ async def series_detail(series_id: int, session: AsyncSession = Depends(get_sess
         "anilist_id": s.anilist_id,
         "official_url": s.official_url,
         "continue_item_id": nxt["id"] if nxt else None,
-        "continue_label": _label(nxt) if nxt else None,
+        "continue_label": continue_label,
         "volumes": [e for e in entries if e["kind"] == "volume"],
         "chapters": [e for e in entries if e["kind"] == "chapter"],
         "specials": [e for e in entries if e["kind"] == "special"],
@@ -360,9 +376,12 @@ def missing_numbers(numbers: list, total: int | None = None) -> list[str]:
     return out
 
 
+def _num(n: Any) -> str:
+    return (f"{n:g}" if isinstance(n, float) else str(n)) if n is not None else ""
+
+
 def _label(e: dict) -> str:
-    n = e["number"]
-    num = (f"{n:g}" if isinstance(n, float) else str(n)) if n is not None else ""
+    num = _num(e["number"])
     if e["kind"] == "volume":
         return f"Vol. {num}"
     if e["kind"] == "chapter":

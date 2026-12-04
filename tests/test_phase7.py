@@ -10,6 +10,7 @@ from trove.models import (
     Author,
     Item,
     ItemCredit,
+    MediaFile,
     Library,
     MediaType,
     ReadingProgress,
@@ -310,3 +311,22 @@ async def test_remove_online_chapters_and_online_only_series(client, session, tm
     r = (await client.post(f"/api/v1/series/{online.id}/remove-online", headers=h, json={"stop_following": True})).json()
     assert r["series_deleted"] is True
     assert (await client.get(f"/api/v1/series/{online.id}", headers=h)).status_code == 404
+
+
+async def test_book_series_lists_books_not_chapters(client, session, tmp_path):
+    h, a, *_ = await _setup(client, session, tmp_path)
+    s = Series(library_id=a.id, name="Midnight Heat")
+    session.add(s)
+    await session.flush()
+    for t, idx in (("The Princess Trap", 1.0), ("The Roommate Risk", 2.0)):
+        it = Item(library_id=a.id, media_type=MediaType.BOOK, uuid=str(uuid.uuid4()), title=t, sort_title=t,
+                  series_id=s.id, series_index=idx)
+        session.add(it)
+        await session.flush()
+        session.add(MediaFile(item_id=it.id, path=str(tmp_path / f"{t}.epub"), fmt="epub"))
+    await session.commit()
+    d = (await client.get(f"/api/v1/series/{s.id}", headers=h)).json()
+    assert d["media_type"] == "book"
+    assert d["chapters"] == [] and [v["title"] for v in d["volumes"]] == ["The Princess Trap", "The Roommate Risk"]
+    assert d["continue_label"] == "Book 1"
+    assert d["can_upload"] is False

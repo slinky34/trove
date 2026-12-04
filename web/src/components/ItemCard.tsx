@@ -8,8 +8,27 @@ import QuickEdit from "./QuickEdit";
 export const isAudio = (item: { media_type: string }) =>
   item.media_type === "audiobook" || item.media_type === "podcast";
 
+const ARCHIVES = ["cbz", "zip", "cbr", "rar", "cb7", "7z"];
+
+/**
+ * Which reader opens a file. A chapter in a comic library can be an EPUB or
+ * PDF (web novels, light novels), so go by the files, not the library type.
+ */
+export function readerPath(item: { id: number; media_type: string; formats?: string[]; streamed?: boolean }): string | null {
+  const f = item.formats ?? [];
+  if (f.some((x) => ARCHIVES.includes(x))) return `/comic/${item.id}`;
+  if (f.includes("epub") || f.includes("kepub")) return `/read/${item.id}`;
+  if (f.includes("pdf")) return `/pdf/${item.id}`;
+  if (item.media_type === "comic" && (item.streamed || f.length === 0)) return `/comic/${item.id}`;
+  return null;
+}
+
+/** Where tapping a chapter goes: its reader, or its detail page (audio, other files). */
+export const chapterPath = (item: { id: number; media_type: string; formats?: string[]; streamed?: boolean }) =>
+  readerPath(item) ?? `/item/${item.id}`;
+
 export function openPath(item: Item): string | null {
-  if (item.media_type === "comic") return `/comic/${item.id}`;
+  if (item.media_type === "comic") return readerPath(item);
   if (item.media_type === "book" && (item.formats.includes("epub") || item.formats.includes("kepub")))
     return `/read/${item.id}`;
   if (item.media_type === "book" && item.formats.includes("cbz")) return `/comic/${item.id}`;
