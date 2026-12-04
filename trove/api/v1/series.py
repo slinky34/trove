@@ -83,7 +83,31 @@ def classify(item: Item) -> dict[str, Any]:
         return {"kind": "volume", "volume": vol, "number": vol}
     if item.series_index is not None:
         return {"kind": "chapter", "volume": None, "number": item.series_index}
+    # A bare number once the series name is taken off: "Can't Think Straight 132",
+    # "Can't Think Straight - 132", "132".
+    series = item.__dict__.get("series")  # only if already loaded (no lazy load in async)
+    bare = _bare_number(names, series.name if series is not None else None)
+    if bare is not None:
+        return {"kind": "chapter", "volume": None, "number": bare}
     return {"kind": "special", "volume": None, "number": None}
+
+
+_BARE = re.compile(r"^#?(\d+(?:\.\d+)?)$")
+
+
+def _norm(t: str) -> str:
+    return re.sub(r"[^0-9a-z.#]+", " ", t.casefold()).strip(" .")
+
+
+def _bare_number(names: list[str], series_name: str | None) -> float | None:
+    sn = _norm(series_name or "")
+    for n in names:
+        rest = _norm(n or "")
+        if sn and rest.startswith(sn):
+            rest = rest[len(sn):].strip(" .")
+        if m := _BARE.match(rest):
+            return float(m.group(1))
+    return None
 
 
 def _order(entry: dict) -> tuple:
@@ -277,6 +301,10 @@ async def series_detail(series_id: int, session: AsyncSession = Depends(get_sess
                    read=_is_read(progress.get(it.id)),
                    streamed=(it.guid or "").startswith("ext:") and not out["formats"],
                    official_order=it.official_order, official_title=it.official_title)
+        if out["kind"] == "special" and _norm(out["title"] or "") == _norm(s.name or ""):
+            # Titled just with the series name: say which file it is instead.
+            stem = next((Path(f.path).stem for f in it.files if not f.missing), None)
+            out["title"] = stem if stem and _norm(stem) != _norm(s.name or "") else "Untitled extra"
         if it.official_order is not None and out["kind"] == "special":
             # The publisher puts this side story inside the chapter run: so do we.
             out["kind"] = "chapter"

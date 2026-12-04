@@ -336,3 +336,21 @@ async def test_book_series_lists_books_not_chapters(client, session, tmp_path):
     assert d["chapters"] == [] and [v["title"] for v in d["volumes"]] == ["The Princess Trap", "The Roommate Risk"]
     assert d["continue_label"] == "Book 1"
     assert d["can_upload"] is False
+
+
+async def test_bare_numbered_chapters_are_chapters(client, session, tmp_path):
+    h, a, *_ = await _setup(client, session, tmp_path)
+    s = Series(library_id=a.id, name="Can't Think Straight")
+    session.add(s)
+    await session.flush()
+    for stem in ("Can't Think Straight 132", "Can't Think Straight - 133.5", "Can't Think Straight"):
+        it = Item(library_id=a.id, media_type=MediaType.COMIC, uuid=str(uuid.uuid4()), title="Can't Think Straight",
+                  sort_title="Can't Think Straight", series_id=s.id)
+        session.add(it)
+        await session.flush()
+        session.add(MediaFile(item_id=it.id, path=str(tmp_path / f"{stem}.cbz"), fmt="cbz"))
+    await session.commit()
+    d = (await client.get(f"/api/v1/series/{s.id}", headers=h)).json()
+    assert [c["number"] for c in d["chapters"]] == [132.0, 133.5]
+    # One with nothing to go on stays an extra, but isn't labelled with the series name.
+    assert [x["title"] for x in d["specials"]] == ["Untitled extra"]

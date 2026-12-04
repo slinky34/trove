@@ -3,6 +3,11 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
+## 0.29.1
+
+- **Chapters named only with a number** ("Can't Think Straight 132", "… - 133.5", "132.cbz") now count as chapters in their place. They used to land under Side stories & extras.
+- An extra that has no title of its own shows its file name (or "Untitled extra") instead of repeating the series name.
+
 ## 0.29.0
 
 KOReader plugin 3.1:
