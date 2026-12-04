@@ -3,6 +3,12 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
+## 0.29.0
+
+KOReader plugin 3.1:
+- **Manhwa in colour on colour Kobos.** Comic pages shrunk for the e-reader used to be turned grayscale. On a colour screen (Kobo Libra Colour, Clara Colour) they now keep their colours. The server takes a new `eink_color=1` option on `/items/{id}/file`. A plugin setting turns it off, and "Redownload my comics in colour" refetches chapters already on the device.
+- **Libraries as cover grids** with Sort (title, recently added, published, series, random) and Filter (unread, reading, finished, want to read, on this device, genre). Each library remembers its choice, and List switches back to the text list.
+
 ## 0.28.1
 
 - **Book series open the right reader.** Tapping a book in a book or audiobook series (or Start/Continue) used to open the comic reader, which said "This item has no comic archive". EPUBs now open in the book reader, PDFs in the PDF reader, and audiobooks on their page. Old links to the comic reader forward to the right one.

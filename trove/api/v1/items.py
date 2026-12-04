@@ -425,7 +425,8 @@ async def download_file(
     sequence: int = Query(default=0, ge=0),
     download: bool = Query(default=False, description="True for a real download (vs. reading)"),
     eink_width: int | None = Query(default=None, ge=200, le=4000,
-                                   description="Comics: shrink pages to this screen width, in grayscale"),
+                                   description="Comics: shrink pages to this screen width"),
+    eink_color: bool = Query(default=False, description="Keep colour (colour e-readers); grayscale otherwise"),
     session: AsyncSession = Depends(get_session),
     user: User = Depends(current_user_or_query_token),
 ) -> Response:
@@ -470,10 +471,10 @@ async def download_file(
         from trove import eink
 
         width = eink.pick_width(eink_width)
-        target = eink.cached_path(item.id, path, width)
+        target = eink.cached_path(item.id, path, width, eink_color)
         if not target.is_file():
             try:
-                await asyncio.to_thread(eink.build, path, target, width)
+                await asyncio.to_thread(eink.build, path, target, width, eink_color)
             except Exception:  # noqa: BLE001 - fall back to the original file
                 log.warning("couldn't make an e-ink copy of %s", path, exc_info=True)
                 target = None

@@ -2,8 +2,9 @@
 
 Webtoon pages are often 800–1600 px wide colour images several thousand pixels
 tall. An e-reader has to decode and scale every one, which is what makes page
-turns crawl on a Kobo. This re-packs a CBZ/ZIP with each page in grayscale,
-no wider than the device's screen, as a plain JPEG. Results are cached on disk.
+turns crawl on a Kobo. This re-packs a CBZ/ZIP with each page no wider than
+the device's screen, as a plain JPEG: grayscale for black-and-white screens,
+in colour for colour ones. Results are cached on disk.
 """
 
 from __future__ import annotations
@@ -25,14 +26,16 @@ def pick_width(requested: int) -> int:
     return min(SIZES, key=lambda w: (abs(w - requested), w)) if requested > 0 else 1264
 
 
-def cached_path(item_id: int, src: Path, width: int) -> Path:
+def cached_path(item_id: int, src: Path, width: int, color: bool = False) -> Path:
     stamp = int(src.stat().st_mtime)
     d = get_settings().cache_dir / "eink"
     d.mkdir(parents=True, exist_ok=True)
-    return d / f"{item_id}-{width}-{stamp}.cbz"
+    return d / f"{item_id}-{width}{'c' if color else ''}-{stamp}.cbz"
 
 
-def build(src: Path, dest: Path, width: int) -> Path:
+def build(src: Path, dest: Path, width: int, color: bool = False) -> Path:
+    """Shrink every page to `width`. Grayscale for black-and-white screens;
+    `color` keeps the colours for colour e-readers (Kobo Libra/Clara Colour)."""
     from PIL import Image
 
     tmp = dest.with_suffix(".part")
@@ -48,7 +51,7 @@ def build(src: Path, dest: Path, width: int) -> Path:
                 continue
             try:
                 with Image.open(io.BytesIO(data)) as im:
-                    im = im.convert("L")
+                    im = im.convert("RGB" if color else "L")
                     if im.width > width:
                         im = im.resize((width, max(1, round(im.height * width / im.width))), Image.LANCZOS)
                     buf = io.BytesIO()

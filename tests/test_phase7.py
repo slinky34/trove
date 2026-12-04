@@ -193,6 +193,12 @@ def test_eink_copy_is_grayscale_and_screen_width(tmp_path):
         with Image.open(io.BytesIO(z.read("000.jpg"))) as im:
             assert im.mode == "L" and im.width == 1072 and im.height == 4020
     assert eink.pick_width(1080) == 1072 and eink.pick_width(0) == 1264
+    # Colour e-readers keep their colours.
+    out = eink.build(src, tmp_path / "out-c.cbz", 1072, color=True)
+    with zipfile.ZipFile(out) as z, Image.open(io.BytesIO(z.read("000.jpg"))) as im:
+        assert im.mode == "RGB" and im.width == 1072
+        r, g, b = im.getpixel((10, 10))
+        assert r > 150 and g < 80
 
 
 async def test_official_order_puts_side_stories_in_place(client, session, tmp_path, monkeypatch):

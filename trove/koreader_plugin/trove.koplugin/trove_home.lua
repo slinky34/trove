@@ -539,4 +539,5 @@ function TroveHome:onShow()
 end
 
 TroveHome.ago = ago
+TroveHome.CoverTile = CoverTile
 return TroveHome

@@ -29,6 +29,7 @@ local T = require("ffi/util").template
 -- (that's when the plugin folder is on package.path).
 local Api = require("trove_api")
 local TroveHome = require("trove_home")
+local TroveGrid = require("trove_grid")
 local Updater = require("trove_updater")
 
 local PLUGIN_DIR = debug.getinfo(1, "S").source:match("^@(.*/)") or "./"
@@ -78,6 +79,14 @@ local Trove = WidgetContainer:extend{
     name = "trove",
     is_doc_only = false,
 }
+
+--- A colour e-reader (Kobo Libra/Clara Colour…) with colour turned on.
+local function color_screen()
+    local Device = require("device")
+    local Screen = Device.screen
+    if Device.hasColorScreen and not Device:hasColorScreen() then return false end
+    return Screen.isColorEnabled ~= nil and Screen:isColorEnabled() and true or false
+end
 
 local function open_settings()
     return LuaSettings:open(DataStorage:getSettingsDir() .. "/trove.lua")
@@ -344,7 +353,9 @@ function Trove:showItemSheet(item)
     local here = self:localPath(item)
     table.insert(lines, T(here and _("%1%2 · on this device") or _("%1%2 · not on this device"), fmt:upper(), size and (", " .. size) or ""))
     if item.media_type == "comic" and self.settings:nilOrTrue("comic_eink") then
-        table.insert(lines, _("Pages shrunk to this screen, in grayscale (faster)"))
+        table.insert(lines, (self.settings:nilOrTrue("comic_color") and color_screen())
+            and _("Pages shrunk to this screen, in colour (faster)")
+            or _("Pages shrunk to this screen, in grayscale (faster)"))
     end
     table.insert(lines, T(_("Save to: %1"), folder:gsub("^.*/([^/]+/[^/]+)$", "…/%1")))
     table.insert(lines, T(_("File: %1"), name))
@@ -456,6 +467,14 @@ local function screen_width()
     return math.min(Screen:getWidth(), Screen:getHeight())
 end
 
+--- Query string for the comic page shrink: screen width, and colour when the
+--- screen shows it (grayscale would throw the colours away).
+function Trove:einkQuery()
+    local q = "&eink_width=" .. screen_width()
+    if self.settings:nilOrTrue("comic_color") and color_screen() then q = q .. "&eink_color=1" end
+    return q
+end
+
 --- Download one item to its place on the device, no UI. Returns the path, or
 --- nil and an error.
 function Trove:fetchItem(item)
@@ -464,7 +483,7 @@ function Trove:fetchItem(item)
     local dest = self:folderFor(item) .. "/" .. file_name(item, fmt, self.settings:readSetting("server_prefs"))
     local url = string.format("/api/v1/items/%d/file?fmt=%s&download=true", item.id, fmt)
     if item.media_type == "comic" and (fmt == "cbz" or fmt == "zip") and self.settings:nilOrTrue("comic_eink") then
-        url = url .. "&eink_width=" .. screen_width()
+        url = url .. self:einkQuery()
     end
     local ok, err = self.api:download(url, dest)
     if not ok then return nil, err end
@@ -552,6 +571,28 @@ function Trove:downloadMany(items, label, limit)
     end
     if msg then UIManager:close(msg) end
     return done, failed
+end
+
+--- Comics downloaded in grayscale on a colour screen: fetch them again in colour.
+function Trove:redownloadComicsInColour()
+    NetworkMgr:runWhenOnline(function()
+        local meta = self.settings:readSetting("comic_files") or {}
+        local items = {}
+        for path, m in pairs(meta) do
+            if m.id and lfs.attributes(path, "mode") == "file" then
+                local detail = self.api:get(string.format("/api/v1/items/%d", m.id))
+                if detail then table.insert(items, detail) end
+            end
+        end
+        if #items == 0 then
+            UIManager:show(InfoMessage:new{ text = _("No downloaded comics to redo."), timeout = 3 })
+            return
+        end
+        local done, failed = self:downloadMany(items, _("comics in colour"))
+        UIManager:show(InfoMessage:new{ text = failed > 0
+            and T(_("Redownloaded %1 chapter(s) in colour. %2 failed."), done, failed)
+            or T(_("Redownloaded %1 chapter(s) in colour."), done), timeout = 4 })
+    end)
 end
 
 function Trove:followedSeries()
@@ -684,6 +725,7 @@ end
 
 function Trove:openFile(path)
     self:closeMenus()
+    self:closeGrid()
     if self.home then
         UIManager:close(self.home)
         self.home = nil
@@ -707,7 +749,13 @@ function Trove:coverPath(kind, id)
     return ok and path or nil
 end
 
-function Trove:entryFor(item, kind)
+--- The cover to show for an item: the series cover for comic chapters.
+function Trove:coverFor(item)
+    return (item.media_type == "comic" and item.series_id) and self:coverPath("series", item.series_id)
+        or (item.has_cover and self:coverPath("items", item.id)) or nil
+end
+
+function Trove:entryFor(item, kind, lazy)
     local subtitle, badge
     if kind == "continue" then
         local pct = item.progress and item.progress.percent
@@ -724,8 +772,7 @@ function Trove:entryFor(item, kind)
         if subtitle == "" then subtitle = item.series_name or "" end
     end
     local title = (item.media_type == "comic" and item.series_name) or item.title
-    local cover = (item.media_type == "comic" and item.series_id) and self:coverPath("series", item.series_id)
-        or (item.has_cover and self:coverPath("items", item.id)) or nil
+    local cover = not lazy and self:coverFor(item) or nil
     return {
         title = title,
         subtitle = subtitle,
@@ -1029,6 +1076,11 @@ function Trove:pushMenu(title, entries, subtitle)
     return menu
 end
 
+function Trove:closeTopMenu()
+    local m = self.menus and self.menus[#self.menus]
+    if m then m.close_callback() end
+end
+
 function Trove:closeMenus()
     for i = #(self.menus or {}), 1, -1 do UIManager:close(self.menus[i]) end
     self.menus = {}
@@ -1082,23 +1134,241 @@ function Trove:itemEntry(it)
     }
 end
 
+local SORTS = {
+    { key = "title", order = "asc", label = _("Title A–Z") },
+    { key = "title", order = "desc", label = _("Title Z–A") },
+    { key = "added", order = "desc", label = _("Recently added") },
+    { key = "published", order = "desc", label = _("Newest published") },
+    { key = "published", order = "asc", label = _("Oldest published") },
+    { key = "series", order = "asc", label = _("Series") },
+    { key = "random", order = "asc", label = _("Random") },
+}
+local FILTERS = {
+    { key = nil, label = _("All") },
+    { key = "unread", label = _("Unread") },
+    { key = "reading", label = _("Reading") },
+    { key = "finished", label = _("Finished") },
+    { key = "want_to_read", label = _("Want to read") },
+    { key = "local", label = _("On this device") },
+}
+
+--- How a library is shown (sort, filter, genre, covers or list), remembered per library.
+function Trove:libView(lib)
+    local all = self.settings:readSetting("library_views") or {}
+    local v = all[tostring(lib.id)] or {}
+    v.sort = v.sort or 1
+    if v.covers == nil then v.covers = true end
+    return v
+end
+
+function Trove:saveLibView(lib, v)
+    local all = self.settings:readSetting("library_views") or {}
+    all[tostring(lib.id)] = v
+    self.settings:saveSetting("library_views", all)
+    self.settings:flush()
+end
+
+function Trove:libQuery(lib, v, offset)
+    local sort = SORTS[v.sort] or SORTS[1]
+    local q = { library_id = lib.id, sort = sort.key, order = sort.order, collapse_series = "true",
+        limit = 200, offset = offset or 0 }
+    if v.filter and v.filter ~= "local" then q.statuses = v.filter end
+    if v.genre then q.tags = v.genre end
+    return q
+end
+
+function Trove:libEntry(it)
+    local count = it.series_item_count or 1
+    local is_series = it.series_id and (count > 1 or it.media_type == "comic")
+    local e = self:entryFor(it, "library", true)
+    e.title = (is_series and it.series_name) or it.title or "?"
+    if is_series then
+        e.badge = tostring(count)
+        e.on_tap = function() self:showSeries(it.series_id, it.series_name) end
+    end
+    return e
+end
+
+function Trove:closeGrid()
+    if self.grid then
+        UIManager:close(self.grid)
+        self.grid = nil
+    end
+end
+
+--- A library: a cover grid (or a list) with sort and filter.
 function Trove:showLibraryItems(lib, offset)
-    offset = offset or 0
+    local v = self:libView(lib)
+    if not v.covers then return self:showLibraryList(lib, offset) end
     UIManager:nextTick(function()
-        local page, err = self.api:getCached("/api/v1/items", {
-            library_id = lib.id, sort = "title", collapse_series = "true", limit = 200, offset = offset,
-        })
+        local msg = InfoMessage:new{ text = _("Loading…"), dismissable = false }
+        UIManager:show(msg)
+        UIManager:forceRePaint()
+        local page, err = self.api:getCached("/api/v1/items", self:libQuery(lib, v, 0))
+        UIManager:close(msg)
+        if not page then
+            UIManager:show(InfoMessage:new{ text = T(_("Couldn't load the library: %1"), err) })
+            return
+        end
+        local only_local = v.filter == "local"
+        local loaded = 0
+        local function add(items, into)
+            for _, it in ipairs(items or {}) do
+                loaded = loaded + 1
+                if not only_local or self:localPath(it) then table.insert(into, self:libEntry(it)) end
+            end
+        end
+        local entries = {}
+        add(page.items, entries)
+        local total = page.total or #entries
+        local function load_more()
+            if loaded >= total then return false end
+            local more = self.api:getCached("/api/v1/items", self:libQuery(lib, v, loaded))
+            if not more or #(more.items or {}) == 0 then total = loaded return false end
+            add(more.items, entries)
+            return true
+        end
+        if only_local then
+            -- Only what's on this device: gather it all now (the count is unknown until then).
+            while load_more() do end
+        end
+        local subtitle = {}
+        table.insert(subtitle, only_local and T(_("%1 on this device"), #entries) or T(_("%1 titles"), total))
+        table.insert(subtitle, (SORTS[v.sort] or SORTS[1]).label)
+        for _, f in ipairs(FILTERS) do
+            if f.key and f.key == v.filter then table.insert(subtitle, f.label) end
+        end
+        if v.genre then table.insert(subtitle, v.genre) end
+        local function reopen()
+            self:closeGrid()
+            self:showLibraryItems(lib)
+        end
+        local toolbar = {
+            { text = _("Sort ▾"), callback = function() self:pickSort(lib, v, reopen) end },
+            { text = (v.filter or v.genre) and _("Filter ● ▾") or _("Filter ▾"), callback = function() self:pickFilter(lib, v, reopen) end },
+            { text = _("List"), callback = function()
+                v.covers = false
+                self:saveLibView(lib, v)
+                self:closeGrid()
+                self:showLibraryList(lib)
+            end },
+        }
+        self:closeGrid()
+        local grid = TroveGrid:new{
+            title = lib.name,
+            subtitle = table.concat(subtitle, " · "),
+            entries = entries,
+            total = not only_local and total or nil,
+            load_more = load_more,
+            resolve = function(e) e.cover = self:coverFor(e.item) end,
+            toolbar = toolbar,
+            cols = self.settings:readSetting("home_cols"),
+            on_close = function() self.grid = nil end,
+        }
+        self.grid = grid
+        UIManager:show(grid)
+    end)
+end
+
+function Trove:pickSort(lib, v, done)
+    local ButtonDialog = require("ui/widget/buttondialog")
+    local dialog
+    local buttons = {}
+    for i, s in ipairs(SORTS) do
+        table.insert(buttons, { {
+            text = (v.sort == i and "● " or "") .. s.label,
+            callback = function()
+                UIManager:close(dialog)
+                v.sort = i
+                self:saveLibView(lib, v)
+                done()
+            end,
+        } })
+    end
+    dialog = ButtonDialog:new{ title = _("Sort by"), buttons = buttons }
+    UIManager:show(dialog)
+end
+
+function Trove:pickFilter(lib, v, done)
+    local ButtonDialog = require("ui/widget/buttondialog")
+    local dialog
+    local buttons = {}
+    for _, f in ipairs(FILTERS) do
+        table.insert(buttons, { {
+            text = (v.filter == f.key and "● " or "") .. f.label,
+            callback = function()
+                UIManager:close(dialog)
+                v.filter = f.key
+                self:saveLibView(lib, v)
+                done()
+            end,
+        } })
+    end
+    table.insert(buttons, { {
+        text = v.genre and T(_("Genre: %1 ▾"), v.genre) or _("Genre ▾"),
+        callback = function()
+            UIManager:close(dialog)
+            self:pickGenre(lib, v, done)
+        end,
+    } })
+    dialog = ButtonDialog:new{ title = _("Show"), buttons = buttons }
+    UIManager:show(dialog)
+end
+
+function Trove:pickGenre(lib, v, done)
+    local facets = self.api:getCached("/api/v1/facets", { library_id = lib.id }) or {}
+    local entries = {
+        { text = (v.genre == nil and "● " or "") .. _("Any genre"), callback = function()
+            self:closeTopMenu()
+            v.genre = nil
+            self:saveLibView(lib, v)
+            done()
+        end },
+    }
+    for _, g in ipairs(facets.tags or {}) do
+        table.insert(entries, { text = (v.genre == g and "● " or "") .. g, callback = function()
+            self:closeTopMenu()
+            v.genre = g
+            self:saveLibView(lib, v)
+            done()
+        end })
+    end
+    self:pushMenu(_("Genre"), entries)
+end
+
+--- The same library as a plain text list (faster on big libraries).
+function Trove:showLibraryList(lib, offset)
+    offset = offset or 0
+    local v = self:libView(lib)
+    UIManager:nextTick(function()
+        local page, err = self.api:getCached("/api/v1/items", self:libQuery(lib, v, offset))
         if not page then
             UIManager:show(InfoMessage:new{ text = T(_("Couldn't load the library: %1"), err) })
             return
         end
         local entries = {}
-        for _, it in ipairs(page.items or {}) do table.insert(entries, self:itemEntry(it)) end
+        if offset == 0 then
+            table.insert(entries, { text = _("▦ Show covers"), callback = function()
+                v.covers = true
+                self:saveLibView(lib, v)
+                self:closeTopMenu()
+                self:showLibraryItems(lib)
+            end })
+            table.insert(entries, { text = T(_("⇅ Sort: %1"), (SORTS[v.sort] or SORTS[1]).label), callback = function()
+                self:pickSort(lib, v, function() self:closeTopMenu() self:showLibraryList(lib) end)
+            end })
+            table.insert(entries, { text = _("⧩ Filter"), separator = true, callback = function()
+                self:pickFilter(lib, v, function() self:closeTopMenu() self:showLibraryList(lib) end)
+            end })
+        end
+        for _, it in ipairs(page.items or {}) do
+            if v.filter ~= "local" or self:localPath(it) then table.insert(entries, self:itemEntry(it)) end
+        end
         local shown = offset + #(page.items or {})
         if page.total and shown < page.total then
             table.insert(entries, {
                 text = T(_("More… (%1 of %2)"), shown, page.total),
-                callback = function() self:showLibraryItems(lib, shown) end,
+                callback = function() self:showLibraryList(lib, shown) end,
             })
         end
         self:pushMenu(lib.name, entries, page.total and T(_("%1 titles"), page.total) or nil)
@@ -1627,6 +1897,12 @@ function Trove:addToMainMenu(menu_items)
             },
             with({ text = _("Comics: go to the next chapter at the end") }, toggle("comic_auto_next", true)),
             with({ text = _("Comics: shrink pages for this screen (faster page turns)") }, toggle("comic_eink", true)),
+            with({ text = _("Comics: keep colour on colour screens") }, toggle("comic_color", true)),
+            {
+                text = _("Redownload my comics in colour"),
+                enabled_func = function() return color_screen() and self.settings:nilOrTrue("comic_color") end,
+                callback = function() self:redownloadComicsInColour() end,
+            },
             with({ text = _("Ask before downloading (show the download sheet)") }, toggle("ask_before_download", true)),
             {
                 text = _("Check for new chapters now"),

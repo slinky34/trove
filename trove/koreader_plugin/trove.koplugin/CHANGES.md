@@ -1,5 +1,10 @@
 # Trove plugin for KOReader
 
+## 3.1.0
+
+- **Manhwa in colour on colour Kobos.** Shrunk comic pages kept only grey before. On a colour screen (Libra Colour, Clara Colour) they now keep their colours. Turn it off under Trove settings → “Comics: keep colour on colour screens”. “Redownload my comics in colour” fetches chapters you already have again.
+- **Libraries as covers.** A library opens as a cover grid, like Trove's web library. Swipe to turn pages. **Sort** by title, recently added, published date, series or random. **Filter** by unread, reading, finished, want to read, on this device, or genre. Each library remembers its choice, and **List** switches back to the text list.
+
 ## 3.0.0
 
 One plugin in place of BookOrbit, SimpleUI and Bookshelf.
