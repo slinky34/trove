@@ -3,6 +3,10 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
+## 0.29.2
+
+- **Smaller Home cards:** five to a row on wide screens (four, then three on narrower ones), with smaller numbers and charts.
+
 ## 0.29.1
 
 - **Chapters named only with a number** ("Can't Think Straight 132", "… - 133.5", "132.cbz") now count as chapters in their place. They used to land under Side stories & extras.
