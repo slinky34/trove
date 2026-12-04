@@ -241,6 +241,8 @@ export interface ReadingStats {
   finished_total: number;
   finished_by_type: Record<string, number>;
   finished_by_month: { month: string; count: number }[];
+  /** What counts toward the goal: books, audiobooks, and comic series read to the end. */
+  goal_by_month?: { month: string; count: number }[];
   in_progress: number;
   goal: { year: number; target: number; done: number };
   top_genres: { name: string; count: number }[];

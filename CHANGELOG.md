@@ -3,6 +3,10 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
+## 0.29.3
+
+- **Reading goal counts books, not chapters.** The yearly goal and the Home "This month" card count books and audiobooks. A manhwa or manga series counts once, when you've read every chapter and the series has ended (not ongoing or on hiatus). Single chapters no longer count. The stats chart of everything finished is unchanged.
+
 ## 0.29.2
 
 - **Smaller Home cards:** five to a row on wide screens (four, then three on narrower ones), with smaller numbers and charts.

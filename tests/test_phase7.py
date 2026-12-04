@@ -354,3 +354,28 @@ async def test_bare_numbered_chapters_are_chapters(client, session, tmp_path):
     assert [c["number"] for c in d["chapters"]] == [132.0, 133.5]
     # One with nothing to go on stays an extra, but isn't labelled with the series name.
     assert [x["title"] for x in d["specials"]] == ["Untitled extra"]
+
+
+async def test_goal_counts_books_and_whole_finished_series(client, session, tmp_path):
+    h, a, b, dune, *_ = await _setup(client, session, tmp_path)
+    me = (await client.get("/api/v1/auth/me", headers=h)).json()["id"]
+    now = dt.datetime.now(dt.UTC)
+    done = Series(library_id=a.id, name="Done Manhwa", status="completed")
+    running = Series(library_id=a.id, name="Running Manhwa", status="ongoing")
+    session.add_all([done, running])
+    await session.flush()
+    chapters = []
+    for s in (done, running):
+        for n in range(3):
+            it = Item(library_id=a.id, media_type=MediaType.COMIC, uuid=str(uuid.uuid4()), title=f"Ch {n}",
+                      sort_title=f"Ch {n}", series_id=s.id, series_index=float(n))
+            session.add(it)
+            chapters.append(it)
+    await session.flush()
+    for it in [dune, *chapters]:
+        session.add(ReadingProgress(user_id=me, item_id=it.id, status=ReadStatus.FINISHED, finished_at=now, percent=100))
+    await session.commit()
+    st = (await client.get("/api/v1/stats", headers=h)).json()
+    # Dune + the completed series; not 7 chapters, not the still-running series.
+    assert st["goal"]["done"] == 2
+    assert st["goal_by_month"][-1]["count"] == 2

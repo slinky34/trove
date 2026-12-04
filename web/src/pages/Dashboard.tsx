@@ -887,7 +887,7 @@ function MonthlyCard() {
   if (!s) return <div className="muted small">Loading…</div>;
   const now = new Date();
   const key = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
-  const done = s.finished_by_month.find((m) => m.month === key)?.count ?? 0;
+  const done = (s.goal_by_month ?? s.finished_by_month).find((m) => m.month === key)?.count ?? 0;
   const target = Math.max(1, Math.ceil((s.goal.target || 12) / 12));
   const pct = Math.min(100, (done / target) * 100);
   const monthName = now.toLocaleString(undefined, { month: "long" });

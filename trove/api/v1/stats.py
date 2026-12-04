@@ -49,6 +49,44 @@ def _streaks(days: set[dt.date], today: dt.date) -> tuple[int, int]:
     return current, longest
 
 
+async def goal_finishes(session: AsyncSession, user_id: int) -> list[dt.datetime]:
+    """When each thing that counts toward the reading goal was finished.
+
+    Books and audiobooks count one each. A comic series (manhwa, manga) counts
+    once, when every chapter in it is read and the series isn't still running:
+    single chapters never count.
+    """
+    rows = (await session.execute(
+        select(ReadingProgress.finished_at, Item.media_type)
+        .join(Item, Item.id == ReadingProgress.item_id)
+        .where(ReadingProgress.user_id == user_id, ReadingProgress.status == ReadStatus.FINISHED,
+               ReadingProgress.finished_at.is_not(None),
+               Item.media_type.in_((MediaType.BOOK, MediaType.AUDIOBOOK)))
+    )).all()
+    out = [at for at, _ in rows]
+    from trove.models import Series
+
+    # Comic series: chapters in it vs. chapters this user has finished.
+    total = (
+        select(Item.series_id, func.count(Item.id).label("n"))
+        .where(Item.media_type == MediaType.COMIC, Item.series_id.is_not(None))
+        .group_by(Item.series_id).subquery()
+    )
+    done = (await session.execute(
+        select(Item.series_id, func.count(Item.id), func.max(ReadingProgress.finished_at), total.c.n, Series.status)
+        .join(ReadingProgress, ReadingProgress.item_id == Item.id)
+        .join(total, total.c.series_id == Item.series_id)
+        .join(Series, Series.id == Item.series_id)
+        .where(ReadingProgress.user_id == user_id, ReadingProgress.status == ReadStatus.FINISHED,
+               ReadingProgress.finished_at.is_not(None), Item.media_type == MediaType.COMIC)
+        .group_by(Item.series_id, total.c.n, Series.status)
+    )).all()
+    for _sid, finished, last, n, status in done:
+        if finished >= n and (status or "").lower() not in ("ongoing", "hiatus"):
+            out.append(last)
+    return out
+
+
 @router.get("/stats")
 async def my_stats(
     days: int = Query(default=365, ge=7, le=3660),
@@ -91,10 +129,9 @@ async def my_stats(
         goal_target = int((_json.loads(user.preferences or "{}") or {}).get("reading_goal") or 0)
     except (ValueError, TypeError, _json.JSONDecodeError):
         goal_target = 0
-    goal_done = sum(
-        1 for at, mtype, _ in finished
-        if at.year == today.year and getattr(mtype, "value", mtype) in ("book", "audiobook")
-    )
+    goal_at = await goal_finishes(session, user.id)
+    goal_done = sum(1 for at in goal_at if at.year == today.year)
+    goal_month: Counter[str] = Counter(at.strftime("%Y-%m") for at in goal_at)
     per_month: Counter[str] = Counter()
     finished_by_type: Counter[str] = Counter()
     finished_ids: list[int] = []
@@ -153,6 +190,8 @@ async def my_stats(
         "finished_total": len(finished),
         "finished_by_type": dict(finished_by_type),
         "finished_by_month": [{"month": m, "count": c} for m, c in sorted(per_month.items())],
+        # What counts toward the goal: books, audiobooks and fully read, finished comic series.
+        "goal_by_month": [{"month": m, "count": c} for m, c in sorted(goal_month.items())],
         "in_progress": in_progress or 0,
         "goal": {"year": today.year, "target": goal_target, "done": goal_done},
         "top_genres": top_genres,
@@ -228,6 +267,7 @@ async def year_in_review(year: int, session: AsyncSession = Depends(get_session)
         goal_target = int((_json.loads(user.preferences or "{}") or {}).get("reading_goal") or 0)
     except (ValueError, TypeError, _json.JSONDecodeError):
         goal_target = 0
+    goal_year = sum(1 for at in await goal_finishes(session, user.id) if at.year == year)
     summary = {
         "finished_all": len(fin),
         "finished_books_all": sum(1 for it, _, _ in fin if it.media_type in (MediaType.BOOK, MediaType.AUDIOBOOK)),
@@ -236,7 +276,7 @@ async def year_in_review(year: int, session: AsyncSession = Depends(get_session)
         "longest_streak": longest_streak,
         "seconds_all": await session.scalar(
             select(func.coalesce(func.sum(ReadingDay.seconds), 0)).where(ReadingDay.user_id == user.id)) or 0,
-        "goal_met": bool(goal_target) and len(books) >= goal_target,
+        "goal_met": bool(goal_target) and goal_year >= goal_target,
         "highlights": await session.scalar(select(func.count()).select_from(Bookmark).where(
             Bookmark.user_id == user.id, Bookmark.highlight_text.is_not(None))) or 0,
     }
@@ -255,7 +295,7 @@ async def year_in_review(year: int, session: AsyncSession = Depends(get_session)
         "comics_finished": len(comics),
         "pages_read": pages,
         "seconds_listened": round(listened),
-        "goal": {"target": goal_target, "done": len(books)},
+        "goal": {"target": goal_target, "done": goal_year},
         "busiest_month": busiest,
         "by_month_seconds": [round(per_month.get(m, 0)) for m in range(1, 13)],
         "by_weekday_seconds": [round(per_weekday.get(d, 0)) for d in range(7)],
