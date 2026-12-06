@@ -466,3 +466,29 @@ async def test_backup_copied_to_second_folder(client, session, tmp_path, monkeyp
         out = tools.copy_backup(f, extra, 3)
         os.utime(out, (1000 + i, 1000 + i))
     assert sorted(p.name for p in extra.glob("trove-auto-*.zip")) == ["trove-auto-2.zip", "trove-auto-3.zip", "trove-auto-4.zip"]
+
+
+async def test_download_folder_picks_or_makes_a_library(client, session, tmp_path, monkeypatch):
+    import trove.api.v1.libraries as libs
+
+    async def no_scan(library_id, job_id=None):
+        return None
+
+    monkeypatch.setattr(libs, "run_scan", no_scan)
+    h, a, b, *_ = await _setup(client, session, tmp_path)
+    (tmp_path / "a" / "sub").mkdir(parents=True)
+    (tmp_path / "new-books").mkdir()
+    url = "/api/v1/sources/download-folder"
+    # An existing library's own folder selects it.
+    r = await client.post(url, headers=h, json={"key": "book_library_id", "path": str(tmp_path / "a")})
+    assert r.status_code == 200 and r.json()["library_id"] == a.id and not r.json()["created"]
+    # A folder inside a library, or a library of another type, is refused.
+    assert (await client.post(url, headers=h, json={"key": "book_library_id", "path": str(tmp_path / "a" / "sub")})).status_code == 400
+    assert (await client.post(url, headers=h, json={"key": "audiobook_library_id", "path": str(tmp_path / "a")})).status_code == 400
+    # A new folder becomes a library of the right type and is saved as the destination.
+    r = await client.post(url, headers=h, json={"key": "book_library_id", "path": str(tmp_path / "new-books")})
+    body = r.json()
+    assert r.status_code == 200 and body["created"] and body["name"] == "new-books"
+    assert body["settings"]["book_library_id"] == body["library_id"]
+    lib = await session.get(Library, body["library_id"])
+    assert lib.media_type == MediaType.BOOK

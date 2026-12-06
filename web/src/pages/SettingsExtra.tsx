@@ -3,6 +3,7 @@ import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 
 import FoldCard from "../components/FoldCard";
+import FolderPicker from "../components/FolderPicker";
 import Fold from "../components/Fold";
 import { Link } from "react-router-dom";
 
@@ -917,7 +918,7 @@ const SOURCE_SECTIONS: { title: string; intro: string; test?: string; fields: Fi
   {
     title: "Where downloads go",
     intro:
-      "Requested items are saved into these libraries, so each must be a folder Trove can write to (the compose file mounts /books, /audiobooks and /manga read-write).",
+      "Requested items are saved here. Pick a library, or Browse to any folder on the server: one that isn't a library yet becomes one, so its downloads show up. Trove must be able to write to it (mount it read-write).",
     fields: [
       { key: "book_library_id", label: "Ebooks", kind: "library", media: "book" },
       { key: "audiobook_library_id", label: "Audiobooks", kind: "library", media: "audiobook" },
@@ -1097,10 +1098,12 @@ export function ChapterOrderPanel() {
 
 export function SourcesPanel() {
   const [values, setValues] = useState<Record<string, string | number | boolean | null> | null>(null);
-  const [libraries, setLibraries] = useState<{ id: number; name: string; media_type: string }[]>([]);
+  const [libraries, setLibraries] = useState<{ id: number; name: string; media_type: string; path: string }[]>([]);
   const [secrets, setSecrets] = useState<Record<string, string>>({});
   const [note, setNote] = useState<string | null>(null);
   const [tests, setTests] = useState<Record<string, string>>({});
+  const [picking, setPicking] = useState<{ key: string; label: string; start: string } | null>(null);
+  const [folderNote, setFolderNote] = useState<string | null>(null);
 
   useEffect(() => {
     api.sourceSettings().then(setValues).catch(() => undefined);
@@ -1123,6 +1126,27 @@ export function SourcesPanel() {
   }
 
   return (
+    <>
+    {picking && (
+      <FolderPicker
+        initial={picking.start}
+        onClose={() => setPicking(null)}
+        onPick={async (path) => {
+          const which = picking;
+          setPicking(null);
+          try {
+            const r = await api.setDownloadFolder(which.key, path);
+            setValues((v) => ({ ...(v ?? {}), [which.key]: r.library_id }));
+            setLibraries(await api.libraries());
+            setFolderNote(r.created
+              ? `${which.label} now download to ${path}. It's a new library, "${r.name}", and its first scan is running.`
+              : `${which.label} now download to ${path} (the ${r.name} library).`);
+          } catch (err) {
+            setFolderNote(msg(err, "Couldn't use that folder"));
+          }
+        }}
+      />
+    )}
     <form className="panel" onSubmit={save}>
       <h3>Sources</h3>
       <p className="muted">
@@ -1152,6 +1176,7 @@ export function SourcesPanel() {
             )}
         >
           <p className="muted small">{section.intro}</p>
+          {section.fields.some((f) => f.kind === "library") && folderNote && <div className="notice">{folderNote}</div>}
           <div className="stack">
             {section.fields.map((f) => {
               if (f.kind === "bool") {
@@ -1173,10 +1198,16 @@ export function SourcesPanel() {
                     >
                       <option value="">— not set (requests wait) —</option>
                       {options.map((l) => (
-                        <option key={l.id} value={l.id}>{l.name}</option>
+                        <option key={l.id} value={l.id}>{l.name} ({l.path})</option>
                       ))}
                     </select>
-                    {options.length === 0 && <span className="muted">Add a library of this type first.</span>}
+                    <button
+                      type="button"
+                      title="Pick any folder on the server; one that isn't a library yet becomes one"
+                      onClick={() => setPicking({ key: f.key, label: f.label, start: options.find((l) => l.id === values[f.key])?.path ?? "/" })}
+                    >
+                      Browse…
+                    </button>
                   </label>
                 );
               }
@@ -1214,6 +1245,7 @@ export function SourcesPanel() {
         {note && <span className="muted small">{note}</span>}
       </div>
     </form>
+    </>
   );
 }
 

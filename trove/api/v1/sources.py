@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -24,6 +24,71 @@ async def get_settings_(
     session: AsyncSession = Depends(get_session), _: User = Depends(current_admin)
 ):
     return source_settings.public(await source_settings.load(session))
+
+
+class DownloadFolderIn(BaseModel):
+    key: str  # book_library_id | audiobook_library_id | manga_library_id
+    path: str
+
+
+@router.post("/download-folder")
+async def set_download_folder(
+    body: DownloadFolderIn,
+    background: BackgroundTasks,
+    session: AsyncSession = Depends(get_session),
+    _: User = Depends(current_admin),
+):
+    """Send one kind of download to a server folder.
+
+    A folder that already is a library selects that library. A folder outside every
+    library becomes a new library of the right type, so what lands there shows up."""
+    import os
+    from pathlib import Path
+
+    from trove.api.v1.libraries import run_scan
+    from trove.models import MediaType
+
+    kinds = {"book_library_id": (MediaType.BOOK, "Ebooks"), "audiobook_library_id": (MediaType.AUDIOBOOK, "Audiobooks"),
+             "manga_library_id": (MediaType.COMIC, "Manga")}
+    if body.key not in kinds:
+        raise HTTPException(400, "Unknown download type")
+    media, label = kinds[body.key]
+    folder = Path(body.path.strip() or "/")
+    if not folder.is_absolute() or not folder.is_dir():
+        raise HTTPException(400, f"Trove can't see a folder at {body.path}. Mount it in the container first.")
+    if not os.access(folder, os.W_OK):
+        raise HTTPException(400, f"Trove can't write to {folder}. Mount it read-write and check PUID/PGID.")
+    folder = folder.resolve()
+    created = False
+    library = None
+    for lib in (await session.scalars(select(Library))).all():
+        root = Path(lib.path).resolve()
+        if root == folder:
+            library = lib
+        elif root in folder.parents:
+            raise HTTPException(400, f"That folder is inside the {lib.name} library. Pick {root} itself, "
+                                     "or a folder outside it.")
+        elif folder in root.parents:
+            raise HTTPException(400, f"The {lib.name} library ({root}) is inside that folder. Pick a folder "
+                                     "of its own.")
+    if library is not None and library.media_type != media:
+        raise HTTPException(400, f"{folder} is the {library.name} library, which holds "
+                                 f"{library.media_type.value}s, not {media.value}s.")
+    if library is None:
+        library = Library(name=folder.name or label, path=str(folder), media_type=media, fetch_metadata=True)
+        session.add(library)
+        await session.flush()
+        created = True
+    values = await source_settings.save(session, {body.key: library.id})
+    await session.commit()
+    if created:
+        background.add_task(run_scan, library.id)
+    if body.key == "manga_library_id" and values.get("extensions_enabled"):
+        from trove.extensions.runtime import start_if_enabled
+
+        background.add_task(start_if_enabled)
+    return {"library_id": library.id, "name": library.name, "created": created,
+            "settings": source_settings.public(values)}
 
 
 @router.put("/settings")

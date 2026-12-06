@@ -9,6 +9,15 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+
+## 0.33.0
+
+- **Pick a download folder from the server.** Settings → Sources & downloads → Where
+  downloads go has Browse… beside Ebooks, Audiobooks and Manga. Pick any folder Trove can
+  write to: if it's already a library, that library is used; if not, it becomes a new
+  library of the right type (first scan starts at once) so downloads show up. A folder
+  inside another library, or a library of the wrong type, is refused with a reason.
+- The library lists there show each library's folder.
 ## 0.32.2
 
 - Settings → Libraries → Add a library lines up: type and name on one row, folder,
