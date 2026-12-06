@@ -5,6 +5,11 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+
+## 0.31.3
+
+- Removed the Mr.Blue cookie field from Publisher sign-ins, since Mr.Blue is Korean-only.
+  Mr.Blue series links still work for all-ages titles.
 ## 0.31.2
 
 - Every card under Settings → Sources & downloads now folds open and shut from its
