@@ -490,7 +490,10 @@ export function authorImageUrl(id: number, v?: string): string {
 }
 
 export interface DropItem {
+  key: string;
   name: string;
+  library_id?: number | null;
+  library_name?: string | null;
   kind: "book" | "audiobook" | "comic" | null;
   size: number;
   is_dir: boolean;
@@ -553,6 +556,7 @@ export interface Library {
   enabled: boolean;
   fetch_metadata: boolean;
   icon?: string | null;
+  bookdrop_path?: string | null;
   last_scan_at: string | null;
   item_count: number;
   scanning?: boolean;
@@ -706,7 +710,7 @@ export const api = {
   libraries: () => request<Library[]>("/libraries"),
   createLibrary: (body: { name: string; path: string; media_type: MediaType }) =>
     request<Library>("/libraries", { method: "POST", body: JSON.stringify(body) }),
-  updateLibrary: (id: number, body: { name?: string; enabled?: boolean; fetch_metadata?: boolean; icon?: string | null }) =>
+  updateLibrary: (id: number, body: { name?: string; enabled?: boolean; fetch_metadata?: boolean; icon?: string | null; bookdrop_path?: string }) =>
     request<Library>(`/libraries/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
   deleteLibrary: (id: number) => request<void>(`/libraries/${id}`, { method: "DELETE" }),
   scanLibrary: (id: number) => request<unknown>(`/libraries/${id}/scan`, { method: "POST" }),
@@ -932,20 +936,21 @@ export const api = {
   fetchAuthor: (id: number) => request<AuthorDetail>(`/authors/${id}/fetch`, { method: "POST" }),
 
   // -- bookdrop, send, backups ---------------------------------------------
-  bookdrop: () => request<{ path: string; exists: boolean; items: DropItem[] }>("/bookdrop"),
+  bookdrop: () => request<{ path: string; exists: boolean; items: DropItem[]; folders: { library_id: number; name: string; media_type: string; path: string }[] }>("/bookdrop"),
   importBookdrop: (names?: string[], overrides?: Record<string, { title?: string; author?: string }>) =>
     request<{ results: { file: string; error?: string }[] }>("/bookdrop/import", {
       method: "POST",
       body: JSON.stringify({ names, overrides }),
     }),
-  deleteBookdrop: (name: string) => request<void>(`/bookdrop/${encodeURIComponent(name)}`, { method: "DELETE" }),
-  uploadToBookdrop: (file: File, onProgress?: (sent: number) => void) =>
+  deleteBookdrop: (key: string) => request<void>(`/bookdrop/${key.split("/").map(encodeURIComponent).join("/")}`, { method: "DELETE" }),
+  uploadToBookdrop: (file: File, onProgress?: (sent: number) => void, libraryId?: number | null) =>
     new Promise<{ name: string; size: number; queued: boolean }>((resolve, reject) => {
       // XHR rather than fetch: upload progress events.
       const xhr = new XMLHttpRequest();
       xhr.open("POST", "/api/v1/bookdrop/upload");
       xhr.setRequestHeader("Authorization", `Bearer ${auth.access ?? ""}`);
       xhr.setRequestHeader("X-Filename", encodeURIComponent(file.name));
+      if (libraryId) xhr.setRequestHeader("X-Library", String(libraryId));
       xhr.upload.onprogress = (e) => onProgress?.(e.loaded);
       xhr.onload = () => {
         let body: { detail?: string } = {};

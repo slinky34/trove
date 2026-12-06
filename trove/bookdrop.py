@@ -10,6 +10,10 @@ Like Grimmory's Bookdrop and Calibre-Web-Automated's ingest folder:
 * With "review first" on, files wait in a queue until an admin approves them
   (with a chance to fix title and author); otherwise they import straight away.
 
+* A library can also have a Bookdrop folder of its own: whatever lands there goes
+  into that library, whatever its file type says. Those items are keyed
+  `lib<id>/<name>`; items in the shared folder are keyed by their name.
+
 Files are moved, never copied, so the drop folder empties as it works.
 """
 
@@ -143,7 +147,7 @@ def move_into(src: Path, dest: Path) -> Path:
     return final
 
 
-def pending(root: Path | None = None) -> list[Path]:
+def pending(root: Path | None = None, skip: set[Path] | frozenset[Path] = frozenset()) -> list[Path]:
     """Top-level entries waiting in the drop folder (folders = one audiobook)."""
     root = root or drop_dir()
     if not root.is_dir():
@@ -152,18 +156,49 @@ def pending(root: Path | None = None) -> list[Path]:
     for p in sorted(root.iterdir()):
         if p.name.startswith(".") or p.name == "_failed" or p.suffix.lower() in IGNORED:
             continue
+        if skip and p.resolve() in skip:
+            continue  # a library's own drop folder sitting inside the shared one
         out.append(p)
     return out
 
 
-async def import_one(session, cfg: dict[str, Any], path: Path, overrides: dict[str, Any] | None = None) -> dict[str, Any]:
+def key_for(path: Path, library_id: int | None) -> str:
+    return f"lib{library_id}/{path.name}" if library_id else path.name
+
+
+async def waiting(session) -> list[tuple[str, Path, Any]]:
+    """(key, path, library or None) for everything in the shared folder and each library's own."""
+    from sqlalchemy import select
+
+    from trove.models import Library
+
+    libs = (await session.scalars(select(Library).where(Library.bookdrop_path.is_not(None)))).all()
+    own = [(Path(lib.bookdrop_path), lib) for lib in libs if lib.bookdrop_path]
+    skip = {folder.resolve() for folder, _ in own}
+
+    def scan() -> list[tuple[str, Path, Any]]:
+        out = [(key_for(p, None), p, None) for p in pending(drop_dir(), skip)]
+        for folder, lib in own:
+            out += [(key_for(p, lib.id), p, lib) for p in pending(folder)]
+        return out
+
+    return await asyncio.to_thread(scan)
+
+
+async def import_one(session, cfg: dict[str, Any], path: Path, overrides: dict[str, Any] | None = None,
+                     target: Any = None) -> dict[str, Any]:
     from trove.models import Library
 
     kind = await asyncio.to_thread(kind_of, path)
     if kind is None:
         raise ValueError(f"{path.name}: not a book, audiobook or comic file")
+    if target is not None:
+        holds = getattr(target.media_type, "value", target.media_type)
+        if holds != kind:
+            raise ValueError(f"{path.name} is {'an' if kind[0] in 'aeiou' else 'a'} {kind} file, "
+                             f"but {target.name} holds {holds}s")
     key = {"book": "book_library_id", "audiobook": "audiobook_library_id", "comic": "manga_library_id"}[kind]
-    library = await session.get(Library, cfg.get(key) or 0)
+    library = target or await session.get(Library, cfg.get(key) or 0)
     if library is None and kind == "comic":
         from trove.sources.settings import manga_library
 
@@ -179,27 +214,29 @@ async def import_one(session, cfg: dict[str, Any], path: Path, overrides: dict[s
 
 
 async def process(only: list[str] | None = None, overrides: dict[str, dict] | None = None) -> list[dict[str, Any]]:
-    """Import pending drops (all, or the named ones), then rescan what changed."""
+    """Import pending drops (all, or the named keys), then rescan what changed."""
     from trove import activity
+    from trove.db import session_scope
 
-    done: list[dict[str, Any]] = []
-    libraries: set[int] = set()
-    waiting = [p for p in pending() if only is None or p.name in only]
-    if not waiting:
-        return done
-    with activity.task("import", "Importing from Bookdrop", f"{len(waiting)} file(s)") as t:
-        return await _process(only, overrides, done, libraries, t, len(waiting))
+    async with session_scope() as session:
+        count = len([k for k, _, _ in await waiting(session) if only is None or k in only])
+    if not count:
+        return []
+    with activity.task("import", "Importing from Bookdrop", f"{count} file(s)") as t:
+        return await _process(only, overrides, t, count)
 
 
-async def _process(only, overrides, done, libraries, t, total) -> list[dict[str, Any]]:
+async def _process(only, overrides, t, total) -> list[dict[str, Any]]:
     from trove.api.v1.libraries import run_scan
     from trove.db import session_scope
     from trove.sources import settings as source_settings
 
+    done: list[dict[str, Any]] = []
+    libraries: set[int] = set()
     async with session_scope() as session:
         cfg = await source_settings.load(session)
-        for path in pending():
-            if only is not None and path.name not in only:
+        for key, path, target in await waiting(session):
+            if only is not None and key not in only:
                 continue
             # Skip files still being written (size changing).
             try:
@@ -211,7 +248,7 @@ async def _process(only, overrides, done, libraries, t, total) -> list[dict[str,
                 continue
             t["progress"] = (len(done), total)
             try:
-                result = await import_one(session, cfg, path, (overrides or {}).get(path.name))
+                result = await import_one(session, cfg, path, (overrides or {}).get(key), target)
                 done.append(result)
                 libraries.add(result["library_id"])
             except Exception as exc:  # noqa: BLE001
@@ -236,9 +273,10 @@ async def scheduled() -> None:
 
     async with session_scope() as session:
         cfg = await source_settings.load(session)
-    if cfg.get("bookdrop_review"):
-        return
-    if pending():
+        if cfg.get("bookdrop_review"):
+            return
+        anything = bool(await waiting(session))
+    if anything:
         await process()
 
 
@@ -249,4 +287,4 @@ def describe(path: Path) -> dict[str, Any]:
     return {"name": path.name, "kind": kind, "size": size, "is_dir": path.is_dir(), **meta}
 
 
-__all__ = ["describe", "drop_dir", "json", "pending", "process", "scheduled"]
+__all__ = ["describe", "drop_dir", "json", "key_for", "pending", "process", "scheduled", "waiting"]

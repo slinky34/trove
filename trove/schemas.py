@@ -74,6 +74,8 @@ class LibraryUpdate(BaseModel):
     enabled: bool | None = None
     fetch_metadata: bool | None = None
     extensions: str | None = None
+    # "" turns the library's own Bookdrop folder off.
+    bookdrop_path: str | None = None
 
 
 class LibraryOut(ORMModel):
@@ -84,6 +86,7 @@ class LibraryOut(ORMModel):
     enabled: bool
     fetch_metadata: bool
     icon: str | None = None
+    bookdrop_path: str | None = None
     last_scan_at: dt.datetime | None
     item_count: int = 0
     scanning: bool = False

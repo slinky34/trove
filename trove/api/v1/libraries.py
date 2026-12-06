@@ -129,12 +129,45 @@ async def update_library(
     library = await session.get(Library, library_id)
     if library is None:
         raise HTTPException(status_code=404, detail="Library not found")
-    for field, value in payload.model_dump(exclude_unset=True).items():
+    changes = payload.model_dump(exclude_unset=True)
+    if "bookdrop_path" in changes:
+        changes["bookdrop_path"] = await _check_drop_folder(session, library, changes["bookdrop_path"])
+    for field, value in changes.items():
         setattr(library, field, value)
     session.add(library)
     await session.commit()
     await session.refresh(library)
     return LibraryOut.model_validate(library)
+
+
+async def _check_drop_folder(session: AsyncSession, library: Library, raw: str | None) -> str | None:
+    """A library's own Bookdrop folder: absolute, outside every library, and creatable."""
+    text = (raw or "").strip()
+    if not text:
+        return None
+    if library.media_type.value not in ("book", "audiobook", "comic"):
+        raise HTTPException(400, "Bookdrop works for ebook, audiobook and comic libraries")
+    folder = Path(text)
+    if not folder.is_absolute():
+        raise HTTPException(400, "Use a full path, like /library/bookdrop/Manga")
+    folder = folder.resolve()
+    for other in (await session.scalars(select(Library))).all():
+        root = Path(other.path).resolve()
+        if folder == root or root in folder.parents:
+            raise HTTPException(400, f"That folder is inside the {other.name} library, so its scans would pick files up "
+                                     "before they're sorted. Use a folder outside your libraries.")
+        if other.id != library.id and other.bookdrop_path and Path(other.bookdrop_path).resolve() == folder:
+            raise HTTPException(400, f"{other.name} already uses that folder")
+    from trove.bookdrop import drop_dir
+
+    if folder == drop_dir().resolve():
+        raise HTTPException(400, "That's the shared Bookdrop folder. Use a folder of its own, like "
+                                 f"{drop_dir() / library.name}")
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise HTTPException(400, f"Trove can't create {folder}: {exc.strerror or exc}") from exc
+    return str(folder)
 
 
 class SourcesIn(BaseModel):

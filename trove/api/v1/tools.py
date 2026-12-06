@@ -33,26 +33,48 @@ UPLOAD_LIMIT = 2 * 1024 * 1024 * 1024  # 2 GB per file
 
 
 @router.get("/bookdrop")
-async def bookdrop_list(_: User = Depends(current_admin)) -> dict[str, Any]:
+async def bookdrop_list(session: AsyncSession = Depends(get_session), _: User = Depends(current_admin)) -> dict[str, Any]:
+    from sqlalchemy import select
+
+    from trove.models import Library
+
     root = bookdrop.drop_dir()
-    items = await asyncio.to_thread(lambda: [bookdrop.describe(p) for p in bookdrop.pending(root)])
-    return {"path": str(root), "exists": root.is_dir(), "items": items}
+    entries = await bookdrop.waiting(session)
+
+    def describe_all() -> list[dict[str, Any]]:
+        return [{**bookdrop.describe(p), "key": key, "library_id": lib.id if lib else None,
+                 "library_name": lib.name if lib else None} for key, p, lib in entries]
+
+    items = await asyncio.to_thread(describe_all)
+    libs = (await session.scalars(select(Library).where(Library.bookdrop_path.is_not(None)).order_by(Library.name))).all()
+    folders = [{"library_id": lib.id, "name": lib.name, "media_type": lib.media_type.value, "path": lib.bookdrop_path}
+               for lib in libs]
+    return {"path": str(root), "exists": root.is_dir(), "items": items, "folders": folders}
 
 
 @router.post("/bookdrop/upload")
 async def bookdrop_upload(request: Request, background: BackgroundTasks,
                           session: AsyncSession = Depends(get_session), user: User = Depends(current_user)) -> dict:
+    """Upload one file (raw body, name in the X-Filename header) into the Bookdrop.
+
+    X-Library picks a library's own drop folder instead of the shared one."""
     from trove.api.access import require
+    from trove.models import Library
 
     require(user, "upload")
-    """Upload one file (raw body, name in the X-Filename header) into the Bookdrop."""
     raw = request.headers.get("x-filename", "")
     from urllib.parse import unquote
 
     name = re.sub(r'[\\/:*?"<>|\x00-\x1f]+', " ", unquote(raw)).strip(" .")[:200]
     if not name or bookdrop.kind_of(Path(name)) is None and not name.lower().endswith(".zip"):
         raise HTTPException(400, "Upload an ebook, audiobook or comic file")
-    root = bookdrop.drop_dir()
+    root, library_id = bookdrop.drop_dir(), None
+    wanted = request.headers.get("x-library", "").strip()
+    if wanted:
+        lib = await session.get(Library, int(wanted)) if wanted.isdigit() else None
+        if lib is None or not lib.bookdrop_path:
+            raise HTTPException(400, "That library has no Bookdrop folder")
+        root, library_id = Path(lib.bookdrop_path), lib.id
     try:
         root.mkdir(parents=True, exist_ok=True)
     except OSError as exc:
@@ -74,9 +96,10 @@ async def bookdrop_upload(request: Request, background: BackgroundTasks,
         n += 1
     tmp.replace(final)
     cfg = await source_settings.load(session)
+    key = bookdrop.key_for(final, library_id)
     if not cfg.get("bookdrop_review"):
-        background.add_task(bookdrop.process, [final.name])
-    return {"name": final.name, "size": size, "queued": not cfg.get("bookdrop_review")}
+        background.add_task(bookdrop.process, [key])
+    return {"name": final.name, "key": key, "size": size, "queued": not cfg.get("bookdrop_review")}
 
 
 class ImportIn(BaseModel):
@@ -89,11 +112,11 @@ async def bookdrop_import(body: ImportIn, _: User = Depends(current_admin)) -> d
     return {"results": await bookdrop.process(body.names, body.overrides)}
 
 
-@router.delete("/bookdrop/{name}", status_code=204)
-async def bookdrop_delete(name: str, _: User = Depends(current_admin)) -> None:
-    root = bookdrop.drop_dir().resolve()
-    target = (root / name).resolve()
-    if target.parent != root or not target.exists():
+@router.delete("/bookdrop/{key:path}", status_code=204)
+async def bookdrop_delete(key: str, session: AsyncSession = Depends(get_session),
+                          _: User = Depends(current_admin)) -> None:
+    target = next((p for k, p, _lib in await bookdrop.waiting(session) if k == key), None)
+    if target is None or not target.exists():
         raise HTTPException(404)
     if target.is_dir():
         shutil.rmtree(target)

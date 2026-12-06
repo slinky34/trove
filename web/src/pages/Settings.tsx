@@ -381,6 +381,28 @@ function Libraries({ onChanged }: { onChanged: () => void }) {
                 Scan
               </button>
             )}
+            {library.media_type !== "podcast" && (
+              <button
+                className={library.bookdrop_path ? "primary" : ""}
+                title={library.bookdrop_path
+                  ? `Bookdrop folder: ${library.bookdrop_path}. Files put there import into ${library.name}.`
+                  : "Give this library a Bookdrop folder of its own"}
+                onClick={() => {
+                  const next = prompt(
+                    `Bookdrop folder for ${library.name}. Files put there (or uploaded to it) import into this library. ` +
+                      "Use a folder outside your libraries. Leave it empty to turn it off.",
+                    library.bookdrop_path ?? `/library/bookdrop/${library.name}`,
+                  );
+                  if (next === null) return;
+                  change(async () => {
+                    await api.updateLibrary(library.id, { bookdrop_path: next.trim() });
+                    setNotice(next.trim() ? `Files in ${next.trim()} now import into ${library.name}.` : `${library.name} no longer has its own Bookdrop folder.`);
+                  }, "Couldn't set the Bookdrop folder");
+                }}
+              >
+                Bookdrop{library.bookdrop_path ? " ✓" : ""}
+              </button>
+            )}
             <button title="Which metadata providers this library uses, in what order" onClick={() => setSourcesFor(library)}>
               Sources
             </button>

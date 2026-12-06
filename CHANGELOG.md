@@ -6,6 +6,16 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+
+## 0.32.0
+
+- **A Bookdrop folder per library.** Settings → Libraries → Bookdrop on any ebook,
+  audiobook or comic library sets a folder of its own (it suggests
+  `/library/bookdrop/<library name>`). Anything put there imports into that library
+  instead of being sorted by file type; a file of the wrong kind is held with a note
+  saying so. The folder must sit outside your libraries, so scans don't grab files early.
+- The Upload page has an "Upload into" choice for those libraries, and each waiting
+  file shows which library it's going to.
 ## 0.31.3
 
 - Removed the Mr.Blue cookie field from Publisher sign-ins, since Mr.Blue is Korean-only.

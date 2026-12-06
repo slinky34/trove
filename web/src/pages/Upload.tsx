@@ -2,7 +2,7 @@
 import { CheckCircle2, FileUp, Inbox, Loader2, Trash2, UploadCloud, XCircle } from "lucide-react";
 import { type DragEvent, useEffect, useRef, useState } from "react";
 
-import { ApiError, api, type DropItem } from "../lib/api";
+import { ApiError, api } from "../lib/api";
 
 type Upload = { name: string; size: number; done: number; state: "uploading" | "done" | "error"; error?: string };
 
@@ -10,7 +10,8 @@ const fmtSize = (n: number) => (n > 1 << 30 ? `${(n / (1 << 30)).toFixed(1)} GB`
 
 export default function UploadPage() {
   const [uploads, setUploads] = useState<Upload[]>([]);
-  const [drop, setDrop] = useState<{ path: string; exists: boolean; items: DropItem[] } | null>(null);
+  const [drop, setDrop] = useState<Awaited<ReturnType<typeof api.bookdrop>> | null>(null);
+  const [into, setInto] = useState<number | null>(null);
   const [review, setReview] = useState<boolean>(false);
   const [edits, setEdits] = useState<Record<string, { title?: string; author?: string }>>({});
   const [over, setOver] = useState(false);
@@ -31,7 +32,7 @@ export default function UploadPage() {
       try {
         await api.uploadToBookdrop(file, (done) =>
           setUploads((u) => u.map((x) => (x.name === file.name ? { ...x, done } : x))),
-        );
+        into);
         setUploads((u) => u.map((x) => (x.name === file.name ? { ...x, done: file.size, state: "done" } : x)));
       } catch (err) {
         setUploads((u) =>
@@ -76,6 +77,15 @@ export default function UploadPage() {
         </label>
       </div>
 
+      {drop && drop.folders.length > 0 && (
+        <label className="row small" style={{ marginBottom: 10 }}>
+          Upload into
+          <select value={into ?? ""} onChange={(e) => setInto(e.target.value ? Number(e.target.value) : null)}>
+            <option value="">Sort by file type</option>
+            {drop.folders.map((f) => <option key={f.library_id} value={f.library_id}>{f.name}</option>)}
+          </select>
+        </label>
+      )}
       <div
         className={`dropzone${over ? " over" : ""}`}
         onDragOver={(e) => {
@@ -117,36 +127,39 @@ export default function UploadPage() {
       </div>
       <p className="muted small" style={{ marginTop: -6 }}>
         Files copied into <code>{drop?.path ?? "/library/bookdrop"}</code> on the server (e.g. from a downloader) also land here.
+        {drop && drop.folders.length > 0 && (
+          <> Library folders: {drop.folders.map((f, n) => <span key={f.library_id}>{n ? ", " : ""}<code>{f.path}</code> → {f.name}</span>)}.</>
+        )}
         {!review && " They import automatically within a minute."}
       </p>
       {note && <div className="notice">{note}</div>}
       {drop && drop.items.length === 0 && <div className="shelf-empty muted">Nothing waiting.</div>}
       <div className="request-list">
         {drop?.items.map((i) => (
-          <div key={i.name} className="request-row">
+          <div key={i.key} className="request-row">
             <div className="req-nocover" style={{ display: "grid", placeItems: "center", textTransform: "uppercase", fontSize: 11, fontWeight: 700 }}>
               {i.kind ?? "?"}
             </div>
             <div style={{ flex: 1, minWidth: 0 }} className="stack">
-              <div className="muted small">{i.name} · {fmtSize(i.size)}</div>
+              <div className="muted small">{i.name} · {fmtSize(i.size)}{i.library_name ? ` · into ${i.library_name}` : ""}</div>
               <div className="row" style={{ gap: 6 }}>
                 <input
                   defaultValue={i.title ?? ""}
                   placeholder="Title"
-                  onChange={(e) => setEdits((x) => ({ ...x, [i.name]: { ...x[i.name], title: e.target.value } }))}
+                  onChange={(e) => setEdits((x) => ({ ...x, [i.key]: { ...x[i.key], title: e.target.value } }))}
                   style={{ flex: 2, minWidth: 160 }}
                 />
                 <input
                   defaultValue={i.author ?? ""}
                   placeholder="Author"
-                  onChange={(e) => setEdits((x) => ({ ...x, [i.name]: { ...x[i.name], author: e.target.value } }))}
+                  onChange={(e) => setEdits((x) => ({ ...x, [i.key]: { ...x[i.key], author: e.target.value } }))}
                   style={{ flex: 1, minWidth: 120 }}
                 />
               </div>
               {!i.kind && <div className="error small">Not a recognised book, audiobook or comic file.</div>}
             </div>
-            <button className="primary" disabled={!i.kind} onClick={() => void importNow([i.name])}>Import</button>
-            <button className="icon danger" title="Delete" onClick={() => confirm(`Delete ${i.name}?`) && api.deleteBookdrop(i.name).then(load)}>
+            <button className="primary" disabled={!i.kind} onClick={() => void importNow([i.key])}>Import</button>
+            <button className="icon danger" title="Delete" onClick={() => confirm(`Delete ${i.name}?`) && api.deleteBookdrop(i.key).then(load)}>
               <Trash2 size={16} />
             </button>
           </div>

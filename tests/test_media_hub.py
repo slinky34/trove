@@ -2171,3 +2171,45 @@ async def test_finished_extension_downloads_move_into_library_with_clean_names(s
     assert f.path == str(renamed)
     assert not list(series_dir.glob("*.part"))
     staging._tidied.clear()
+
+
+async def test_library_bookdrop_folder(client, session, make_epub, tmp_path, monkeypatch):
+    import trove.api.v1.libraries as libs
+
+    async def no_scan(library_id, job_id=None):
+        return None
+
+    monkeypatch.setattr(libs, "run_scan", no_scan)
+    drop = tmp_path / "bookdrop"
+    monkeypatch.setenv("TROVE_BOOKDROP_PATH", str(drop))
+    token = await _register(client)
+    fiction = Library(name="Fiction", path=str(tmp_path / "fiction"), media_type=MediaType.BOOK)
+    audio = Library(name="A", path=str(tmp_path / "audio"), media_type=MediaType.AUDIOBOOK)
+    session.add_all([fiction, audio])
+    await session.commit()
+
+    # Not inside a library, and created when set.
+    bad = await client.patch(f"/api/v1/libraries/{fiction.id}", headers=_auth(token),
+                             json={"bookdrop_path": str(tmp_path / "fiction" / "in")})
+    assert bad.status_code == 400
+    own = drop / "Fiction"
+    r = await client.patch(f"/api/v1/libraries/{fiction.id}", headers=_auth(token), json={"bookdrop_path": str(own)})
+    assert r.status_code == 200 and r.json()["bookdrop_path"] == str(own.resolve()) and own.is_dir()
+
+    epub = make_epub(filename="x.epub", title="Dune", author="Frank Herbert")
+    up = await client.post("/api/v1/bookdrop/upload", content=epub.read_bytes(),
+                           headers={**_auth(token), "x-filename": "x.epub", "x-library": str(fiction.id)})
+    assert up.status_code == 200 and up.json()["key"] == f"lib{fiction.id}/x.epub"
+    _wav(own / "Wrong Kind" / "01.wav", 0.5)
+    listing = (await client.get("/api/v1/bookdrop", headers=_auth(token))).json()
+    # The upload imported straight away; the library's folder sits inside the shared
+    # one but isn't listed as a drop itself.
+    assert (tmp_path / "fiction" / "Frank Herbert" / "Dune.epub").is_file()
+    assert [i["key"] for i in listing["items"]] == [f"lib{fiction.id}/Wrong Kind"]
+    assert listing["folders"][0]["name"] == "Fiction"
+
+    res = (await client.post("/api/v1/bookdrop/import", headers=_auth(token), json={})).json()["results"]
+    errors = [x for x in res if x.get("error")]
+    assert len(errors) == 1 and "holds books" in errors[0]["error"]
+    gone = await client.delete(f"/api/v1/bookdrop/lib{fiction.id}/Wrong Kind", headers=_auth(token))
+    assert gone.status_code == 204 and list(own.iterdir()) == []

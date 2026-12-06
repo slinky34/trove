@@ -46,6 +46,8 @@ class Library(Base, TimestampMixin):
     # metadata sources, best first (null = the default for its media type).
     metadata_sources: Mapped[str | None] = mapped_column(Text)
     last_scan_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    # This library's own Bookdrop folder: anything put there imports into this library.
+    bookdrop_path: Mapped[str | None] = mapped_column(String(1024))
 
     scans: Mapped[list[ScanJob]] = relationship(
         back_populates="library", cascade="all, delete-orphan"
