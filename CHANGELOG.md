@@ -8,6 +8,11 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+
+## 0.32.2
+
+- Settings → Libraries → Add a library lines up: type and name on one row, folder,
+  Browse and Add on the next, one row on wide screens, stacked on phones.
 ## 0.32.1
 
 - Series and book pages: the cover lines up with the top of the title again, instead of

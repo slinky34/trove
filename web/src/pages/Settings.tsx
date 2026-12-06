@@ -301,7 +301,8 @@ function Libraries({ onChanged }: { onChanged: () => void }) {
       </p>
 
       <h4 id="add-library">Add a library</h4>
-      <form className="row" onSubmit={add}>
+      <div className="add-library-wrap">
+      <form className="add-library" onSubmit={add}>
         <select
           value={mediaType}
           onChange={(e) => {
@@ -315,12 +316,13 @@ function Libraries({ onChanged }: { onChanged: () => void }) {
           ))}
         </select>
         <input placeholder={`Name (e.g. ${TYPE_LABEL[mediaType]})`} value={name} onChange={(e) => setName(e.target.value)} />
-        <input value={path} onChange={(e) => setPath(e.target.value)} required style={{ minWidth: 220 }} />
+        <input value={path} onChange={(e) => setPath(e.target.value)} required placeholder="Folder, e.g. /library/books" />
         <button type="button" onClick={() => setPicking("new")}>Browse…</button>
         <button className="primary" type="submit" disabled={busy}>
           {busy ? "Adding…" : "Add and scan"}
         </button>
       </form>
+      </div>
       {mediaType === "podcast" && (
         <p className="muted small">Podcast folders must be mounted read-write: Trove downloads episodes into them.</p>
       )}
