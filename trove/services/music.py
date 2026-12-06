@@ -276,6 +276,7 @@ class Lidarr:
             await self._api(
                 client, "PUT", "/album/monitor", json={"albumIds": [best["id"]], "monitored": True}
             )
+            await self._monitor_artist(client, best.get("artistId"))
             await self._api(
                 client, "POST", "/command", json={"name": "AlbumSearch", "albumIds": [best["id"]]}
             )
@@ -291,5 +292,18 @@ class Lidarr:
             addOptions={"monitor": "none", "searchForMissingAlbums": False},
         )
         best["artist"] = artist
-        await self._api(client, "POST", "/album", json=best)
+        added = await self._api(client, "POST", "/album", json=best) or {}
+        await self._monitor_artist(client, added.get("artistId"))
         return f"Added {title} to Lidarr"
+
+    async def _monitor_artist(self, client: httpx.AsyncClient, artist_id: Any) -> None:
+        """Adding with monitor "none" leaves a new artist unmonitored, and Lidarr
+        only grabs albums of monitored artists, so an upcoming album would never
+        be fetched on release. Monitor the artist; its other albums stay
+        unmonitored (monitorNewItems "none")."""
+        if not artist_id:
+            return
+        artist = await self._api(client, "GET", f"/artist/{artist_id}") or {}
+        if artist.get("monitored") is False:
+            artist.update(monitored=True, monitorNewItems="none")
+            await self._api(client, "PUT", f"/artist/{artist_id}", json=artist)

@@ -3,6 +3,10 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
+## 0.30.1
+
+- **Lidarr keeps the artist monitored.** Requesting an album used to add its artist to Lidarr unmonitored, so Lidarr wouldn't grab the album when it came out later (or a better copy). Trove now leaves the artist monitored; the artist's other albums stay unmonitored.
+
 ## 0.30.0
 
 - **Chapter order from Lezhin, Tappytoon, Manta and Mr.Blue.** Paste a series link from lezhinus.com (or lezhin.com, lezhin.jp, lezhin.es), tappytoon.com, manta.net or mrblue.com into the chapter-order box, as with WEBTOON and Tapas. Side stories and specials are placed where the publisher puts them.
