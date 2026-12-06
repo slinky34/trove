@@ -106,6 +106,24 @@ export default function LibraryPage({
     // Debounced so typing in the search box does not fire a request per keystroke.
     const timer = setTimeout(async () => {
       try {
+        if (readingOnly) {
+          // Everything you're partway through, most recent first, one card per comic series.
+          const rows = await api.continueItems({ limit: 200 });
+          if (cancelled) return;
+          const seen = new Set<number>();
+          const needle = query.trim().toLowerCase();
+          const visible = rows.filter((i) => {
+            if (needle && !`${i.title} ${(i.authors ?? []).join(" ")} ${i.series_name ?? ""}`.toLowerCase().includes(needle)) return false;
+            if (i.media_type !== "comic" || !i.series_id) return true;
+            if (seen.has(i.series_id)) return false;
+            seen.add(i.series_id);
+            return true;
+          });
+          setItems(visible);
+          setTotal(visible.length);
+          setError(null);
+          return;
+        }
         const page = await api.items({
           library_id: libraryId,
           q: query || undefined,
@@ -119,11 +137,8 @@ export default function LibraryPage({
           ...filters,
         });
         if (cancelled) return;
-        const visible = readingOnly
-          ? page.items.filter((i) => i.progress && i.progress.percent > 0 && i.progress.percent < 97)
-          : page.items;
-        setItems(visible);
-        setTotal(readingOnly ? visible.length : page.total);
+        setItems(page.items);
+        setTotal(page.total);
         setError(null);
       } catch (err) {
         if (!cancelled) setError(err instanceof ApiError ? err.message : "Failed to load");
@@ -153,7 +168,7 @@ export default function LibraryPage({
   return (
     <>
       <div className="toolbar">
-        <h2>{readingOnly ? "Continue reading" : (library?.name ?? (libraryId ? "Library" : "Browse all"))}</h2>
+        <h2>{readingOnly ? "In progress" : (library?.name ?? (libraryId ? "Library" : "Browse all"))}</h2>
         {!readingOnly && (
           <>
             <input

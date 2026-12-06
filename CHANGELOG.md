@@ -10,6 +10,13 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+
+## 0.33.1
+
+- **In progress now lists everything you're partway through**, most recent first, one
+  card per comic series, the same as Home's Currently reading. Before, it only looked at
+  the first 60 titles A–Z, so most in-progress manhwa and books were missing. The page
+  heading now says "In progress" to match the menu.
 ## 0.33.0
 
 - **Pick a download folder from the server.** Settings → Sources & downloads → Where

@@ -182,7 +182,7 @@ async def audio(
 async def continue_items(
     media_type: MediaType | None = None,
     library_id: int | None = None,
-    limit: int = Query(20, ge=1, le=60),
+    limit: int = Query(20, ge=1, le=200),
     session: AsyncSession = Depends(get_session),
     user: User = Depends(current_user),
 ) -> list[ItemOut]:
