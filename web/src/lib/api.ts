@@ -1016,7 +1016,7 @@ export const api = {
     request<{ shelf_id: number; name: string; total: number; matched: number; missing: { series: string; number: string; year: string | null }[] }>(
       "/shelves/import-cbl", { method: "POST", body: file, headers: { "Content-Type": "application/xml" } }),
   setOfficialOrder: (id: number, url: string) =>
-    request<{ site: string; official: number; matched: number; side_stories: number; unmatched: string[] }>(
+    request<{ site: string; official: number; matched: number; side_stories: number; unmatched: string[]; partial_of?: number | null }>(
       `/series/${id}/official-order`, { method: "POST", body: JSON.stringify({ url }) }),
   clearOfficialOrder: (id: number) => request<void>(`/series/${id}/official-order`, { method: "DELETE" }),
   mergeSeries: (id: number, other_id: number) =>

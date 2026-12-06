@@ -1,7 +1,14 @@
 """A series' official chapter order, read from the publisher's public chapter
 list, so side stories, specials and season breaks sit where the publisher put
-them. Supported: WEBTOON and Tapas (public lists). Lezhin, Tappytoon, Manta and
-Mr.Blue only show their lists to signed-in apps, so they aren't supported yet.
+them.
+
+- WEBTOON, Tapas, Manta: the public chapter list.
+- Lezhin (lezhinus.com, lezhin.com, lezhin.jp): the series page's own list.
+  Adult titles are only shown to a signed-in, age-verified account, so those
+  need the owner's Lezhin cookie (Settings → Sources).
+- Mr.Blue: the series page's list; adult titles need a Mr.Blue cookie.
+- Tappytoon: its series page lists the first 40 chapters; longer series keep
+  Trove's own order after that.
 """
 
 from __future__ import annotations
@@ -15,8 +22,13 @@ import httpx
 from trove import __version__
 
 UA = f"Trove/{__version__} (+https://github.com/slinky34/trove)"
-SITES = {"webtoons.com": "WEBTOON", "tapas.io": "Tapas", "lezhin.com": "Lezhin", "tappytoon.com": "Tappytoon",
-         "manta.net": "Manta", "mrblue.com": "Mr.Blue"}
+SITES = {"webtoons.com": "WEBTOON", "tapas.io": "Tapas", "lezhin.com": "Lezhin", "lezhinus.com": "Lezhin",
+         "lezhin.jp": "Lezhin", "lezhin.es": "Lezhin", "tappytoon.com": "Tappytoon", "manta.net": "Manta",
+         "mrblue.com": "Mr.Blue"}
+BROWSER_UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/537.36 (KHTML, like Gecko) "
+              "Chrome/131.0 Safari/537.36")
+# Query parameters a series link needs; everything else (utm_*, fbclid, share ids) is dropped.
+_KEEP_PARAMS = {"title_no", "seriesId", "series_id"}
 _SIDE = re.compile(r"\b(side[\s\-]?stor(?:y|ies)|side(?=[\s._\-]*\d)|extra|special|bonus|epilogue|prologue|"
                    r"afterword|announcement|notice|hiatus|q\s*&\s*a)\b", re.I)
 _NUM = re.compile(r"(?:ep(?:isode)?\.?|ch(?:apter)?\.?|#)\s*(\d+(?:\.\d+)?)", re.I)
@@ -24,6 +36,15 @@ _NUM = re.compile(r"(?:ep(?:isode)?\.?|ch(?:apter)?\.?|#)\s*(\d+(?:\.\d+)?)", re
 
 class OrderError(Exception):
     pass
+
+
+class PartialList(Exception):
+    """The site showed only the start of the list (Tappytoon: the first 40)."""
+
+    def __init__(self, official: list, total: int):
+        super().__init__(f"{len(official)} of {total}")
+        self.official = official
+        self.total = total
 
 
 @dataclass
@@ -48,9 +69,23 @@ def _main_numbers(out: list[Official]) -> list[Official]:
     return out
 
 
+def clean_url(url: str) -> str:
+    """A pasted link without the junk: spaces, a stray "#" or fragment, tracking
+    parameters, trailing punctuation from a copied sentence."""
+    from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
+    u = (url or "").strip().strip("<>\"'").rstrip(".,;)#").strip()
+    if u and not re.match(r"^https?://", u, re.I):
+        u = "https://" + u
+    parts = urlsplit(u)
+    query = urlencode([(k, v) for k, v in parse_qsl(parts.query) if k in _KEEP_PARAMS])
+    path = parts.path.rstrip("/#") or "/"
+    return urlunsplit((parts.scheme.lower(), parts.netloc.lower(), path, query, ""))
+
+
 def site_of(url: str) -> str | None:
-    host = re.sub(r"^https?://", "", url.strip().lower()).split("/", 1)[0]
-    return next((name for dom, name in SITES.items() if host.endswith(dom)), None)
+    host = re.sub(r"^https?://", "", url.strip().lower()).split("/", 1)[0].split(":", 1)[0]
+    return next((name for dom, name in SITES.items() if host == dom or host.endswith("." + dom)), None)
 
 
 def _classify(label: str, title: str) -> tuple[float | None, bool]:
@@ -60,10 +95,156 @@ def _classify(label: str, title: str) -> tuple[float | None, bool]:
     return (float(m.group(1)) if m else None), side
 
 
-async def fetch(url: str) -> list[Official]:
+def _next_data(page: str) -> dict:
+    m = re.search(r'<script id="__NEXT_DATA__" type="application/json">(.*?)</script>', page, re.S)
+    if not m:
+        return {}
+    import json
+
+    try:
+        return json.loads(m.group(1))
+    except ValueError:
+        return {}
+
+
+def _rsc_text(page: str) -> str:
+    """The data a Next.js app-router page streams in (self.__next_f.push)."""
+    import json
+
+    out = []
+    for chunk in re.findall(r'self\.__next_f\.push\(\[1,"(.*?)"\]\)</script>', page, re.S):
+        try:
+            out.append(json.loads(f'"{chunk}"'))
+        except ValueError:
+            continue
+    return "".join(out)
+
+
+def _json_after(text: str, key: str):
+    import json
+
+    i = text.find(f'"{key}":')
+    if i < 0:
+        return None
+    try:
+        value, _ = json.JSONDecoder().raw_decode(text[i + len(key) + 3:])
+    except ValueError:
+        return None
+    return value
+
+
+def parse_lezhin(page: str) -> list[Official]:
+    """Lezhin's series page: episodes with seq (reading order), name ("12", "x3",
+    "e1"…) and display.type: g = main story, x = side story / special,
+    e = epilogue / creator's note, p = prologue / notice."""
+    eps = _json_after(_rsc_text(page), "episodes") or []
+    eps = [e for e in eps if isinstance(e, dict) and e.get("seq") is not None]
+    out = []
+    for i, e in enumerate(sorted(eps, key=lambda e: e["seq"]), 1):
+        disp = e.get("display") or {}
+        title = (disp.get("title") or "").strip()
+        label = (disp.get("displayName") or "").strip()
+        main = disp.get("type") == "g"
+        name = str(e.get("name") or "")
+        num = float(name) if main and re.fullmatch(r"\d+(?:\.\d+)?", name) else _classify(label, title)[0] if main else None
+        out.append(Official(i, title or label or f"Episode {name}", num, not main))
+    return _main_numbers(out)
+
+
+def parse_tappytoon(page: str) -> tuple[list[Official], int | None]:
+    """Tappytoon's series page carries its first chapters (and the total)."""
+    state = ((_next_data(page).get("props") or {}).get("initialState") or {})
+    ents = state.get("entities") or {}
+    chapters = list((ents.get("chapters") or {}).values())
+    comic = next(iter((ents.get("comics") or {}).values()), {}) or {}
+    chapters.sort(key=lambda c: (c.get("order") if c.get("order") is not None else 1e9))
+    out = []
+    for i, c in enumerate(chapters, 1):
+        title = (c.get("title") or "").strip()
+        sub = (c.get("subtitle") or "").strip()
+        num, side = _classify("", title)
+        out.append(Official(i, f"{title}: {sub}" if sub else title, num, side))
+    return _main_numbers(out), comic.get("totalChaptersCount")
+
+
+def parse_manta(page: str) -> list[Official]:
+    """Manta's series page: every episode with its running number (ord)."""
+    props = (_next_data(page).get("props") or {}).get("pageProps") or {}
+    series = props.get("initialSeries") or props.get("series") or {}
+    eps = [e for e in (series.get("episodes") or []) if isinstance(e, dict) and e.get("ord") is not None]
+    eps.sort(key=lambda e: e["ord"])
+    return [Official(i, f"Episode {e['ord']}", float(e["ord"]), False) for i, e in enumerate(eps, 1)]
+
+
+_MRBLUE_SIDE = re.compile(r"외전|특별|번외|후기|프롤로그|에필로그|공지|휴재|예고|side|extra|special|prologue|epilogue", re.I)
+
+
+def parse_mrblue(page: str) -> list[Official]:
+    """Mr.Blue's series page: <li data-vol=N> … <strong class="vol-title">12화</strong>."""
+    out = []
+    for m in re.finditer(r'<li[^>]*\bdata-vol="(\d+)"(.*?)</li>', page, re.S):
+        body = m.group(2)
+        t = re.search(r'class="vol-title">([^<]*)<', body)
+        sub = re.search(r'class="vol-sub-title">([^<]*)<', body)
+        label = html.unescape((t.group(1) if t else "").strip())
+        subtitle = html.unescape((sub.group(1) if sub else "").strip())
+        n = re.search(r"(\d+(?:\.\d+)?)\s*(?:화|話)", label) or re.fullmatch(r"(\d+(?:\.\d+)?)", label)
+        side = bool(_MRBLUE_SIDE.search(label)) or not n
+        title = f"{label} {subtitle}".strip() or f"#{m.group(1)}"
+        out.append((int(m.group(1)), Official(0, title, None if side else float(n.group(1)), side)))
+    out.sort(key=lambda t: t[0])
+    res = []
+    for i, (_vol, o) in enumerate(out, 1):
+        o.position = i
+        res.append(o)
+    return _main_numbers(res)
+
+
+def _signed_out(r: httpx.Response) -> bool:
+    final = str(r.url)
+    return any(k in final for k in ("/login", "/content-mode", "auth/login")) or any(
+        k in str(h.headers.get("location", "")) for h in r.history for k in ("login", "content-mode"))
+
+
+async def fetch(url: str, cookies: dict[str, str] | None = None) -> list[Official]:
+    """The official list for a series link. `cookies` holds a site's signed-in
+    cookie by site name ("Lezhin", "Mr.Blue"), for adult titles."""
+    url = clean_url(url)
     site = site_of(url)
     if site is None:
-        raise OrderError("That isn't a link Trove knows (WEBTOON or Tapas)")
+        raise OrderError("That isn't a link Trove knows (WEBTOON, Tapas, Lezhin, Tappytoon, Manta or Mr.Blue)")
+    cookie = (cookies or {}).get(site) or ""
+    if site in ("Lezhin", "Tappytoon", "Manta", "Mr.Blue"):
+        headers = {"User-Agent": BROWSER_UA, "Accept-Language": "en-US,en;q=0.9"}
+        if cookie:
+            headers["Cookie"] = cookie
+        async with httpx.AsyncClient(timeout=30, headers=headers, follow_redirects=True) as c:
+            r = await c.get(url)
+            if site in ("Lezhin", "Mr.Blue") and _signed_out(r):
+                where = "Lezhin" if site == "Lezhin" else "Mr.Blue"
+                if cookie:
+                    raise OrderError(f"{where} didn't accept the saved sign-in (it may have expired). "
+                                     f"Copy a fresh cookie into Settings → Sources → Publisher sign-ins.")
+                raise OrderError(f"{where} only shows this series to a signed-in, age-verified account. "
+                                 f"Add your {where} cookie in Settings → Sources → Publisher sign-ins, then try again.")
+            if r.status_code != 200:
+                raise OrderError(f"{site} said {r.status_code}")
+            page = r.text
+        if site == "Lezhin":
+            out = parse_lezhin(page)
+        elif site == "Manta":
+            if "seriesId=" not in url and not re.search(r"/series/\d+", url):
+                raise OrderError("Use the series page link from Manta (it has seriesId= in it)")
+            out = parse_manta(page)
+        elif site == "Mr.Blue":
+            out = parse_mrblue(page)
+        else:
+            out, total = parse_tappytoon(page)
+            if out and total and total > len(out):
+                raise PartialList(out, total)
+        if not out:
+            raise OrderError(f"Couldn't find the chapter list on that {site} page. Use the series page link.")
+        return out
     async with httpx.AsyncClient(timeout=30, headers={"User-Agent": UA}, follow_redirects=True) as c:
         if site == "WEBTOON":
             m = re.search(r"title_no=(\d+)", url)
@@ -116,8 +297,7 @@ async def fetch(url: str) -> list[Official]:
                 if not (data.get("pagination") or {}).get("has_next"):
                     break
             return _main_numbers(out)
-    raise OrderError(f"{site} only shows its chapter list to signed-in apps, so Trove can't read it yet. "
-                     "Use Edit chapters to set the order by hand.")
+    raise OrderError(f"Trove can't read {site} chapter lists yet")
 
 
 def match(official: list[Official], local: list[dict]) -> dict[int, Official]:

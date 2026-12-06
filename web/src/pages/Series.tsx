@@ -703,6 +703,7 @@ function OfficialOrder({ s, onDone }: { s: SeriesDetail; onDone: (msg: string) =
       setOpen(false);
       onDone(`Chapters follow ${r.site}'s order: ${r.matched} of your chapters matched its ${r.official} episodes`
         + (r.side_stories ? ` (${r.side_stories} side stories and extras).` : ".")
+        + (r.partial_of ? ` ${r.site} only shows its first ${r.official} of ${r.partial_of} chapters, so later chapters keep Trove's order.` : "")
         + (r.unmatched.length ? ` Not on ${r.site}: ${r.unmatched.slice(0, 5).join(", ")}${r.unmatched.length > 5 ? "…" : ""}.` : ""));
     } catch (e) {
       setErr(e instanceof ApiError ? e.message : "Couldn't read that chapter list");
@@ -722,7 +723,7 @@ function OfficialOrder({ s, onDone }: { s: SeriesDetail; onDone: (msg: string) =
         <button className="chip" onClick={() => setOpen(true)}>Use the official chapter order…</button>
       ) : (
         <div className="row" style={{ gap: 6 }}>
-          <input autoFocus value={url} onChange={(e) => setUrl(e.target.value)} placeholder="WEBTOON or Tapas series link (Lezhin, Tappytoon, Manta and Mr.Blue need a sign-in, so they aren't supported yet)" style={{ flex: 1, minWidth: 260 }} />
+          <input autoFocus value={url} onChange={(e) => setUrl(e.target.value)} placeholder="Series link from WEBTOON, Tapas, Lezhin, Tappytoon, Manta or Mr.Blue" style={{ flex: 1, minWidth: 260 }} />
           <button className="primary" disabled={busy || !url.trim()} onClick={() => void go()}>{busy ? "Reading…" : "Use this order"}</button>
           <button onClick={() => setOpen(false)}>Cancel</button>
           {err && <div className="error" style={{ flexBasis: "100%" }}>{err}</div>}

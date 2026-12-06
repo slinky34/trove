@@ -1000,15 +1000,23 @@ class OfficialIn(BaseModel):
 @router.post("/{series_id}/official-order")
 async def set_official_order(series_id: int, body: OfficialIn, session: AsyncSession = Depends(get_session),
                              user: User = Depends(current_admin)) -> dict:
-    """Read the series' chapter list on WEBTOON or Tapas and put the chapters
-    (side stories included) in that order."""
+    """Read the series' chapter list on WEBTOON, Tapas, Lezhin, Tappytoon, Manta
+    or Mr.Blue and put the chapters (side stories included) in that order."""
     from trove import officialorder
 
     s = await session.get(Series, series_id)
     if s is None:
         raise HTTPException(404, "Series not found")
+    from trove.sources import settings as source_settings
+
+    cfg = await source_settings.load(session)
+    cookies = {"Lezhin": cfg.get("lezhin_cookie") or "", "Mr.Blue": cfg.get("mrblue_cookie") or ""}
+    url = officialorder.clean_url(body.url)
+    partial_of = None
     try:
-        official = await officialorder.fetch(body.url)
+        official = await officialorder.fetch(url, cookies)
+    except officialorder.PartialList as part:
+        official, partial_of = part.official, part.total
     except officialorder.OrderError as exc:
         raise HTTPException(400, str(exc)) from exc
     except Exception as exc:  # noqa: BLE001
@@ -1026,9 +1034,10 @@ async def set_official_order(series_id: int, body: OfficialIn, session: AsyncSes
         o = matched.get(it.id)
         it.official_order = float(o.position) if o else None
         it.official_title = (o.title[:512] or None) if o else None
-    s.official_url = body.url.strip()[:1024]
+    s.official_url = url[:1024]
     await session.commit()
-    return {"site": officialorder.site_of(body.url), "official": len(official), "matched": len(matched),
+    return {"site": officialorder.site_of(url), "official": len(official), "matched": len(matched),
+            "partial_of": partial_of,
             "side_stories": sum(1 for o in official if o.side),
             "unmatched": [e["title"] for e in local if e["id"] not in matched and e["kind"] != "volume"][:50]}
 

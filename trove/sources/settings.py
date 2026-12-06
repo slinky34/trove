@@ -64,6 +64,10 @@ DEFAULTS: dict[str, Any] = {
     # Let every user upload chapters into series in libraries they can see
     # (otherwise only users given the "Upload chapters" permission, and admins).
     "chapter_upload_everyone": False,
+    # Publisher sign-ins for the official chapter order of adult titles: the
+    # browser Cookie header from a signed-in, age-verified account.
+    "lezhin_cookie": "",
+    "mrblue_cookie": "",
     # Email (send to Kindle / Kobo / any e-reader address)
     "smtp_host": "",
     "smtp_port": "",
@@ -84,7 +88,7 @@ DEFAULTS: dict[str, Any] = {
     "notify_imports": False,
 }
 
-SECRETS = {"annas_key", "prowlarr_api_key", "qbittorrent_password", "sabnzbd_api_key", "smtp_password", "notify_urls"}
+SECRETS = {"lezhin_cookie", "mrblue_cookie", "annas_key", "prowlarr_api_key", "qbittorrent_password", "sabnzbd_api_key", "smtp_password", "notify_urls"}
 
 
 async def _row(session: AsyncSession) -> ProviderConnection | None:

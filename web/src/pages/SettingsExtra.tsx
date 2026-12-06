@@ -933,6 +933,15 @@ const SOURCE_SECTIONS: { title: string; intro: string; test?: string; fields: Fi
     ],
   },
   {
+    title: "Publisher sign-ins (official chapter order)",
+    intro:
+      "Only needed for adult titles: Lezhin and Mr.Blue show their chapter lists for those only to a signed-in, age-verified account. Sign in on the site in your browser, open the developer tools (Network tab), click any request to the site and copy its whole Cookie header here. It's only used to read chapter lists, never to unlock chapters. All-ages titles, WEBTOON, Tapas, Tappytoon and Manta need nothing.",
+    fields: [
+      { key: "lezhin_cookie", label: "Lezhin cookie", kind: "secret", help: "From lezhinus.com (or lezhin.com / lezhin.jp) while signed in." },
+      { key: "mrblue_cookie", label: "Mr.Blue cookie", kind: "secret", help: "From mrblue.com while signed in. Adult titles need Korean ID verification on the account." },
+    ],
+  },
+  {
     title: "Ebooks (direct download)",
     intro:
       "Trove searches Library Genesis and downloads the file directly. With an Anna's Archive membership, its fast-download API is used first for the same files.",

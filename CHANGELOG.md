@@ -3,6 +3,13 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
+## 0.30.0
+
+- **Chapter order from Lezhin, Tappytoon, Manta and Mr.Blue.** Paste a series link from lezhinus.com (or lezhin.com, lezhin.jp, lezhin.es), tappytoon.com, manta.net or mrblue.com into the chapter-order box, as with WEBTOON and Tapas. Side stories and specials are placed where the publisher puts them.
+- **Adult titles on Lezhin and Mr.Blue** are only shown to a signed-in, age-verified account. Paste your browser's cookie for that site in Settings → Sources → Publisher sign-ins and Trove uses it to read the list. Trove tells you when the sign-in is missing or expired.
+- **Tappytoon** shows only the first 40 chapters without signing in, so later chapters keep Trove's order, and Trove says so.
+- **Pasted links are cleaned:** a stray "#", spaces, trailing punctuation and tracking bits (utm, fbclid…) are dropped.
+
 ## 0.29.4
 
 - **Home cards smaller again:** six to a row on wide screens, shorter cards, a smaller goal ring, numbers and charts.

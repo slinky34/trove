@@ -214,7 +214,7 @@ async def test_official_order_puts_side_stories_in_place(client, session, tmp_pa
                          series_id=s.id, series_index=idx))
     await session.commit()
 
-    async def fake(url):
+    async def fake(url, cookies=None):
         return [Official(1, "Episode 1", 1.0, False), Official(2, "Episode 2", 2.0, False),
                 Official(3, "Side Story 1", None, True), Official(4, "Episode 3", 3.0, False)]
 
@@ -237,6 +237,52 @@ def test_official_sites():
     assert site_of("https://example.com") is None
     assert _classify("Episode 12", "The fall") == (12.0, False)
     assert _classify("Episode 40", "Side Story 2")[1] is True
+    for host, name in (("www.lezhinus.com", "Lezhin"), ("www.lezhin.com", "Lezhin"), ("www.lezhin.jp", "Lezhin"),
+                       ("www.tappytoon.com", "Tappytoon"), ("manta.net", "Manta"), ("www.mrblue.com", "Mr.Blue")):
+        assert site_of(f"https://{host}/x") == name
+
+
+def test_clean_pasted_links():
+    from trove.officialorder import clean_url, site_of
+
+    assert clean_url("https://www.lezhinus.com/en/comic/revenge#") == "https://www.lezhinus.com/en/comic/revenge"
+    assert clean_url(" www.lezhinus.com/en/comic/revenge/#top. ") == "https://www.lezhinus.com/en/comic/revenge"
+    assert clean_url("https://www.webtoons.com/en/x/list?title_no=12&utm_source=share#") == \
+        "https://www.webtoons.com/en/x/list?title_no=12"
+    assert clean_url("https://manta.net/en/series/x?seriesId=3874&fbclid=1") == "https://manta.net/en/series/x?seriesId=3874"
+    assert site_of(clean_url("<https://WWW.MRBLUE.COM/webtoon/wt_1>")) == "Mr.Blue"
+
+
+def test_publisher_page_parsers():
+    import json
+
+    from trove.officialorder import parse_lezhin, parse_manta, parse_mrblue, parse_tappytoon
+
+    eps = [{"seq": 3, "name": "x1", "display": {"type": "x", "title": "Special Episode (1)"}},
+           {"seq": 1, "name": "1", "display": {"type": "g", "title": "Episode 1"}},
+           {"seq": 2, "name": "2", "display": {"type": "g", "title": "Episode 2"}}]
+    rsc = json.dumps('{"comic":{"episodes":' + json.dumps(eps) + '}}')[1:-1]
+    lz = parse_lezhin(f'<script>self.__next_f.push([1,"{rsc}"])</script>')
+    assert [(o.title, o.number, o.side) for o in lz] == [("Episode 1", 1.0, False), ("Episode 2", 2.0, False),
+                                                       ("Special Episode (1)", None, True)]
+
+    def nd(props):
+        return f'<script id="__NEXT_DATA__" type="application/json">{json.dumps({"props": props})}</script>'
+
+    m = parse_manta(nd({"pageProps": {"initialSeries": {"episodes": [{"ord": 2}, {"ord": 1}]}}}))
+    assert [o.title for o in m] == ["Episode 1", "Episode 2"]
+
+    tt, total = parse_tappytoon(nd({"initialState": {"entities": {
+        "comics": {"1": {"totalChaptersCount": 99}},
+        "chapters": {"a": {"order": 2, "title": "Episode 2"}, "b": {"order": 1, "title": "Episode 1"}}}}}))
+    assert [o.number for o in tt] == [1.0, 2.0] and total == 99
+
+    mb = parse_mrblue('<ul><li data-vol="2"><strong class="vol-title">1화</strong></li>'
+                      '<li data-vol="1"><strong class="vol-title">예고편</strong></li>'
+                      '<li data-vol="3"><strong class="vol-title">2화</strong>'
+                      '<span class="vol-sub-title">Hi</span></li></ul>')
+    assert [(o.title, o.number, o.side) for o in mb] == [("예고편", None, True), ("1화", 1.0, False),
+                                                       ("2화 Hi", 2.0, False)]
 
 
 async def test_koreader_overview_devices_and_settings(client, session, tmp_path):
