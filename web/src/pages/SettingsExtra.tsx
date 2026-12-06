@@ -1099,8 +1099,10 @@ export function SourcesPanel() {
           </div>
         </div>
       ))}
-      <button className="primary">Save</button>
-      {note && <div className="notice">{note}</div>}
+      <div className="sticky-save">
+        <button className="primary">Save</button>
+        {note && <span className="muted small">{note}</span>}
+      </div>
     </form>
   );
 }

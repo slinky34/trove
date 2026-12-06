@@ -253,6 +253,18 @@ def test_clean_pasted_links():
     assert site_of(clean_url("<https://WWW.MRBLUE.COM/webtoon/wt_1>")) == "Mr.Blue"
 
 
+def test_cookie_paste_is_checked():
+    import pytest
+
+    from trove.officialorder import clean_cookie
+
+    assert clean_cookie("Cookie: a=1; b=x%20y;\n c=") == "a=1; b=x%20y; c="
+    assert clean_cookie('_ga=GA1.1.2; prefs={"a":1, "b":2}; s=a b') == '_ga=GA1.1.2; prefs={"a":1, "b":2}; s=a b'
+    for bad in ("# created: 2026 AGE-SECRET-KEY-1ABC", "AGE-SECRET-KEY-1ABC", "just some text", "", "a=1; b c"):
+        with pytest.raises(ValueError):
+            clean_cookie(bad)
+
+
 def test_publisher_page_parsers():
     import json
 
@@ -425,3 +437,11 @@ async def test_goal_counts_books_and_whole_finished_series(client, session, tmp_
     # Dune + the completed series; not 7 chapters, not the still-running series.
     assert st["goal"]["done"] == 2
     assert st["goal_by_month"][-1]["count"] == 2
+
+
+async def test_publisher_cookie_setting_rejects_non_cookies(client, session, tmp_path):
+    h, *_ = await _setup(client, session, tmp_path)
+    r = await client.put("/api/v1/sources/settings", headers=h, json={"lezhin_cookie": "AGE-SECRET-KEY-1ABC"})
+    assert r.status_code == 400 and "doesn't look like a Lezhin cookie" in r.text
+    r = await client.put("/api/v1/sources/settings", headers=h, json={"lezhin_cookie": "Cookie: a=1; b=2"})
+    assert r.status_code == 200 and r.json()["lezhin_cookie"] is True

@@ -3,6 +3,12 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
+## 0.30.2
+
+- **Lezhin adult titles tested end to end:** with a signed-in cookie saved, Revenge's 52 episodes come through in order.
+- **Publisher sign-ins check what you paste.** The cookie boxes refuse anything that isn't a Cookie header (a key file, a sentence), and a "Cookie:" prefix or line breaks are tidied away.
+- **Save stays in reach** on Settings → Sources & downloads: it sticks to the bottom of the screen instead of sitting at the end of the long form.
+
 ## 0.30.1
 
 - **Lidarr keeps the artist monitored.** Requesting an album used to add its artist to Lidarr unmonitored, so Lidarr wouldn't grab the album when it came out later (or a better copy). Trove now leaves the artist monitored; the artist's other albums stay unmonitored.

@@ -37,6 +37,18 @@ async def put_settings(
             lib = await session.get(Library, int(body[key]))
             if lib is None:
                 raise HTTPException(400, f"No library with id {body[key]}")
+    from trove.officialorder import clean_cookie
+
+    for key, site in (("lezhin_cookie", "Lezhin"), ("mrblue_cookie", "Mr.Blue")):
+        if isinstance(body.get(key), str) and body[key].strip():
+            try:
+                body[key] = clean_cookie(body[key])
+            except ValueError:
+                raise HTTPException(
+                    400,
+                    f"That doesn't look like a {site} cookie. Copy the Cookie request header "
+                    f"(name=value; name2=value2…) from the site's page in your browser's dev tools.",
+                ) from None
     values = await source_settings.save(session, body)
     await session.commit()
     if values.get("extensions_enabled") and "manga_library_id" in body:

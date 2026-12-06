@@ -83,6 +83,24 @@ def clean_url(url: str) -> str:
     return urlunsplit((parts.scheme.lower(), parts.netloc.lower(), path, query, ""))
 
 
+_COOKIE_NAME = re.compile(r"^[^\s=;,\"]+$")
+_NOT_COOKIE = re.compile(r"SECRET-KEY|PRIVATE KEY|^\s*#", re.I)
+
+
+def clean_cookie(raw: str) -> str:
+    """A pasted Cookie header, tidied ("Cookie:" prefix, line breaks dropped).
+    Raises ValueError for anything that isn't name=value pairs (a key file, a
+    sentence). Values are left as the browser sent them."""
+    text = re.sub(r"^\s*cookie\s*:\s*", "", raw or "", flags=re.I)
+    if _NOT_COOKIE.search(text):
+        raise ValueError("not a cookie header")
+    text = text.replace("\r", "").replace("\n", "")
+    pairs = [p.strip() for p in text.split(";") if p.strip()]
+    if not pairs or not all("=" in p and _COOKIE_NAME.match(p.split("=", 1)[0].strip()) for p in pairs):
+        raise ValueError("not a cookie header")
+    return "; ".join(pairs)
+
+
 def site_of(url: str) -> str | None:
     host = re.sub(r"^https?://", "", url.strip().lower()).split("/", 1)[0].split(":", 1)[0]
     return next((name for dom, name in SITES.items() if host == dom or host.endswith("." + dom)), None)

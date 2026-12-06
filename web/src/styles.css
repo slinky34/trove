@@ -1475,3 +1475,21 @@ html[data-theme="light"] .tab.active { background: #fff; box-shadow: 0 1px 3px r
   /* The tab bar has Home, Search and More, so the top bar can breathe. */
   .topbar .menu-toggle, .topbar .history-nav { display: none; }
 }
+
+/* A long settings form keeps its Save button in reach. */
+.sticky-save {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 16px -22px -22px;
+  padding: 12px 22px;
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+  border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+}
+@media (max-width: 760px) {
+  .sticky-save { bottom: calc(62px + env(safe-area-inset-bottom)); }
+}
