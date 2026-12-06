@@ -2,6 +2,7 @@ import { ChevronDown, ChevronUp, RefreshCw, Tablet } from "lucide-react";
 import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 
+import FoldCard from "../components/FoldCard";
 import Fold from "../components/Fold";
 import { Link } from "react-router-dom";
 
@@ -1131,11 +1132,11 @@ export function SourcesPanel() {
       </p>
       <SourceOrder values={values} set={set} />
       {SOURCE_SECTIONS.map((section) => (
-        <div key={section.title} className="provider" style={{ marginBottom: 10 }}>
-          <div className="row">
-            <strong>{section.title}</strong>
-            <span style={{ flex: 1 }} />
-            {section.test && (
+        <FoldCard
+          key={section.title}
+          id={`sources.${section.title}`}
+          title={section.title}
+          actions={section.test && (
               <>
                 {tests[section.test] && <span className="small muted">{tests[section.test]}</span>}
                 <button
@@ -1150,7 +1151,7 @@ export function SourcesPanel() {
                 </button>
               </>
             )}
-          </div>
+        >
           <p className="muted small">{section.intro}</p>
           <div className="stack">
             {section.fields.map((f) => {
@@ -1207,7 +1208,7 @@ export function SourcesPanel() {
               );
             })}
           </div>
-        </div>
+        </FoldCard>
       ))}
       <div className="sticky-save">
         <button className="primary">Save</button>
@@ -1777,8 +1778,7 @@ function SourceOrder({ values, set }: {
     set("source_disabled", [...next].join(","));
   };
   return (
-    <div className="provider" style={{ marginBottom: 10 }}>
-      <strong>Download sources</strong>
+    <FoldCard id="sources.order" title="Download sources">
       <p className="muted small">Top is tried first: it decides which result is picked automatically and which mirror serves a file. Switch off any you don't want used. Remember to Save.</p>
       <div className="stack" style={{ gap: 6 }}>
         {order.map((id, i) => (
@@ -1798,6 +1798,6 @@ function SourceOrder({ values, set }: {
           </div>
         ))}
       </div>
-    </div>
+    </FoldCard>
   );
 }

@@ -4,6 +4,11 @@ All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
+
+## 0.31.2
+
+- Every card under Settings → Sources & downloads now folds open and shut from its
+  header. They start folded, and each one remembers how you left it.
 ## 0.31.1
 
 - Each library page has a Scan button for admins, next to search. While a scan runs
