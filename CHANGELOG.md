@@ -7,6 +7,11 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+
+## 0.32.1
+
+- Series and book pages: the cover lines up with the top of the title again, instead of
+  dropping to the bottom of a tall header and leaving an empty gap above it.
 ## 0.32.0
 
 - **A Bookdrop folder per library.** Settings → Libraries → Bookdrop on any ebook,
