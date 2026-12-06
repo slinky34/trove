@@ -3,6 +3,11 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
+
+## 0.31.1
+
+- Each library page has a Scan button for admins, next to search. While a scan runs
+  it becomes Cancel scan, and the page reloads its items when the scan finishes.
 ## 0.31.0
 
 - **KOReader plugin 3.2** (the Kobo updates itself): works offline (status, ratings and highlights wait and send later), "Clean up read chapters", covers in search and series pages, shelves and reading lists with "Download all", a richer book sheet with "Next", and a faster Home.

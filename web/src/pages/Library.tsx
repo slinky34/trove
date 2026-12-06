@@ -12,9 +12,11 @@ const PAGE_SIZE = 60;
 export default function LibraryPage({
   readingOnly = false,
   libraries = [],
+  isAdmin = false,
 }: {
   readingOnly?: boolean;
   libraries?: Library[];
+  isAdmin?: boolean;
 }) {
   const { libraryId } = useParams();
   const library = libraries.find((l) => String(l.id) === libraryId);
@@ -49,6 +51,39 @@ export default function LibraryPage({
   const [note, setNote] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const activeFilters = Object.values(filters).filter(Boolean).length;
+  const [scanning, setScanning] = useState(false);
+  useEffect(() => setScanning(Boolean(library?.scanning)), [library?.id, library?.scanning]);
+  // While a scan runs, check every few seconds; when it ends, reload the page's items.
+  useEffect(() => {
+    if (!scanning || !library) return;
+    const timer = setInterval(async () => {
+      try {
+        const now = (await api.libraries()).find((l) => l.id === library.id);
+        if (now && !now.scanning) {
+          setScanning(false);
+          setNote(`Finished scanning ${library.name}.`);
+          setReloadKey((k) => k + 1);
+        }
+      } catch { /* try again next tick */ }
+    }, 4000);
+    return () => clearInterval(timer);
+  }, [scanning, library]);
+
+  async function startScan() {
+    if (!library) return;
+    try {
+      if (scanning) {
+        await api.cancelScan(library.id);
+        setNote("Stopping the scan after the current file.");
+      } else {
+        await api.scanLibrary(library.id);
+        setScanning(true);
+        setNote(`Scanning ${library.name}… progress is in Activity (top right).`);
+      }
+    } catch (err) {
+      setNote(err instanceof ApiError ? err.message : "The scan didn't start");
+    }
+  }
 
   useEffect(() => {
     if (showFilters && !facets) api.facets(library?.id).then(setFacets).catch(() => undefined);
@@ -152,6 +187,11 @@ export default function LibraryPage({
                   <button className={layout === "table" ? "on" : ""} title="Table" onClick={() => switchLayout("table")}><Table2 size={16} /></button>
                 </div>
               </>
+            )}
+            {isAdmin && library && (
+              <button className={scanning ? "danger" : ""} title={scanning ? "Stop the running scan" : "Look for new, changed and removed files in this library"} onClick={startScan}>
+                <RefreshCw size={16} className={scanning ? "spin" : ""} /> {scanning ? "Cancel scan" : "Scan"}
+              </button>
             )}
           </>
         )}

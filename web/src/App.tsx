@@ -263,7 +263,7 @@ function Shell({
                   <Route path="/" element={<Dashboard libraries={libraries} user={user} />} />
                   <Route path="/all" element={<LibraryPage />} />
                   <Route path="/reading" element={<LibraryPage readingOnly />} />
-                  <Route path="/library/:libraryId" element={<LibraryPage libraries={libraries} />} />
+                  <Route path="/library/:libraryId" element={<LibraryPage libraries={libraries} isAdmin={user.is_admin} />} />
                   <Route path="/item/:itemId" element={<ItemDetailPage user={user} />} />
                   <Route path="/series/:seriesId" element={<SeriesPage user={user} />} />
                   <Route path="/shelf/:shelfId" element={<ShelfPage user={user} />} />
