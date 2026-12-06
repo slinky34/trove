@@ -20,6 +20,14 @@ local function denull(v)
 end
 Api.denull = denull
 
+local function online()
+    local ok, NetworkMgr = pcall(require, "ui/network/manager")
+    if not ok then return true end
+    local ok2, on = pcall(NetworkMgr.isOnline, NetworkMgr)
+    return not ok2 or on
+end
+Api.online = online
+
 function Api.new(settings)
     return setmetatable({ settings = settings }, Api)
 end
@@ -116,7 +124,25 @@ function Api:getCached(path, params)
     local DataStorage = require("datastorage")
     local dir = DataStorage:getDataDir() .. "/cache/trove-api"
     local file = dir .. "/" .. require("ffi/sha2").md5((self:server() or "") .. full) .. ".json"
-    local data, err = self:request("GET", full)
+    if self.cache_first then
+        local fh = io.open(file, "r")
+        if fh then
+            local text = fh:read("*a")
+            fh:close()
+            local ok, saved = pcall(json.decode, text)
+            if ok and type(saved) == "table" then
+                self.served_from_cache = true
+                return denull(saved), nil, true
+            end
+        end
+        self.cache_missed = true
+    end
+    local data, err
+    if online() then
+        data, err = self:request("GET", full)
+    else
+        err = "offline"
+    end
     if data then
         local lfs = require("libs/libkoreader-lfs")
         if lfs.attributes(dir, "mode") ~= "directory" then require("util").makePath(dir) end
@@ -136,6 +162,56 @@ function Api:getCached(path, params)
         if ok and type(saved) == "table" then return denull(saved), err, true end
     end
     return nil, err, false
+end
+
+-- Outbox: changes made while offline (status, ratings, highlights) wait on
+-- the device and go to Trove the next time it's online, oldest first. A later
+-- change with the same key replaces the waiting one (a book's newest status
+-- wins), so the queue never grows with repeats.
+
+function Api:queue(key, method, path, body, headers)
+    local box = self.settings:readSetting("outbox") or {}
+    for i = #box, 1, -1 do
+        if key and box[i].key == key then table.remove(box, i) end
+    end
+    table.insert(box, { key = key, method = method, path = path, body = body, headers = headers, at = os.time() })
+    while #box > 500 do table.remove(box, 1) end
+    self.settings:saveSetting("outbox", box)
+    self.settings:flush()
+end
+
+function Api:pending()
+    return #(self.settings:readSetting("outbox") or {})
+end
+
+--- Send now when online, else keep it for later. Returns result, err, queued.
+function Api:send(key, method, path, body, headers)
+    if online() then
+        local result, err, code = self:request(method, path, body, headers)
+        -- A refused change (4xx) won't succeed later either; a network failure might.
+        if result or (type(code) == "number" and code >= 400 and code < 500) then return result, err, false end
+    end
+    self:queue(key, method, path, body, headers)
+    return nil, nil, true
+end
+
+--- Send what's waiting. Returns sent, left.
+function Api:flush()
+    local box = self.settings:readSetting("outbox") or {}
+    if #box == 0 or not online() then return 0, #box end
+    local left, sent = {}, 0
+    for i, job in ipairs(box) do
+        local result, _, code = self:request(job.method, job.path, job.body, job.headers)
+        if result or (type(code) == "number" and code >= 400 and code < 500) then
+            sent = sent + 1
+        else
+            for j = i, #box do table.insert(left, box[j]) end
+            break
+        end
+    end
+    self.settings:saveSetting("outbox", left)
+    self.settings:flush()
+    return sent, #left
 end
 
 --- Save a URL (or server path) to a file. Writes to <dest>.part, then renames.

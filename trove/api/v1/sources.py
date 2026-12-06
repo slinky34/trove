@@ -49,6 +49,14 @@ async def put_settings(
                     f"That doesn't look like a {site} cookie. Copy the Cookie request header "
                     f"(name=value; name2=value2…) from the site's page in your browser's dev tools.",
                 ) from None
+    copy_to = body.get("backup_copy_to")
+    if isinstance(copy_to, str) and copy_to.strip():
+        from pathlib import Path
+
+        folder = Path(copy_to.strip())
+        if not folder.is_absolute() or not folder.is_dir():
+            raise HTTPException(400, f"Trove can't see a folder at {copy_to.strip()}. Mount it in the container first.")
+        body["backup_copy_to"] = str(folder)
     values = await source_settings.save(session, body)
     await session.commit()
     if values.get("extensions_enabled") and "manga_library_id" in body:

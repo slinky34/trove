@@ -177,6 +177,12 @@ async def _stats(session: AsyncSession, user_id: int, series_ids: list[int]) -> 
     return out
 
 
+def _site_of(url: str | None) -> str | None:
+    from trove.officialorder import site_of
+
+    return site_of(url) if url else None
+
+
 def _series_out(s: Series, st: dict) -> dict[str, Any]:
     count = st.get("count", 0)
     read = min(st.get("read", 0), count)
@@ -193,6 +199,8 @@ def _series_out(s: Series, st: dict) -> dict[str, Any]:
         "last_added": st.get("last_added"),
         "has_cover": bool(s.cover_path or st.get("first_item")),
         "updated_at": s.updated_at,
+        "official_url": s.official_url,
+        "official_site": _site_of(s.official_url),
     }
 
 

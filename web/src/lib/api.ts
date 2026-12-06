@@ -374,6 +374,8 @@ export interface SeriesCard {
   percent: number;
   last_added: string | null;
   has_cover: boolean;
+  official_url?: string | null;
+  official_site?: string | null;
 }
 
 export interface SeriesEntry extends Item {

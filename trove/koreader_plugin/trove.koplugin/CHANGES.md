@@ -1,5 +1,14 @@
 # Trove plugin for KOReader
 
+## 3.2.0
+
+- **Works offline.** Marking a book Want to read, rating it, finishing it and sending highlights no longer need Wi-Fi. Changes made offline wait on the Kobo and go to Trove the next time it's online. The Trove tab shows “Send N changes made offline” while any are waiting.
+- **Free up space.** “Clean up read chapters” (Trove tab, or Trove settings) shows how many finished chapters are on the Kobo and the space they take, and deletes them. They stay in Trove with your progress. Optional: “Comics: delete a chapter once I move on to the next”. The book sheet also has “Remove from this device”.
+- **Covers in search and series.** Search results open as a cover grid. Series pages can too (“Show as covers”, or “List” to go back); book series start as covers and comic series as a list.
+- **Shelves & reading lists** in the library, each as covers in its own order, with “Download all” for what isn't on the Kobo yet.
+- **Book sheet:** shows “Book 2 of …”, the start of the description, and a “Next: …” button for the next book or chapter.
+- **Faster Home.** Home opens straight away from what it saved last time, then updates itself. Turn it off under Trove settings → Home.
+
 ## 3.1.0
 
 - **Manhwa in colour on colour Kobos.** Shrunk comic pages kept only grey before. On a colour screen (Libra Colour, Clara Colour) they now keep their colours. Turn it off under Trove settings → “Comics: keep colour on colour screens”. “Redownload my comics in colour” fetches chapters you already have again.

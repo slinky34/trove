@@ -79,6 +79,10 @@ DEFAULTS: dict[str, Any] = {
     "backup_enabled": True,
     "backup_every_hours": 24,
     "backup_keep": 7,
+    # Also copy each automatic backup to this folder inside the container
+    # (mount a NAS or other disk there), so a lost data volume doesn't take
+    # the backups with it. Blank = off.
+    "backup_copy_to": "",
     # Notifications: one URL per line (Discord webhook, ntfy topic URL, or any
     # webhook that accepts JSON). Event switches below.
     "notify_urls": "",

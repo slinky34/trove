@@ -15,6 +15,7 @@ import {
   KoreaderOverviewPanel,
   KoreaderPanel,
   ServicesPanel,
+  ChapterOrderPanel,
   SourcesPanel,
   UsersPanel,
 } from "./SettingsExtra";
@@ -66,6 +67,7 @@ export default function SettingsPage({
           {tab === "sources" && (
             <>
               <SourcesPanel />
+              <ChapterOrderPanel />
               <ExtensionsPanel />
             </>
           )}

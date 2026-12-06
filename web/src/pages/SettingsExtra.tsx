@@ -21,6 +21,7 @@ import {
   type Library,
   type KoreaderOverview,
   type KoreaderPrefs,
+  type SeriesCard,
   type Service,
   type User,
 } from "../lib/api";
@@ -985,6 +986,115 @@ const SOURCE_SECTIONS: { title: string; intro: string; test?: string; fields: Fi
   },
 ];
 
+// -- Official chapter order, every series at once ----------------------------------
+
+export function ChapterOrderPanel() {
+  const [rows, setRows] = useState<SeriesCard[] | null>(null);
+  const [show, setShow] = useState<"all" | "missing" | "set">("all");
+  const [links, setLinks] = useState<Record<number, string>>({});
+  const [notes, setNotes] = useState<Record<number, string>>({});
+  const [busy, setBusy] = useState<string | null>(null);
+
+  const load = async () => {
+    const libs = (await api.libraries()).filter((l) => l.media_type === "comic");
+    const all: SeriesCard[] = [];
+    for (const lib of libs) {
+      const page = await api.seriesList({ library_id: lib.id, limit: 500 });
+      all.push(...page.items);
+    }
+    all.sort((a, b) => a.name.localeCompare(b.name));
+    setRows(all);
+  };
+  useEffect(() => {
+    load().catch(() => setRows([]));
+  }, []);
+
+  const apply = async (s: SeriesCard, url: string) => {
+    setNotes((n) => ({ ...n, [s.id]: "Reading…" }));
+    try {
+      const r = await api.setOfficialOrder(s.id, url);
+      setNotes((n) => ({
+        ...n,
+        [s.id]: `${r.site}: ${r.official} chapters, ${r.matched} matched` + (r.partial_of ? ` (first ${r.official} of ${r.partial_of})` : ""),
+      }));
+      setRows((all) => all && all.map((x) => (x.id === s.id ? { ...x, official_url: url, official_site: r.site } : x)));
+    } catch (err) {
+      setNotes((n) => ({ ...n, [s.id]: msg(err, "Couldn't read that link") }));
+    }
+  };
+
+  if (!rows) return null;
+  const set = rows.filter((r) => r.official_url);
+  const shown = rows.filter((r) => (show === "all" ? true : show === "set" ? r.official_url : !r.official_url));
+  return (
+    <div className="panel">
+      <h3>Official chapter order</h3>
+      <p className="muted small">
+        Every comic and manhwa series, and whether it follows the publisher's chapter order (WEBTOON, Tapas, Lezhin,
+        Tappytoon, Manta, Mr.Blue). {set.length} of {rows.length} have a link. Refresh after new chapters arrive so
+        side stories land in their place.
+      </p>
+      <div className="row small" style={{ marginBottom: 12, gap: 8, flexWrap: "wrap" }}>
+        {(["all", "missing", "set"] as const).map((k) => (
+          <button key={k} className={show === k ? "primary" : ""} onClick={() => setShow(k)}>
+            {k === "all" ? `All (${rows.length})` : k === "missing" ? `No link (${rows.length - set.length})` : `Linked (${set.length})`}
+          </button>
+        ))}
+        <button
+          disabled={!!busy || set.length === 0}
+          onClick={async () => {
+            for (const [i, s] of set.entries()) {
+              setBusy(`Refreshing ${i + 1} of ${set.length}…`);
+              await apply(s, s.official_url as string);
+            }
+            setBusy(null);
+          }}
+        >
+          <RefreshCw size={14} /> {busy ?? "Refresh all linked"}
+        </button>
+      </div>
+      <table className="table">
+        <tbody>
+          {shown.map((s) => (
+            <tr key={s.id}>
+              <td>
+                <Link to={`/series/${s.id}`}>{s.name}</Link>
+                {notes[s.id] && <div className="muted small">{notes[s.id]}</div>}
+              </td>
+              <td className="muted small">{s.official_site ?? "No link"}</td>
+              <td style={{ width: "50%" }}>
+                {s.official_url ? (
+                  <div className="row" style={{ gap: 6, justifyContent: "flex-end" }}>
+                    <a className="muted small" href={s.official_url} target="_blank" rel="noreferrer">Open</a>
+                    <button onClick={() => apply(s, s.official_url as string)}>Refresh</button>
+                  </div>
+                ) : (
+                  <form
+                    className="row"
+                    style={{ gap: 6 }}
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (links[s.id]?.trim()) void apply(s, links[s.id].trim());
+                    }}
+                  >
+                    <input
+                      placeholder="Paste the series link"
+                      value={links[s.id] ?? ""}
+                      onChange={(e) => setLinks((l) => ({ ...l, [s.id]: e.target.value }))}
+                      style={{ flex: 1, minWidth: 0 }}
+                    />
+                    <button className="primary">Set</button>
+                  </form>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 export function SourcesPanel() {
   const [values, setValues] = useState<Record<string, string | number | boolean | null> | null>(null);
   const [libraries, setLibraries] = useState<{ id: number; name: string; media_type: string }[]>([]);
@@ -1421,6 +1531,28 @@ export function BackupsPanel() {
             {[3, 7, 14, 30].map((n) => <option key={n} value={n}>{n}</option>)}
           </select>
         </div>
+      )}
+      {cfg && (
+        <label className="stack" style={{ gap: 4, marginBottom: 12 }}>
+          <span className="small">Also copy each automatic backup to (optional)</span>
+          <input
+            defaultValue={String(cfg.backup_copy_to ?? "")}
+            placeholder="/backups"
+            onBlur={async (e) => {
+              try {
+                setCfg(await api.saveSourceSettings({ backup_copy_to: e.target.value.trim() }));
+                setNote(e.target.value.trim() ? "Automatic backups will also be copied there." : null);
+              } catch (err) {
+                setNote(msg(err, "Couldn't save"));
+              }
+            }}
+          />
+          <span className="muted small">
+            A folder inside the container on a different disk, so losing the data volume doesn't lose the backups too.
+            Mount it in your compose file, for example <code>- /mnt/nas/trove-backups:/backups</code>, then enter{" "}
+            <code>/backups</code>.
+          </span>
+        </label>
       )}
       <button
         className="primary"

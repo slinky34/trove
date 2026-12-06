@@ -158,5 +158,30 @@ async def scheduled_backup() -> None:
 
     with activity.task("backup", "Backing up the database"):
         path = await asyncio.to_thread(make_backup, "auto")
-    await asyncio.to_thread(prune, int(cfg.get("backup_keep") or 7))
+    keep = int(cfg.get("backup_keep") or 7)
+    await asyncio.to_thread(prune, keep)
     log.info("backup written: %s", path.name)
+    copy_to = str(cfg.get("backup_copy_to") or "").strip()
+    if copy_to:
+        try:
+            await asyncio.to_thread(copy_backup, path, Path(copy_to), keep)
+        except OSError as e:
+            log.warning("couldn't copy the backup to %s: %s", copy_to, e)
+            from trove.notify import notify
+
+            notify("backup", "Trove backup copy failed", f"Couldn't copy {path.name} to {copy_to}: {e}")
+
+
+def copy_backup(path: Path, folder: Path, keep: int) -> Path:
+    """Copy one backup to a second folder and keep only the newest `keep` there."""
+    import shutil
+
+    if not folder.is_dir():
+        raise OSError(f"{folder} isn't a folder Trove can see (mount it in the container)")
+    tmp = folder / f".{path.name}.part"
+    shutil.copy2(path, tmp)
+    out = folder / path.name
+    tmp.replace(out)
+    for old in sorted(folder.glob("trove-auto-*.zip"), key=lambda p: p.stat().st_mtime, reverse=True)[keep:]:
+        old.unlink(missing_ok=True)
+    return out

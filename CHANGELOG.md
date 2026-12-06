@@ -3,6 +3,12 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
+## 0.31.0
+
+- **KOReader plugin 3.2** (the Kobo updates itself): works offline (status, ratings and highlights wait and send later), "Clean up read chapters", covers in search and series pages, shelves and reading lists with "Download all", a richer book sheet with "Next", and a faster Home.
+- **Official chapter order for every series at once:** Settings → Sources & downloads → Official chapter order lists every comic series, shows which have a publisher link, lets you paste one in place, and refreshes all linked series in one go.
+- **Backups to a second place:** Settings → Email, backups & tools → "Also copy each automatic backup to". Mount a folder on another disk or NAS into the container and Trove copies every automatic backup there too, keeping the same number. Trove notifies you if a copy fails.
+
 ## 0.30.2
 
 - **Lezhin adult titles tested end to end:** with a signed-in cookie saved, Revenge's 52 episodes come through in order.

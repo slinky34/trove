@@ -445,3 +445,24 @@ async def test_publisher_cookie_setting_rejects_non_cookies(client, session, tmp
     assert r.status_code == 400 and "doesn't look like a Lezhin cookie" in r.text
     r = await client.put("/api/v1/sources/settings", headers=h, json={"lezhin_cookie": "Cookie: a=1; b=2"})
     assert r.status_code == 200 and r.json()["lezhin_cookie"] is True
+
+
+async def test_backup_copied_to_second_folder(client, session, tmp_path, monkeypatch):
+    from trove import tools
+
+    h, *_ = await _setup(client, session, tmp_path)
+    r = await client.put("/api/v1/sources/settings", headers=h, json={"backup_copy_to": "/no/such/folder"})
+    assert r.status_code == 400
+    extra = tmp_path / "nas"
+    extra.mkdir()
+    r = await client.put("/api/v1/sources/settings", headers=h, json={"backup_copy_to": str(extra), "backup_keep": 3})
+    assert r.status_code == 200
+    import os
+
+    for i in range(5):
+        f = tmp_path / f"trove-auto-{i}.zip"
+        f.write_bytes(b"z")
+        os.utime(f, (1000 + i, 1000 + i))
+        out = tools.copy_backup(f, extra, 3)
+        os.utime(out, (1000 + i, 1000 + i))
+    assert sorted(p.name for p in extra.glob("trove-auto-*.zip")) == ["trove-auto-2.zip", "trove-auto-3.zip", "trove-auto-4.zip"]
