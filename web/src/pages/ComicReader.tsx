@@ -9,6 +9,8 @@ import { ChevronLeft, SkipBack, SkipForward } from "lucide-react";
  *   webtoon — manhwa/manhua: one continuous vertical strip
  * Paged modes can show two-page spreads (cover on its own, wide pages alone).
  * The mode is remembered per series (falling back to the last one used).
+ * Taps on the edges turn pages (paged) or scroll a screen (vertical); the wheel,
+ * a trackpad swipe or a finger swipe turn pages too.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
@@ -34,6 +36,11 @@ export default function ComicReader() {
   const [fit, setFit] = useState<Fit>(() => (localStorage.getItem("trove.comicfit") as Fit) || "height");
   const [chrome, setChrome] = useState(true);
   const [double, setDouble] = useState(() => localStorage.getItem("trove.comicdouble") === "1");
+  // Tap the edges to turn pages (paged) or scroll a screen (vertical); off = taps only show/hide the bars.
+  const [tapNav, setTapNav] = useState(() => localStorage.getItem("trove.comictap") !== "0");
+  const wheelAt = useRef(0);
+  const wheelSum = useRef(0);
+  const touch = useRef<{ x: number; y: number } | null>(null);
   const [wide, setWide] = useState<Set<number>>(() => new Set());
   const [error, setError] = useState<string | null>(null);
   const strip = useRef<HTMLDivElement | null>(null);
@@ -140,7 +147,13 @@ export default function ComicReader() {
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
-      if (mode === "webtoon") return;
+      if (mode === "webtoon") {
+        // Space / Page keys move a screen at a time; the arrows scroll natively.
+        if (e.key === " " || e.key === "PageDown") { e.preventDefault(); scrollScreen(e.shiftKey && e.key === " " ? -1 : 1); }
+        else if (e.key === "PageUp") { e.preventDefault(); scrollScreen(-1); }
+        else if (e.key === "Escape") navigate(-1);
+        return;
+      }
       if (e.key === "ArrowRight" || e.key === "d") (mode === "rtl" ? back : forward)();
       else if (e.key === "ArrowLeft" || e.key === "a") (mode === "rtl" ? forward : back)();
       else if (e.key === " " || e.key === "PageDown") forward();
@@ -149,12 +162,14 @@ export default function ComicReader() {
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [mode, forward, back, navigate]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, forward, back, navigate, siblings]);
 
   // Webtoon: work out the current page from scroll position.
   useEffect(() => {
     if (mode !== "webtoon" || !strip.current) return;
     const el = strip.current;
+    el.focus({ preventScroll: true }); // so the arrow keys scroll the strip
     const target = el.querySelector<HTMLImageElement>(`img[data-index="${page}"]`);
     target?.scrollIntoView({ block: "start" });
     const io = new IntersectionObserver(
@@ -205,10 +220,82 @@ export default function ComicReader() {
     localStorage.setItem("trove.comicfit", next);
   }
 
+  /** Vertical mode: move about a screen, keeping a little overlap so no line is skipped.
+   * Going down from the very bottom opens the next chapter. */
+  function scrollScreen(direction: number) {
+    const el = strip.current;
+    if (!el) return;
+    const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 4;
+    if (direction > 0 && atBottom && siblings.next) {
+      navigate(`/comic/${siblings.next}`);
+      return;
+    }
+    el.scrollBy({ top: direction * el.clientHeight * 0.85, behavior: "smooth" });
+  }
+
+  function onStripTap(e: React.MouseEvent<HTMLDivElement>) {
+    if (!tapNav) {
+      setChrome((c) => !c);
+      return;
+    }
+    const y = e.clientY / window.innerHeight;
+    if (y < 0.3) scrollScreen(-1);
+    else if (y > 0.7) scrollScreen(1);
+    else setChrome((c) => !c);
+  }
+
+  /** Paged mode: the wheel or a two-finger swipe turns pages. A page taller than the
+   * screen (fit width, original size) scrolls first and turns at its edge. */
+  function onWheel(e: React.WheelEvent<HTMLDivElement>) {
+    const el = e.currentTarget;
+    const horizontal = Math.abs(e.deltaX) > Math.abs(e.deltaY);
+    if (!horizontal) {
+      const canDown = el.scrollTop + el.clientHeight < el.scrollHeight - 2;
+      const canUp = el.scrollTop > 2;
+      if ((e.deltaY > 0 && canDown) || (e.deltaY < 0 && canUp)) return;
+    }
+    const now = Date.now();
+    if (now - wheelAt.current < 450) return; // one turn per flick, not per wheel event
+    wheelSum.current += horizontal ? e.deltaX : e.deltaY;
+    if (Math.abs(wheelSum.current) < 40) return;
+    const ahead = wheelSum.current > 0;
+    wheelSum.current = 0;
+    wheelAt.current = now;
+    // A sideways swipe follows the reading direction; up/down is always back/forward.
+    if (horizontal && mode === "rtl") (ahead ? back : forward)();
+    else (ahead ? forward : back)();
+    if (!horizontal) el.scrollTop = 0;
+  }
+
+  function onTouchStart(e: React.TouchEvent) {
+    const t = e.touches[0];
+    touch.current = e.touches.length === 1 ? { x: t.clientX, y: t.clientY } : null;
+  }
+
+  /** Paged mode: swipe sideways to turn, like a phone reader app. */
+  function onTouchEnd(e: React.TouchEvent) {
+    const start = touch.current;
+    touch.current = null;
+    if (!start || e.changedTouches.length !== 1) return;
+    const dx = e.changedTouches[0].clientX - start.x;
+    const dy = e.changedTouches[0].clientY - start.y;
+    if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+    // Swiping left reveals the next page in left-to-right reading, the previous in manga.
+    if (mode === "rtl") (dx < 0 ? back : forward)();
+    else (dx < 0 ? forward : back)();
+  }
+
+  function toggleTapNav() {
+    setTapNav((t) => {
+      localStorage.setItem("trove.comictap", t ? "0" : "1");
+      return !t;
+    });
+  }
+
   function onTap(e: React.MouseEvent<HTMLDivElement>) {
     const rect = e.currentTarget.getBoundingClientRect();
     const x = (e.clientX - rect.left) / rect.width;
-    if (x > 0.35 && x < 0.65) {
+    if (!tapNav || (x > 0.35 && x < 0.65)) {
       setChrome((c) => !c);
       return;
     }
@@ -243,6 +330,15 @@ export default function ComicReader() {
               {double ? "Two pages" : "One page"}
             </button>
           )}
+          <button
+            className={tapNav ? "primary" : ""}
+            onClick={toggleTapNav}
+            title={mode === "webtoon"
+              ? "Tap the top or bottom of the screen to scroll a screen. Off: taps only show or hide the bars."
+              : "Tap the left or right side to turn the page. Off: taps only show or hide the bars."}
+          >
+            {tapNav ? "Tap to turn: on" : "Tap to turn: off"}
+          </button>
           {mode !== "webtoon" && (
             <select value={fit} onChange={(e) => changeFit(e.target.value as Fit)} title="Fit">
               <option value="height">Fit height</option>
@@ -254,7 +350,7 @@ export default function ComicReader() {
       )}
 
       {mode === "webtoon" ? (
-        <div className="webtoon" ref={strip} onClick={() => setChrome((c) => !c)}>
+        <div className="webtoon" ref={strip} tabIndex={-1} onClick={onStripTap}>
           {Array.from({ length: count }, (_, i) => (
             <img key={i} data-index={i} src={pageUrl(id, i)} alt={`Page ${i + 1}`} loading="lazy" />
           ))}
@@ -271,7 +367,13 @@ export default function ComicReader() {
           )}
         </div>
       ) : (
-        <div className={`comic-stage fit-${fit}`} onClick={onTap}>
+        <div
+          className={`comic-stage fit-${fit}`}
+          onClick={onTap}
+          onWheel={onWheel}
+          onTouchStart={onTouchStart}
+          onTouchEnd={onTouchEnd}
+        >
           {count > 0 && shown === 2 ? (
             <div className="comic-spread" style={{ flexDirection: mode === "rtl" ? "row-reverse" : "row" }}>
               <img key={page} src={pageUrl(id, page)} alt={`Page ${page + 1}`} onLoad={markWide(page)} />

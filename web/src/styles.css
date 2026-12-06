@@ -594,6 +594,7 @@ details.panel[open] summary::before { transform: rotate(90deg); }
 .comic-stage.fit-original img { max-width: none; flex: none; }
 /* flex: none: in a column flex box the browser otherwise shrinks each page's
    height to fit the screen, squashing tall webtoon strips. */
+.webtoon:focus { outline: none; }
 .webtoon { flex: 1; overflow-y: auto; display: flex; flex-direction: column; align-items: center; }
 .webtoon img { width: min(100vw, 900px); height: auto; flex: none; display: block; min-height: 200px; object-fit: contain; }
 .next-chapter { margin: 24px auto 120px; }

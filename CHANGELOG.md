@@ -11,6 +11,19 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+
+## 0.34.0
+
+Manga reader (web):
+- **Vertical (webtoon):** tap the bottom of the screen to scroll down a screen, the top to
+  scroll up (a little overlap so no panel is skipped); the middle shows or hides the bars.
+  Space / Page Down / Page Up do the same, arrow keys scroll, and going down from the very
+  end opens the next chapter.
+- **Paged:** the mouse wheel and trackpad swipes turn pages (a page taller than the screen
+  scrolls first, then turns at its edge), and on phones a sideways finger swipe turns
+  pages, following left-to-right or manga order.
+- **Tap to turn** button in the top bar switches edge taps off if you only want taps to
+  show the bars. Remembered per browser.
 ## 0.33.1
 
 - **In progress now lists everything you're partway through**, most recent first, one
