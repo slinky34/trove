@@ -1,4 +1,4 @@
-import { Bookmark, BookmarkCheck, ChevronLeft, ListOrdered, SkipBack, SkipForward, X } from "lucide-react";
+import { Bookmark, BookmarkCheck, ChevronLeft, Hand, ListOrdered, SkipBack, SkipForward, X } from "lucide-react";
 /**
  * Comic / manga / manhwa reader.
  *
@@ -52,6 +52,13 @@ export default function ComicReader() {
     return localStorage.getItem("trove.comictap") === "0" ? "scroll" : "both";
   });
   const tapNav = controls !== "scroll";
+  // The tap-zone guide: shown the first time tap controls are on, after switching
+  // controls or mode, and from the hand button in the top bar.
+  const [guide, setGuide] = useState(() => controls !== "scroll" && !localStorage.getItem("trove.comicguide.seen"));
+  function closeGuide() {
+    setGuide(false);
+    localStorage.setItem("trove.comicguide.seen", "1");
+  }
   const scrollNav = controls !== "tap";
   const wheelAt = useRef(0);
   const wheelSum = useRef(0);
@@ -236,6 +243,7 @@ export default function ComicReader() {
 
   function changeMode(next: Mode) {
     setMode(next);
+    if (tapNav) setGuide(true);
     if (item) {
       localStorage.setItem(modeKey(item), next);
       localStorage.setItem("trove.comicmode", next);
@@ -391,6 +399,7 @@ export default function ComicReader() {
   function changeControls(next: Controls) {
     setControls(next);
     localStorage.setItem("trove.comiccontrols", next);
+    if (next !== "scroll") setGuide(true);
   }
 
   function onTap(clientX: number, _y: number, el: HTMLDivElement) {
@@ -435,6 +444,11 @@ export default function ComicReader() {
           {mode !== "webtoon" && (
             <button className={double ? "primary" : ""} onClick={toggleDouble} title="Two-page spreads">
               {double ? "Two pages" : "One page"}
+            </button>
+          )}
+          {tapNav && (
+            <button onClick={() => setGuide(true)} title="Show where to tap">
+              <Hand size={16} />
             </button>
           )}
           <select
@@ -500,6 +514,10 @@ export default function ComicReader() {
         </div>
       )}
 
+      {guide && tapNav && (
+        <TapGuide mode={mode} scroll={scrollNav} onClose={closeGuide} />
+      )}
+
       {showMarks && (
         <aside className="comic-marks">
           <div className="row">
@@ -548,6 +566,37 @@ export default function ComicReader() {
           )}
         </footer>
       )}
+    </div>
+  );
+}
+
+/** A see-through map of the tap zones over the page; any tap closes it. */
+function TapGuide({ mode, scroll, onClose }: { mode: Mode; scroll: boolean; onClose: () => void }) {
+  const vertical = mode === "webtoon";
+  const zones = vertical
+    ? [["Scroll up", "up"], ["Show / hide menu", "mid"], ["Scroll down", "down"]]
+    : mode === "rtl"
+      ? [["Next page", "side"], ["Show / hide menu", "mid"], ["Previous page", "side"]]
+      : [["Previous page", "side"], ["Show / hide menu", "mid"], ["Next page", "side"]];
+  const extra = scroll
+    ? vertical ? "You can also scroll normally." : "You can also swipe or scroll to turn pages."
+    : null;
+  return (
+    <div
+      className={`tap-guide ${vertical ? "rows" : "cols"}`}
+      role="dialog"
+      aria-label="Where to tap"
+      onClick={onClose}
+    >
+      {zones.map(([label, kind], i) => (
+        <div key={i} className={`tap-zone ${kind}`}>
+          <span>{label}</span>
+        </div>
+      ))}
+      <div className="tap-guide-note">
+        {extra && <div>{extra}</div>}
+        <div className="muted">Tap anywhere to close · the hand button shows this again</div>
+      </div>
     </div>
   );
 }

@@ -1529,3 +1529,13 @@ html[data-theme="light"] .tab.active { background: #fff; box-shadow: 0 1px 3px r
 @media (max-width: 760px) { .sidebar-scrim { display: block; } }
 html.comic-open, html.comic-open body { background: #000; overscroll-behavior: none; }
 .comic { bottom: auto; height: 100%; min-height: 100dvh; }
+.tap-guide { position: absolute; inset: 0; z-index: 6; display: grid; background: rgba(0, 0, 0, 0.35); color: #fff; cursor: pointer; touch-action: none; -webkit-tap-highlight-color: transparent; }
+.tap-guide.rows { grid-template-rows: 30fr 40fr 30fr; }
+.tap-guide.cols { grid-template-columns: 35fr 30fr 35fr; }
+.tap-zone { display: grid; place-items: center; border: 2px dashed rgba(255, 255, 255, 0.55); margin: 6px; border-radius: 14px; }
+.tap-zone.up, .tap-zone.down, .tap-zone.side { background: color-mix(in srgb, var(--accent) 30%, transparent); }
+.tap-zone.mid { background: rgba(255, 255, 255, 0.08); }
+.tap-zone span { background: rgba(0, 0, 0, 0.65); padding: 8px 14px; border-radius: 99px; font-weight: 600; font-size: 15px; text-align: center; }
+.tap-guide-note { position: absolute; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); transform: translateX(-50%); background: rgba(0, 0, 0, 0.75); padding: 10px 16px; border-radius: 12px; text-align: center; font-size: 13.5px; line-height: 1.5; width: max-content; max-width: calc(100% - 32px); }
+.tap-guide-note .muted { color: #bbb; }
+

@@ -18,6 +18,14 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.8
+
+- Manga reader: a tap guide shows where to tap. In vertical mode it marks the top
+  (scroll up), middle (show or hide the menu) and bottom (scroll down). In page
+  modes it marks previous page, menu and next page, flipped for right-to-left.
+  It appears the first time, and again after you change the controls or reading
+  mode. The new hand button in the top bar brings it back. Tap anywhere to close it.
+
 ## 0.35.7
 
 - Manga reader: the whole page is black while reading, so iPad and iPhone Safari
