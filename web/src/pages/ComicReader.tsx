@@ -255,7 +255,16 @@ export default function ComicReader() {
       navigate(`/comic/${siblings.next}`);
       return;
     }
-    el.scrollBy({ top: direction * el.clientHeight * 0.85, behavior: "smooth" });
+    // Animated by hand: smooth scrollBy on a scrolling element is unreliable on iPad Safari.
+    const from = el.scrollTop;
+    const to = Math.max(0, Math.min(el.scrollHeight - el.clientHeight, from + direction * el.clientHeight * 0.85));
+    const started = performance.now();
+    const step = (now: number) => {
+      const t = Math.min(1, (now - started) / 220);
+      el.scrollTop = from + (to - from) * (1 - (1 - t) * (1 - t));
+      if (t < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
   }
 
   function onStripTap(e: React.MouseEvent<HTMLDivElement>) {

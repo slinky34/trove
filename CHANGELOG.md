@@ -16,6 +16,12 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+
+## 0.35.3
+
+- Manga reader taps on iPad and iPhone: the reader no longer allows double-tap zoom,
+  which made Safari swallow every second quick tap, and tap-to-scroll in vertical mode
+  animates itself instead of relying on Safari's smooth scrolling.
 ## 0.35.2
 
 - **Faster updates.** Every release used to rebuild the whole image, so an update
