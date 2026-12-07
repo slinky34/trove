@@ -79,8 +79,12 @@ jobs:
           platforms: ${{ matrix.platform }}
           provenance: false
           outputs: type=image,name=ghcr.io/${{ github.repository_owner }}/trove,push-by-digest=true,name-canonical=true,push=true
-          cache-from: type=gha,scope=trove-${{ matrix.arch }}
-          cache-to: type=gha,mode=max,scope=trove-${{ matrix.arch }}
+          # Build cache in the registry, not the Actions cache: a tag build can't read
+          # the Actions cache another tag wrote, so every release rebuilt every layer
+          # and Portainer re-downloaded ~380 MB. With this, unchanged layers keep their
+          # digests and an update pulls only what changed (usually a few MB).
+          cache-from: type=registry,ref=ghcr.io/${{ github.repository_owner }}/trove:buildcache-${{ matrix.arch }}
+          cache-to: type=registry,ref=ghcr.io/${{ github.repository_owner }}/trove:buildcache-${{ matrix.arch }},mode=max,image-manifest=true,oci-mediatypes=true
       - name: Keep the digest
         run: |
           mkdir -p /tmp/digests
@@ -167,8 +171,8 @@ jobs:
           provenance: false
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha,scope=trove-calibre
-          cache-to: type=gha,mode=max,scope=trove-calibre
+          cache-from: type=registry,ref=ghcr.io/${{ github.repository_owner }}/trove:buildcache-calibre
+          cache-to: type=registry,ref=ghcr.io/${{ github.repository_owner }}/trove:buildcache-calibre,mode=max,image-manifest=true,oci-mediatypes=true
 
   release:
     # A GitHub Release per version tag, with that version's CHANGELOG section.

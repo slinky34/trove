@@ -15,6 +15,13 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+
+## 0.35.2
+
+- **Faster updates.** Every release used to rebuild the whole image, so an update
+  downloaded about 380 MB even when only a few files changed. The build now reuses
+  unchanged layers, so from the next release on, an update downloads only the changed
+  part, usually a few MB. (This update itself is still a full download.)
 ## 0.35.1
 
 - Home's **Currently reading** card scrolls: its list scrolls inside the card instead of
