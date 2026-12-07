@@ -640,6 +640,7 @@ details.panel[open] summary::before { transform: rotate(90deg); }
     transform: translateX(-105%); transition: transform 0.22s var(--ease); box-shadow: var(--shadow);
   }
   .sidebar.open { transform: none; }
+  .sidebar-scrim { position: fixed; inset: 0; z-index: 54; background: rgba(0, 0, 0, 0.28); cursor: pointer; -webkit-tap-highlight-color: transparent; }
   .topbar { padding: 0 14px; }
   .main { padding: 18px 16px 40px; }
   .detail-hero, .series-hero { margin: -18px -16px 20px; padding: 24px 16px; }
@@ -1524,3 +1525,5 @@ html[data-theme="light"] .tab.active { background: #fff; box-shadow: 0 1px 3px r
   .add-library { grid-template-columns: 1fr 1fr; }
   .add-library > select, .add-library > input:nth-of-type(1), .add-library > input:nth-of-type(2) { grid-column: 1 / -1; }
 }
+.sidebar-scrim { display: none; }
+@media (max-width: 760px) { .sidebar-scrim { display: block; } }

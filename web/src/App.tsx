@@ -152,6 +152,9 @@ function Shell({
   const navigate = useNavigate();
   const player = usePlayer();
   const [menuOpen, setMenuOpen] = useState(false);
+  const here = useLocation();
+  // Any navigation (a tab, a link, back) closes the phone/tablet menu.
+  useEffect(() => { setMenuOpen(false); }, [here.key]);
   const [rail, setRail] = useStoredFlag("trove.sidebar.rail", false);
   const [perms, setPerms] = useState<Record<string, boolean>>({});
   useEffect(() => {
@@ -175,6 +178,7 @@ function Shell({
         path="*"
         element={
           <div className={`app${player.item ? " with-player" : ""}`}>
+            {menuOpen && <div className="sidebar-scrim" onClick={() => setMenuOpen(false)} aria-hidden="true" />}
             <aside className={`sidebar${menuOpen ? " open" : ""}${rail ? " rail" : ""}`} onClick={() => setMenuOpen(false)}>
               <div className="brand">
                 <div className="brand-mark"><Gem size={17} /></div>
@@ -285,7 +289,7 @@ function Shell({
               </main>
             </div>
             <PlayerBar />
-            <MobileTabs onMore={() => setMenuOpen(true)} />
+            <MobileTabs onMore={() => setMenuOpen((o) => !o)} />
           </div>
         }
       />

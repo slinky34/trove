@@ -18,6 +18,11 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.6
+
+- On phones and iPad, the side menu now closes when you tap the page beside it,
+  pick any link or tab, or tap More again (it used to stay open until you tapped Home).
+
 ## 0.35.5
 
 - Manga reader: taps are now read from touch/pointer events instead of clicks, so
