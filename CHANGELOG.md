@@ -17,6 +17,13 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+
+## 0.35.4
+
+- **Smaller updates, part two.** The Python libraries were rebuilt on every release
+  just because the version number changed, and that dragged Java and the manga engine
+  along (about 270 MB). The image now keeps those layers until a dependency actually
+  changes, so from the next release on an update downloads a few MB.
 ## 0.35.3
 
 - Manga reader taps on iPad and iPhone: the reader no longer allows double-tap zoom,

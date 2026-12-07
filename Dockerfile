@@ -9,6 +9,17 @@ RUN npm ci --no-audit --no-fund
 COPY web/ ./
 RUN npm run build
 
+# ---- dependency list, without the version number ---------------------------
+# Every release bumps the version in pyproject.toml and trove/__init__.py. Fed
+# straight into the deps stage, that rebuilt the whole venv (and with it every
+# later layer), so each update re-downloaded ~270 MB. Here the version is
+# blanked out: the files the deps stage copies stay byte-identical until the
+# dependencies themselves change, and its layers come from the build cache.
+FROM python:3.12-slim AS pyproj
+COPY pyproject.toml /src/pyproject.toml
+RUN sed -i 's/^version = .*/version = "0.0.0"/' /src/pyproject.toml \
+    && mkdir -p /src/trove && echo '__version__ = "0.0.0"' > /src/trove/__init__.py
+
 # ---- python dependencies -------------------------------------------------
 FROM python:3.12-slim AS deps
 ENV PIP_DISABLE_PIP_VERSION_CHECK=1 PIP_NO_CACHE_DIR=1
@@ -18,8 +29,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         build-essential libffi-dev \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /build
-COPY pyproject.toml ./
-COPY trove/__init__.py ./trove/__init__.py
+COPY --from=pyproj /src/pyproject.toml ./pyproject.toml
+COPY --from=pyproj /src/trove/__init__.py ./trove/__init__.py
 RUN python -m venv /opt/venv && /opt/venv/bin/pip install --upgrade pip \
     && /opt/venv/bin/pip install .[postgres] \
     && /opt/venv/bin/pip uninstall -y pip
@@ -128,9 +139,10 @@ ENV QT_QPA_PLATFORM=offscreen
 # container can read library folders owned by the host user.
 RUN groupadd -g 1000 trove && useradd -u 1000 -g trove -d /app -s /bin/false trove
 
-COPY --from=deps /opt/venv /opt/venv
-COPY --from=suwayomi /opt/suwayomi /opt/suwayomi
+# Biggest and least-changing first, so a dependency change doesn't re-ship Java.
 COPY --from=suwayomi /opt/java /opt/java
+COPY --from=suwayomi /opt/suwayomi /opt/suwayomi
+COPY --from=deps /opt/venv /opt/venv
 ENV JAVA_HOME=/opt/java/openjdk PATH="/opt/java/openjdk/bin:${PATH}"
 WORKDIR /app
 COPY alembic.ini ./
