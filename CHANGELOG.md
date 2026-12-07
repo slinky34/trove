@@ -18,6 +18,11 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.7
+
+- Manga reader: the whole page is black while reading, so iPad and iPhone Safari
+  no longer show a white strip at the bottom of the screen.
+
 ## 0.35.6
 
 - On phones and iPad, the side menu now closes when you tap the page beside it,

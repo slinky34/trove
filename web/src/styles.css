@@ -1527,3 +1527,5 @@ html[data-theme="light"] .tab.active { background: #fff; box-shadow: 0 1px 3px r
 }
 .sidebar-scrim { display: none; }
 @media (max-width: 760px) { .sidebar-scrim { display: block; } }
+html.comic-open, html.comic-open body { background: #000; overscroll-behavior: none; }
+.comic { bottom: auto; height: 100%; min-height: 100dvh; }

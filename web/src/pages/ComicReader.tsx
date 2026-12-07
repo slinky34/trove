@@ -66,6 +66,20 @@ export default function ComicReader() {
   });
   const saveTimer = useRef<number | undefined>(undefined);
 
+  // Paint the whole page black while reading, so Safari never shows the light
+  // page background below the reader (its toolbar area at the bottom).
+  useEffect(() => {
+    const root = document.documentElement;
+    const meta = document.querySelector('meta[name="theme-color"]');
+    const prev = meta?.getAttribute("content");
+    root.classList.add("comic-open");
+    meta?.setAttribute("content", "#000000");
+    return () => {
+      root.classList.remove("comic-open");
+      if (meta && prev) meta.setAttribute("content", prev);
+    };
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
     setError(null);
