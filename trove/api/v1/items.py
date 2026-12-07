@@ -481,6 +481,7 @@ async def download_file(
         if target is not None:
             path = target
             filename = f"{_safe_filename(item.title)}.cbz"
+            await _remember_copy(session, item.id, target)
     return FileResponse(
         path,
         media_type=MEDIA_TYPES.get(media_file.fmt, "application/octet-stream"),
@@ -490,6 +491,24 @@ async def download_file(
 
 
 # -- helpers ---------------------------------------------------------------
+
+
+async def _remember_copy(session: AsyncSession, item_id: int, copy: Path) -> None:
+    """Note the KOReader hash of a screen-sized copy, so progress, status and
+    highlights KOReader sends for it are matched to this item."""
+    import asyncio
+
+    from trove.models import KoreaderAlias
+    from trove.scanner.service import koreader_hash
+
+    try:
+        digest = await asyncio.to_thread(koreader_hash, copy)
+        if await session.get(KoreaderAlias, digest) is None:
+            session.add(KoreaderAlias(hash=digest, item_id=item_id))
+            await session.commit()
+    except Exception:  # noqa: BLE001 - never fail the download over this
+        log.warning("couldn't record the KOReader hash of %s", copy, exc_info=True)
+        await session.rollback()
 
 MEDIA_TYPES = {
     "epub": "application/epub+zip",

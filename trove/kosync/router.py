@@ -23,7 +23,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from trove.db import get_session
-from trove.models import KosyncDocument, MediaFile, ReadingProgress, ReadStatus, User
+from trove.models import KoreaderAlias, KosyncDocument, MediaFile, ReadingProgress, ReadStatus, User
 from trove.security import verify_password
 
 router = APIRouter(prefix="/kosync", tags=["kosync"], include_in_schema=False)
@@ -189,24 +189,33 @@ async def get_progress(
     )
 
 
+async def item_for_hash(session: AsyncSession, document: str) -> int | None:
+    """The library item a KOReader document hash belongs to: a library file,
+    or a screen-sized comic copy Trove sent to an e-reader."""
+    item_id = await session.scalar(
+        select(MediaFile.item_id).where(MediaFile.koreader_hash == document).limit(1)
+    )
+    if item_id is None:
+        item_id = await session.scalar(select(KoreaderAlias.item_id).where(KoreaderAlias.hash == document))
+    return item_id
+
+
 async def _mirror(
     session: AsyncSession, user_id: int, document: str, percentage: float, device: str | None
 ) -> int | None:
     """Copy the percentage onto the matching library item, if there is one.
     Returns the item id."""
-    media_file = await session.scalar(
-        select(MediaFile).where(MediaFile.koreader_hash == document).limit(1)
-    )
-    if media_file is None:
+    item_id = await item_for_hash(session, document)
+    if item_id is None:
         return None
     now = dt.datetime.now(dt.UTC)
     progress = await session.scalar(
         select(ReadingProgress).where(
-            ReadingProgress.user_id == user_id, ReadingProgress.item_id == media_file.item_id
+            ReadingProgress.user_id == user_id, ReadingProgress.item_id == item_id
         )
     )
     if progress is None:
-        progress = ReadingProgress(user_id=user_id, item_id=media_file.item_id, started_at=now)
+        progress = ReadingProgress(user_id=user_id, item_id=item_id, started_at=now)
         session.add(progress)
     progress.percent = round(percentage * 100, 2)
     progress.source = "koreader"
@@ -216,7 +225,7 @@ async def _mirror(
         progress.finished_at = progress.finished_at or now
     elif percentage > 0:
         progress.status = ReadStatus.READING
-    return media_file.item_id
+    return item_id
 
 
 # -- Trove plugin extensions -------------------------------------------------
@@ -233,10 +242,7 @@ _STATUS = {
 
 
 async def _item_for(session: AsyncSession, document: str) -> int | None:
-    media_file = await session.scalar(
-        select(MediaFile).where(MediaFile.koreader_hash == document[:64]).limit(1)
-    )
-    return media_file.item_id if media_file else None
+    return await item_for_hash(session, document[:64])
 
 
 @router.put("/trove/status")

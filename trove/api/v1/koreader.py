@@ -163,7 +163,14 @@ async def overview(session: AsyncSession = Depends(get_session), user: User = De
     from sqlalchemy import func
 
     from trove import kodevices
-    from trove.models import Item, KoreaderDevice, KosyncDocument, ListeningSession, MediaFile
+    from trove.models import (
+        Item,
+        KoreaderAlias,
+        KoreaderDevice,
+        KosyncDocument,
+        ListeningSession,
+        MediaFile,
+    )
 
     docs = (await session.execute(select(KosyncDocument).where(KosyncDocument.user_id == user.id))).scalars().all()
     hashes = [d.document for d in docs]
@@ -171,6 +178,8 @@ async def overview(session: AsyncSession = Depends(get_session), user: User = De
     if hashes:
         matched = set((await session.execute(
             select(MediaFile.koreader_hash).where(MediaFile.koreader_hash.in_(hashes)))).scalars())
+        matched |= set((await session.execute(
+            select(KoreaderAlias.hash).where(KoreaderAlias.hash.in_(hashes)))).scalars())
     last = max((d.timestamp for d in docs), default=0)
     highlights = await session.scalar(select(func.count()).select_from(Bookmark).where(
         Bookmark.user_id == user.id, Bookmark.color.like("koreader%"), Bookmark.highlight_text.is_not(None))) or 0

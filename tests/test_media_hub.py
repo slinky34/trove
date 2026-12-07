@@ -2213,3 +2213,50 @@ async def test_library_bookdrop_folder(client, session, make_epub, tmp_path, mon
     assert len(errors) == 1 and "holds books" in errors[0]["error"]
     gone = await client.delete(f"/api/v1/bookdrop/lib{fiction.id}/Wrong Kind", headers=_auth(token))
     assert gone.status_code == 204 and list(own.iterdir()) == []
+
+
+async def test_kosync_matches_the_screen_sized_comic_copy(full_client, session, make_cbz, tmp_path):
+    """The KOReader plugin downloads comics shrunk for the screen. That copy has
+    its own KOReader hash, which must still find the chapter."""
+    from trove.scanner.service import koreader_hash
+
+    token = await _register(full_client)
+    await full_client.put(
+        "/api/v1/me/koreader", headers=_auth(token), json={"username": "kobo", "password": "sync-pass"}
+    )
+    root = tmp_path / "manga"
+    root.mkdir()
+    cbz = make_cbz("Series ch01.cbz", pages=3)
+    cbz.rename(root / cbz.name)
+    library = Library(name="Manga", path=str(root), media_type=MediaType.COMIC)
+    session.add(library)
+    await session.commit()
+    await LibraryScanner(session).scan(library)
+    item = (await full_client.get("/api/v1/items", headers=_auth(token))).json()["items"][0]
+
+    got = await full_client.get(
+        f"/api/v1/items/{item['id']}/file?eink_width=1264&eink_color=1", headers=_auth(token)
+    )
+    assert got.status_code == 200
+    copy = tmp_path / "copy.cbz"
+    copy.write_bytes(got.content)
+    doc = koreader_hash(copy)
+    original = (root / "Series ch01.cbz")
+    assert doc != koreader_hash(original)
+
+    h = {"x-auth-user": "kobo", "x-auth-key": hashlib.md5(b"sync-pass").hexdigest(),
+         "accept": "application/vnd.koreader.v1+json"}
+    put = await full_client.put(
+        "/kosync/syncs/progress", headers=h,
+        json={"document": doc, "progress": "2", "percentage": 0.5, "device": "Kobo"},
+    )
+    assert put.status_code == 200
+    progress = (await full_client.get(f"/api/v1/progress/{item['id']}", headers=_auth(token))).json()
+    assert progress["percent"] == 50.0 and progress["status"] == "reading"
+
+    status = await full_client.put("/kosync/trove/status", headers=h, json={"document": doc, "status": "complete"})
+    assert status.status_code == 200
+    ann = await full_client.put(
+        "/kosync/trove/annotations", headers=h, json={"document": doc, "annotations": [{"text": "nice panel"}]}
+    )
+    assert ann.status_code == 200

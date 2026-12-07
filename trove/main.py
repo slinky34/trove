@@ -59,6 +59,15 @@ logging.getLogger("uvicorn.access").addFilter(_RedactTokens())
 STATIC_DIR = Path(__file__).parent / "static"
 
 
+async def _safe_remember_copies() -> None:
+    from trove import eink
+
+    try:
+        await eink.remember_cached_copies()
+    except Exception:  # noqa: BLE001 - a startup nicety, never fatal
+        log.warning("couldn't match cached e-reader comic copies", exc_info=True)
+
+
 async def _close_interrupted_scans() -> None:
     """Scans still marked running at startup were cut off by a restart."""
     import datetime as dt
@@ -127,6 +136,7 @@ async def lifespan(app: FastAPI):
     await _wait_for_database()
     await _run_migrations()
     await _close_interrupted_scans()
+    app.state.eink_aliases = asyncio.create_task(_safe_remember_copies())
 
     if settings.scan_on_startup:
         from trove.api.v1.libraries import scan_all_enabled

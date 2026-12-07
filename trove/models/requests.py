@@ -150,3 +150,18 @@ class KoreaderDevice(Base):
     last_seen_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
     last_item_id: Mapped[int | None] = mapped_column(Integer)
     retired: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, server_default="0")
+
+
+class KoreaderAlias(Base):
+    """Another file KOReader may hold for an item: the screen-sized comic copy
+    Trove makes for e-readers (trove/eink.py). Its bytes differ from the library
+    file, so its KOReader hash does too; this maps that hash back to the item so
+    progress, status and highlights from the copy still land on the chapter."""
+
+    __tablename__ = "koreader_aliases"
+
+    hash: Mapped[str] = mapped_column(String(32), primary_key=True)
+    item_id: Mapped[int] = mapped_column(ForeignKey("items.id", ondelete="CASCADE"), index=True, nullable=False)
+    created_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: dt.datetime.now(dt.UTC), nullable=False
+    )

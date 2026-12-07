@@ -18,6 +18,14 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.10
+
+- KOReader sync now works for comics too. The Trove plugin downloads manga and
+  manhwa chapters shrunk for the e-reader's screen, and Trove couldn't match those
+  copies to their chapter, so reading progress, Finished status and highlights
+  from them never reached Trove. Trove now remembers each copy it sends, and on
+  startup it also matches copies already sent before this update.
+
 ## 0.35.9
 
 - Manga reader, vertical mode: taps now work like Suwayomi. Tap the right side to

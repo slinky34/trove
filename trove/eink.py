@@ -65,3 +65,47 @@ def build(src: Path, dest: Path, width: int, color: bool = False) -> Path:
         if old != dest and old.stat().st_mtime < dest.stat().st_mtime - 7 * 86400:
             old.unlink(missing_ok=True)
     return dest
+
+
+async def remember_cached_copies() -> int:
+    """Record the KOReader hash of every screen-sized copy already in the cache.
+
+    Copies sent before Trove kept these hashes are still on people's e-readers;
+    this lets their progress, status and highlights match the chapter too.
+    Cheap: KOReader's hash reads a few KB of each file. Returns how many were added."""
+    import asyncio
+
+    from sqlalchemy import select
+
+    from trove.db import session_scope
+    from trove.models import Item, KoreaderAlias
+    from trove.scanner.service import koreader_hash
+
+    folder = get_settings().cache_dir / "eink"
+    if not folder.is_dir():
+        return 0
+    found: dict[str, int] = {}
+    for f in folder.glob("*.cbz"):
+        head = f.name.split("-", 1)[0]
+        if not head.isdigit():
+            continue
+        try:
+            found[await asyncio.to_thread(koreader_hash, f)] = int(head)
+        except OSError:
+            continue
+    if not found:
+        return 0
+    added = 0
+    async with session_scope() as session:
+        known = set((await session.execute(
+            select(KoreaderAlias.hash).where(KoreaderAlias.hash.in_(list(found))))).scalars())
+        items = set((await session.execute(
+            select(Item.id).where(Item.id.in_(set(found.values()))))).scalars())
+        for digest, item_id in found.items():
+            if digest not in known and item_id in items:
+                session.add(KoreaderAlias(hash=digest, item_id=item_id))
+                added += 1
+        await session.commit()
+    if added:
+        log.info("matched %d e-reader comic copies for KOReader sync", added)
+    return added

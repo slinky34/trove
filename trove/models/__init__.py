@@ -24,6 +24,7 @@ from trove.models.progress import (
 )
 from trove.models.provider import ProviderConnection
 from trove.models.requests import (
+    KoreaderAlias,
     KoreaderDevice,
     KosyncDocument,
     MediaRequest,
@@ -45,6 +46,7 @@ __all__ = [
     "KoboDevice",
     "KoboSyncState",
     "KosyncDocument",
+    "KoreaderAlias",
     "KoreaderDevice",
     "Library",
     "MediaFile",
