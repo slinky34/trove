@@ -267,12 +267,37 @@ export default function ComicReader() {
     requestAnimationFrame(step);
   }
 
-  function onStripTap(e: React.MouseEvent<HTMLDivElement>) {
+  /** A tap, read from pointer events rather than "click": Safari on iPad doesn't
+   * always turn a touch on a scrolling area into a click, and pointer events also
+   * tell a tap (short, still) from the start of a scroll or swipe. */
+  const tapStart = useRef<{ x: number; y: number; at: number; id: number } | null>(null);
+  function tapHandlers(onTapAt: (x: number, y: number, el: HTMLDivElement) => void) {
+    return {
+      onPointerDown: (e: React.PointerEvent<HTMLDivElement>) => {
+        if (!e.isPrimary || (e.pointerType === "mouse" && e.button !== 0)) return;
+        tapStart.current = { x: e.clientX, y: e.clientY, at: Date.now(), id: e.pointerId };
+      },
+      onPointerUp: (e: React.PointerEvent<HTMLDivElement>) => {
+        const start = tapStart.current;
+        tapStart.current = null;
+        if (!start || start.id !== e.pointerId) return;
+        if ((e.target as HTMLElement).closest("button, a, input, select")) return;
+        const moved = Math.hypot(e.clientX - start.x, e.clientY - start.y);
+        if (moved > 12 || Date.now() - start.at > 600) return; // a scroll, swipe or long press
+        onTapAt(e.clientX, e.clientY, e.currentTarget);
+      },
+      onPointerCancel: () => {
+        tapStart.current = null; // the browser took over to scroll
+      },
+    };
+  }
+
+  function onStripTap(_x: number, clientY: number) {
     if (!tapNav) {
       setChrome((c) => !c);
       return;
     }
-    const y = e.clientY / window.innerHeight;
+    const y = clientY / window.innerHeight;
     if (y < 0.3) scrollScreen(-1);
     else if (y > 0.7) scrollScreen(1);
     else setChrome((c) => !c);
@@ -354,9 +379,9 @@ export default function ComicReader() {
     localStorage.setItem("trove.comiccontrols", next);
   }
 
-  function onTap(e: React.MouseEvent<HTMLDivElement>) {
-    const rect = e.currentTarget.getBoundingClientRect();
-    const x = (e.clientX - rect.left) / rect.width;
+  function onTap(clientX: number, _y: number, el: HTMLDivElement) {
+    const rect = el.getBoundingClientRect();
+    const x = (clientX - rect.left) / rect.width;
     if (!tapNav || (x > 0.35 && x < 0.65)) {
       setChrome((c) => !c);
       return;
@@ -420,7 +445,7 @@ export default function ComicReader() {
       )}
 
       {mode === "webtoon" ? (
-        <div className="webtoon" ref={strip} tabIndex={-1} onClick={onStripTap}>
+        <div className="webtoon" ref={strip} tabIndex={-1} {...tapHandlers(onStripTap)}>
           {Array.from({ length: count }, (_, i) => (
             <img key={i} data-index={i} src={pageUrl(id, i)} alt={`Page ${i + 1}`} loading="lazy" />
           ))}
@@ -439,7 +464,7 @@ export default function ComicReader() {
       ) : (
         <div
           className={`comic-stage fit-${fit}`}
-          onClick={onTap}
+          {...tapHandlers(onTap)}
           onWheel={onWheel}
           onTouchStart={onTouchStart}
           onTouchEnd={onTouchEnd}

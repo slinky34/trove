@@ -18,6 +18,12 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.5
+
+- Manga reader: taps are now read from touch/pointer events instead of clicks, so
+  tapping the edges turns pages (and taps near the top/bottom scroll in vertical
+  mode) reliably in iPad and iPhone Safari, in both "Tap + scroll" and "Tap only".
+
 ## 0.35.4
 
 - **Smaller updates, part two.** The Python libraries were rebuilt on every release
