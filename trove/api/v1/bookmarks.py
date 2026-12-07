@@ -61,6 +61,25 @@ async def list_bookmarks(
     return [_out(b) for b in rows.scalars()]
 
 
+@router.get("/series/{series_id}/bookmarks")
+async def series_bookmarks(
+    series_id: int, session: AsyncSession = Depends(get_session), user: User = Depends(current_user)
+) -> list[dict[str, Any]]:
+    """Your bookmarks in every chapter / volume of a series, in reading order."""
+    from trove.api.access import library_condition
+
+    stmt = (
+        select(Bookmark, Item.title, Item.series_index)
+        .join(Item, Item.id == Bookmark.item_id)
+        .where(Bookmark.user_id == user.id, Item.series_id == series_id, Bookmark.highlight_text.is_(None))
+        .order_by(Item.series_index.asc().nulls_last(), Item.id, Bookmark.percent.asc().nulls_last(), Bookmark.created_at)
+    )
+    if (limit_libs := library_condition(user)) is not None:
+        stmt = stmt.where(limit_libs)
+    rows = await session.execute(stmt)
+    return [{**_out(b), "item_title": title, "series_index": index} for b, title, index in rows.all()]
+
+
 @router.post("/items/{item_id}/bookmarks", status_code=201)
 async def add_bookmark(
     item_id: int, payload: BookmarkIn,

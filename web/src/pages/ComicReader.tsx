@@ -1,4 +1,4 @@
-import { ChevronLeft, SkipBack, SkipForward } from "lucide-react";
+import { Bookmark, BookmarkCheck, ChevronLeft, ListOrdered, SkipBack, SkipForward, X } from "lucide-react";
 /**
  * Comic / manga / manhwa reader.
  *
@@ -12,12 +12,14 @@ import { ChevronLeft, SkipBack, SkipForward } from "lucide-react";
  * Controls (Tap + scroll, Tap only, Scroll only): taps on the edges turn pages
  * (paged) or scroll a screen (vertical); the wheel, a trackpad swipe or a finger
  * swipe turn pages. Vertical mode always scrolls freely.
+ * Bookmarks ("page:<n>" on the chapter) are listed for the whole series; picking one
+ * opens /comic/<chapter>?page=<n>.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 
 import { readerPath } from "../components/ItemCard";
-import { api, type ItemDetail, pageUrl } from "../lib/api";
+import { api, type BookmarkRow, type ItemDetail, pageUrl } from "../lib/api";
 
 type Mode = "ltr" | "rtl" | "webtoon";
 type Fit = "height" | "width" | "original";
@@ -30,6 +32,10 @@ export default function ComicReader() {
   const { itemId } = useParams();
   const id = Number(itemId);
   const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const startPage = params.get("page");
+  const [marks, setMarks] = useState<BookmarkRow[]>([]);
+  const [showMarks, setShowMarks] = useState(false);
   const [item, setItem] = useState<ItemDetail | null>(null);
   const [count, setCount] = useState(0);
   const [page, setPage] = useState(0);
@@ -98,12 +104,18 @@ export default function ComicReader() {
           setSiblings({ prev: null, next: null, nextLabel: null });
         }
         const resume = detail.progress?.page ?? 0;
-        setPage(detail.progress?.status === "finished" ? 0 : Math.min(resume, Math.max(0, pages.count - 1)));
+        const wanted = startPage !== null && /^\d+$/.test(startPage) ? Number(startPage) : null;
+        const first = wanted ?? (detail.progress?.status === "finished" ? 0 : resume);
+        setPage(Math.min(first, Math.max(0, pages.count - 1)));
+        (detail.series_id ? api.seriesBookmarks(detail.series_id) : api.bookmarks(detail.id))
+          .then((rows) => !cancelled && setMarks(rows))
+          .catch(() => undefined);
       })
       .catch((err) => setError(String(err?.message ?? err)));
     return () => {
       cancelled = true;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, navigate]);
 
   // Save progress, debounced, whenever the page changes.
@@ -156,6 +168,10 @@ export default function ComicReader() {
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
+      if (e.key === "b" && !e.metaKey && !e.ctrlKey) {
+        toggleMark();
+        return;
+      }
       if (mode === "webtoon") {
         // Space / Page keys move a screen at a time; the arrows scroll natively.
         if (e.key === " " || e.key === "PageDown") { e.preventDefault(); scrollScreen(e.shiftKey && e.key === " " ? -1 : 1); }
@@ -172,7 +188,7 @@ export default function ComicReader() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, forward, back, navigate, siblings]);
+  }, [mode, forward, back, navigate, siblings, page, marks, item]);
 
   // Webtoon: work out the current page from scroll position.
   useEffect(() => {
@@ -295,6 +311,35 @@ export default function ComicReader() {
     else (dx < 0 ? forward : back)();
   }
 
+  const pageMark = (p: number) => marks.find((m) => m.item_id === id && m.locator === `page:${p}`);
+  const currentMark = pageMark(page);
+
+  async function toggleMark() {
+    if (!item || !count) return;
+    if (currentMark) {
+      setMarks((ms) => ms.filter((m) => m.id !== currentMark.id));
+      await api.deleteBookmark(currentMark.id).catch(() => undefined);
+      return;
+    }
+    try {
+      const made = await api.addBookmark(id, {
+        locator: `page:${page}`,
+        title: `Page ${page + 1}`,
+        percent: Math.round(((page + 1) / count) * 1000) / 10,
+      });
+      setMarks((ms) => [...ms, { ...made, item_title: item.title, series_index: item.series_index ?? null }]);
+    } catch {
+      /* stays unmarked */
+    }
+  }
+
+  function openMark(m: BookmarkRow) {
+    const n = Number(m.locator.replace(/^page:/, ""));
+    setShowMarks(false);
+    if (m.item_id === id) jumpTo(Math.min(n, Math.max(0, count - 1)));
+    else navigate(`/comic/${m.item_id}?page=${n}`);
+  }
+
   function changeControls(next: Controls) {
     setControls(next);
     localStorage.setItem("trove.comiccontrols", next);
@@ -327,6 +372,12 @@ export default function ComicReader() {
           </button>
           <button disabled={!siblings.next} onClick={() => siblings.next && navigate(`/comic/${siblings.next}`)} title="Next chapter">
             <SkipForward size={16} />
+          </button>
+          <button className={currentMark ? "primary" : ""} onClick={() => void toggleMark()} title={currentMark ? "Remove this page's bookmark (B)" : "Bookmark this page (B)"}>
+            {currentMark ? <BookmarkCheck size={16} /> : <Bookmark size={16} />}
+          </button>
+          <button onClick={() => setShowMarks((v) => !v)} title="Bookmarks in this series">
+            <ListOrdered size={16} /> {marks.length || ""}
           </button>
           <select value={mode} onChange={(e) => changeMode(e.target.value as Mode)} title="Reading mode">
             <option value="ltr">Left to right</option>
@@ -399,6 +450,34 @@ export default function ComicReader() {
             )}
           </div>
         </div>
+      )}
+
+      {showMarks && (
+        <aside className="comic-marks">
+          <div className="row">
+            <strong style={{ flex: 1 }}>Bookmarks</strong>
+            <button className="icon ghost" onClick={() => setShowMarks(false)} title="Close"><X size={16} /></button>
+          </div>
+          {marks.length === 0 && <p className="small">None yet. Tap the bookmark button (or press B) on a page to save it.</p>}
+          {marks.map((m) => (
+            <div key={m.id} className={`comic-mark${m.item_id === id ? " here" : ""}`}>
+              <button className="ghost" onClick={() => openMark(m)} style={{ flex: 1, textAlign: "left" }}>
+                <div>{m.item_title ?? item.title}</div>
+                <div className="small muted">Page {Number(m.locator.replace(/^page:/, "")) + 1}</div>
+              </button>
+              <button
+                className="icon ghost"
+                title="Remove bookmark"
+                onClick={() => {
+                  setMarks((ms) => ms.filter((x) => x.id !== m.id));
+                  void api.deleteBookmark(m.id).catch(() => undefined);
+                }}
+              >
+                <X size={14} />
+              </button>
+            </div>
+          ))}
+        </aside>
       )}
 
       {chrome && (

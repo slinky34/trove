@@ -13,6 +13,14 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+
+## 0.35.0
+
+- **Bookmarks in the manga reader.** The bookmark button in the top bar (or the B key)
+  marks the page you're on; it turns red while the page is marked. The list button next
+  to it shows every bookmark in the series, chapter by chapter in reading order. Pick one
+  to jump straight there (another chapter opens at that page), or remove it with ×.
+- New API: `GET /series/{id}/bookmarks`; `/comic/<id>?page=<n>` opens a chapter at a page.
 ## 0.34.1
 
 - Manga reader: the "Tap to turn" button is now one **Controls** choice in the top bar:

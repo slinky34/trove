@@ -492,3 +492,22 @@ async def test_download_folder_picks_or_makes_a_library(client, session, tmp_pat
     assert body["settings"]["book_library_id"] == body["library_id"]
     lib = await session.get(Library, body["library_id"])
     assert lib.media_type == MediaType.BOOK
+
+
+async def test_series_bookmarks_in_reading_order(client, session, tmp_path):
+    h, a, *_ = await _setup(client, session, tmp_path)
+    s = Series(name="Tiger", library_id=a.id)
+    session.add(s)
+    await session.flush()
+    ch2 = Item(library_id=a.id, media_type=MediaType.COMIC, uuid=str(uuid.uuid4()), title="Ch. 2", sort_title="Ch. 2",
+               series_id=s.id, series_index=2)
+    ch1 = Item(library_id=a.id, media_type=MediaType.COMIC, uuid=str(uuid.uuid4()), title="Ch. 1", sort_title="Ch. 1",
+               series_id=s.id, series_index=1)
+    session.add_all([ch2, ch1])
+    await session.commit()
+    for item, page in ((ch2, 4), (ch1, 9), (ch1, 2)):
+        r = await client.post(f"/api/v1/items/{item.id}/bookmarks", headers=h,
+                              json={"locator": f"page:{page}", "percent": page})
+        assert r.status_code == 201
+    rows = (await client.get(f"/api/v1/series/{s.id}/bookmarks", headers=h)).json()
+    assert [(r["item_title"], r["locator"]) for r in rows] == [("Ch. 1", "page:2"), ("Ch. 1", "page:9"), ("Ch. 2", "page:4")]

@@ -209,6 +209,8 @@ export interface AdminUser {
 export interface BookmarkRow {
   id: number;
   item_id: number;
+  item_title?: string;
+  series_index?: number | null;
   locator: string;
   title: string | null;
   note: string | null;
@@ -1006,6 +1008,7 @@ export const api = {
   ssoLink: () => request<{ url: string }>("/auth/oidc/link", { method: "POST" }),
   ssoUnlink: () => request<void>("/auth/oidc/link", { method: "DELETE" }),
   bookmarks: (itemId: number) => request<BookmarkRow[]>(`/items/${itemId}/bookmarks`),
+  seriesBookmarks: (seriesId: number) => request<BookmarkRow[]>(`/series/${seriesId}/bookmarks`),
   addBookmark: (itemId: number, body: { locator: string; title?: string; note?: string; percent?: number }) =>
     request<BookmarkRow>(`/items/${itemId}/bookmarks`, { method: "POST", body: JSON.stringify(body) }),
   editBookmark: (id: number, body: { title?: string; note?: string }) =>
