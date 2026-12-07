@@ -1398,6 +1398,9 @@ html[data-theme="light"] .tab.active { background: #fff; box-shadow: 0 1px 3px r
 .card-strip::-webkit-scrollbar { display: none; }
 .card-strip > .widget-slot { scroll-snap-align: start; min-width: 0; }
 .card-strip > .widget-slot > .card-widget { height: 100%; min-height: 0; max-height: 210px; overflow: hidden; padding: 10px 12px; border-radius: 12px; font-size: 13px; }
+/* A card whose list is longer than the card scrolls inside it. */
+.card-strip > .widget-slot > .card-widget:not(.folded) { display: flex; flex-direction: column; }
+.card-widget .now-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-right: 2px; }
 /* Home card row: compact cards (smaller numbers and charts). */
 .card-strip .widget-head h3 { font-size: 12px; }
 .card-strip .widget-head { padding-bottom: 6px; margin-bottom: 6px; }

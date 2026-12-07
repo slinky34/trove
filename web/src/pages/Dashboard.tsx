@@ -785,14 +785,14 @@ function StreakCard() {
 function ReadingNowCard() {
   const [items, setItems] = useState<Item[] | null>(null);
   useEffect(() => {
-    api.continueItems({ limit: 12 }).then((rows) => {
+    api.continueItems({ limit: 40 }).then((rows) => {
       const seen = new Set<number>();
       setItems(rows.filter((i) => {
         if (i.media_type !== "comic" || !i.series_id) return true;
         if (seen.has(i.series_id)) return false;
         seen.add(i.series_id);
         return true;
-      }).slice(0, 3));
+      }).slice(0, 10));
     }).catch(() => setItems([]));
   }, []);
   if (!items) return <div className="muted small">Loading…</div>;

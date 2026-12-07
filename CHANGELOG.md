@@ -14,6 +14,11 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+
+## 0.35.1
+
+- Home's **Currently reading** card scrolls: its list scrolls inside the card instead of
+  being cut off, and it now holds up to 10 titles instead of 3.
 ## 0.35.0
 
 - **Bookmarks in the manga reader.** The bookmark button in the top bar (or the B key)
