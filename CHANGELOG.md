@@ -12,6 +12,12 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+
+## 0.34.1
+
+- Manga reader: the "Tap to turn" button is now one **Controls** choice in the top bar:
+  Tap + scroll (the default, both at once), Tap only, or Scroll only. With Scroll only,
+  a tap just shows or hides the bars; with Tap only, the wheel and swipes don't turn pages.
 ## 0.34.0
 
 Manga reader (web):

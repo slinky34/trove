@@ -9,8 +9,9 @@ import { ChevronLeft, SkipBack, SkipForward } from "lucide-react";
  *   webtoon — manhwa/manhua: one continuous vertical strip
  * Paged modes can show two-page spreads (cover on its own, wide pages alone).
  * The mode is remembered per series (falling back to the last one used).
- * Taps on the edges turn pages (paged) or scroll a screen (vertical); the wheel,
- * a trackpad swipe or a finger swipe turn pages too.
+ * Controls (Tap + scroll, Tap only, Scroll only): taps on the edges turn pages
+ * (paged) or scroll a screen (vertical); the wheel, a trackpad swipe or a finger
+ * swipe turn pages. Vertical mode always scrolls freely.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
@@ -36,8 +37,16 @@ export default function ComicReader() {
   const [fit, setFit] = useState<Fit>(() => (localStorage.getItem("trove.comicfit") as Fit) || "height");
   const [chrome, setChrome] = useState(true);
   const [double, setDouble] = useState(() => localStorage.getItem("trove.comicdouble") === "1");
-  // Tap the edges to turn pages (paged) or scroll a screen (vertical); off = taps only show/hide the bars.
-  const [tapNav, setTapNav] = useState(() => localStorage.getItem("trove.comictap") !== "0");
+  // How you move through a chapter: edge taps turn a page (paged) or scroll a screen
+  // (vertical); scrolling means the wheel, trackpad and finger swipes turn pages.
+  type Controls = "both" | "tap" | "scroll";
+  const [controls, setControls] = useState<Controls>(() => {
+    const saved = localStorage.getItem("trove.comiccontrols") as Controls | null;
+    if (saved === "both" || saved === "tap" || saved === "scroll") return saved;
+    return localStorage.getItem("trove.comictap") === "0" ? "scroll" : "both";
+  });
+  const tapNav = controls !== "scroll";
+  const scrollNav = controls !== "tap";
   const wheelAt = useRef(0);
   const wheelSum = useRef(0);
   const touch = useRef<{ x: number; y: number } | null>(null);
@@ -247,6 +256,7 @@ export default function ComicReader() {
   /** Paged mode: the wheel or a two-finger swipe turns pages. A page taller than the
    * screen (fit width, original size) scrolls first and turns at its edge. */
   function onWheel(e: React.WheelEvent<HTMLDivElement>) {
+    if (!scrollNav) return;
     const el = e.currentTarget;
     const horizontal = Math.abs(e.deltaX) > Math.abs(e.deltaY);
     if (!horizontal) {
@@ -276,7 +286,7 @@ export default function ComicReader() {
   function onTouchEnd(e: React.TouchEvent) {
     const start = touch.current;
     touch.current = null;
-    if (!start || e.changedTouches.length !== 1) return;
+    if (!scrollNav || !start || e.changedTouches.length !== 1) return;
     const dx = e.changedTouches[0].clientX - start.x;
     const dy = e.changedTouches[0].clientY - start.y;
     if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
@@ -285,11 +295,9 @@ export default function ComicReader() {
     else (dx < 0 ? forward : back)();
   }
 
-  function toggleTapNav() {
-    setTapNav((t) => {
-      localStorage.setItem("trove.comictap", t ? "0" : "1");
-      return !t;
-    });
+  function changeControls(next: Controls) {
+    setControls(next);
+    localStorage.setItem("trove.comiccontrols", next);
   }
 
   function onTap(e: React.MouseEvent<HTMLDivElement>) {
@@ -330,15 +338,17 @@ export default function ComicReader() {
               {double ? "Two pages" : "One page"}
             </button>
           )}
-          <button
-            className={tapNav ? "primary" : ""}
-            onClick={toggleTapNav}
+          <select
+            value={controls}
+            onChange={(e) => changeControls(e.target.value as Controls)}
             title={mode === "webtoon"
-              ? "Tap the top or bottom of the screen to scroll a screen. Off: taps only show or hide the bars."
-              : "Tap the left or right side to turn the page. Off: taps only show or hide the bars."}
+              ? "Tap the top or bottom to scroll a screen, scroll freely, or both"
+              : "Tap the sides to turn pages, turn them with the wheel or a swipe, or both"}
           >
-            {tapNav ? "Tap to turn: on" : "Tap to turn: off"}
-          </button>
+            <option value="both">Tap + scroll</option>
+            <option value="tap">Tap only</option>
+            <option value="scroll">Scroll only</option>
+          </select>
           {mode !== "webtoon" && (
             <select value={fit} onChange={(e) => changeFit(e.target.value as Fit)} title="Fit">
               <option value="height">Fit height</option>
