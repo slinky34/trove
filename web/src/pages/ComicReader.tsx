@@ -54,10 +54,10 @@ export default function ComicReader() {
   const tapNav = controls !== "scroll";
   // The tap-zone guide: shown the first time tap controls are on, after switching
   // controls or mode, and from the hand button in the top bar.
-  const [guide, setGuide] = useState(() => controls !== "scroll" && !localStorage.getItem("trove.comicguide.seen"));
+  const [guide, setGuide] = useState(() => controls !== "scroll" && !localStorage.getItem("trove.comicguide.seen2"));
   function closeGuide() {
     setGuide(false);
-    localStorage.setItem("trove.comicguide.seen", "1");
+    localStorage.setItem("trove.comicguide.seen2", "1");
   }
   const scrollNav = controls !== "tap";
   const wheelAt = useRef(0);
@@ -314,14 +314,16 @@ export default function ComicReader() {
     };
   }
 
-  function onStripTap(_x: number, clientY: number) {
+  /** Vertical mode, like Suwayomi: tap the left side to go back a screen, the right
+   * side to go forward, the middle for the menu bars. */
+  function onStripTap(clientX: number, _y: number) {
     if (!tapNav) {
       setChrome((c) => !c);
       return;
     }
-    const y = clientY / window.innerHeight;
-    if (y < 0.3) scrollScreen(-1);
-    else if (y > 0.7) scrollScreen(1);
+    const x = clientX / window.innerWidth;
+    if (x < 0.35) scrollScreen(-1);
+    else if (x > 0.65) scrollScreen(1);
     else setChrome((c) => !c);
   }
 
@@ -455,7 +457,7 @@ export default function ComicReader() {
             value={controls}
             onChange={(e) => changeControls(e.target.value as Controls)}
             title={mode === "webtoon"
-              ? "Tap the top or bottom to scroll a screen, scroll freely, or both"
+              ? "Tap the left or right side to move a screen, scroll freely, or both"
               : "Tap the sides to turn pages, turn them with the wheel or a swipe, or both"}
           >
             <option value="both">Tap + scroll</option>
@@ -574,7 +576,7 @@ export default function ComicReader() {
 function TapGuide({ mode, scroll, onClose }: { mode: Mode; scroll: boolean; onClose: () => void }) {
   const vertical = mode === "webtoon";
   const zones = vertical
-    ? [["Scroll up", "up"], ["Show / hide menu", "mid"], ["Scroll down", "down"]]
+    ? [["Back a screen", "side"], ["Show / hide menu", "mid"], ["Forward a screen", "side"]]
     : mode === "rtl"
       ? [["Next page", "side"], ["Show / hide menu", "mid"], ["Previous page", "side"]]
       : [["Previous page", "side"], ["Show / hide menu", "mid"], ["Next page", "side"]];
@@ -583,7 +585,7 @@ function TapGuide({ mode, scroll, onClose }: { mode: Mode; scroll: boolean; onCl
     : null;
   return (
     <div
-      className={`tap-guide ${vertical ? "rows" : "cols"}`}
+      className="tap-guide cols"
       role="dialog"
       aria-label="Where to tap"
       onClick={onClose}

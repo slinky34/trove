@@ -18,6 +18,13 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.9
+
+- Manga reader, vertical mode: taps now work like Suwayomi. Tap the right side to
+  move forward a screen, the left side to go back, and the middle to show or hide
+  the menu bars. Scrolling anywhere still scrolls in "Tap + scroll". The tap guide
+  shows the new zones once.
+
 ## 0.35.8
 
 - Manga reader: a tap guide shows where to tap. In vertical mode it marks the top
