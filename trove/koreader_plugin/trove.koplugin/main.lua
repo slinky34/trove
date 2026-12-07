@@ -120,6 +120,18 @@ function Trove:init()
             end)
             -- …and fetch new chapters of the series kept up to date.
             self:scheduleSeriesSync(10)
+            if not self.settings:isTrue("tidied_v33") then
+                UIManager:scheduleIn(6, function()
+                    local ok, moved = pcall(self.tidyComicFiles, self)
+                    if ok then
+                        self.settings:saveSetting("tidied_v33", true)
+                        self.settings:flush()
+                        if moved and moved > 0 then
+                            UIManager:show(InfoMessage:new{ text = T(_("Trove: moved %1 chapter(s) into Trove/Manhwa/<series>/, named by chapter."), moved), timeout = 4 })
+                        end
+                    end
+                end)
+            end
         end
         if self.api:isConnected() and self.updater:dueForCheck() and NetworkMgr:isOnline() then
             UIManager:scheduleIn(5, function() self:checkForUpdate(true) end)
@@ -260,9 +272,66 @@ local function clean(name)
     return util.trim((tostring(name or ""):gsub('[\\/:*?"<>|%c]', " "):gsub("%s+", " "):sub(1, 120)))
 end
 
+local function num_str(n)
+    n = tonumber(n)
+    if not n then return nil end
+    return (n % 1 == 0) and string.format("%d", n) or tostring(n)
+end
+
+--- A chapter's own name, when it has one beyond its number: "The Return" from
+--- "Revenge - Chapter 12: The Return", nothing from "Part 12" or "Ch. 12".
+local function chapter_name(e)
+    local t = util.trim(tostring(e.official_title or e.title or ""))
+    local s = e.series_name
+    if s and s ~= "" and t:sub(1, #s):lower() == s:lower() then
+        t = util.trim((t:sub(#s + 1):gsub("^[%s%-–—:,]+", "")))
+    end
+    local before
+    repeat
+        before = t
+        for _, pat in ipairs({ "^[Vv]ol[%a]*%.?%s*[%d%.]+", "^[Cc]h[%a]*%.?%s*[%d%.]+", "^[Ee]p[%a]*%.?%s*[%d%.]+",
+                               "^[Pp]art%s*[%d%.]+", "^[Ss]ide [Ss]tory%s*[%d%.]*", "^#?[%d%.]+" }) do
+            t = t:gsub(pat, "")
+        end
+        t = util.trim((t:gsub("^[%s%-–—:,%.]+", "")))
+    until t == before
+    if t == "" or t:lower() == "untitled extra" then return nil end
+    return t
+end
+
+--- What to call a comic part: "Chapter 12", "Volume 3", "Side story 2", plus its name.
+local function chapter_label(e, with_name)
+    local n = num_str(e.number or e.series_index)
+    local kind = e.kind or "chapter"
+    local label
+    if e.side then label = n and T(_("Side story %1"), n) or _("Side story")
+    elseif kind == "volume" and n then label = T(_("Volume %1"), n)
+    elseif kind == "special" and not n then label = nil
+    elseif n then label = T(_("Chapter %1"), n) end
+    local name = with_name ~= false and chapter_name(e) or nil
+    if not label then return name or e.title or "?" end
+    return name and (label .. ": " .. name) or label
+end
+
+--- File name for a comic part: "Chapter 012 - The Return.cbz", so they sort in order.
+local function comic_file_name(item, fmt)
+    local n = tonumber(item.number or item.series_index)
+    local padded = n and ((n % 1 == 0) and string.format("%03d", n) or string.format("%05.1f", n)) or nil
+    local kind = item.kind or "chapter"
+    local base
+    if item.side then base = padded and ("Side story " .. padded) or "Side story"
+    elseif kind == "volume" and padded then base = "Volume " .. padded
+    elseif padded and kind ~= "special" then base = "Chapter " .. padded end
+    local name = chapter_name(item)
+    if base and name then base = base .. " - " .. name
+    elseif not base then base = name or item.title or ("item-" .. tostring(item.id)) end
+    return clean(base) .. "." .. fmt
+end
+
 --- File naming chosen in Trove (Settings → KOReader & Kobo → File naming).
 local function file_name(item, fmt, prefs)
     prefs = prefs or {}
+    if item.media_type == "comic" then return comic_file_name(item, fmt) end
     local base = item.title or ("item-" .. tostring(item.id))
     if item.media_type == "comic" and item.series_name and not base:find(item.series_name, 1, true) then
         base = item.series_name .. " - " .. base
@@ -280,7 +349,11 @@ function Trove:folderFor(item)
     local dir = self:downloadDir()
     local prefs = self.settings:readSetting("server_prefs") or {}
     local sub
-    if prefs.folder == "author" and item.authors and item.authors[1] then
+    if item.media_type == "comic" then
+        -- Comics: Trove/Manhwa/<series>/Chapter 001 - Name.cbz
+        local series = clean(item.series_name or "")
+        sub = "Manhwa/" .. (series ~= "" and series or "Other")
+    elseif prefs.folder == "author" and item.authors and item.authors[1] then
         sub = clean(item.authors[1])
     elseif prefs.folder == "series" and item.series_name then
         sub = clean(item.series_name)
@@ -355,7 +428,9 @@ function Trove:showItemSheet(item)
     if by ~= "" then table.insert(lines, by) end
     local series_name = item.series_name or detail.series_name
     local idx = item.series_index or detail.series_index
-    if series_name and item.media_type ~= "comic" then
+    if series_name and item.media_type == "comic" then
+        table.insert(lines, T(_("%1 of %2"), chapter_label(item, false), series_name))
+    elseif series_name then
         table.insert(lines, idx and T(_("Book %1 of %2"), (idx % 1 == 0) and string.format("%d", idx) or tostring(idx), series_name)
             or T(_("Part of %1"), series_name))
     end
@@ -419,7 +494,7 @@ function Trove:showItemSheet(item)
     }
     if next_up then
         table.insert(buttons, {
-            { text = T(_("Next: %1"), next_up.title or "?"), callback = function()
+            { text = T(_("Next: %1"), item.media_type == "comic" and chapter_label(next_up) or next_up.title or "?"), callback = function()
                 UIManager:close(dialog)
                 self:openItem(next_up)
             end },
@@ -435,7 +510,14 @@ function Trove:showItemSheet(item)
             end },
         })
     end
-    if item.series_id then
+    if item.series_id and item.media_type == "comic" then
+        table.insert(buttons, {
+            { text = _("Download chapters ahead…"), callback = function()
+                UIManager:close(dialog)
+                self:chooseDownload(item.series_id, item.series_name, item.id)
+            end },
+        })
+    elseif item.series_id then
         table.insert(buttons, {
             { text = _("Download the whole series"), callback = function()
                 UIManager:close(dialog)
@@ -455,7 +537,7 @@ function Trove:showItemSheet(item)
         { text = _("Cancel"), callback = function() UIManager:close(dialog) end },
     })
     dialog = ButtonDialog:new{
-        title = (item.title or "?") .. "\n" .. table.concat(lines, "\n"),
+        title = (item.media_type == "comic" and series_name and chapter_label(item) or item.title or "?") .. "\n" .. table.concat(lines, "\n"),
         title_align = "left",
         buttons = buttons,
     }
@@ -542,8 +624,9 @@ function Trove:fetchItem(item)
     -- reading mode and "next chapter".
     if item.media_type == "comic" then
         local meta = self.settings:readSetting("comic_files") or {}
-        meta[dest] = { id = item.id, series_id = item.series_id, number = item.series_index,
-                       series = item.series_name }
+        meta[dest] = { id = item.id, series_id = item.series_id, number = item.number or item.series_index,
+                       series = item.series_name, kind = item.kind, side = item.side,
+                       title = item.official_title or item.title }
         self.settings:saveSetting("comic_files", meta)
         self:saveSeriesCover(item, dest)
     end
@@ -643,6 +726,95 @@ function Trove:redownloadComicsInColour()
     end)
 end
 
+-- Tidying: chapters into Trove/Manhwa/<series>/ ------------------------------------------
+
+--- Move a downloaded file, with KOReader's reading data, history and collections.
+local function move_book(old, new)
+    local dir = new:match("^(.*)/[^/]+$")
+    if dir and lfs.attributes(dir, "mode") ~= "directory" then util.makePath(dir) end
+    local ok_ds, DocSettings = pcall(require, "docsettings")
+    local old_sdr = ok_ds and DocSettings.getSidecarDir and DocSettings:getSidecarDir(old) or nil
+    local ok, err = os.rename(old, new)
+    if not ok then return false, err end
+    if ok_ds and DocSettings.updateLocation then
+        pcall(DocSettings.updateLocation, old, new)
+    elseif old_sdr and lfs.attributes(old_sdr, "mode") == "directory" then
+        pcall(os.rename, old_sdr, DocSettings:getSidecarDir(new))
+    end
+    pcall(function() require("readhistory"):updateItem(old, new) end)
+    pcall(function() require("readcollection"):updateItem(old, new) end)
+    return true
+end
+
+--- Put chapters downloaded before plugin 3.3 where new ones go, with chapter
+--- names: Trove/Manhwa/<series>/Chapter 012 - Name.cbz. Returns how many moved.
+function Trove:tidyComicFiles()
+    local meta = self.settings:readSetting("comic_files") or {}
+    local downloads = self.settings:readSetting("downloads") or {}
+    local details, moved, failed = {}, 0, 0
+    local old_dirs = {}
+    local paths = {}
+    for path in pairs(meta) do table.insert(paths, path) end
+    for _, path in ipairs(paths) do
+        local m = meta[path]
+        if m and m.id and lfs.attributes(path, "mode") == "file" then
+            local entry
+            if m.series_id then
+                local key = tostring(m.series_id)
+                if details[key] == nil then
+                    details[key] = self.api:isConnected() and self.api:getCached(string.format("/api/v1/series/%d", m.series_id)) or false
+                end
+                if details[key] then
+                    for _, e in ipairs(self:seriesEntries(details[key], m.series_id)) do
+                        if e.id == m.id then entry = e break end
+                    end
+                end
+            end
+            local item = entry or { id = m.id, media_type = "comic", series_id = m.series_id, series_name = m.series,
+                                    number = m.number, kind = m.kind, side = m.side, title = m.title }
+            item.media_type = "comic"
+            if item.series_name or m.series then
+                item.series_name = item.series_name or m.series
+                local ext = path:match("%.([^./]+)$") or "cbz"
+                local dest = self:folderFor(item) .. "/" .. comic_file_name(item, ext)
+                if dest ~= path and lfs.attributes(dest, "mode") == nil then
+                    if move_book(path, dest) then
+                        meta[path] = nil
+                        meta[dest] = { id = m.id, series_id = m.series_id, number = item.number or m.number,
+                                       series = item.series_name, kind = item.kind, side = item.side,
+                                       title = item.official_title or item.title }
+                        for id, p in pairs(downloads) do if p == path then downloads[id] = dest end end
+                        old_dirs[path:match("^(.*)/[^/]+$") or ""] = true
+                        moved = moved + 1
+                    else
+                        failed = failed + 1
+                    end
+                end
+            end
+        end
+    end
+    self.settings:saveSetting("comic_files", meta)
+    self.settings:saveSetting("downloads", downloads)
+    self.settings:flush()
+    -- Folders left empty by the move.
+    for dir in pairs(old_dirs) do pcall(lfs.rmdir, dir) end
+    return moved, failed
+end
+
+function Trove:tidyComicFilesNow()
+    NetworkMgr:runWhenOnline(function()
+        local msg = InfoMessage:new{ text = _("Tidying chapter files…"), dismissable = false }
+        UIManager:show(msg)
+        UIManager:forceRePaint()
+        local moved, failed = self:tidyComicFiles()
+        UIManager:close(msg)
+        UIManager:show(InfoMessage:new{ text = (moved == 0 and failed == 0)
+            and _("Every chapter is already in its series folder.")
+            or T(_("Moved %1 chapter(s) into Trove/Manhwa/<series>/ with their chapter names."), moved)
+                .. (failed > 0 and ("\n" .. T(_("%1 couldn't be moved."), failed)) or ""), timeout = 5 })
+    end)
+end
+
 -- Freeing space: chapters already read ----------------------------------------------
 
 local function is_finished(file)
@@ -726,9 +898,9 @@ function Trove:followedSeries()
     return self.settings:readSetting("follow_series") or {}
 end
 
-function Trove:setFollowSeries(series_id, name, on, unread_only)
+function Trove:setFollowSeries(series_id, name, on, unread_only, ahead)
     local f = self:followedSeries()
-    f[tostring(series_id)] = on and { name = name, unread_only = unread_only or false } or nil
+    f[tostring(series_id)] = on and { name = name, unread_only = unread_only or false, ahead = ahead } or nil
     self.settings:saveSetting("follow_series", f)
     self.settings:flush()
 end
@@ -758,6 +930,122 @@ function Trove:downloadSeries(series_id, name, unread_only)
     end)
 end
 
+--- Chapters from a starting point on that aren't read or on this device yet,
+--- in reading order. Starts at `from_id`, else where you are in the series
+--- (the chapter you're reading, or the first unread one).
+function Trove:aheadOf(detail, series_id, from_id)
+    local all = self:seriesEntries(detail, series_id)
+    local start = from_id or detail.continue_item_id
+    local i0 = 1
+    if start then
+        for i, e in ipairs(all) do if e.id == start then i0 = i break end end
+    else
+        for i, e in ipairs(all) do
+            if not (e.progress and e.progress.status == "finished") then i0 = i break end
+        end
+    end
+    local out = {}
+    for i = i0, #all do
+        local e = all[i]
+        if not (e.progress and e.progress.status == "finished") then table.insert(out, e) end
+    end
+    return out
+end
+
+--- The next `count` unread chapters (all of them when count is nil): download
+--- the ones not here yet. Returns what came down, what failed, what was asked for.
+function Trove:fetchAhead(detail, series_id, count, from_id, label)
+    local window = {}
+    for _, e in ipairs(self:aheadOf(detail, series_id, from_id)) do
+        if count and #window >= count then break end
+        if pick_format(e) then table.insert(window, e) end
+    end
+    local todo = {}
+    for _, e in ipairs(window) do
+        if not self:localPath(e) then table.insert(todo, e) end
+    end
+    local done, failed = self:downloadMany(todo, label)
+    return done, failed, #window
+end
+
+--- Download the next 5, the next 10 or every chapter ahead, and keep that many
+--- ahead on the Kobo as you read (count nil = all, including new ones).
+function Trove:downloadAhead(series_id, name, count, from_id)
+    NetworkMgr:runWhenOnline(function()
+        local detail, err = self.api:get(string.format("/api/v1/series/%d", series_id))
+        if not detail then
+            UIManager:show(InfoMessage:new{ text = T(_("Couldn't load the series: %1"), err) })
+            return
+        end
+        local sname = detail.name or name or ""
+        self:setFollowSeries(series_id, sname, true, true, count or "all")
+        local done, failed, wanted = self:fetchAhead(detail, series_id, count, from_id, sname)
+        local text
+        if wanted == 0 then
+            text = _("You've read every chapter that's in Trove. New ones will download when the Kobo checks in.")
+        elseif done == 0 and failed == 0 then
+            text = T(_("The next %1 chapter(s) are already on this device."), wanted)
+        else
+            text = T(_("Downloaded %1 chapter(s) from “%2”."), done, sname)
+            if failed > 0 then text = text .. "\n" .. T(_("%1 failed: try again later."), failed) end
+        end
+        text = text .. "\n\n" .. (count
+            and T(_("Trove keeps the next %1 chapters on the Kobo as you read. Turn it off with “Kept up to date” on the series."), count)
+            or _("New chapters will download when the Kobo checks in."))
+        UIManager:show(InfoMessage:new{ text = text, timeout = 7 })
+        if self.grid or (self.menus and #self.menus > 0) then pcall(self.refreshOpenSeries, self, series_id, sname) end
+    end)
+end
+
+--- Reopen a series screen that's showing, so ✓ marks and counts are current.
+function Trove:refreshOpenSeries(series_id, sname)
+    if self.open_series ~= series_id then return end
+    self:closeGrid()
+    self:closeMenus()
+    self:showSeries(series_id, sname)
+end
+
+--- How much of a comic series to download: the next 5, the next 10, every
+--- chapter ahead, or the whole series.
+function Trove:chooseDownload(series_id, name, from_id)
+    local ButtonDialog = require("ui/widget/buttondialog")
+    local dialog
+    local function pick(fn) return function() UIManager:close(dialog) fn() end end
+    dialog = ButtonDialog:new{
+        title = T(_("Download from “%1”"), name or "") .. "\n" .. (from_id
+            and _("Counting from this chapter.") or _("Counting from where you are.")),
+        title_align = "left",
+        buttons = {
+            {
+                { text = _("Next 5 chapters"), callback = pick(function() self:downloadAhead(series_id, name, 5, from_id) end) },
+                { text = _("Next 10 chapters"), callback = pick(function() self:downloadAhead(series_id, name, 10, from_id) end) },
+            },
+            {
+                { text = _("All chapters ahead"), callback = pick(function() self:downloadAhead(series_id, name, nil, from_id) end) },
+            },
+            {
+                { text = _("Whole series"), callback = pick(function() self:downloadSeries(series_id, name, false) end) },
+            },
+            {
+                { text = _("Cancel"), callback = function() UIManager:close(dialog) end },
+            },
+        },
+    }
+    UIManager:show(dialog)
+end
+
+--- After a chapter closes: top up a series kept N chapters ahead, right away.
+function Trove:topUpAhead(series_id)
+    local f = self:followedSeries()[tostring(series_id)]
+    if not f or type(f.ahead) ~= "number" or not self.api:isConnected() or not NetworkMgr:isOnline() then return end
+    local detail = self.api:get(string.format("/api/v1/series/%d", series_id))
+    if not detail then return end
+    local done = self:fetchAhead(detail, series_id, f.ahead)
+    if done > 0 then
+        UIManager:show(InfoMessage:new{ text = T(_("Trove: downloaded %1 more chapter(s) of “%2”."), done, detail.name or f.name or ""), timeout = 3 })
+    end
+end
+
 --- Check every series kept up to date and download what's new. Quiet unless
 --- something came down (or asked from the menu).
 function Trove:syncFollowedSeries(manual)
@@ -783,8 +1071,14 @@ function Trove:syncFollowedSeries(manual)
         if budget <= 0 then break end
         local detail = self.api:get(string.format("/api/v1/series/%s", sid))
         if detail then
-            local todo = self:missing(self:seriesEntries(detail, tonumber(sid)), f.unread_only)
-            local done = self:downloadMany(todo, nil, budget)
+            local done
+            if type(f.ahead) == "number" then
+                -- Kept N chapters ahead: only top that window up.
+                done = self:fetchAhead(detail, tonumber(sid), math.min(f.ahead, budget))
+            else
+                local todo = self:missing(self:seriesEntries(detail, tonumber(sid)), f.unread_only)
+                done = self:downloadMany(todo, nil, budget)
+            end
             budget = budget - done
             if done > 0 then
                 got = got + done
@@ -887,14 +1181,16 @@ function Trove:entryFor(item, kind, lazy)
     local subtitle, badge
     if kind == "continue" then
         local pct = item.progress and item.progress.percent
-        subtitle = item.media_type == "comic" and item.title or table.concat(item.authors or {}, ", ")
+        subtitle = item.media_type == "comic" and chapter_label(item) or table.concat(item.authors or {}, ", ")
         badge = pct and pct > 0 and string.format("%d%%", math.floor(pct + 0.5)) or nil
     elseif kind == "new" then
         local n = item.series_index
-        local label = n and (n % 1 == 0 and string.format(_("Ch. %d"), n) or string.format(_("Ch. %s"), n)) or item.title
+        local label = n and T(_("Chapter %1"), num_str(n)) or item.title
         subtitle = label .. (TroveHome.ago(item.released_at) and (" · " .. TroveHome.ago(item.released_at)) or "")
         local extra = (item.series_item_count or 1) - 1
         badge = extra > 0 and ("+" .. extra) or nil
+    elseif item.media_type == "comic" and item.series_name then
+        subtitle = chapter_label(item)
     else
         subtitle = table.concat(item.authors or {}, ", ")
         if subtitle == "" then subtitle = item.series_name or "" end
@@ -1621,11 +1917,19 @@ function Trove:showSeriesGrid(detail, series_id, name, kind)
     local sname = detail.name or name
     local followed = self:followedSeries()[tostring(series_id)] ~= nil
     local entries = {}
+    self.open_series = series_id
+    local is_comic = (detail.media_type or "comic") == "comic"
     for _, e in ipairs(all) do
         local entry = self:entryFor(e, "library", true)
-        entry.title = e.title or "?"
         local done = e.progress and e.progress.status == "finished"
-        entry.subtitle = (e.side and _("Side story") or "") .. (done and ((e.side and " · " or "") .. _("Finished")) or "")
+        if is_comic then
+            entry.title = chapter_label(e, false)
+            local nm = chapter_name(e)
+            entry.subtitle = (nm or "") .. (done and ((nm and " · " or "") .. _("Finished")) or "")
+        else
+            entry.title = e.title or "?"
+            entry.subtitle = (e.side and _("Side story") or "") .. (done and ((e.side and " · " or "") .. _("Finished")) or "")
+        end
         entry.dim = e.streamed and #(e.formats or {}) == 0 or nil
         table.insert(entries, entry)
     end
@@ -1634,7 +1938,10 @@ function Trove:showSeriesGrid(detail, series_id, name, kind)
         self:showSeries(series_id, sname)
     end
     local toolbar = {}
-    if #todo > 0 then
+    if #todo > 0 and is_comic then
+        table.insert(toolbar, { text = _("⇩ Download…"), callback = function()
+            self:chooseDownload(series_id, sname) end })
+    elseif #todo > 0 then
         table.insert(toolbar, { text = T(_("⇩ All (%1)"), #todo), callback = function()
             self:closeGrid() self:downloadSeries(series_id, sname, false) end })
         if #unread > 0 and #unread < #todo then
@@ -1682,7 +1989,12 @@ function Trove:showSeries(series_id, name)
         local unread = self:missing(all, true)
         local sname = detail.name or name
         local followed = self:followedSeries()[tostring(series_id)] ~= nil
-        if #todo > 0 then
+        self.open_series = series_id
+        local is_comic = (detail.media_type or "comic") == "comic"
+        if #todo > 0 and is_comic then
+            table.insert(entries, { text = T(_("⇩ Download chapters… (%1 not on this device)"), #todo),
+                callback = function() self:chooseDownload(series_id, sname) end })
+        elseif #todo > 0 then
             table.insert(entries, { text = T(_("⇩ Download all (%1)"), #todo),
                 callback = function() self:closeMenus() self:downloadSeries(series_id, sname, false) end })
             if #unread > 0 and #unread < #todo then
@@ -1690,8 +2002,11 @@ function Trove:showSeries(series_id, name)
                     callback = function() self:closeMenus() self:downloadSeries(series_id, sname, true) end })
             end
         end
+        local follow = self:followedSeries()[tostring(series_id)]
         table.insert(entries, {
-            text = followed and _("★ Kept up to date: new chapters download on their own (tap to stop)")
+            text = (follow and type(follow.ahead) == "number")
+                and T(_("★ Kept up to date: the next %1 chapters stay on the Kobo (tap to stop)"), follow.ahead)
+                or followed and _("★ Kept up to date: new chapters download on their own (tap to stop)")
                 or _("☆ Keep up to date: download new chapters when the Kobo checks in"),
             separator = true,
             callback = function()
@@ -1714,7 +2029,7 @@ function Trove:showSeries(series_id, name)
                 local pct = e.progress and e.progress.percent
                 local done = e.progress and e.progress.status == "finished"
                 table.insert(entries, {
-                    text = (self:localPath(e) and "✓ " or "") .. (e.title or "?") .. (e.side and " · side story" or ""),
+                    text = (self:localPath(e) and "✓ " or "") .. (is_comic and chapter_label(e) or ((e.title or "?") .. (e.side and " · side story" or ""))),
                     mandatory = done and "✔" or (pct and pct > 0 and string.format("%d%%", math.floor(pct + 0.5))) or nil,
                     dim = e.streamed and #(e.formats or {}) == 0 or nil,
                     callback = function() self:openItem(e) end,
@@ -2150,6 +2465,12 @@ function Trove:onCloseDocument()
     if self.settings:nilOrTrue("push_annotations_on_close") and NetworkMgr:isOnline() then
         self:pushAnnotations(true)
     end
+    local meta = self:comicMeta()
+    if meta and meta.series_id then
+        local sid = meta.series_id
+        -- After KOReader has closed the book (and sent its progress).
+        UIManager:scheduleIn(4, function() pcall(self.topUpAhead, self, sid) end)
+    end
     if self.sync_after_close then
         self.sync_after_close = false
         self:scheduleSeriesSync(3)
@@ -2278,6 +2599,10 @@ function Trove:addToMainMenu(menu_items)
                 end,
                 keep_menu_open = true,
                 callback = function() self:cleanUpReadChapters() end,
+            },
+            {
+                text = _("Tidy chapter files into series folders"),
+                callback = function() self:tidyComicFilesNow() end,
             },
             with({ text = _("Comics: delete a chapter once I move on to the next") }, toggle("delete_read_chapters", false)),
             {

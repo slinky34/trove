@@ -18,6 +18,16 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.11
+
+- KOReader plugin 3.3 (updates itself on the Kobo):
+  - Comic series get "Download chapters…": the next 5, the next 10, all chapters
+    ahead, or the whole series. With 5 or 10, Trove keeps that many unread
+    chapters on the Kobo and tops it up each time you close a chapter.
+  - Chapters show as "Chapter 12: Name" instead of their raw file titles.
+  - Comics download to Trove/Manhwa/<series>/ as "Chapter 012 - Name.cbz".
+    Chapters already on the Kobo move there once, keeping their progress.
+
 ## 0.35.10
 
 - KOReader sync now works for comics too. The Trove plugin downloads manga and

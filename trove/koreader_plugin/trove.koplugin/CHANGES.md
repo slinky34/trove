@@ -1,5 +1,11 @@
 # Trove plugin for KOReader
 
+## 3.3.0
+
+- **Download chapters ahead.** A comic series' “Download chapters…” (and “Download chapters ahead…” on a chapter's sheet) offers the next 5, the next 10, all chapters ahead, or the whole series. Picking 5 or 10 keeps that many unread chapters on the Kobo: each time you close a chapter, Trove tops it back up.
+- **Called chapters.** Chapters show as “Chapter 12: Name” (or “Volume 3”, “Side story 2”) in series lists, covers, the chapter sheet and Home, rather than their raw file titles.
+- **Tidy folders.** Comics download to Trove/Manhwa/<series>/ as “Chapter 012 - Name.cbz”. Chapters already on the Kobo move there once, with their reading progress and history (or use “Tidy chapter files into series folders” in Trove settings).
+
 ## 3.2.0
 
 - **Works offline.** Marking a book Want to read, rating it, finishing it and sending highlights no longer need Wi-Fi. Changes made offline wait on the Kobo and go to Trove the next time it's online. The Trove tab shows “Send N changes made offline” while any are waiting.
