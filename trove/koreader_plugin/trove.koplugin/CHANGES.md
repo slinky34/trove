@@ -1,5 +1,9 @@
 # Trove plugin for KOReader
 
+## 3.12.0
+
+- **Books sorted by series.** By default a book now downloads to `Trove/<Series>/`, or `Trove/Standalone/` when it isn't part of a series. Comics, manga and manhwa still go to `Trove/Manhwa/<Series>/`. A library folder set in Trove keeps the same layout inside it. Books already on the Kobo stay where they are.
+
 ## 3.11.1
 
 - **Downloads into a new library folder work.** When a library's folder (set in Trove or on the Kobo) didn't exist yet, downloads failed with "No such file or directory". The folder is now made first.

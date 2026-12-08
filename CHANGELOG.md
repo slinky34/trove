@@ -18,6 +18,13 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.28
+
+- KOReader downloads are sorted by default: books go to Trove/<Series>/, or
+  Trove/Standalone/ when they aren't in a series; comics stay in
+  Trove/Manhwa/<Series>/. Plugin 3.12.0. The other folder choices are still in
+  Settings → KOReader → File naming.
+
 ## 0.35.27
 
 - KOReader plugin 3.11.1: a library folder set in Trove is created on the

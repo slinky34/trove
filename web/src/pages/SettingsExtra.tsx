@@ -484,9 +484,9 @@ export function KoreaderOverviewPanel() {
       <div className="row small" style={{ gap: 10 }}>
         <label>Folder{" "}
           <select value={o.settings.folder} onChange={(e) => void save({ folder: e.target.value as KoreaderPrefs["folder"] })}>
-            <option value="flat">Trove</option>
+            <option value="series">Trove / Series (Standalone if none)</option>
             <option value="author">Trove / Author</option>
-            <option value="series">Trove / Series</option>
+            <option value="flat">Trove</option>
           </select>
         </label>
         <label>File name{" "}
@@ -521,7 +521,7 @@ export function KoreaderOverviewPanel() {
 function LibraryFolderRow({ lib, value, onSave }: { lib: Library; value: string; onSave: (v: string) => Promise<unknown> }) {
   const [v, setV] = useState(value);
   useEffect(() => setV(value), [value]);
-  const usual = lib.media_type === "comic" ? "Manhwa/<series>" : "the Trove folder";
+  const usual = lib.media_type === "comic" ? "Manhwa/<series>" : "<series> or Standalone";
   const commit = () => { if (v.trim() !== value) void onSave(v.trim()); };
   return (
     <label className="row small" style={{ gap: 10, alignItems: "center" }}>

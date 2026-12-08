@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from trove.models import KoreaderDevice, User
 
-DEFAULT_PREFS = {"hide_audiobooks": True, "folder": "flat", "file": "title", "library_folders": {}}
+DEFAULT_PREFS = {"hide_audiobooks": True, "folder": "series", "file": "title", "library_folders": {}}
 FOLDERS = ("flat", "author", "series")
 FILES = ("title", "index_title", "author_title")
 
@@ -46,7 +46,7 @@ def prefs(user: User) -> dict:
     out = dict(DEFAULT_PREFS)
     out.update({k: v for k, v in mine.items() if k in DEFAULT_PREFS})
     if out["folder"] not in FOLDERS:
-        out["folder"] = "flat"
+        out["folder"] = "series"
     if out["file"] not in FILES:
         out["file"] = "title"
     out["hide_audiobooks"] = bool(out["hide_audiobooks"])
