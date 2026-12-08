@@ -89,8 +89,15 @@ function Trove:showHomeMenu()
                 { icon = "grid", title = _("Customize"), sub = _("Edit Home"),
                   on_tap = go(function() self:editHome() end) },
             }
-            if last then
+            -- "Back to book" only when Trove was opened from inside a book;
+            -- from Home it's "Continue reading" the last book instead.
+            local open_doc = self.ui and self.ui.document and self.ui.document.file
+            if open_doc then
                 table.insert(tiles, { icon = "book", title = _("Back to book"),
+                    sub = (open_doc:match("([^/]+)$") or ""):gsub("%.%w+$", ""),
+                    on_tap = go(function() self:closeHome() end) })
+            elseif last then
+                table.insert(tiles, { icon = "book", title = _("Continue reading"),
                     sub = (last.text or last.file:match("([^/]+)$") or ""):gsub("%.%w+$", ""),
                     on_tap = go(function() self:closeHome() self:openFile(last.file) end) })
             else

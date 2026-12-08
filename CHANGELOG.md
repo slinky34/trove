@@ -18,6 +18,10 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.40
+
+- KOReader plugin 3.18.1: the ☰ menu shows "Back to book" only when Trove was opened from inside a book (it just closes Trove). Opened from Home, that tile is "Continue reading" with your last book.
+
 ## 0.35.39
 
 - KOReader plugin 3.18.0: series downloads on book libraries talk about books. The book sheet says "Download all books in <series>", and the result says how many books came down, or that this is the only book of the series in your library, instead of "every chapter is already on this device".

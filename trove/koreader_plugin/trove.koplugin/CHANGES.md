@@ -1,5 +1,9 @@
 # Trove plugin for KOReader
 
+## 3.18.1
+
+- The ☰ menu says "Back to book" only when you opened Trove from inside a book. From Home it says "Continue reading" and opens your last book.
+
 ## 3.18.0
 
 - **Book series say books.** "Download the whole series" on a book is now "Download all books in <series>", and the note afterwards counts books. When the series has only that one book in your Trove library, it says so instead of talking about chapters. The series menu and keep-up-to-date wording also say books for book series.
