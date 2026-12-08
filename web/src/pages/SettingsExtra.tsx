@@ -503,7 +503,8 @@ export function KoreaderOverviewPanel() {
         <>
           <h4 style={{ margin: "6px 0 0" }}>Where each library saves</h4>
           <p className="muted small" style={{ margin: 0 }}>
-            A folder inside the Trove folder on your e-reader, for each library. Leave it empty for the usual place.
+            A folder inside the Trove folder on your e-reader, for each library. Downloads keep the usual layout
+            inside it: a folder per series (Standalone for books not in a series). Leave it empty for the usual place.
             These are your defaults; you can still change them on the Kobo (Trove → Settings → Downloads).
           </p>
           <div className="stack" style={{ gap: 8 }}>
@@ -521,16 +522,23 @@ export function KoreaderOverviewPanel() {
 function LibraryFolderRow({ lib, value, onSave }: { lib: Library; value: string; onSave: (v: string) => Promise<unknown> }) {
   const [v, setV] = useState(value);
   useEffect(() => setV(value), [value]);
-  const usual = lib.media_type === "comic" ? "Manhwa/<series>" : "<series> or Standalone";
+  const comic = lib.media_type === "comic";
   const commit = () => { if (v.trim() !== value) void onSave(v.trim()); };
+  // Where a download lands: the folder typed here (or the usual one), then the
+  // standard layout under it.
+  const base = v.trim() ? `Trove/${v.trim().replace(/^\/+|\/+$/g, "")}` : comic ? "Trove/Manhwa" : "Trove";
+  const example = comic ? `${base}/<series>/Chapter 001.cbz` : `${base}/<series>/<book>.epub · ${base}/Standalone/<book>.epub`;
   return (
-    <label className="row small" style={{ gap: 10, alignItems: "center" }}>
-      <span style={{ minWidth: 140 }}>{lib.name}</span>
-      <span className="muted">Trove/</span>
-      <input value={v} placeholder={usual} style={{ flex: 1, maxWidth: 320 }}
-        onChange={(e) => setV(e.target.value)} onBlur={commit}
-        onKeyDown={(e) => { if (e.key === "Enter") commit(); }} />
-    </label>
+    <div className="stack" style={{ gap: 2 }}>
+      <label className="row small" style={{ gap: 10, alignItems: "center" }}>
+        <span style={{ minWidth: 140 }}>{lib.name}</span>
+        <span className="muted">Trove/</span>
+        <input value={v} placeholder={comic ? "Manhwa" : "(none)"} style={{ flex: 1, maxWidth: 320 }}
+          onChange={(e) => setV(e.target.value)} onBlur={commit}
+          onKeyDown={(e) => { if (e.key === "Enter") commit(); }} />
+      </label>
+      <div className="muted small" style={{ marginLeft: 150 }}><code>{example}</code></div>
+    </div>
   );
 }
 

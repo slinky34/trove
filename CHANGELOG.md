@@ -18,6 +18,12 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.30
+
+- Web Settings → KOReader → Where each library saves: each library shows where
+  its downloads will land, and the help says that a library folder keeps the
+  usual layout inside it (Trove/<folder>/<series>/… or Trove/<folder>/Standalone/…).
+
 ## 0.35.29
 
 - KOReader plugin 3.12.1: a folder button at the top of Trove Home goes back to
