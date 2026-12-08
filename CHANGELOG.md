@@ -18,6 +18,11 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.22
+
+- KOReader plugin 3.10.1: chapters kept ahead and series kept up to date
+  download in the background, so closing a chapter no longer freezes KOReader.
+
 ## 0.35.21
 
 - KOReader: choose where each library's downloads go. Settings → KOReader →

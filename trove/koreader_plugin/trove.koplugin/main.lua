@@ -12,6 +12,7 @@ Trove for KOReader.
 local DataStorage = require("datastorage")
 local Dispatcher = require("dispatcher")
 local InfoMessage = require("ui/widget/infomessage")
+local Notification = require("ui/widget/notification")
 local LuaSettings = require("luasettings")
 local Menu = require("ui/widget/menu")
 local MultiInputDialog = require("ui/widget/multiinputdialog")
@@ -747,16 +748,20 @@ end
 
 --- Download one item to its place on the device, no UI. Returns the path, or
 --- nil and an error.
-function Trove:fetchItem(item)
+--- Where an item downloads to on this device, and the URL to fetch it from.
+function Trove:downloadTarget(item)
     local fmt = pick_format(item)
-    if not fmt then return nil, _("not in a format KOReader can open") end
+    if not fmt then return nil, nil, _("not in a format KOReader can open") end
     local dest = self:folderFor(item) .. "/" .. file_name(item, fmt, self.settings:readSetting("server_prefs"))
     local url = string.format("/api/v1/items/%d/file?fmt=%s&download=true", item.id, fmt)
     if item.media_type == "comic" and (fmt == "cbz" or fmt == "zip") and self.settings:nilOrTrue("comic_eink") then
         url = url .. self:einkQuery()
     end
-    local ok, err = self.api:download(url, dest)
-    if not ok then return nil, err end
+    return dest, url
+end
+
+--- Remember a finished download: where it is, and for comics, its series.
+function Trove:recordDownload(item, dest)
     local downloads = self.settings:readSetting("downloads") or {}
     downloads[tostring(item.id)] = dest
     self.settings:saveSetting("downloads", downloads)
@@ -768,10 +773,89 @@ function Trove:fetchItem(item)
                        series = item.series_name, kind = item.kind, side = item.side,
                        title = item.official_title or item.title }
         self.settings:saveSetting("comic_files", meta)
-        self:saveSeriesCover(item, dest)
+        pcall(self.saveSeriesCover, self, item, dest)
     end
     self.settings:flush()
+end
+
+--- Download one item to its place on the device, no UI. Returns the path, or
+--- nil and an error. This blocks the screen while it runs: for downloads the
+--- reader didn't ask for just now, use backgroundDownload.
+function Trove:fetchItem(item)
+    local dest, url, why = self:downloadTarget(item)
+    if not dest then return nil, why end
+    local ok, err = self.api:download(url, dest)
+    if not ok then return nil, err end
+    self:recordDownload(item, dest)
     return dest
+end
+
+--- Download in a separate process, one item at a time, so KOReader stays
+--- usable: used for chapters kept ahead and for series kept up to date.
+--- Items already here or already queued are skipped.
+function Trove:backgroundDownload(items, label)
+    self.bg_queue = self.bg_queue or {}
+    self.bg_ids = self.bg_ids or {}
+    for _i, it in ipairs(items or {}) do
+        if it and it.id and not self.bg_ids[it.id] and not self:localPath(it) then
+            self.bg_ids[it.id] = true
+            table.insert(self.bg_queue, it)
+        end
+    end
+    if self.bg_running or #self.bg_queue == 0 then return end
+    self.bg_running, self.bg_got, self.bg_names = true, 0, {}
+    local ffiutil = require("ffi/util")
+    local function finish()
+        self.bg_running = false
+        self.bg_ids = {}
+        if self.bg_got > 0 then
+            local names = {}
+            for n in pairs(self.bg_names) do table.insert(names, n) end
+            UIManager:show(Notification:new{
+                text = T(_("Trove: downloaded %1 chapter(s) of %2"), self.bg_got, table.concat(names, ", ")) })
+            if self.home then pcall(self.refreshHome, self) end
+        end
+    end
+    local step
+    step = function()
+        local item = table.remove(self.bg_queue, 1)
+        if not item then return finish() end
+        if not NetworkMgr:isOnline() then
+            self.bg_queue = {}
+            return finish()
+        end
+        local dest, url = self:downloadTarget(item)
+        if not dest or lfs.attributes(dest, "mode") == "file" then return step() end
+        local api = self.api
+        local pid = ffiutil.runInSubProcess(function() api:download(url, dest) end)
+        if not pid then
+            -- No fork on this device: fall back to downloading here.
+            if self:fetchItem(item) then
+                self.bg_got = self.bg_got + 1
+                self.bg_names[item.series_name or label or item.title or "?"] = true
+            end
+            return UIManager:scheduleIn(0.2, step)
+        end
+        local started = os.time()
+        local function poll()
+            if not ffiutil.isSubProcessDone(pid) then
+                if os.time() - started > 600 then
+                    ffiutil.terminateSubProcess(pid)
+                    os.remove(dest .. ".part")
+                    return UIManager:scheduleIn(0.2, step)
+                end
+                return UIManager:scheduleIn(0.5, poll)
+            end
+            if lfs.attributes(dest, "mode") == "file" then
+                self:recordDownload(item, dest)
+                self.bg_got = self.bg_got + 1
+                self.bg_names[item.series_name or label or item.title or "?"] = true
+            end
+            UIManager:scheduleIn(0.2, step)
+        end
+        UIManager:scheduleIn(0.5, poll)
+    end
+    step()
 end
 
 function Trove:downloadItem(item, open_after)
@@ -1094,6 +1178,19 @@ end
 
 --- The next `count` unread chapters (all of them when count is nil): download
 --- the ones not here yet. Returns what came down, what failed, what was asked for.
+--- The chapters in the "keep N ahead" window that aren't on the device yet.
+function Trove:aheadTodo(detail, series_id, count, from_id)
+    local todo, n = {}, 0
+    for _i, e in ipairs(self:aheadOf(detail, series_id, from_id)) do
+        if count and n >= count then break end
+        if pick_format(e) then
+            n = n + 1
+            if not self:localPath(e) then table.insert(todo, e) end
+        end
+    end
+    return todo
+end
+
 function Trove:fetchAhead(detail, series_id, count, from_id, label)
     local window = {}
     for _, e in ipairs(self:aheadOf(detail, series_id, from_id)) do
@@ -1180,10 +1277,9 @@ function Trove:topUpAhead(series_id)
     if not f or type(f.ahead) ~= "number" or not self.api:isConnected() or not NetworkMgr:isOnline() then return end
     local detail = self.api:get(string.format("/api/v1/series/%d", series_id))
     if not detail then return end
-    local done = self:fetchAhead(detail, series_id, f.ahead)
-    if done > 0 then
-        UIManager:show(InfoMessage:new{ text = T(_("Trove: downloaded %1 more chapter(s) of “%2”."), done, detail.name or f.name or ""), timeout = 3 })
-    end
+    -- In the background: closing a chapter mustn't freeze the Kobo while the
+    -- next ones download.
+    self:backgroundDownload(self:aheadTodo(detail, series_id, f.ahead), detail.name or f.name)
 end
 
 --- Check every series kept up to date and download what's new. Quiet unless
@@ -1213,12 +1309,22 @@ function Trove:syncFollowedSeries(manual)
         local detail = self.api:get(string.format("/api/v1/series/%s", sid))
         if detail then
             local done
+            local todo
             if type(f.ahead) == "number" then
                 -- Kept N chapters ahead: only top that window up.
-                done = self:fetchAhead(detail, tonumber(sid), math.min(f.ahead, budget))
+                todo = self:aheadTodo(detail, tonumber(sid), math.min(f.ahead, budget))
             else
-                local todo = self:missing(self:seriesEntries(detail, tonumber(sid)), f.unread_only)
+                todo = self:missing(self:seriesEntries(detail, tonumber(sid)), f.unread_only)
+            end
+            if manual then
                 done = self:downloadMany(todo, nil, budget)
+            else
+                -- Automatic checks download in the background so the Kobo stays usable.
+                local some = {}
+                for i = 1, math.min(#todo, budget) do some[i] = todo[i] end
+                self:backgroundDownload(some, detail.name or f.name)
+                done = 0
+                budget = budget - #some
             end
             budget = budget - done
             if done > 0 then

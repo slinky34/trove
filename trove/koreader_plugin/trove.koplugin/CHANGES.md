@@ -1,5 +1,9 @@
 # Trove plugin for KOReader
 
+## 3.10.1
+
+- **No more freezing after a chapter.** Chapters kept ahead (Next 5 / Next 10) and series kept up to date now download in a separate process, one at a time, while you keep reading. Before, closing a chapter downloaded the next ones on the main screen, which froze KOReader until they were all done. A small note says when they've arrived.
+
 ## 3.10.0
 
 - **A folder for each library.** Trove's web settings (Settings → KOReader → Where each library saves) set a folder inside the Trove folder for each of your libraries, for example Books or Webtoons. On the Kobo, Settings → Downloads → Folder for each library shows where each library saves, and lets you pick any folder on the device instead ("Use Trove's setting" goes back to the web default). Comics still get a folder per series inside it. "Tidy chapter files into series folders" moves chapters already on the device to the new place.
