@@ -1,5 +1,9 @@
 # Trove plugin for KOReader
 
+## 3.22.0
+
+- Books already on the Kobo stand out in the library, search, shelf and series grids. Settings → Downloads → "Mark books on this Kobo" picks a coloured outline (the default), a small star, a download badge, or nothing. The mark uses the Bookshelf colour (Plum for purple), and appears as soon as a download finishes.
+
 ## 3.21.1
 
 - The dashboard (now reading, recently added, discover, stats) is the Bookshelf's next page: swipe or tap › past the last Bookshelf page to open it, and swipe back or tap ‹ on its first page to return. The Bookshelf stays the start page and only shows what's on the Kobo, so it works offline.

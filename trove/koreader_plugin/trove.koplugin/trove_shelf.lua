@@ -303,6 +303,13 @@ local ACCENTS = {
 }
 Shelf.ACCENTS = ACCENTS
 
+--- The accent colour for a setting value ("teal", "plum"…), for other screens.
+function Shelf.accentColor(key)
+    local a = ACCENTS[1]
+    for _i, x in ipairs(ACCENTS) do if x.key == key then a = x end end
+    return rgb(a.accent[1], a.accent[2], a.accent[3])
+end
+
 --- Made-up covers for books without one: a deep colour picked from the title.
 local COVER_TONES = {
     { 0x1F, 0x4E, 0x5F }, { 0x7A, 0x2E, 0x3B }, { 0x3D, 0x5A, 0x2E }, { 0x5B, 0x3A, 0x7A },

@@ -1029,6 +1029,7 @@ function Trove:downloadItem(item, open_after, done)
             UIManager:show(InfoMessage:new{ text = T(_("Couldn't download it: %1"), err) })
             return
         end
+        if self.grid then self.grid:redraw() end
         if open_after then
             self:openFile(dest)
         else
@@ -1072,6 +1073,7 @@ function Trove:downloadPicked(entries, after)
         if failed > 0 then text = text .. "\n" .. T(_("%1 failed: try again later."), failed) end
         if here > 0 then text = text .. "\n" .. T(_("%1 were already here."), here) end
         if online > 0 then text = text .. "\n" .. T(_("%1 have no file KOReader can open."), online) end
+        if self.grid then self.grid:redraw() end
         if after then after() end
         UIManager:show(InfoMessage:new{ text = text, timeout = 6 })
     end)

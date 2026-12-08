@@ -73,6 +73,31 @@ end
 
 -- Dates --------------------------------------------------------------------------------
 
+--- How a downloaded book's cover is marked (set from the settings by
+--- Trove:applyLook): style "outline" | "star" | "badge" | "none", and a colour.
+local MARK = { style = "outline" }
+
+local function is_rgb(c) return type(c) == "cdata" and Blitbuffer.isColor8 and not Blitbuffer.isColor8(c) end
+
+--- A coloured outline around a cover.
+local Outline = ui.Box:extend{ color = BLACK, thick = 4 }
+function Outline:paintTo(bb, x, y)
+    local t, w, h = self.thick, self.width, self.height
+    local rect = is_rgb(self.color) and bb.paintRectRGB32 or bb.paintRect
+    rect(bb, x, y, w, t, self.color)
+    rect(bb, x, y + h - t, w, t, self.color)
+    rect(bb, x, y, t, h, self.color)
+    rect(bb, x + w - t, y, t, h, self.color)
+end
+
+--- A round coloured badge.
+local Disc = ui.Box:extend{ color = BLACK }
+function Disc:paintTo(bb, x, y)
+    local r = math.floor(math.min(self.width, self.height) / 2)
+    if is_rgb(self.color) then bb:paintRoundedRectRGB32(x, y, self.width, self.height, self.color, r)
+    else bb:paintRoundedRect(x, y, self.width, self.height, self.color, r) end
+end
+
 local function parse(iso)
     if type(iso) ~= "string" then return nil end
     local y, m, d = iso:match("^(%d+)-(%d+)-(%d+)")
@@ -93,6 +118,8 @@ local function when(iso, month_only)
 end
 
 -- A cover ------------------------------------------------------------------------------
+
+local function TroveGrid_mark() return MARK end
 
 local GridTile = InputContainer:extend{ entry = nil, width = nil, height = nil }
 
@@ -125,6 +152,24 @@ function GridTile:init()
             OverlapGroup:new{ dimen = Geom:new{ w = s, h = s }, Corner:new{ width = s, height = s },
                 RightContainer:new{ dimen = Geom:new{ w = s - math.floor(s * 0.08), h = math.floor(s * 0.55) },
                     icon("check-white", math.floor(s * 0.5)) } } })
+    end
+    local mark = TroveGrid_mark()
+    local here = e.downloaded
+    if e.item and mark.here then here = mark.here(e.item) end
+    if here and mark.style ~= "none" and not self.picking then
+        local color = mark.color or BLACK
+        if mark.style == "outline" then
+            table.insert(over, Outline:new{ width = w, height = h, color = color, thick = math.max(px(4), 3) })
+        else
+            -- A small round badge at the bottom left: a star or a download arrow.
+            local d = math.max(px(30), math.floor(w * 0.2))
+            local badge = OverlapGroup:new{ dimen = Geom:new{ w = d, h = d },
+                Disc:new{ width = d, height = d, color = color },
+                CenterContainer:new{ dimen = Geom:new{ w = d, h = d },
+                    icon(mark.style == "star" and "star-white" or "download-white", math.floor(d * 0.6)) } }
+            badge.overlap_offset = { px(6), h - d - px(6) }
+            table.insert(over, badge)
+        end
     end
     if self.picking then
         -- Select mode: a round tick at the top left, filled when chosen.
@@ -721,5 +766,6 @@ function TroveGrid:onShow()
 end
 
 TroveGrid.when = when
+function TroveGrid.setMark(m) MARK = m or { style = "outline" } end
 
 return TroveGrid

@@ -53,6 +53,13 @@ end
 function Trove:applyLook()
     require("trove_bento").setStyle(self.settings:readSetting("tile_style") or "folio",
         self.settings:readSetting("ui_size") or 1)
+    -- How covers of books already on the Kobo are marked in Trove's grids.
+    local ok, Shelf = pcall(require, "trove_shelf")
+    require("trove_grid").setMark{
+        style = self.settings:readSetting("downloaded_mark") or "outline",
+        color = ok and Shelf.accentColor(self.settings:readSetting("shelf_accent") or "teal") or nil,
+        here = function(item) return self:localPath(item) ~= nil end,
+    }
 end
 
 function Trove:lastBook()
@@ -470,10 +477,11 @@ function Trove:showHomeSettings()
                     { segments = { _("Teal"), _("Plum"), _("Rust"), _("Ink") },
                       selected = ({ teal = 1, plum = 2, rust = 3, ink = 4 })[self.settings:readSetting("shelf_accent") or "teal"] or 1,
                       title = _("Bookshelf colour"),
-                      sub = _("The accent on the Bookshelf start page (grey on a black-and-white screen)"),
+                      sub = _("The accent on the Bookshelf and for marking downloaded books (grey on a black-and-white screen)"),
                       on_pick = function(i)
                           self.settings:saveSetting("shelf_accent", ({ "teal", "plum", "rust", "ink" })[i])
                           self.settings:flush()
+                          self:applyLook()
                           if self.shelf then self.shelf:refresh() end
                       end },
                     { segments = { _("Outline"), _("Soft"), _("Ink") }, selected = style_i, title = _("Tile style"),
@@ -530,6 +538,16 @@ function Trove:showDownloadSettings()
                     { icon = "download", title = _("Ask before downloading"), sub = _("Show the book's page first"),
                       toggle = self:flag("ask_before_download", true),
                       on_tap = function() self:flipFlag("ask_before_download", true) end },
+                    { segments = { _("Outline"), _("Star"), _("Badge"), _("None") },
+                      selected = ({ outline = 1, star = 2, badge = 3, none = 4 })[self.settings:readSetting("downloaded_mark") or "outline"] or 1,
+                      title = _("Mark books on this Kobo"),
+                      sub = _("How covers of downloaded books stand out in the library, in the Bookshelf colour"),
+                      on_pick = function(i)
+                          self.settings:saveSetting("downloaded_mark", ({ "outline", "star", "badge", "none" })[i])
+                          self.settings:flush()
+                          self:applyLook()
+                          if self.grid then self.grid:redraw() end
+                      end },
                     { icon = "book", title = _("Open books after downloading"), sub = _("Off: a book stays on its page once it's here"),
                       toggle = self:flag("open_after_download", false),
                       on_tap = function() self:flipFlag("open_after_download", false) end },

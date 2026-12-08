@@ -18,6 +18,10 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.47
+
+- KOReader plugin 3.22.0: downloaded books are marked in Trove's cover grids (outline, star or badge, in the Bookshelf colour; Settings → Downloads → Mark books on this Kobo).
+
 ## 0.35.46
 
 - KOReader plugin 3.21.1: the dashboard is the page after the Bookshelf start page (swipe or › to go to it, ‹ to come back).
