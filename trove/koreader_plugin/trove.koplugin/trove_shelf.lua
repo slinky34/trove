@@ -46,17 +46,6 @@ local px, icon, text, tappable, face = ui.px, ui.icon, ui.text, ui.tappable, ui.
 local BLACK, WHITE = Blitbuffer.COLOR_BLACK, Blitbuffer.COLOR_WHITE
 local GREY, LIGHT = Blitbuffer.COLOR_DARK_GRAY, Blitbuffer.COLOR_LIGHT_GRAY
 
-local Rect = ui.Box:extend{ color = BLACK }
-function Rect:paintTo(bb, x, y) bb:paintRect(x, y, self.width, self.height, self.color) end
-
---- A plain progress track: a thin outline with the read part filled.
-local Track = ui.Box:extend{ percentage = 0 }
-function Track:paintTo(bb, x, y)
-    local b = math.max(1, px(1))
-    bb:paintBorder(x, y, self.width, self.height, b, GREY)
-    local fw = math.floor((self.width - 2 * b) * math.max(0, math.min(1, self.percentage)))
-    if fw > 0 then bb:paintRect(x + b, y + b, fw, self.height - 2 * b, GREY) end
-end
 
 local function is_book(path)
     local ok, DocumentRegistry = pcall(require, "document/documentregistry")
@@ -245,7 +234,8 @@ function Shelf:entries()
     end
     local function book(p)
         local m = book_meta(p)
-        table.insert(out, { kind = "book", path = p, label = m.title, percent = m.percent, status = m.status })
+        table.insert(out, { kind = "book", path = p, label = m.title, percent = m.percent, status = m.status,
+            authors = m.authors })
     end
     if self.tab == "home" then
         local dir = self.path_stack[#self.path_stack] or self.trove:storageDir()
@@ -292,37 +282,140 @@ function Shelf:entries()
     return out
 end
 
--- Drawing ------------------------------------------------------------------------------
+-- Look ---------------------------------------------------------------------------------
+
+--- Colours: real colour on a colour screen (the Clara Colour), matching
+--- greys on a black-and-white one.
+local function rgb(r, g, b)
+    if Screen.isColorEnabled and Screen:isColorEnabled() and Blitbuffer.ColorRGB32 then
+        return Blitbuffer.ColorRGB32(r, g, b, 0xFF)
+    end
+    return Blitbuffer.Color8(math.floor(0.299 * r + 0.587 * g + 0.114 * b + 0.5))
+end
+
+--- Accent colours to pick from (Settings → Home → Bookshelf colour). Strong
+--- tones, because a colour e-ink screen washes pale ones out.
+local ACCENTS = {
+    { key = "teal", label = _("Teal"), accent = { 0x14, 0x6C, 0x74 }, tint = { 0xE4, 0xF0, 0xF0 } },
+    { key = "plum", label = _("Plum"), accent = { 0x74, 0x2E, 0x6A }, tint = { 0xF2, 0xE6, 0xF0 } },
+    { key = "rust", label = _("Rust"), accent = { 0xB4, 0x45, 0x1E }, tint = { 0xF8, 0xE9, 0xE1 } },
+    { key = "ink", label = _("Ink"), accent = { 0x22, 0x22, 0x22 }, tint = { 0xEE, 0xEE, 0xEE } },
+}
+Shelf.ACCENTS = ACCENTS
+
+--- Made-up covers for books without one: a deep colour picked from the title.
+local COVER_TONES = {
+    { 0x1F, 0x4E, 0x5F }, { 0x7A, 0x2E, 0x3B }, { 0x3D, 0x5A, 0x2E }, { 0x5B, 0x3A, 0x7A },
+    { 0x8A, 0x55, 0x1E }, { 0x2B, 0x3A, 0x67 }, { 0x6B, 0x2D, 0x5C }, { 0x2E, 0x5E, 0x4E },
+}
+
+local function tone_for(s)
+    local h = 0
+    for i = 1, #(s or "") do h = (h * 31 + s:byte(i)) % 1000003 end
+    local t = COVER_TONES[h % #COVER_TONES + 1]
+    return rgb(t[1], t[2], t[3])
+end
+
+function Shelf:palette()
+    local key = self.trove.settings:readSetting("shelf_accent") or "teal"
+    local a = ACCENTS[1]
+    for _i, x in ipairs(ACCENTS) do if x.key == key then a = x end end
+    return {
+        accent = rgb(a.accent[1], a.accent[2], a.accent[3]),
+        tint = rgb(a.tint[1], a.tint[2], a.tint[3]),
+        soft = rgb(0x76, 0x76, 0x76),     -- secondary text
+        line = rgb(0xCF, 0xCF, 0xCF),     -- hairlines
+        shade = rgb(0xB8, 0xB8, 0xB8),    -- cover shadows
+    }
+end
+
+local SERIF_B, SERIF_I, SANS_B = "NotoSerif-Bold.ttf", "NotoSerif-Italic.ttf", "NotoSans-Bold.ttf"
+
+local function is_rgb(c) return type(c) == "cdata" and Blitbuffer.isColor8 and not Blitbuffer.isColor8(c) end
+
+local function rounded(bb, x, y, w, h, c, r)
+    if is_rgb(c) then
+        if r > 0 then bb:paintRoundedRectRGB32(x, y, w, h, c, r) else bb:paintRectRGB32(x, y, w, h, c) end
+    elseif r > 0 then bb:paintRoundedRect(x, y, w, h, c, r)
+    else bb:paintRect(x, y, w, h, c) end
+end
+
+--- Text in a colour. KOReader's TextWidget only blits grey levels, so a
+--- coloured one is drawn as a white-on-black mask and tinted with the colour.
+local TextWidget = require("ui/widget/textwidget")
+local ColorText = TextWidget:extend{}
+function ColorText:paintTo(bb, x, y)
+    if not is_rgb(self.fgcolor) or not bb.colorblitFromRGB32 then return TextWidget.paintTo(self, bb, x, y) end
+    local sz = self:getSize()
+    local mask = Blitbuffer.new(sz.w, sz.h, Blitbuffer.TYPE_BB8)
+    mask:fill(BLACK)
+    local color = self.fgcolor
+    self.fgcolor = WHITE
+    TextWidget.paintTo(self, mask, 0, 0)
+    self.fgcolor = color
+    bb:colorblitFromRGB32(mask, x, y, 0, 0, sz.w, sz.h, color)
+    mask:free()
+end
+
+local plain_text = text
+text = function(t, size, opts)
+    local w = plain_text(t, size, opts)
+    if opts and is_rgb(opts.color) then
+        w = ColorText:new{ text = w.text, face = w.face, bold = w.bold, fgcolor = opts.color, max_width = w.max_width }
+    end
+    return w
+end
+
+--- A filled rounded rectangle.
+local Fill = ui.Box:extend{ color = BLACK, radius = 0 }
+function Fill:paintTo(bb, x, y)
+    rounded(bb, x, y, self.width, self.height, self.color, self.radius)
+end
+
+--- A rounded progress bar: a light track with the read part in the accent.
+local Track = ui.Box:extend{ percentage = 0, fg = BLACK, bg = LIGHT }
+function Track:paintTo(bb, x, y)
+    local r = math.floor(self.height / 2)
+    rounded(bb, x, y, self.width, self.height, self.bg, r)
+    local fw = math.floor(self.width * math.max(0, math.min(1, self.percentage)))
+    if fw > 0 then rounded(bb, x, y, math.max(fw, self.height), self.height, self.fg, r) end
+end
+
+--- Something drawn with a soft shadow down and to the right.
+local function shadowed(widget, color, off)
+    local sz = widget:getSize()
+    local shadow = Fill:new{ width = sz.w, height = sz.h, color = color, radius = px(3) }
+    shadow.overlap_offset = { off, off }
+    return OverlapGroup:new{ dimen = Geom:new{ w = sz.w + off, h = sz.h + off }, shadow, widget }
+end
 
 function Shelf:statusLine(w)
+    local pal = self.pal
     local twelve = G_reader_settings and G_reader_settings:isTrue("twelve_hour_clock")
     local clock = os.date(twelve and "%I:%M %p" or "%H:%M"):gsub("^0", "")
     local bits = {}
     local disk = util.diskUsage and util.diskUsage(self.trove:storageDir()) or nil
-    if disk and disk.available then table.insert(bits, string.format("%.1fG", disk.available / 1073741824)) end
+    if disk and disk.available then table.insert(bits, string.format("%.1f GB free", disk.available / 1073741824)) end
     local okp, powerd = pcall(Device.getPowerDevice, Device)
     if okp and powerd then
         local okc, cap = pcall(powerd.getCapacity, powerd)
-        if okc and cap then table.insert(bits, "▮" .. cap .. "%") end
-        if Device:hasFrontlight() then
-            local okf, fl = pcall(powerd.frontlightIntensity, powerd)
-            if okf and fl then table.insert(bits, "☀" .. fl .. "%") end
-        end
+        if okc and cap then table.insert(bits, cap .. "%") end
     end
-    local left = text(clock, 13, { color = GREY })
-    local right = text(table.concat(bits, "  "), 13, { color = GREY })
+    local left = text(clock, 15, { font = SANS_B })
+    local right = text(table.concat(bits, "  ·  "), 13, { color = pal.soft })
     local wifi
     local okn, NetworkMgr = pcall(require, "ui/network/manager")
     if okn and NetworkMgr:isWifiOn() then wifi = icon("wifi", px(18)) end
-    local rw = right:getSize().w + (wifi and (px(24)) or 0)
-    return OverlapGroup:new{ dimen = Geom:new{ w = w, h = math.max(left:getSize().h, px(20)) },
-        LeftContainer:new{ dimen = Geom:new{ w = w, h = left:getSize().h }, left },
-        RightContainer:new{ dimen = Geom:new{ w = w, h = left:getSize().h },
-            HorizontalGroup:new{ align = "center", right, wifi and HorizontalSpan:new{ width = px(6) } or nil, wifi } },
-    }, rw
+    local h = math.max(left:getSize().h, px(22))
+    return OverlapGroup:new{ dimen = Geom:new{ w = w, h = h },
+        LeftContainer:new{ dimen = Geom:new{ w = w, h = h }, left },
+        RightContainer:new{ dimen = Geom:new{ w = w, h = h },
+            HorizontalGroup:new{ align = "center", right, wifi and HorizontalSpan:new{ width = px(8) } or nil, wifi } },
+    }
 end
 
-local function cover_widget(found, w, h, title)
+--- A book's cover, or a made-up one (title in serif on a deep colour).
+function Shelf:coverWidget(found, w, h, title)
     local b = math.max(1, px(1))
     local inner
     if found and found.file then
@@ -333,121 +426,176 @@ local function cover_widget(found, w, h, title)
             width = w - 2 * b, height = h - 2 * b, scale_factor = 0 })
         if ok then inner = img end
     end
-    inner = inner or TextBoxWidget:new{ text = title or "", face = face("cfont", 13), width = w - px(12),
-        alignment = "center", bgcolor = LIGHT }
-    return FrameContainer:new{ padding = 0, bordersize = b, color = GREY, background = LIGHT, width = w, height = h,
-        CenterContainer:new{ dimen = Geom:new{ w = w - 2 * b, h = h - 2 * b }, inner } }
+    if inner then
+        return FrameContainer:new{ padding = 0, bordersize = b, color = self.pal.line, background = WHITE,
+            width = w, height = h, CenterContainer:new{ dimen = Geom:new{ w = w - 2 * b, h = h - 2 * b }, inner } }
+    end
+    local bg = tone_for(title or "")
+    local size = math.max(11, math.min(22, math.floor(w / px(9))))
+    local words = TextBoxWidget:new{ text = title or "", face = face(SERIF_B, size), width = w - px(20),
+        alignment = "center", fgcolor = WHITE, bgcolor = bg,
+        height = math.floor(h * 0.6), height_overflow_show_ellipsis = true, height_adjust = true }
+    local rule = Fill:new{ width = math.floor(w * 0.3), height = math.max(1, px(2)), color = WHITE }
+    return FrameContainer:new{ padding = 0, bordersize = 0, background = bg, width = w, height = h,
+        CenterContainer:new{ dimen = Geom:new{ w = w, h = h },
+            VerticalGroup:new{ align = "center", rule, VerticalSpan:new{ width = px(10) }, words,
+                VerticalSpan:new{ width = px(10) }, rule } } }
 end
 
 function Shelf:buildHeader(W, pad)
+    local pal = self.pal
     local cur = self:currentBook()
+    local panel_pad = px(18)
+    local inner_w = W - 2 * pad - 2 * panel_pad
     local cover_w = math.floor(W * 0.2)
-    local cover_h = math.floor(cover_w * 1.42)
-    local right_w = W - 2 * pad - cover_w - px(22)
-    local status = self:statusLine(right_w)
-    local col = VerticalGroup:new{ align = "left", status, VerticalSpan:new{ width = px(8) } }
+    local cover_h = math.floor(cover_w * 1.45)
+    local gap = px(22)
+    local right_w = inner_w - cover_w - px(6) - gap
+    local col = VerticalGroup:new{ align = "left" }
     local cover
     if cur then
         local m = book_meta(cur)
-        cover = cover_widget(self:coverFor(cur), cover_w, cover_h, m.title)
-        table.insert(col, TextBoxWidget:new{ text = m.title, face = face("tfont", 24), bold = true, width = right_w,
-            height = px(66), height_overflow_show_ellipsis = true, height_adjust = true })
+        cover = shadowed(self:coverWidget(self:coverFor(cur), cover_w, cover_h, m.title), pal.shade, px(6))
+        local pct = m.percent or 0
+        local finished = pct >= 0.995 or m.status == "complete"
+        table.insert(col, text(finished and _("LAST READ") or _("NOW READING"), 12, { font = SANS_B, color = pal.accent }))
+        table.insert(col, VerticalSpan:new{ width = px(6) })
+        table.insert(col, TextBoxWidget:new{ text = m.title, face = face(SERIF_B, 25), width = right_w, bgcolor = pal.tint,
+            height = px(70), height_overflow_show_ellipsis = true, height_adjust = true })
         if m.authors then
-            table.insert(col, text(m.authors, 16, { font = "NotoSerif-Italic.ttf", max_width = right_w }))
+            table.insert(col, VerticalSpan:new{ width = px(2) })
+            table.insert(col, text(m.authors, 16, { font = SERIF_I, color = pal.soft, max_width = right_w }))
         end
         if m.series then
-            local s = m.series .. (m.series_index and (" / #" .. tostring(m.series_index):gsub("%.0$", "")) or "")
-            table.insert(col, VerticalSpan:new{ width = px(4) })
-            table.insert(col, RightContainer:new{ dimen = Geom:new{ w = right_w, h = px(22) },
-                text(s, 13, { bold = true, max_width = right_w }) })
+            local s = m.series .. (m.series_index and ("  ·  #" .. tostring(m.series_index):gsub("%.0$", "")) or "")
+            table.insert(col, VerticalSpan:new{ width = px(10) })
+            table.insert(col, FrameContainer:new{ bordersize = 0, background = WHITE, radius = px(12),
+                padding = px(3), padding_left = px(12), padding_right = px(12),
+                text(s, 13, { font = SANS_B, color = pal.accent, max_width = right_w - px(30) }) })
         end
-        local desc = strip_html(m.description)
-        if desc ~= "" then
-            table.insert(col, TextBoxWidget:new{ text = desc, face = face("cfont", 13), width = right_w,
-                height = px(20), height_overflow_show_ellipsis = true, height_adjust = true })
-        end
-        local pct = m.percent or 0
-        local tail = ""
-        if pct >= 0.995 or m.status == "complete" then
+        local tail
+        if finished then
             tail = _("Finished")
         elseif m.pages and m.pages > 0 then
-            local done = math.floor(pct * m.pages + 0.5)
-            local left = math.max(0, m.pages - done)
+            local left = math.max(0, m.pages - math.floor(pct * m.pages + 0.5))
             if m.read_seconds and m.read_pages and m.read_pages > 0 and m.read_seconds > 0 then
-                local secs = math.floor(m.read_seconds / m.read_pages * left)
-                tail = string.format("%02d:%02d", math.floor(secs / 3600), math.floor(secs % 3600 / 60))
+                local mins = math.floor(m.read_seconds / m.read_pages * left / 60)
+                tail = mins >= 60 and T(_("%1 h %2 min left"), math.floor(mins / 60), mins % 60) or T(_("%1 min left"), mins)
             else
-                tail = T(_("%1 left"), left)
+                tail = T(_("%1 pages left"), left)
             end
         end
-        local pct_txt = text(string.format("%d%%", math.floor(pct * 100 + 0.5)), 13, { bold = true })
-        local tail_txt = text(tail, 13, { bold = true })
-        local track_w = right_w - pct_txt:getSize().w - tail_txt:getSize().w - px(20)
-        table.insert(col, VerticalSpan:new{ width = px(10) })
-        table.insert(col, HorizontalGroup:new{ align = "center", pct_txt, HorizontalSpan:new{ width = px(10) },
-            Track:new{ width = math.max(px(40), track_w), height = px(16), percentage = pct },
-            HorizontalSpan:new{ width = px(10) }, tail_txt })
+        -- Progress sits at the bottom of the panel, lined up with the cover's foot.
+        local prog = VerticalGroup:new{ align = "left",
+            Track:new{ width = right_w, height = px(10), percentage = finished and 1 or pct, fg = pal.accent, bg = WHITE },
+            VerticalSpan:new{ width = px(8) } }
+        local pct_txt = text(string.format("%d%%", math.floor((finished and 1 or pct) * 100 + 0.5)), 15, { font = SANS_B })
+        local tail_txt = tail and text(tail, 14, { color = pal.soft }) or nil
+        table.insert(prog, OverlapGroup:new{ dimen = Geom:new{ w = right_w, h = pct_txt:getSize().h },
+            LeftContainer:new{ dimen = Geom:new{ w = right_w, h = pct_txt:getSize().h }, pct_txt },
+            tail_txt and RightContainer:new{ dimen = Geom:new{ w = right_w, h = pct_txt:getSize().h }, tail_txt } or nil })
+        local fill = math.max(px(8), cover_h - col:getSize().h - prog:getSize().h)
+        table.insert(col, VerticalSpan:new{ width = fill })
+        table.insert(col, prog)
+        col:resetLayout()
         cover = tappable(cover, function() self:openBook(cur) end)
         col = tappable(col, function() self:openBook(cur) end)
     else
-        cover = cover_widget(nil, cover_w, cover_h, "")
-        table.insert(col, text(_("Nothing opened yet"), 22, { font = "tfont", bold = true }))
-        table.insert(col, text(_("Pick a book below to start."), 15, { color = GREY }))
+        cover = self:coverWidget(nil, cover_w, cover_h, "Trove")
+        table.insert(col, text(_("WELCOME"), 12, { font = SANS_B, color = pal.accent }))
+        table.insert(col, VerticalSpan:new{ width = px(6) })
+        table.insert(col, text(_("Nothing opened yet"), 24, { font = SERIF_B }))
+        table.insert(col, text(_("Pick a book below to start."), 15, { color = pal.soft }))
     end
-    return HorizontalGroup:new{ align = "top", HorizontalSpan:new{ width = pad }, cover, HorizontalSpan:new{ width = px(22) }, col }
+    local row = HorizontalGroup:new{ align = "top", cover, HorizontalSpan:new{ width = gap }, col }
+    local panel = FrameContainer:new{ bordersize = 0, background = pal.tint, radius = px(20),
+        padding = panel_pad, width = W - 2 * pad, row }
+    return VerticalGroup:new{ align = "left",
+        HorizontalGroup:new{ HorizontalSpan:new{ width = pad + px(4) }, self:statusLine(W - 2 * pad - px(8)) },
+        VerticalSpan:new{ width = px(12) },
+        HorizontalGroup:new{ HorizontalSpan:new{ width = pad }, panel } }
 end
 
 function Shelf:buildTabs(W, pad)
-    local h = px(46)
-    local inner_w = W - 2 * pad
-    local b = math.max(1, px(1))
-    local book_w, search_w = px(64), px(64)
-    local tab_w = math.floor((inner_w - book_w - search_w) / #TABS)
+    local pal = self.pal
+    local h = px(50)
+    local b = math.max(1, px(1.5))
+    local search_w = h
+    local inner_w = W - 2 * pad - search_w - px(12)
+    local seg_w = math.floor((inner_w - 2 * b - 2 * px(4)) / #TABS)
+    local LABELS = { home = _("Home"), recent = _("Recent"), series = _("Series"), favorites = _("Favorites") }
     local row = HorizontalGroup:new{ align = "center" }
-    local function cell(w, content, on, on_tap)
-        local c = FrameContainer:new{ width = w, height = h, padding = 0, margin = 0, bordersize = 0,
-            background = on and BLACK or WHITE,
-            CenterContainer:new{ dimen = Geom:new{ w = w, h = h }, content } }
-        return tappable(c, on_tap)
-    end
-    local cur = self:currentBook()
-    table.insert(row, cell(book_w, icon("book-white", px(24)), true, function() if cur then self:openBook(cur) end end))
-    for i, t in ipairs(TABS) do
+    for _i, t in ipairs(TABS) do
         local on = self.tab == t.key
-        local w = (i == #TABS) and (inner_w - book_w - search_w - tab_w * (#TABS - 1)) or tab_w
-        table.insert(row, cell(w, text(t.label, 16, { bold = true, color = on and WHITE or BLACK }), on, function()
+        local label = text(LABELS[t.key] or t.label, 16, { font = SANS_B, color = on and WHITE or BLACK })
+        local seg = FrameContainer:new{ width = seg_w, height = h - 2 * b - 2 * px(4), padding = 0, margin = 0,
+            bordersize = 0, radius = on and math.floor((h - 2 * b - 2 * px(4)) / 2) or 0,
+            background = on and pal.accent or nil,
+            CenterContainer:new{ dimen = Geom:new{ w = seg_w, h = h - 2 * b - 2 * px(4) }, label } }
+        table.insert(row, tappable(seg, function()
             self.tab, self.page, self.path_stack = t.key, 1, {}
             self:rebuild()
         end))
-        table.insert(row, Rect:new{ width = b, height = h, color = LIGHT })
     end
-    table.remove(row)
-    table.insert(row, Rect:new{ width = b, height = h, color = GREY })
-    table.insert(row, cell(search_w - b, icon("search", px(26)), false, function() self.trove:showSearch() end))
-    local framed = FrameContainer:new{ padding = 0, margin = 0, bordersize = b, color = GREY, radius = px(8), row }
-    return HorizontalGroup:new{ HorizontalSpan:new{ width = pad }, framed }
+    local pill = FrameContainer:new{ padding = px(4), margin = 0, bordersize = b, color = pal.line,
+        radius = math.floor(h / 2), background = WHITE, row }
+    local search = tappable(FrameContainer:new{ padding = 0, margin = 0, bordersize = b, color = pal.line,
+        radius = math.floor(h / 2), width = search_w, height = h,
+        CenterContainer:new{ dimen = Geom:new{ w = search_w - 2 * b, h = h - 2 * b }, icon("search", px(24)) } },
+        function() self.trove:showSearch() end)
+    return HorizontalGroup:new{ align = "center", HorizontalSpan:new{ width = pad }, pill,
+        HorizontalSpan:new{ width = px(12) }, search }
+end
+
+--- What's in a folder, in words: "12 books", "4 series".
+local function folder_count(path)
+    local folders, books = list_dir(path)
+    if #folders > 0 and #books == 0 then
+        return #folders == 1 and _("1 folder") or T(_("%1 folders"), #folders)
+    end
+    local n = #books + #folders
+    return n == 1 and _("1 book") or T(_("%1 books"), n)
 end
 
 function Shelf:card(e, w, cover_h)
-    local label_h = px(40)
-    local inner_w = w - 2 * px(6)
+    local pal = self.pal
+    local off = px(5)
+    local cw = w - off
     local found = e.kind == "folder" and self:folderCover(e.path) or (e.kind == "book" and self:coverFor(e.path)) or nil
-    local cover = cover_widget(found, inner_w, cover_h, e.label)
-    local label = text(e.label or "", 15, { bold = true, max_width = inner_w - px(12) })
-    local right
-    if e.kind == "book" and e.status == "complete" then
-        right = icon("check", px(18))
-    elseif e.kind == "book" and e.percent and e.percent > 0 then
-        right = text(string.format("%d%%", math.floor(e.percent * 100 + 0.5)), 12, { color = GREY })
+    local cover = self:coverWidget(found, cw, cover_h, e.label)
+    local art
+    if e.kind == "folder" then
+        -- A little stack: two sheets peeking out behind the cover.
+        local back2 = Fill:new{ width = cw, height = cover_h, color = pal.line, radius = px(3) }
+        back2.overlap_offset = { off, 0 }
+        local back1 = FrameContainer:new{ padding = 0, bordersize = math.max(1, px(1)), color = pal.shade,
+            background = WHITE, width = cw, height = cover_h, VerticalSpan:new{ width = 0 } }
+        back1.overlap_offset = { math.floor(off / 2), math.floor(off / 2) }
+        cover.overlap_offset = { 0, off }
+        art = OverlapGroup:new{ dimen = Geom:new{ w = w, h = cover_h + off }, back2, back1, cover }
+    else
+        local shot = shadowed(cover, pal.shade, math.floor(off * 0.8))
+        art = VerticalGroup:new{ align = "left", VerticalSpan:new{ width = off - math.floor(off * 0.8) }, shot }
+        if e.percent and e.percent > 0 and e.status ~= "complete" and e.percent < 0.995 then
+            table.insert(art, VerticalSpan:new{ width = px(6) })
+            table.insert(art, Track:new{ width = cw, height = px(6), percentage = e.percent, fg = pal.accent, bg = pal.line })
+        end
     end
-    local band = OverlapGroup:new{ dimen = Geom:new{ w = inner_w, h = label_h },
-        LeftContainer:new{ dimen = Geom:new{ w = inner_w, h = label_h },
-            HorizontalGroup:new{ HorizontalSpan:new{ width = px(8) }, label } },
-        right and RightContainer:new{ dimen = Geom:new{ w = inner_w - px(6), h = label_h }, right } or nil,
-    }
-    local body = FrameContainer:new{ padding = px(5), margin = 0, bordersize = math.max(1, px(1.5)), color = GREY,
-        radius = px(12), background = WHITE,
-        VerticalGroup:new{ align = "left", cover, band } }
+    local sub, sub_color
+    if e.kind == "folder" then
+        sub = folder_count(e.path)
+    elseif e.status == "complete" or (e.percent or 0) >= 0.995 then
+        sub, sub_color = _("Finished"), pal.accent
+    elseif e.percent and e.percent > 0 then
+        sub, sub_color = string.format("%d%%", math.floor(e.percent * 100 + 0.5)), pal.accent
+        if e.authors then sub = sub .. "  ·  " .. e.authors end
+    else
+        sub = e.authors or ""
+    end
+    local body = VerticalGroup:new{ align = "left", art, VerticalSpan:new{ width = px(10) },
+        text(e.label or "", 15, { font = SERIF_B, max_width = w }),
+        VerticalSpan:new{ width = px(2) },
+        text(sub ~= "" and sub or " ", 12, { color = sub_color or pal.soft, max_width = w }) }
     return tappable(body, function()
         if e.kind == "folder" then
             table.insert(self.path_stack, e.path)
@@ -465,59 +613,76 @@ function Shelf:card(e, w, cover_h)
 end
 
 function Shelf:buildFooter(W, pad, h)
-    local function btn(name, size, on_tap, dim)
-        local w = icon(name, size)
-        return tappable(CenterContainer:new{ dimen = Geom:new{ w = px(56), h = h }, w }, (not dim) and on_tap or nil)
+    local pal = self.pal
+    local b = math.max(1, px(1.5))
+    local d = px(52)
+    local function round_btn(name, on_tap)
+        return tappable(FrameContainer:new{ padding = 0, margin = 0, bordersize = b, color = pal.line,
+            radius = math.floor(d / 2), width = d, height = d,
+            CenterContainer:new{ dimen = Geom:new{ w = d - 2 * b, h = d - 2 * b }, icon(name, px(24)) } }, on_tap)
     end
-    local function chev(label, on_tap, dim)
-        return tappable(CenterContainer:new{ dimen = Geom:new{ w = px(56), h = h },
-            text(label, 26, { color = dim and LIGHT or GREY }) }, (not dim) and on_tap or nil)
+    local function chev(name, on_tap, dim)
+        local w = CenterContainer:new{ dimen = Geom:new{ w = px(64), h = h }, icon(name, px(26)) }
+        if dim then return CenterContainer:new{ dimen = Geom:new{ w = px(64), h = h }, VerticalSpan:new{ width = 0 } } end
+        return tappable(w, on_tap)
     end
     local first, last = self.page <= 1, self.page >= self.pages
     local mid = HorizontalGroup:new{ align = "center",
-        chev("«", function() self.page = 1 self:rebuild() end, first),
-        chev("‹", function() self.page = self.page - 1 self:rebuild() end, first),
-        CenterContainer:new{ dimen = Geom:new{ w = px(170), h = h },
-            text(T(_("Page %1 of %2"), self.page, self.pages), 15, { color = GREY }) },
-        chev("›", function() self.page = self.page + 1 self:rebuild() end, last),
-        chev("»", function() self.page = self.pages self:rebuild() end, last),
+        chev("chevron-left", function() self.page = self.page - 1 self:rebuild() end, first),
+        CenterContainer:new{ dimen = Geom:new{ w = px(120), h = h },
+            HorizontalGroup:new{ align = "center",
+                text(tostring(self.page), 16, { font = SANS_B }),
+                text("  /  " .. tostring(self.pages), 16, { color = pal.soft }) } },
+        chev("chevron", function() self.page = self.page + 1 self:rebuild() end, last),
     }
     return OverlapGroup:new{ dimen = Geom:new{ w = W, h = h },
         LeftContainer:new{ dimen = Geom:new{ w = W, h = h }, HorizontalGroup:new{ HorizontalSpan:new{ width = pad },
-            btn("menu", px(30), function() self.trove:showHomeMenu() end) } },
+            round_btn("menu", function() self.trove:showHomeMenu() end) } },
         CenterContainer:new{ dimen = Geom:new{ w = W, h = h }, mid },
         RightContainer:new{ dimen = Geom:new{ w = W, h = h }, HorizontalGroup:new{
-            btn("grid", px(30), function() self.trove:showDashboard() end), HorizontalSpan:new{ width = pad } } },
+            round_btn("grid", function() self.trove:showDashboard() end), HorizontalSpan:new{ width = pad } } },
     }
 end
 
 function Shelf:build()
+    self.pal = self:palette()
+    local pal = self.pal
     local W, H = self.dimen.w, self.dimen.h
-    local pad = px(20)
+    local pad = px(22)
     local header = self:buildHeader(W, pad)
     local tabs = self:buildTabs(W, pad)
-    local footer_h = px(64)
-    -- Where you are inside a folder, with a way back up.
-    local crumb
+    local footer_h = px(68)
+    local entries = self:entries()
+    -- A heading for the grid: where you are (with a way back up) and how much is here.
+    local heading
+    local TITLES = { home = _("On this Kobo"), recent = _("Recently opened"), series = _("Series"), favorites = _("Favorites") }
+    local count = #entries == 1 and _("1 item") or T(_("%1 items"), #entries)
     if #self.path_stack > 0 then
         local here = self.path_stack[#self.path_stack]
-        crumb = tappable(HorizontalGroup:new{ align = "center", HorizontalSpan:new{ width = pad },
-            icon("chevron-left", px(22)), HorizontalSpan:new{ width = px(6) },
-            text(here:match("([^/]+)$") or here, 15, { bold = true, max_width = W - 2 * pad - px(40) }) },
+        heading = tappable(HorizontalGroup:new{ align = "center",
+            icon("chevron-left", px(24)), HorizontalSpan:new{ width = px(8) },
+            text(here:match("([^/]+)$") or here, 20, { font = SERIF_B, max_width = W - 2 * pad - px(200) }),
+            HorizontalSpan:new{ width = px(12) }, text(count, 13, { color = pal.soft }) },
             function() table.remove(self.path_stack) self.page = 1 self:rebuild() end)
+    else
+        heading = HorizontalGroup:new{ align = "center",
+            text(TITLES[self.tab] or "", 20, { font = SERIF_B }),
+            HorizontalSpan:new{ width = px(12) }, text(count, 13, { color = pal.soft }) }
     end
-    local top = VerticalGroup:new{ align = "left", VerticalSpan:new{ width = px(16) }, header,
-        VerticalSpan:new{ width = px(16) }, tabs, VerticalSpan:new{ width = px(14) } }
-    if crumb then table.insert(top, crumb) table.insert(top, VerticalSpan:new{ width = px(10) }) end
+    local top = VerticalGroup:new{ align = "left", VerticalSpan:new{ width = px(14) }, header,
+        VerticalSpan:new{ width = px(18) }, tabs, VerticalSpan:new{ width = px(20) },
+        HorizontalGroup:new{ align = "center", HorizontalSpan:new{ width = pad + px(4) }, heading },
+        VerticalSpan:new{ width = px(14) } }
     local grid_h = H - top:getSize().h - footer_h - px(8)
     local cols = W > H and 6 or 4
-    local gap = px(16)
+    local gap = px(22)
     local card_w = math.floor((W - 2 * pad - gap * (cols - 1)) / cols)
-    local cover_h = math.floor((card_w - 2 * px(6)) * 1.32)
-    local card_h = cover_h + px(40) + 2 * px(6) + px(4)
-    local rows = math.max(1, math.floor((grid_h + gap) / (card_h + gap)))
+    local cover_h = math.floor((card_w - px(5)) * 1.45)
+    local probe = self:card({ kind = "book", label = "Ag", path = "" }, card_w, cover_h)
+    local card_h = probe:getSize().h + px(8)
+    local row_gap = px(18)
+    local rows = math.max(1, math.floor((grid_h + row_gap) / (card_h + row_gap)))
     local per = rows * cols
-    local entries = self:entries()
     self.pages = math.max(1, math.ceil(#entries / per))
     self.page = math.max(1, math.min(self.page, self.pages))
     local grid = VerticalGroup:new{ align = "left" }
@@ -534,7 +699,7 @@ function Shelf:build()
             end
         end
         if not any then break end
-        if r > 1 then table.insert(grid, VerticalSpan:new{ width = gap }) end
+        if r > 1 then table.insert(grid, VerticalSpan:new{ width = row_gap }) end
         table.insert(grid, row)
     end
     if #entries == 0 then
@@ -544,8 +709,8 @@ function Shelf:build()
             series = _("Series you download from Trove show up here."),
             favorites = _("Add books to KOReader's Favorites to see them here."),
         }
-        table.insert(grid, HorizontalGroup:new{ HorizontalSpan:new{ width = pad },
-            text(empty[self.tab] or "", 16, { color = GREY }) })
+        table.insert(grid, HorizontalGroup:new{ HorizontalSpan:new{ width = pad + px(4) },
+            text(empty[self.tab] or "", 16, { color = pal.soft }) })
     end
     local body = VerticalGroup:new{ align = "left", top, grid,
         VerticalSpan:new{ width = math.max(0, grid_h - grid:getSize().h) },

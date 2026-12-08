@@ -467,6 +467,15 @@ function Trove:showHomeSettings()
                               redraw_home()
                           end
                       end },
+                    { segments = { _("Teal"), _("Plum"), _("Rust"), _("Ink") },
+                      selected = ({ teal = 1, plum = 2, rust = 3, ink = 4 })[self.settings:readSetting("shelf_accent") or "teal"] or 1,
+                      title = _("Bookshelf colour"),
+                      sub = _("The accent on the Bookshelf start page (grey on a black-and-white screen)"),
+                      on_pick = function(i)
+                          self.settings:saveSetting("shelf_accent", ({ "teal", "plum", "rust", "ink" })[i])
+                          self.settings:flush()
+                          if self.shelf then self.shelf:refresh() end
+                      end },
                     { segments = { _("Outline"), _("Soft"), _("Ink") }, selected = style_i, title = _("Tile style"),
                       on_pick = function(i)
                           self.settings:saveSetting("tile_style", STYLES[i][1])

@@ -18,6 +18,10 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.45
+
+- KOReader plugin 3.21.0: the Bookshelf start page is redesigned: a coloured "Now reading" panel, serif type, pill tabs, stacked folder cards, made-up covers for books without one, and a choice of accent colour (Settings → Home → Bookshelf colour).
+
 ## 0.35.44
 
 - KOReader plugin 3.20.0: Select in the library, search, shelf and series grids to download many books (or whole series) at once; a single download no longer opens the book unless you turn that on; a timed-out connection is retried instead of showing "Search failed: wantread".

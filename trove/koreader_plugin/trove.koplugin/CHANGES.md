@@ -1,5 +1,10 @@
 # Trove plugin for KOReader
 
+## 3.21.0
+
+- **A prettier Bookshelf start page.** The book you're reading sits in a soft coloured panel with a shadowed cover, serif title, italic author, a series pill and a rounded progress bar with time left. Tabs are a rounded pill, the grid has a heading with a count, folders look like little stacks with "12 books" under them, and the footer has round buttons. Books without a cover get a made-up one: the title in serif on a deep colour picked from the title.
+- Colour on the Clara Colour and other colour screens: Settings → Home → Bookshelf colour picks Teal, Plum, Rust or Ink. Black-and-white screens show the same design in greys.
+
 ## 3.20.0
 
 - **Select.** Library, search, shelf, series and chapter grids have a Select button beside the list/grid switch. Tap covers to choose them (or Select page), then Download. A chosen series downloads every book or chapter of it that isn't on the Kobo yet.
