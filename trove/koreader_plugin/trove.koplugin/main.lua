@@ -1778,6 +1778,7 @@ function Trove:buildBento(cont, data)
     b.greeting = greeting_text() .. ((name and name ~= "") and (", " .. name:gsub("^%l", string.upper)) or "")
     b.message = self.home_message
     b.on_search = function() self:showSearch() end
+    b.on_files = function() self:showLocalFiles() end
     b.on_menu = function() self:showHomeMenu() end
     b.on_stats = function() self:showTroveMenu() end
     b.hero = self.home_hero or (cont[1] and self:entryFor(cont[1], "continue")) or nil

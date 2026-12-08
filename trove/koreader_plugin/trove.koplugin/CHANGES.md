@@ -1,5 +1,9 @@
 # Trove plugin for KOReader
 
+## 3.12.1
+
+- **Back to the file browser from Home.** A folder button at the top of Trove Home (next to search) closes Home and shows KOReader's file browser. In the Trove menu (≡) the same thing is now called "File browser".
+
 ## 3.12.0
 
 - **Books sorted by series.** By default a book now downloads to `Trove/<Series>/`, or `Trove/Standalone/` when it isn't part of a series. Comics, manga and manhwa still go to `Trove/Manhwa/<Series>/`. A library folder set in Trove keeps the same layout inside it. Books already on the Kobo stay where they are.

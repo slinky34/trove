@@ -18,6 +18,11 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.29
+
+- KOReader plugin 3.12.1: a folder button at the top of Trove Home goes back to
+  KOReader's file browser; the Trove menu's "On device" is now "File browser".
+
 ## 0.35.28
 
 - KOReader downloads are sorted by default: books go to Trove/<Series>/, or

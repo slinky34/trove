@@ -899,7 +899,7 @@ function Battery:paintTo(bb, x, y)
 end
 
 --- Wi-Fi, battery, time, then search and menu buttons (the top right of Trove's screens).
-function Bento.status(on_search, on_menu)
+function Bento.status(on_search, on_menu, on_files)
     local ok_net, NetworkMgr = pcall(require, "ui/network/manager")
     local right = HorizontalGroup:new{ align = "center" }
     if ok_net and NetworkMgr.isWifiOn and NetworkMgr:isWifiOn() then
@@ -917,6 +917,11 @@ function Bento.status(on_search, on_menu)
     end
     table.insert(right, HorizontalSpan:new{ width = px(8) })
     table.insert(right, text(os.date("%H:%M"), 15, { bold = true }))
+    if on_files then
+        -- Back to KOReader's file browser.
+        table.insert(right, HorizontalSpan:new{ width = px(16) })
+        table.insert(right, tappable(icon("folder", px(26)), on_files))
+    end
     if on_search then
         table.insert(right, HorizontalSpan:new{ width = px(16) })
         table.insert(right, tappable(icon("search", px(26)), on_search))
@@ -930,7 +935,7 @@ end
 
 function Bento.header(b, inner_w, h)
     Bento.setScale(inner_w)
-    local right = Bento.status(b.on_search, b.on_menu)
+    local right = Bento.status(b.on_search, b.on_menu, b.on_files)
     local left_w = inner_w - right:getSize().w - px(12)
     local left = VerticalGroup:new{ align = "left",
         text(b.greeting or "", folio() and 26 or 24, { font = "tfont", bold = true, max_width = left_w }),

@@ -108,7 +108,7 @@ function Trove:showHomeMenu()
                     { icon = "folder", label = _("Shelves"), on_tap = go(function() self:showShelves() end) },
                     { icon = "bookmark", label = _("Want to read"), on_tap = go(function() self:showWantToRead() end) },
                     { icon = "quote", label = _("Highlights"), on_tap = go(function() self:showHighlights() end) },
-                    { icon = "device", label = _("On device"), count = c.here,
+                    { icon = "device", label = _("File browser"), count = c.here,
                       on_tap = go(function() self:showLocalFiles() end) },
                 } },
                 { kind = "card", items = {
