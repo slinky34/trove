@@ -321,9 +321,8 @@ function Trove:bookFiles(limit)
     local home = G_reader_settings:readSetting("home_dir")
     if home and lfs.attributes(home, "mode") == "directory" then table.insert(roots, home) end
     local dl = self:downloadDir()
-    local parent = dl and dl:match("^(.*)/[^/]+$")
-    if parent and not util.arrayContains(roots, parent) and lfs.attributes(parent, "mode") == "directory" then
-        table.insert(roots, parent)
+    if dl and not util.arrayContains(roots, dl) and lfs.attributes(dl, "mode") == "directory" then
+        table.insert(roots, dl)
     end
     local open = self.ui and self.ui.document and self.ui.document.file
     local here = open and open:match("^(.*)/[^/]+$")

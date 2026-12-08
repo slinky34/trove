@@ -425,7 +425,7 @@ export function KoreaderOverviewPanel() {
   if (!o) return null;
   const save = (body: Partial<KoreaderPrefs>) => api.saveKoreaderSettings(body).then((p) => setO({ ...o, settings: p }));
   const example = { title: "Anyone But You", author: "A. N. Boyden", series: "The Disaster Billionaires", index: "01.00" };
-  const folder = o.settings.folder === "author" ? `Trove/${example.author}/` : o.settings.folder === "series" ? `Trove/${example.series}/` : "Trove/";
+  const folder = o.settings.folder === "author" ? `${example.author}/` : o.settings.folder === "series" ? `${example.series}/` : "";
   const file = o.settings.file === "index_title" ? `${example.index} - ${example.title}` : o.settings.file === "author_title" ? `${example.author} - ${example.title}` : example.title;
   const devices = o.devices.filter((d) => showRetired || !d.retired);
   return (
@@ -480,9 +480,9 @@ export function KoreaderOverviewPanel() {
       <div className="row small" style={{ gap: 10 }}>
         <label>Folder{" "}
           <select value={o.settings.folder} onChange={(e) => void save({ folder: e.target.value as KoreaderPrefs["folder"] })}>
-            <option value="series">Trove / Series (Standalone if none)</option>
-            <option value="author">Trove / Author</option>
-            <option value="flat">Trove</option>
+            <option value="series">Series (Standalone if none)</option>
+            <option value="author">Author</option>
+            <option value="flat">No folders</option>
           </select>
         </label>
         <label>File name{" "}
@@ -493,13 +493,13 @@ export function KoreaderOverviewPanel() {
           </select>
         </label>
       </div>
-      <div className="muted small">Example: <code>{folder}{file}.epub</code> · Devices pick this up the next time the plugin opens.</div>
+      <div className="muted small">Example: <code>/mnt/onboard/{folder}{file}.epub</code> · Devices pick this up the next time the plugin opens.</div>
 
       {libs.length > 0 && (
         <>
           <h4 style={{ margin: "6px 0 0" }}>Where each library saves</h4>
           <p className="muted small" style={{ margin: 0 }}>
-            A folder inside the Trove folder on your e-reader, for each library. Downloads keep the usual layout
+            A folder on your e-reader's storage, for each library. Downloads keep the usual layout
             inside it: a folder per series (Standalone for books not in a series). Leave it empty for the usual place.
             These are your defaults; you can still change them on the Kobo (Trove → Settings → Downloads).
           </p>
@@ -522,13 +522,13 @@ function LibraryFolderRow({ lib, value, onSave }: { lib: Library; value: string;
   const commit = () => { if (v.trim() !== value) void onSave(v.trim()); };
   // Where a download lands: the folder typed here (or the usual one), then the
   // standard layout under it.
-  const base = v.trim() ? `Trove/${v.trim().replace(/^\/+|\/+$/g, "")}` : comic ? "Trove/Manhwa" : "Trove";
+  const base = v.trim() ? `/mnt/onboard/${v.trim().replace(/^\/+|\/+$/g, "")}` : comic ? "/mnt/onboard/Manhwa" : "/mnt/onboard";
   const example = comic ? `${base}/<series>/Chapter 001.cbz` : `${base}/<series>/<book>.epub · ${base}/Standalone/<book>.epub`;
   return (
     <div className="stack" style={{ gap: 2 }}>
       <label className="row small" style={{ gap: 10, alignItems: "center" }}>
         <span style={{ minWidth: 140 }}>{lib.name}</span>
-        <span className="muted">Trove/</span>
+        <span className="muted" title="The e-reader's own storage (on a Kobo, /mnt/onboard)">/mnt/onboard/</span>
         <input value={v} placeholder={comic ? "Manhwa" : "(none)"} style={{ flex: 1, maxWidth: 320 }}
           onChange={(e) => setV(e.target.value)} onBlur={commit}
           onKeyDown={(e) => { if (e.key === "Enter") commit(); }} />

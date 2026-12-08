@@ -1,5 +1,10 @@
 # Trove plugin for KOReader
 
+## 3.13.0
+
+- **No more Trove folder.** Downloads go straight into the e-reader's storage (/mnt/onboard on a Kobo): `Manhwa/<series>/`, `<series>/` and `Standalone/` sit at the top level, next to your other books. The first time the plugin runs, everything in the old `Trove/` folder moves up one level (reading history and collections follow). A file that already exists in the new place is left where it was, and the Trove folder is removed once it's empty.
+- Cleaning up finished chapters only looks in Trove's chapter folders (`Manhwa/` and each library's own folder), never the rest of storage.
+
 ## 3.12.1
 
 - **Back to the file browser from Home.** A folder button at the top of Trove Home (next to search) closes Home and shows KOReader's file browser. In the Trove menu (≡) the same thing is now called "File browser".

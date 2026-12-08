@@ -132,7 +132,7 @@ function Trove:init()
                         self.settings:saveSetting("tidied_v33", true)
                         self.settings:flush()
                         if moved and moved > 0 then
-                            UIManager:show(InfoMessage:new{ text = T(_("Trove: moved %1 chapter(s) into Trove/Manhwa/<series>/, named by chapter."), moved), timeout = 4 })
+                            UIManager:show(InfoMessage:new{ text = T(_("Trove: moved %1 chapter(s) into Manhwa/<series>/, named by chapter."), moved), timeout = 4 })
                         end
                     end
                 end)
@@ -248,53 +248,88 @@ end
 
 -- Books -----------------------------------------------------------------------------
 
+--- The device's own storage: /mnt/onboard on a Kobo, else KOReader's home
+--- folder. Never KOReader's data folder (.adds/koreader): books hidden there
+--- don't show up. A home folder that is the old "Trove" folder counts as its parent.
+function Trove:storageDir()
+    local Device = require("device")
+    local home = Device.home_dir
+    if not home or home == "" or home == "." then home = G_reader_settings:readSetting("home_dir") end
+    if not home or home == "" or home == "." then home = DataStorage:getFullDataDir() end
+    home = home:gsub("/+$", "")
+    local parent = home:match("^(.*)/Trove$")
+    return parent ~= "" and parent or home
+end
+
 function Trove:downloadDir()
+    local base = self:storageDir()
     local dir = self.settings:readSetting("download_dir")
+    if dir and dir:gsub("/+$", "") == base .. "/Trove" then
+        -- The old default, picked by hand: downloads now go straight into storage.
+        self.settings:delSetting("download_dir")
+        dir = nil
+    end
     if not dir then
-        -- KOReader's home folder, else the device's own storage (/mnt/onboard
-        -- on a Kobo). Never KOReader's data folder (.adds/koreader): a fresh
-        -- install has no home folder set yet, and books hidden there don't show up.
-        local Device = require("device")
-        local home = G_reader_settings:readSetting("home_dir") or Device.home_dir
-        if not home or home == "" or home == "." then home = DataStorage:getFullDataDir() end
-        dir = home .. "/Trove"
-        self:moveOldTroveFolder(DataStorage:getFullDataDir() .. "/Trove", dir)
+        dir = base
+        -- Plugin 3.10.3 and older could save into .adds/koreader/Trove, and
+        -- 3.12 and older into <storage>/Trove. Move both up into storage, once.
+        self:moveTroveFolder(DataStorage:getFullDataDir() .. "/Trove", dir, "moved_old_trove_dir")
+        self:moveTroveFolder(base .. "/Trove", dir, "dropped_trove_dir")
     end
     if lfs.attributes(dir, "mode") ~= "directory" then util.makePath(dir) end
     return dir
 end
 
---- Plugin 3.10.3 and older saved into .adds/koreader/Trove when KOReader had
---- no home folder set (a fresh install). Move that folder to the right place
---- once, and point what Trove remembers about those files at the new paths.
-function Trove:moveOldTroveFolder(old, new)
-    if old == new or self.settings:isTrue("moved_old_trove_dir") then return end
-    if lfs.attributes(old, "mode") ~= "directory" then return end
-    local ok = lfs.attributes(new, "mode") == nil and os.rename(old, new)
-    if not ok then
-        -- Both exist: leave them be (and don't try again on every download).
-        logger.warn("Trove: couldn't move", old, "to", new)
-        self.settings:saveSetting("moved_old_trove_dir", true)
-        return
+--- Move everything in `old` into `new` (merging folders that exist in both;
+--- a file already at the destination is left where it was). Returns true when
+--- `old` was emptied and removed.
+local function merge_dir(old, new)
+    local mode = lfs.attributes(new, "mode")
+    if mode == nil then return os.rename(old, new) and true or false end
+    if mode ~= "directory" then return false end
+    local names = {}
+    for name in lfs.dir(old) do
+        if name ~= "." and name ~= ".." then table.insert(names, name) end
     end
-    local function fix(key)
-        local map = self.settings:readSetting(key) or {}
-        local out = {}
-        for k, v in pairs(map) do
-            if key == "downloads" and type(v) == "string" and v:sub(1, #old + 1) == old .. "/" then
-                v = new .. v:sub(#old + 1)
-            elseif key == "comic_files" and type(k) == "string" and k:sub(1, #old + 1) == old .. "/" then
-                k = new .. k:sub(#old + 1)
-            end
-            out[k] = v
+    local all = true
+    for _, name in ipairs(names) do
+        local a, b = old .. "/" .. name, new .. "/" .. name
+        if lfs.attributes(a, "mode") == "directory" then
+            if not merge_dir(a, b) then all = false end
+        elseif lfs.attributes(b, "mode") == nil then
+            if not os.rename(a, b) then all = false end
+        else
+            all = false
         end
-        self.settings:saveSetting(key, out)
     end
-    fix("downloads")
-    fix("comic_files")
-    self.settings:saveSetting("moved_old_trove_dir", true)
+    if all then lfs.rmdir(old) end
+    return all
+end
+
+--- Move Trove's old download folder into `new` once (flag remembers it), and
+--- point what Trove and KOReader remember about those files at the new paths.
+function Trove:moveTroveFolder(old, new, flag)
+    if old == new or self.settings:isTrue(flag) then return end
+    if lfs.attributes(old, "mode") ~= "directory" then return end
+    local ok, err = pcall(merge_dir, old, new)
+    if not ok then logger.warn("Trove: couldn't move", old, "to", new, err) end
+    local function moved(path)
+        if type(path) ~= "string" or path:sub(1, #old + 1) ~= old .. "/" then return path end
+        if lfs.attributes(path, "mode") then return path end -- not moved (a file was already there)
+        local there = new .. path:sub(#old + 1)
+        return lfs.attributes(there, "mode") and there or path
+    end
+    local downloads, out = self.settings:readSetting("downloads") or {}, {}
+    for k, v in pairs(downloads) do out[k] = moved(v) end
+    self.settings:saveSetting("downloads", out)
+    local comics, cout = self.settings:readSetting("comic_files") or {}, {}
+    for k, v in pairs(comics) do cout[moved(k)] = v end
+    self.settings:saveSetting("comic_files", cout)
+    pcall(function() require("readhistory"):updateItemsByPath(old, new) end)
+    pcall(function() require("readcollection"):updateItemsByPath(old, new) end)
+    self.settings:saveSetting(flag, true)
     self.settings:flush()
-    logger.info("Trove: moved", old, "to", new)
+    logger.info("Trove: moved", old, "into", new)
 end
 
 function Trove:localPath(item)
@@ -412,14 +447,14 @@ function Trove:setLibraryDir(lib_id, dir)
 end
 
 --- Where a download goes: the library's own folder if one is set, else the
---- Trove folder; then a sub-folder per series (comics) or per author or series.
+--- download folder (the device storage); then a sub-folder per series (comics) or per author or series.
 function Trove:folderFor(item)
     local lib_dir = self:libraryDir(item.library_id)
     local dir = lib_dir or self:downloadDir()
     local prefs = self.settings:readSetting("server_prefs") or {}
     local sub
     if item.media_type == "comic" then
-        -- Comics: Trove/Manhwa/<series>/Chapter 001 - Name.cbz (or <library folder>/<series>/…)
+        -- Comics: Manhwa/<series>/Chapter 001 - Name.cbz (or <library folder>/<series>/…)
         local series = clean(item.series_name or "")
         series = series ~= "" and series or "Other"
         sub = lib_dir and series or ("Manhwa/" .. series)
@@ -1089,7 +1124,7 @@ function Trove:redownloadComicsInColour()
     end)
 end
 
--- Tidying: chapters into Trove/Manhwa/<series>/ ------------------------------------------
+-- Tidying: chapters into Manhwa/<series>/ ------------------------------------------
 
 --- Move a downloaded file, with KOReader's reading data, history and collections.
 local function move_book(old, new)
@@ -1110,7 +1145,7 @@ local function move_book(old, new)
 end
 
 --- Put chapters downloaded before plugin 3.3 where new ones go, with chapter
---- names: Trove/Manhwa/<series>/Chapter 012 - Name.cbz. Returns how many moved.
+--- names: Manhwa/<series>/Chapter 012 - Name.cbz. Returns how many moved.
 function Trove:tidyComicFiles()
     local meta = self.settings:readSetting("comic_files") or {}
     local downloads = self.settings:readSetting("downloads") or {}
@@ -1206,8 +1241,9 @@ function Trove:forgetFile(file)
     return size
 end
 
---- Finished comic chapters: the ones Trove downloaded, plus any comic file
---- in the Trove download folder (in case the plugin's notes were reset).
+--- Finished comic chapters: the ones Trove downloaded, plus any comic file in
+--- the folders Trove downloads chapters to (Manhwa/ and each library's own
+--- folder), in case the plugin's notes were reset. Never the rest of storage.
 function Trove:readChapters()
     local files = {}
     for file in pairs(self.settings:readSetting("comic_files") or {}) do files[file] = true end
@@ -1225,7 +1261,21 @@ function Trove:readChapters()
             end
         end
     end
-    pcall(walk, self:downloadDir(), 0)
+    local roots, seen = { self:downloadDir() .. "/Manhwa" }, {}
+    local prefs = self.settings:readSetting("server_prefs") or {}
+    local ids = {}
+    for k in pairs(self.settings:readSetting("library_dirs") or {}) do ids[k] = true end
+    for k in pairs(type(prefs.library_folders) == "table" and prefs.library_folders or {}) do ids[k] = true end
+    for k in pairs(ids) do
+        local d = self:libraryDir(k)
+        if d then table.insert(roots, d) end
+    end
+    for _i, root in ipairs(roots) do
+        if not seen[root] and lfs.attributes(root, "mode") == "directory" then
+            seen[root] = true
+            pcall(walk, root, 0)
+        end
+    end
     local found, bytes = {}, 0
     for file in pairs(files) do
         if lfs.attributes(file, "mode") == "file" and is_finished(file) then

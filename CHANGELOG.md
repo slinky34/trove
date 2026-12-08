@@ -18,6 +18,11 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.32
+
+- KOReader plugin 3.13.0: downloads no longer go in a `Trove/` folder. They go straight into the device storage (/mnt/onboard on a Kobo), and the old Trove folder's contents move up there once.
+- Settings → KOReader shows paths from /mnt/onboard, and the folder choices are now "Series (Standalone if none)", "Author" and "No folders".
+
 ## 0.35.31
 
 - The "Sync to Hardcover" tick on a book or series page now follows Settings → Tracking → Libraries. When the book's library is turned off for every connected tracker, the page says "Not synced to Hardcover: this library is turned off" instead of showing a tick. (Syncing itself already skipped those libraries.)

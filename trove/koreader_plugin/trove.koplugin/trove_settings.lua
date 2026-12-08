@@ -518,8 +518,6 @@ function Trove:showLibraryFolders()
                 if lib.media_type ~= "podcast" and not (hide_audio and lib.media_type == "audiobook") then
                     local dir, from = self:libraryDir(lib.id)
                     local shown = dir or (lib.media_type == "comic" and (home .. "/Manhwa/<series>") or home)
-                    if shown:sub(1, #home + 1) == home .. "/" then shown = "Trove/" .. shown:sub(#home + 2)
-                    elseif shown == home then shown = "Trove" end
                     local where = from == "device" and _("set on this device") or from == "trove" and _("from Trove") or _("usual place")
                     table.insert(items, { icon = lib.media_type == "comic" and "layers" or "book", title = lib.name,
                         sub = shown .. " · " .. where,

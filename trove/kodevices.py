@@ -55,7 +55,7 @@ def prefs(user: User) -> dict:
 
 
 def clean_folder(path: str | None) -> str:
-    """A folder under the device's Trove download folder, as typed in Trove:
+    """A folder under the device's download folder (its storage), as typed in Trove:
     "Manhwa" or "Books/Fiction". No absolute paths and no "..", so a setting
     made on the web can never point a download outside that folder."""
     parts = []
