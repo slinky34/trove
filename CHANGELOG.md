@@ -18,6 +18,10 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.37
+
+- KOReader plugin 3.17.0: the Home sync button now syncs reading progress both ways for every Trove book on the Kobo, plus new chapters. Whichever side you read last wins: Kobo progress goes to Trove, and books you moved ahead or marked finished on the web are updated on the Kobo. New `/kosync/trove/sync` endpoint.
+
 ## 0.35.36
 
 - KOReader plugin 3.16.0: a book you started in the web reader opens on the Kobo at the same spot the first time you open it there.

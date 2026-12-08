@@ -1,5 +1,9 @@
 # Trove plugin for KOReader
 
+## 3.17.0
+
+- **Sync means sync.** The cloud button on Home (and Sync in the menu) now syncs reading progress both ways for every Trove book on your Kobo, then checks for new chapters and refreshes Home. Whichever side you read last wins: what you read on the Kobo goes to Trove, and a book you read further or marked finished on the web is updated on the Kobo (it opens at the web spot next time). The book that's open is only sent, never moved. A short note says how many went each way.
+
 ## 3.16.0
 
 - **Pick up where you left off on the web.** The first time you open a Trove book on the Kobo, the plugin asks Trove how far you got in the web reader and jumps there, with a short "Picked up where you left off" note. This only happens while you're still on the first page, so it never moves you once you've started reading on the Kobo. It's checked in the background.

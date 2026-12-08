@@ -282,6 +282,150 @@ async def put_status(
     return _json({"item_id": item_id, "status": status.value})
 
 
+_LOCAL_STATUS = {ReadStatus.FINISHED: "complete", ReadStatus.ABANDONED: "abandoned",
+                 ReadStatus.READING: "reading"}
+
+
+@router.post("/trove/sync")
+async def sync_books(
+    request: Request,
+    user: User | None = Depends(kosync_user),
+    session: AsyncSession = Depends(get_session),
+) -> JSONResponse:
+    """Two-way reading sync for the books the Trove plugin has on the device.
+
+    The plugin sends, for each downloaded book, where it is on the Kobo and
+    when it was last read there. Whichever side was read most recently wins:
+    a newer Kobo position is saved here, and for the rest Trove answers with
+    its own position (plus KOReader's exact spot, when it has one) so the
+    plugin can move the book on the device. Clocks are compared using the
+    device's `now`, so a Kobo whose clock is off still syncs the right way.
+    """
+    from trove.api.access import allowed_libraries
+    from trove.models import Item
+
+    if user is None:
+        return _unauthorized()
+    try:
+        body = await request.json()
+    except Exception:  # noqa: BLE001
+        body = {}
+    books = body.get("books") if isinstance(body, dict) else None
+    if not isinstance(books, list):
+        return _json({"code": 2003, "message": "Invalid request"}, 403)
+    now = dt.datetime.now(dt.UTC)
+    now_ts = int(now.timestamp())
+    try:
+        skew = now_ts - int(body.get("now") or now_ts)
+    except (TypeError, ValueError):
+        skew = 0
+    device = str(body.get("device") or "")[:128] or None
+    allowed = allowed_libraries(user)
+    out: list[dict] = []
+    changed: list[int] = []
+    for b in books[:2000]:
+        if not isinstance(b, dict):
+            continue
+        document = str(b.get("document") or "")[:64]
+        if document and not _DOC_RE.match(document):
+            document = ""
+        item_id = await item_for_hash(session, document) if document else None
+        if item_id is None:
+            try:
+                item_id = int(b.get("item_id"))
+            except (TypeError, ValueError):
+                continue
+        item = await session.get(Item, item_id)
+        if item is None or (allowed is not None and item.library_id not in allowed):
+            continue
+        try:
+            pct = max(0.0, min(1.0, float(b.get("percentage") or 0)))
+            updated = int(b.get("updated") or 0)
+        except (TypeError, ValueError):
+            continue
+        updated = min(updated + skew, now_ts) if updated > 0 else 0
+        local_status = _STATUS.get(str(b.get("status") or "").lower())
+        progress = await session.scalar(
+            select(ReadingProgress).where(
+                ReadingProgress.user_id == user.id, ReadingProgress.item_id == item_id
+            )
+        )
+        server_ts = int(progress.last_read_at.timestamp()) if progress and progress.last_read_at else 0
+        server_pct = (progress.percent or 0.0) if progress else 0.0
+        server_status = progress.status if progress else ReadStatus.UNREAD
+        kobo_newer = updated > server_ts + 2
+        differs = abs(pct * 100 - server_pct) >= 0.5 or (
+            local_status is not None and local_status != server_status)
+        if kobo_newer and differs and (pct > 0 or local_status is not None):
+            when = dt.datetime.fromtimestamp(updated, dt.UTC)
+            if progress is None:
+                progress = ReadingProgress(user_id=user.id, item_id=item_id, started_at=when)
+                session.add(progress)
+            progress.percent = round(pct * 100, 2)
+            progress.source = "koreader"
+            progress.last_read_at = when
+            if local_status is not None:
+                progress.status = local_status
+            elif pct >= FINISHED:
+                progress.status = ReadStatus.FINISHED
+            elif pct > 0:
+                progress.status = ReadStatus.READING
+            if progress.status == ReadStatus.FINISHED:
+                if local_status == ReadStatus.FINISHED:
+                    progress.percent = 100.0
+                progress.finished_at = progress.finished_at or when
+            if document and b.get("progress"):
+                row = await session.scalar(
+                    select(KosyncDocument).where(
+                        KosyncDocument.user_id == user.id, KosyncDocument.document == document
+                    )
+                )
+                if row is None:
+                    row = KosyncDocument(user_id=user.id, document=document)
+                    session.add(row)
+                row.progress = str(b.get("progress"))[:4000]
+                row.percentage = pct
+                row.device = device
+                row.timestamp = updated
+            changed.append(item_id)
+            out.append({"item_id": item_id, "result": "sent"})
+            continue
+        if progress is None or server_ts == 0:
+            out.append({"item_id": item_id, "result": "same"})
+            continue
+        same = abs(pct * 100 - server_pct) < 0.5 and (
+            local_status == server_status or (local_status is None and server_status != ReadStatus.FINISHED))
+        if same or kobo_newer:
+            out.append({"item_id": item_id, "result": "same"})
+            continue
+        entry = {
+            "item_id": item_id,
+            "result": "trove",
+            "percent": server_pct,
+            "status": _LOCAL_STATUS.get(server_status),
+            "unread": server_status == ReadStatus.UNREAD,
+            "updated": server_ts - skew,
+        }
+        if document:
+            row = await session.scalar(
+                select(KosyncDocument).where(
+                    KosyncDocument.user_id == user.id, KosyncDocument.document == document
+                )
+            )
+            # KOReader's exact spot, if it is the same place Trove has.
+            if row and row.progress and abs((row.percentage or 0) * 100 - server_pct) < 1.0:
+                entry["progress"] = row.progress
+        out.append(entry)
+    await session.commit()
+    if changed:
+        from trove import tracking
+
+        for iid in changed:
+            tracking.schedule(user.id, iid)
+    return _json({"books": out, "sent": len(changed),
+                  "pulled": sum(1 for o in out if o["result"] == "trove")})
+
+
 @router.put("/trove/annotations")
 async def put_annotations(
     request: Request,

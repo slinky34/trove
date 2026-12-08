@@ -204,6 +204,57 @@ async def test_kosync_round_trip_and_mirrors_progress(full_client, session, make
     assert hl[0]["text"] == "a fine line" and hl[0]["source"] == "koreader"
 
 
+async def test_kosync_two_way_sync_newest_wins(full_client, session, make_epub, tmp_path):
+    import datetime as dt
+    import time
+
+    from sqlalchemy import select
+
+    token = await _register(full_client)
+    await full_client.put("/api/v1/me/koreader", headers=_auth(token),
+                          json={"username": "alice-kr", "password": "sync-pass"})
+    item, doc = await _book_with_hash(session, make_epub, tmp_path)
+    h = {"x-auth-user": "alice-kr", "x-auth-key": hashlib.md5(b"sync-pass").hexdigest()}
+    now = int(time.time())
+
+    # Read on the web: Trove is newer than the untouched Kobo copy, so it comes back.
+    await full_client.put(f"/api/v1/progress/{item.id}", headers=_auth(token), json={"percent": 37.0})
+    r = (await full_client.post("/kosync/trove/sync", headers=h, json={
+        "now": now, "books": [{"item_id": item.id, "document": doc, "percentage": 0, "updated": 0}]})).json()
+    assert r["pulled"] == 1 and r["books"][0]["percent"] == 37.0 and r["books"][0]["status"] == "reading"
+
+    # Marked finished on the web: the Kobo hears "complete".
+    await full_client.post("/api/v1/items/status", headers=_auth(token),
+                           json={"item_ids": [item.id], "status": "finished"})
+    r = (await full_client.post("/kosync/trove/sync", headers=h, json={
+        "now": now, "books": [{"item_id": item.id, "document": doc, "percentage": 0.37, "updated": now - 60}]})).json()
+    assert r["books"][0]["status"] == "complete"
+
+    # Read further on the Kobo afterwards (its clock 1 hour slow): the Kobo wins.
+    from trove.models import ReadingProgress
+
+    row = await session.scalar(select(ReadingProgress).where(ReadingProgress.item_id == item.id))
+    row.last_read_at = dt.datetime.fromtimestamp(now - 600, dt.UTC)
+    await session.commit()
+    later = now - 3600 - 300
+    r = (await full_client.post("/kosync/trove/sync", headers=h, json={
+        "now": now - 3600, "books": [{"item_id": item.id, "document": doc, "percentage": 0.5,
+                                      "progress": "/body/DocFragment[9]", "status": "reading",
+                                      "updated": later}]})).json()
+    assert r["sent"] == 1
+    progress = (await full_client.get(f"/api/v1/progress/{item.id}", headers=_auth(token))).json()
+    assert progress["percent"] == 50.0 and progress["status"] == "reading"
+    got = (await full_client.get(f"/kosync/syncs/progress/{doc}", headers=h)).json()
+    assert got["progress"] == "/body/DocFragment[9]"
+
+    # Nothing new on either side: nothing moves.
+    r = (await full_client.post("/kosync/trove/sync", headers=h, json={
+        "now": now, "books": [{"item_id": item.id, "document": doc, "percentage": 0.5, "updated": now}]})).json()
+    assert r["sent"] == 0 and r["pulled"] == 0
+    bad = await full_client.post("/kosync/trove/sync", headers={**h, "x-auth-key": "x"}, json={"books": []})
+    assert bad.status_code == 401
+
+
 async def test_kosync_rejects_bad_document_ids(full_client):
     token = await _register(full_client)
     await full_client.put(

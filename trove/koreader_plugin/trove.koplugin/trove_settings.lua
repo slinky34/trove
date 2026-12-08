@@ -4,7 +4,9 @@ Added to the Trove plugin object by main.lua:
     require("trove_settings")(Trove, env)
 where env carries what lives in main.lua (HOME_SECTIONS, VERSION, helpers).
 ]]
+local InfoMessage = require("ui/widget/infomessage")
 local NetworkMgr = require("ui/network/manager")
+local Notification = require("ui/widget/notification")
 local UIManager = require("ui/uimanager")
 local _ = require("gettext")
 local T = require("ffi/util").template
@@ -125,13 +127,36 @@ function Trove:showHomeMenu()
     }
 end
 
---- Send offline changes, fetch new chapters, then redraw Home.
+--- Send offline changes, sync reading progress both ways, fetch new
+--- chapters, then redraw Home.
 function Trove:syncNow()
+    if self.sync_now_running then return end
     NetworkMgr:runWhenOnline(function()
+        self.sync_now_running = true
         pcall(self.flushOutbox, self)
-        pcall(self.syncFollowedSeries, self, true)
-        self.last_sync = os.time()
-        if self.home then self:refreshHome() end
+        local msg = InfoMessage:new{ text = _("Syncing reading progress with Trove…"), timeout = 30 }
+        UIManager:show(msg)
+        local ok = pcall(self.syncProgress, self, function(sent, pulled, err)
+            UIManager:close(msg)
+            self.sync_now_running = false
+            self.last_sync = os.time()
+            local text
+            if err then
+                text = T(_("Couldn't sync reading progress: %1"), err)
+            elseif sent + pulled == 0 then
+                text = _("Reading progress is in sync with Trove.")
+            else
+                text = T(_("Reading progress synced: %1 sent to Trove, %2 updated from Trove."), sent, pulled)
+            end
+            UIManager:show(Notification:new{ text = text })
+            if next(self:followedSeries()) ~= nil then pcall(self.syncFollowedSeries, self, true) end
+            if self.home then self:refreshHome() end
+        end)
+        if not ok then
+            UIManager:close(msg)
+            self.sync_now_running = false
+            if self.home then self:refreshHome() end
+        end
     end)
 end
 

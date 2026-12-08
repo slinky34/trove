@@ -1881,7 +1881,7 @@ function Trove:buildBento(cont, data)
         { icon = "moon", callback = function()
             if Device.hasFrontlight and Device:hasFrontlight() then UIManager:broadcastEvent(Event:new("ShowFlDialog")) end
         end },
-        { icon = "cloud", callback = function() NetworkMgr:runWhenOnline(function() self:syncFollowedSeries(true) end) end },
+        { icon = "cloud", callback = function() self:syncNow() end },
         { icon = "sync", callback = function() self:refreshHome() end },
     }
 
@@ -2079,9 +2079,7 @@ function Trove:homeActions()
             UIManager:broadcastEvent(Event:new("ShowFlDialog"))
         end })
     end
-    table.insert(actions, { text = _("New chapters"), callback = function()
-        NetworkMgr:runWhenOnline(function() self:syncFollowedSeries(true) end)
-    end })
+    table.insert(actions, { text = _("Sync"), callback = function() self:syncNow() end })
     table.insert(actions, { text = _("Refresh"), callback = function() self:refreshHome() end })
     return actions
 end
@@ -3020,9 +3018,9 @@ function Trove:showTroveMenu()
     local waiting = self.api:pending()
     local buttons = {
         {{ text = _("Refresh"), callback = function() UIManager:close(dialog) self:refreshHome() end }},
-        {{ text = _("Check for new chapters"), callback = function()
+        {{ text = _("Sync reading progress and new chapters"), callback = function()
             UIManager:close(dialog)
-            NetworkMgr:runWhenOnline(function() self:syncFollowedSeries(true) end)
+            self:syncNow()
         end }},
         {{ text = update and T(_("Install update %1"), update) or _("Check for updates"),
            callback = function() UIManager:close(dialog) self:checkForUpdate(false) end }},
@@ -3168,6 +3166,119 @@ function Trove:pushStatus(status)
     self.api:send("docstatus:" .. hash, "PUT", "/kosync/trove/status", { document = hash, status = status }, self:syncHeaders())
 end
 
+--- Where a downloaded book is on this Kobo, from its KOReader notes.
+local function local_state(path)
+    local ok, DocSettings = pcall(require, "docsettings")
+    if not ok then return nil end
+    local state = { percentage = 0, updated = 0 }
+    if DocSettings:hasSidecarFile(path) then
+        local ds = DocSettings:open(path)
+        local summary = ds:readSetting("summary") or {}
+        state.percentage = tonumber(ds:readSetting("percent_finished")) or 0
+        state.status = summary.status
+        local pos = ds:readSetting("last_xpointer") or ds:readSetting("last_page")
+        state.progress = pos and tostring(pos) or nil
+        state.document = ds:readSetting("partial_md5_checksum")
+        local file = DocSettings:findSidecarFile(path)
+        state.updated = file and lfs.attributes(file, "modification") or 0
+        if state.percentage == 0 and not state.status then state.updated = 0 end
+    end
+    state.document = state.document or util.partialMD5(path)
+    return state
+end
+
+--- Move a book that isn't open to where Trove has it.
+local function apply_trove(path, entry)
+    local DocSettings = require("docsettings")
+    local ds = DocSettings:open(path)
+    local summary = ds:readSetting("summary") or {}
+    local pct = math.max(0, math.min(100, tonumber(entry.percent) or 0))
+    if entry.status == "complete" then
+        summary.status = "complete"
+        ds:saveSetting("percent_finished", math.max(tonumber(ds:readSetting("percent_finished")) or 0, pct / 100))
+    else
+        summary.status = entry.status or (pct > 0 and "reading") or nil
+        ds:saveSetting("percent_finished", pct / 100)
+        local pos = entry.progress
+        if type(pos) == "string" and pos:sub(1, 1) == "/" then
+            ds:saveSetting("last_xpointer", pos)
+            ds:delSetting("trove_resume_percent")
+        elseif tonumber(pos) and not ds:readSetting("last_xpointer") then
+            ds:saveSetting("last_page", tonumber(pos))
+            ds:delSetting("trove_resume_percent")
+        else
+            -- No exact spot: jump to the percentage when the book opens.
+            ds:saveSetting("trove_resume_percent", pct)
+        end
+    end
+    summary.modified = os.date("%Y-%m-%d")
+    ds:saveSetting("summary", summary)
+    ds:saveSetting("trove_web_resume_checked", true)
+    ds:flush()
+end
+
+--- Two-way reading sync for every Trove book on this Kobo: whichever side was
+--- read last wins. Newer Kobo positions go to Trove; newer Trove positions
+--- (read on the web, marked finished there) move the book here. The book
+--- that's open now is only sent, never moved. Runs in the background;
+--- `done(sent, pulled, err)` runs here afterwards.
+function Trove:syncProgress(done)
+    if not self.api:isConnected() then
+        if done then done(0, 0, _("not signed in")) end
+        return
+    end
+    local open_file = self.ui and self.ui.document and self.ui.document.file
+    if open_file and self.ui.saveSettings then pcall(self.ui.saveSettings, self.ui) end
+    local downloads = self.settings:readSetting("downloads") or {}
+    local out_file = DataStorage:getDataDir() .. "/cache/trove-sync-result.json"
+    os.remove(out_file)
+    local headers = self:syncHeaders()
+    local device = require("device").model
+    self:inBackground(function()
+        local books, paths = {}, {}
+        for id, path in pairs(downloads) do
+            if #books >= 600 then break end
+            if type(path) == "string" and lfs.attributes(path, "mode") == "file" then
+                local okst, st = pcall(local_state, path)
+                if okst and st and st.document then
+                    st.item_id = tonumber(id)
+                    if st.status ~= "complete" and st.status ~= "abandoned" and st.status ~= "reading" then st.status = nil end
+                    table.insert(books, st)
+                    paths[tonumber(id)] = path
+                end
+            end
+        end
+        local result, err = self.api:request("POST", "/kosync/trove/sync",
+            { now = os.time(), device = device, books = books }, headers)
+        local summary = { sent = 0, pulled = 0, err = err }
+        if result then
+            summary.sent = tonumber(result.sent) or 0
+            for _i, e in ipairs(result.books or {}) do
+                local path = paths[tonumber(e.item_id)]
+                if e.result == "trove" and path and path ~= open_file and not e.unread then
+                    if pcall(apply_trove, path, e) then summary.pulled = summary.pulled + 1 end
+                end
+            end
+        end
+        local dir = DataStorage:getDataDir() .. "/cache"
+        if lfs.attributes(dir, "mode") ~= "directory" then util.makePath(dir) end
+        local fh = io.open(out_file, "w")
+        if fh then fh:write(require("json").encode(summary)) fh:close() end
+    end, function()
+        local summary
+        local fh = io.open(out_file, "r")
+        if fh then
+            local ok, got = pcall(require("json").decode, fh:read("*a"))
+            fh:close()
+            if ok and type(got) == "table" then summary = got end
+        end
+        summary = summary or { sent = 0, pulled = 0, err = _("timed out") }
+        local err = summary.err
+        if type(err) ~= "string" then err = nil end
+        if done then done(tonumber(summary.sent) or 0, tonumber(summary.pulled) or 0, err) end
+    end, 90)
+end
+
 --- Send changes saved while offline. Quiet unless something went.
 function Trove:flushOutbox()
     if not self.api:isConnected() or self.api:pending() == 0 then return end
@@ -3306,9 +3417,25 @@ function Trove:onReaderReady()
     if self:comicMeta() then
         -- After the document has laid itself out.
         UIManager:nextTick(function() self:applyComicMode() end)
-    else
-        UIManager:nextTick(function() pcall(self.resumeFromWeb, self) end)
     end
+    UIManager:nextTick(function()
+        if not pcall(self.applyTroveResume, self) and not self:comicMeta() then pcall(self.resumeFromWeb, self) end
+    end)
+end
+
+--- A position the last sync brought from Trove without an exact spot: jump
+--- there once. Returns true when it did (or there was nothing for comics).
+function Trove:applyTroveResume()
+    local ds = self.ui and self.ui.doc_settings
+    local pct = ds and tonumber(ds:readSetting("trove_resume_percent"))
+    if not pct then error("none") end
+    ds:delSetting("trove_resume_percent")
+    if pct >= 1 and pct <= 99 then
+        self.ui:handleEvent(require("ui/event"):new("GotoPercent", pct))
+        UIManager:show(InfoMessage:new{
+            text = T(_("Picked up where you left off in Trove (%1%)."), math.floor(pct + 0.5)), timeout = 3 })
+    end
+    return true
 end
 
 --- A Trove book opened here for the first time: if it was started elsewhere
