@@ -175,7 +175,7 @@ export default function ReaderPage() {
   );
 
   const save = useCallback(
-    (cfi: string, value: number, immediate = false) => {
+    (cfi: string, value: number | undefined, immediate = false) => {
       window.clearTimeout(saveTimer.current);
       const send = () =>
         void api
@@ -200,6 +200,12 @@ export default function ReaderPage() {
     let localRendition: Rendition | null = null;
     let poll: number | undefined;
     let lastCfi: string | null = null;
+    // Nothing is saved until the reader actually moves: just opening a book
+    // must never overwrite progress made elsewhere (a Kobo at 64%, or a book
+    // marked finished) with "reading, 0%".
+    let openingCfi: string | null = null;
+    let settled = false;
+    let jumping = false;
 
     (async () => {
       try {
@@ -264,13 +270,14 @@ export default function ReaderPage() {
           // locations are generated. Thrown inside the "relocated" handler it is
           // swallowed by epub.js's emitter, so the save below would never run
           // and progress would be lost for the whole session.
-          let value = 0;
+          if (!settled || cfi === openingCfi) return;
+          let value: number | undefined;
           try {
-            value = Math.round((book.locations.percentageFromCfi(cfi) || 0) * 100);
+            if (book.locations.length() > 0) value = Math.round((book.locations.percentageFromCfi(cfi) || 0) * 100);
           } catch {
-            value = 0;
+            value = undefined;
           }
-          setPercent(value);
+          if (value !== undefined) setPercent(value);
           save(cfi, value, immediate);
         };
 
@@ -286,13 +293,17 @@ export default function ReaderPage() {
         rendition.on("relocated", (location: { start: { cfi: string } }) => {
           if (cancelled || !location?.start?.cfi) return;
           lastCfi = location.start.cfi;
-          record(location.start.cfi);
+          if (jumping) openingCfi = location.start.cfi;
+          else record(location.start.cfi);
           setChapter(chapterFor((location.start as unknown as { href?: string }).href));
         });
 
         // Resume exactly where the reader left off; a CFI is precise, a
-        // percentage is not.
-        await rendition.display(detail.progress?.locator ?? undefined);
+        // percentage is not. Progress from elsewhere (a Kobo) has only a
+        // percentage: that spot is found once the book's locations are known.
+        const savedCfi = detail.progress?.locator?.startsWith("epubcfi") ? detail.progress.locator : undefined;
+        const startPct = detail.progress?.percent ?? 0;
+        await rendition.display(savedCfi);
         if (cancelled) return;
         setLoading(false);
 
@@ -315,8 +326,10 @@ export default function ReaderPage() {
         const opening = await locate();
         if (!cancelled && opening) {
           lastCfi = opening;
-          record(opening, true);
+          openingCfi = opening;
         }
+        setPercent(Math.round(startPct));
+        settled = true;
 
         poll = window.setInterval(async () => {
           if (cancelled) return;
@@ -337,6 +350,16 @@ export default function ReaderPage() {
           .generate(1600)
           .then(() => {
             if (cancelled) return;
+            if (!savedCfi && startPct >= 1 && startPct <= 99 && lastCfi === openingCfi) {
+              // Started elsewhere: go to that spot, and count it as the new start.
+              const cfi = book.locations.cfiFromPercentage(startPct / 100);
+              jumping = true;
+              void rendition.display(cfi).then(async () => {
+                const here = await locate();
+                if (here) { lastCfi = here; openingCfi = here; }
+              }).finally(() => { jumping = false; });
+              return;
+            }
             const loc = rendition.currentLocation() as unknown as { start?: { cfi?: string } };
             if (loc?.start?.cfi) record(loc.start.cfi);
           })
@@ -356,7 +379,7 @@ export default function ReaderPage() {
       window.clearInterval(poll);
       // Flush the last known position immediately — a debounced save would be
       // cancelled by the unmount and the final page of a session would be lost.
-      if (lastCfi) flush(lastCfi);
+      if (lastCfi && lastCfi !== openingCfi) flush(lastCfi);
       window.clearTimeout(saveTimer.current);
       localRendition?.destroy();
       localBook?.destroy();

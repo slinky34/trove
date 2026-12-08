@@ -1,5 +1,12 @@
 # Trove plugin for KOReader
 
+## 3.19.0
+
+- **Bookshelf start page.** Home opens as a bookshelf: the book you're reading on top (cover, title, author, series, progress, time left), tabs for Home, Recent, Series and Favorites, and folder and book cards with covers. It only reads the Kobo, so it's fast and works offline. Hold a book for its details. ▦ opens the full Trove dashboard, and Settings → Home → Starting layout switches to Tiles or Shelves. With Trove set to open when KOReader starts, it can replace other start-page plugins.
+- **Fonts** (Settings → Fonts): pick KOReader's interface font and the default reading font, and copy the fonts your admin added on the web to the Kobo ("Get fonts from Trove"). A new interface font needs a restart, which Trove offers.
+- Rounded corners are back on tiles and cards.
+- A finished book says "Finished" instead of "0 left".
+
 ## 3.18.1
 
 - The ☰ menu says "Back to book" only when you opened Trove from inside a book. From Home it says "Continue reading" and opens your last book.

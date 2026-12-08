@@ -48,8 +48,9 @@ local SCALE = 1
 -- older rounded tiles.
 local STYLE, SIZE = "folio", 1
 local function folio() return STYLE == "folio" end
---- A corner radius, or square corners in the folio look.
-local function round(r) return folio() and 0 or r end
+--- A corner radius. Every look has rounded corners again (the folio look
+--- was square for a while; she asked for the curves back).
+local function round(r) return r end
 local function hair() return math.max(1, math.floor(px(1.5))) end
 --- Border width, border colour and background for a plain tile in the chosen style.
 local function plain_style()
@@ -297,7 +298,7 @@ local function folio_hero(b, w, h)
     local cw = math.min(math.floor(ch * 0.68), math.floor(inner_w * 0.40))
     local tw = inner_w - cw - px(20)
     local pct = hero.progress or 0
-    local resume = FrameContainer:new{ background = BLACK, bordersize = 0, radius = 0,
+    local resume = FrameContainer:new{ background = BLACK, bordersize = 0, radius = round(px(12)),
         padding = px(6), padding_left = px(14), padding_right = px(18),
         HorizontalGroup:new{ align = "center", icon("ribbon-white", px(18)), HorizontalSpan:new{ width = px(10) },
             TextWidget:new{ text = (pct > 0 and _("Resume") or _("Start")):upper(), face = face("cfont", 15), bold = true, fgcolor = WHITE } } }

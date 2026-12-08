@@ -30,6 +30,7 @@ local T = require("ffi/util").template
 -- (that's when the plugin folder is on package.path).
 local Api = require("trove_api")
 local TroveHome = require("trove_home")
+local TroveShelf = require("trove_shelf")
 local TroveGrid = require("trove_grid")
 local Updater = require("trove_updater")
 
@@ -95,6 +96,7 @@ end
 
 function Trove:init()
     self.settings = open_settings()
+    pcall(self.applyUiFont, self)
     pcall(self.applyLook, self)
     self.api = Api.new(self.settings)
     self.updater = Updater.new(self.api, self.settings, self.path, VERSION)
@@ -1634,6 +1636,7 @@ function Trove:openFile(path)
         UIManager:close(self.home)
         self.home = nil
     end
+    self:closeShelf()
     require("apps/reader/readerui"):showReader(path)
 end
 
@@ -2141,7 +2144,42 @@ function Trove:showHighlights()
     end)
 end
 
+--- Trove's start page (Home settings → Starting layout → Bookshelf): the
+--- book you're reading and what's on this Kobo. Its ▦ button opens the
+--- dashboard pages on top.
+function Trove:usesShelf()
+    return (self.settings:readSetting("home_layout") or "shelf") == "shelf"
+end
+
 function Trove:showHome()
+    if self:usesShelf() then
+        if self.shelf then
+            self.shelf:refresh()
+            return
+        end
+        return self:showBookshelf()
+    end
+    return self:showDashboard()
+end
+
+function Trove:showBookshelf()
+    self:applyLook()
+    if self.shelf then return self.shelf:refresh() end
+    local shelf
+    shelf = TroveShelf:new{ trove = self, on_close = function() if self.shelf == shelf then self.shelf = nil end end }
+    self.shelf = shelf
+    UIManager:show(shelf, "full")
+end
+
+function Trove:closeShelf()
+    if self.shelf then
+        local s = self.shelf
+        self.shelf = nil
+        UIManager:close(s, "full")
+    end
+end
+
+function Trove:showDashboard()
     self:applyLook()
     if self.home then return self:refreshHome() end
     if not self.api:isConnected() then
@@ -2186,7 +2224,10 @@ end
 --- land on disk), then Home is redrawn from those in a blink, so a tap on
 --- Resume or a book never waits behind the refresh.
 function Trove:refreshHome()
-    if not self.home then return self:showHome() end
+    if not self.home then
+        if self.shelf then return self.shelf:refresh() end
+        return self:showHome()
+    end
     if self.home_refreshing then
         self.home_refresh_again = true
         return
@@ -2228,6 +2269,7 @@ end
 function Trove:showLocalFiles()
     self:closeMenus()
     self:closeHome()
+    self:closeShelf()
     local ReaderUI = require("apps/reader/readerui")
     if ReaderUI.instance then
         skip_home_once = true
@@ -3742,6 +3784,7 @@ function Trove:addToMainMenu(menu_items)
     }
 end
 
+require("trove_fonts")(Trove)
 require("trove_settings")(Trove, { HOME_SECTIONS = HOME_SECTIONS, VERSION = VERSION, human_size = human_size })
 require("trove_link")(Trove, { chapter_label = chapter_label })
 

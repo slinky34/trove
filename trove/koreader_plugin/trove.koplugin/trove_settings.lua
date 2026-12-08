@@ -121,7 +121,7 @@ function Trove:showHomeMenu()
                       on_tap = go(function() self:showLocalFiles() end) },
                 } },
                 { kind = "card", items = {
-                    { icon = "sliders", title = _("Settings"), sub = _("Opening, sync, Home, downloads, comics"),
+                    { icon = "sliders", title = _("Settings"), sub = _("Opening, sync, Home, downloads, comics, fonts"),
                       on_tap = function() self:showSettings() end },
                     { icon = "pulse", title = _("Sync status"),
                       sub = waiting > 0 and T(_("%1 waiting"), waiting) or _("Nothing waiting"),
@@ -195,6 +195,8 @@ function Trove:showSettings()
                       on_tap = function() self:showDownloadSettings() end },
                     { icon = "layers", title = _("Comics"), sub = _("Reading direction, next chapter, colour"),
                       on_tap = function() self:showComicSettings() end },
+                    { icon = "pen", title = _("Fonts"), sub = _("KOReader's interface and reading fonts"),
+                      on_tap = function() self:showFontSettings() end },
                 } },
                 { kind = "label", text = _("Account") },
                 { kind = "card", items = {
@@ -397,8 +399,11 @@ function Trove:editHome()
         layout = self.settings:readSetting("home_tiles"),
         on_done = function(layout)
             self.settings:saveSetting("home_tiles", layout)
-            -- Editing the tiles means you want them: tiles on, tile layout.
-            self.settings:saveSetting("home_layout", "tiles")
+            -- Editing the tiles means you want them: tiles on, and the tile
+            -- layout unless the Bookshelf comes first (the tiles are behind ▦).
+            if self.settings:readSetting("home_layout") == "classic" then
+                self.settings:saveSetting("home_layout", "tiles")
+            end
             local on = self.settings:readSetting("home_sections") or {}
             on.tiles = true
             self.settings:saveSetting("home_sections", on)
@@ -446,13 +451,21 @@ function Trove:showHomeSettings()
                 } },
                 { kind = "label", text = _("Look") },
                 { kind = "card", items = {
-                    { segments = { _("Tiles"), _("Shelves") },
-                      selected = (self.settings:readSetting("home_layout") == "classic") and 2 or 1,
-                      title = _("Starting layout"), sub = _("How the first page of Home is laid out"),
+                    { segments = { _("Bookshelf"), _("Tiles"), _("Shelves") },
+                      selected = ({ shelf = 1, tiles = 2, classic = 3 })[self.settings:readSetting("home_layout") or "shelf"] or 1,
+                      title = _("Starting layout"),
+                      sub = _("Bookshelf: your book and this Kobo's folders (▦ opens the dashboard). Tiles or Shelves: the dashboard first."),
                       on_pick = function(i)
-                          self.settings:saveSetting("home_layout", i == 2 and "classic" or "tiles")
+                          local layout = ({ "shelf", "tiles", "classic" })[i]
+                          self.settings:saveSetting("home_layout", layout)
                           self.settings:flush()
-                          redraw_home()
+                          if layout == "shelf" then
+                              if self.home then self:closeHome() end
+                              self:showBookshelf()
+                          else
+                              self:closeShelf()
+                              redraw_home()
+                          end
                       end },
                     { segments = { _("Outline"), _("Soft"), _("Ink") }, selected = style_i, title = _("Tile style"),
                       on_pick = function(i)

@@ -18,6 +18,13 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.41
+
+- KOReader plugin 3.19.0: **Bookshelf start page.** Trove's Home now opens as a bookshelf: your current book on top (cover, title, author, series, progress and time left), tabs for Home, Recent, Series and Favorites, and folder and book cards with covers underneath. It reads only what's on the Kobo, so it's quick and works offline. The ▦ button opens the full Trove dashboard; Settings → Home → Starting layout switches back to Tiles or Shelves.
+- KOReader plugin 3.19.0: **Fonts.** Settings → Fonts sets KOReader's interface font (menus, file browser and Trove) and the default reading font, and "Get fonts from Trove" copies the fonts an admin added on the web to the Kobo.
+- KOReader plugin 3.19.0: rounded corners are back on tiles and cards.
+- Web reader: opening a book no longer saves anything until you turn a page, so just opening it can't reset your progress to 0% or mark a finished book as reading again.
+
 ## 0.35.40
 
 - KOReader plugin 3.18.1: the ☰ menu shows "Back to book" only when Trove was opened from inside a book (it just closes Trove). Opened from Home, that tile is "Continue reading" with your last book.

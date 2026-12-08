@@ -145,7 +145,7 @@ function Classic.continueRow(b, c, w, h)
                 ui.Bar:new{ width = tw, height = px(6), percentage = pct / 100 } }
             local right = VerticalGroup:new{ align = "left", info,
                 VerticalSpan:new{ width = math.max(0, ih - info:getSize().h - bottom:getSize().h) }, bottom }
-            local card = FrameContainer:new{ bordersize = math.max(1, px(1)), color = GREY, padding = pad, radius = 0,
+            local card = FrameContainer:new{ bordersize = math.max(1, px(1)), color = GREY, padding = pad, radius = px(12),
                 HorizontalGroup:new{ align = "top", cover(e.cover, cov_w, ih, e.title), HorizontalSpan:new{ width = px(14) },
                     right } }
             table.insert(row, tappable(card, e.on_tap, e.on_hold))
