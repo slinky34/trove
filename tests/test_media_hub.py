@@ -2260,3 +2260,22 @@ async def test_kosync_matches_the_screen_sized_comic_copy(full_client, session, 
         "/kosync/trove/annotations", headers=h, json={"document": doc, "annotations": [{"text": "nice panel"}]}
     )
     assert ann.status_code == 200
+
+
+async def test_title_sort_reports_where_each_letter_starts(client, session, make_epub, tmp_path):
+    token = await _register(client)
+    root = tmp_path / "books"
+    for i, title in enumerate(["1984", "Alpha", "Another", "Beta", "Zed"]):
+        make_epub(filename=f"{i}.epub", title=title, author="Ann Writer", directory=root)
+    lib = Library(name="B", path=str(root), media_type=MediaType.BOOK)
+    session.add(lib)
+    await session.commit()
+    await LibraryScanner(session).scan(lib)
+    page = (await client.get("/api/v1/items?sort=title&letters=true&collapse_series=true&limit=2",
+                             headers=_auth(token))).json()
+    assert page["letters"] == [{"letter": "#", "offset": 0}, {"letter": "A", "offset": 1},
+                               {"letter": "B", "offset": 3}, {"letter": "Z", "offset": 4}]
+    plain = (await client.get("/api/v1/items?sort=added&letters=true", headers=_auth(token))).json()
+    assert plain["letters"] is None
+    assert (await client.get("/api/v1/items?media_types=book,comic", headers=_auth(token))).json()["total"] == 5
+    assert (await client.get("/api/v1/items?media_types=audiobook", headers=_auth(token))).json()["total"] == 0

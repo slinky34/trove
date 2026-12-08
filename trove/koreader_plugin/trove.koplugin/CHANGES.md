@@ -1,5 +1,10 @@
 # Trove plugin for KOReader
 
+## 3.5.0
+
+- **New library browse screen.** Libraries, shelves, series and search results open in a redesigned cover grid: a header with Wi-Fi, battery, time, search and menu; Sort, Filter and Library dropdowns; a list/grid switch; three rows of covers with a progress bar, “24% · Wednesday” or “Read · Jun 2026” under each, and a black corner tick on finished books; an A–Z bar on the right to jump by letter (title sorts); and a footer with the current letter and “17 of 42” (tap it to type a page).
+- **Discover: all libraries.** Browse every library at once from the Trove library menu, or switch library from the grid's Library dropdown.
+
 ## 3.4.0
 
 - **Tile dashboard Home.** Page 1 of Home is now a tile layout: a greeting with the date, Wi-Fi, battery and time; a big “Continue reading” card with Resume; your reading streak; this week's reading chart; your yearly goal and pace; quick buttons (Wi-Fi, frontlight, sync followed series, refresh); what else you're reading; a card for the last chapter or book you finished; a highlight of the day; Discover (tap shuffle for new picks) and Recently added; and Library, Authors, Series and On device counts. The section pages follow after it. Turn it off with Home settings → “Dashboard tiles on page 1”.

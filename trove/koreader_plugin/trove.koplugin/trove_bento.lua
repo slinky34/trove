@@ -503,9 +503,22 @@ function Bento.build(b, inner_w, avail)
 end
 
 --- The top: greeting and date on the left; Wi-Fi, battery, time, search and menu on the right.
-function Bento.header(b, inner_w, h)
-    Bento.setScale(inner_w)
-    local status = {}
+--- A battery outline, filled to its charge.
+local Battery = Box:extend{ level = 100 }
+function Battery:paintTo(bb, x, y)
+    local t = math.max(1, px(2))
+    local nub = math.max(2, math.floor(self.width / 12))
+    local bw = self.width - nub
+    bb:paintRoundedRect(x, y, bw, self.height, BLACK, px(3))
+    bb:paintRoundedRect(x + t, y + t, bw - 2 * t, self.height - 2 * t, WHITE, px(2))
+    local inner = bw - 4 * t
+    local fw = math.floor(inner * math.max(0, math.min(100, self.level or 0)) / 100)
+    if fw > 0 then bb:paintRect(x + 2 * t, y + 2 * t, fw, self.height - 4 * t, BLACK) end
+    bb:paintRect(x + bw, y + math.floor(self.height / 3), nub, self.height - 2 * math.floor(self.height / 3), BLACK)
+end
+
+--- Wi-Fi, battery, time, then search and menu buttons (the top right of Trove's screens).
+function Bento.status(on_search, on_menu)
     local ok_net, NetworkMgr = pcall(require, "ui/network/manager")
     local right = HorizontalGroup:new{ align = "center" }
     if ok_net and NetworkMgr.isWifiOn and NetworkMgr:isWifiOn() then
@@ -515,15 +528,28 @@ function Bento.header(b, inner_w, h)
     local ok_pow, powerd = pcall(function() return Device:getPowerDevice() end)
     if ok_pow and powerd and powerd.getCapacity then
         local cap = powerd:getCapacity()
-        if cap then table.insert(status, tostring(cap) .. "%") end
+        if cap then
+            table.insert(right, Battery:new{ width = px(26), height = px(13), level = cap })
+            table.insert(right, HorizontalSpan:new{ width = px(5) })
+            table.insert(right, text(tostring(cap) .. "%", 15, { color = GREY }))
+        end
     end
-    table.insert(right, text(table.concat(status, " "), 15, { color = GREY }))
     table.insert(right, HorizontalSpan:new{ width = px(8) })
     table.insert(right, text(os.date("%H:%M"), 15, { bold = true }))
-    table.insert(right, HorizontalSpan:new{ width = px(16) })
-    table.insert(right, tappable(icon("search", px(26)), b.on_search))
-    table.insert(right, HorizontalSpan:new{ width = px(16) })
-    table.insert(right, tappable(icon("menu", px(26)), b.on_menu))
+    if on_search then
+        table.insert(right, HorizontalSpan:new{ width = px(16) })
+        table.insert(right, tappable(icon("search", px(26)), on_search))
+    end
+    if on_menu then
+        table.insert(right, HorizontalSpan:new{ width = px(16) })
+        table.insert(right, tappable(icon("menu", px(26)), on_menu))
+    end
+    return right
+end
+
+function Bento.header(b, inner_w, h)
+    Bento.setScale(inner_w)
+    local right = Bento.status(b.on_search, b.on_menu)
     local left_w = inner_w - right:getSize().w - px(12)
     local left = VerticalGroup:new{ align = "left",
         text(b.greeting or "", 24, { font = "tfont", bold = true, max_width = left_w }),
@@ -550,5 +576,9 @@ function Bento.footer(page, pages, label, on_prev, on_next)
         tappable(FrameContainer:new{ bordersize = 0, padding = px(8), icon("chevron", px(22)) }, on_next),
     }
 end
+
+--- The drawing helpers, for the other Trove screens.
+Bento.ui = { px = px, icon = icon, text = text, face = face, tappable = tappable, Box = Box, Bar = Bar,
+    BLACK = BLACK, WHITE = WHITE, GREY = GREY, LIGHT = LIGHT, PALE = PALE }
 
 return Bento

@@ -18,6 +18,14 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.13
+
+- KOReader plugin 3.5: a new library browse screen on the Kobo (Sort, Filter
+  and Library dropdowns, list/grid switch, progress and read ticks under each
+  cover, an A–Z jump bar and a page footer), plus "Discover: all libraries".
+- `GET /api/v1/items` takes `letters=true` (on a title sort, where each first
+  letter starts) and `media_types=book,comic`.
+
 ## 0.35.12
 
 - KOReader plugin 3.4: Home on the Kobo opens with a tile dashboard (Continue

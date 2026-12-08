@@ -238,6 +238,9 @@ class Page(BaseModel):
 
 class ItemPage(Page):
     items: list[ItemOut]
+    # With letters=true on a title sort: where each starting letter begins,
+    # e.g. [{"letter": "#", "offset": 0}, {"letter": "A", "offset": 12}, ...].
+    letters: list[dict] | None = None
 
 
 class SeriesPage(Page):

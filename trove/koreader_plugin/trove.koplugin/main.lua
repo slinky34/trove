@@ -1714,7 +1714,8 @@ function Trove:showLibrary()
             UIManager:show(InfoMessage:new{ text = T(_("Couldn't reach Trove: %1"), err) })
             return
         end
-        local entries = {}
+        local entries = { { text = _("Discover: all libraries"), callback = function()
+            self:showLibraryItems({ id = nil, name = nil }) end } }
         for _, l in ipairs(libs) do
             if l.enabled ~= false and l.media_type ~= "podcast" and l.media_type ~= "audiobook" then
                 table.insert(entries, {
@@ -1788,7 +1789,7 @@ function Trove:showShelf(sh)
         end
         local toolbar = {}
         if #todo > 0 then
-            table.insert(toolbar, { text = T(_("⇩ Download all (%1)"), #todo), callback = function()
+            table.insert(toolbar, { icon = "download", text = T(_("Download all (%1)"), #todo), callback = function()
                 NetworkMgr:runWhenOnline(function()
                     local done, failed = self:downloadMany(todo, sh.name)
                     -- Reopen so the counts and ✓ marks are current.
@@ -1807,6 +1808,8 @@ function Trove:showShelf(sh)
             entries = entries,
             resolve = function(e) e.cover = self:coverFor(e.item) end,
             toolbar = toolbar,
+            on_search = function() self:showSearch() end,
+            on_menu = function() self:showHomeMenu() end,
             cols = self.settings:readSetting("home_cols"),
             on_close = function() self.grid = nil end,
         }
@@ -1844,7 +1847,7 @@ local SORTS = {
     { key = "random", order = "asc", label = _("Random") },
 }
 local FILTERS = {
-    { key = nil, label = _("All") },
+    { key = nil, label = _("All books") },
     { key = "unread", label = _("Unread") },
     { key = "reading", label = _("Reading") },
     { key = "finished", label = _("Finished") },
@@ -1855,7 +1858,7 @@ local FILTERS = {
 --- How a library is shown (sort, filter, genre, covers or list), remembered per library.
 function Trove:libView(lib)
     local all = self.settings:readSetting("library_views") or {}
-    local v = all[tostring(lib.id)] or {}
+    local v = all[tostring(lib.id or "all")] or {}
     v.sort = v.sort or 1
     if v.covers == nil then v.covers = true end
     return v
@@ -1863,7 +1866,7 @@ end
 
 function Trove:saveLibView(lib, v)
     local all = self.settings:readSetting("library_views") or {}
-    all[tostring(lib.id)] = v
+    all[tostring(lib.id or "all")] = v
     self.settings:saveSetting("library_views", all)
     self.settings:flush()
 end
@@ -1872,6 +1875,10 @@ function Trove:libQuery(lib, v, offset)
     local sort = SORTS[v.sort] or SORTS[1]
     local q = { library_id = lib.id, sort = sort.key, order = sort.order, collapse_series = "true",
         limit = 200, offset = offset or 0 }
+    if sort.key == "title" and (offset or 0) == 0 then q.letters = "true" end
+    if not lib.id and (self.settings:readSetting("server_prefs") or {}).hide_audiobooks ~= false then
+        q.media_types = "book,comic"
+    end
     if v.filter and v.filter ~= "local" then q.statuses = v.filter end
     if v.genre then q.tags = v.genre end
     return q
@@ -1884,6 +1891,7 @@ function Trove:libEntry(it)
     e.title = (is_series and it.series_name) or it.title or "?"
     if is_series then
         e.badge = tostring(count)
+        if it.media_type == "comic" then e.subtitle = T(_("%1 chapters"), count) end
         e.on_tap = function() self:showSeries(it.series_id, it.series_name) end
     end
     return e
@@ -1932,42 +1940,74 @@ function Trove:showLibraryItems(lib, offset)
             -- Only what's on this device: gather it all now (the count is unknown until then).
             while load_more() do end
         end
-        local subtitle = {}
-        table.insert(subtitle, only_local and T(_("%1 on this device"), #entries) or T(_("%1 titles"), total))
-        table.insert(subtitle, (SORTS[v.sort] or SORTS[1]).label)
+        local sort = SORTS[v.sort] or SORTS[1]
+        local subtitle = (only_local and T(_("%1 on this device"), #entries) or T(lib.media_type == "comic" and _("%1 series") or _("%1 books"), total))
+            .. " · " .. sort.label
+        local filter_label = FILTERS[1].label
         for _, f in ipairs(FILTERS) do
-            if f.key and f.key == v.filter then table.insert(subtitle, f.label) end
+            if f.key and f.key == v.filter then filter_label = f.label end
         end
-        if v.genre then table.insert(subtitle, v.genre) end
+        if v.genre then filter_label = v.filter and (filter_label .. " · " .. v.genre) or v.genre end
         local function reopen()
             self:closeGrid()
             self:showLibraryItems(lib)
         end
         local toolbar = {
-            { text = _("Sort ▾"), callback = function() self:pickSort(lib, v, reopen) end },
-            { text = (v.filter or v.genre) and _("Filter ● ▾") or _("Filter ▾"), callback = function() self:pickFilter(lib, v, reopen) end },
-            { text = _("List"), callback = function()
-                v.covers = false
-                self:saveLibView(lib, v)
-                self:closeGrid()
-                self:showLibraryList(lib)
-            end },
+            { icon = "sort", text = sort.label, dropdown = true, callback = function() self:pickSort(lib, v, reopen) end },
+            { icon = "filter", text = filter_label, dropdown = true, callback = function() self:pickFilter(lib, v, reopen) end },
+            { icon = "shelves", text = lib.id and lib.name or _("All libraries"), dropdown = true,
+                callback = function() self:pickLibrary(lib) end },
         }
         self:closeGrid()
         local grid = TroveGrid:new{
-            title = lib.name,
-            subtitle = table.concat(subtitle, " · "),
+            title = lib.id and lib.name or _("Discover"),
+            subtitle = subtitle,
             entries = entries,
             total = not only_local and total or nil,
             load_more = load_more,
             resolve = function(e) e.cover = self:coverFor(e.item) end,
             toolbar = toolbar,
+            letters = not only_local and page.letters or nil,
+            on_list = function()
+                v.covers = false
+                self:saveLibView(lib, v)
+                self:closeGrid()
+                self:showLibraryList(lib)
+            end,
+            on_search = function() self:showSearch() end,
+            on_menu = function() self:showHomeMenu() end,
             cols = self.settings:readSetting("home_cols"),
             on_close = function() self.grid = nil end,
         }
         self.grid = grid
         UIManager:show(grid)
     end)
+end
+
+--- Switch the grid to another library, or all of them.
+function Trove:pickLibrary(current)
+    local libs = self.api:getCached("/api/v1/libraries") or {}
+    local ButtonDialog = require("ui/widget/buttondialog")
+    local dialog
+    local function go(l)
+        UIManager:close(dialog)
+        self:closeGrid()
+        self:showLibraryItems(l)
+    end
+    local buttons = { { {
+        text = (current.id == nil and "● " or "") .. _("All libraries"),
+        callback = function() go({ id = nil, name = nil }) end,
+    } } }
+    for _, l in ipairs(libs) do
+        if l.enabled ~= false and l.media_type ~= "podcast" and l.media_type ~= "audiobook" then
+            table.insert(buttons, { {
+                text = (current.id == l.id and "● " or "") .. (l.name or "?"),
+                callback = function() go(l) end,
+            } })
+        end
+    end
+    dialog = ButtonDialog:new{ title = _("Library"), buttons = buttons }
+    UIManager:show(dialog)
 end
 
 function Trove:pickSort(lib, v, done)
@@ -2071,7 +2111,7 @@ function Trove:showLibraryList(lib, offset)
                 callback = function() self:showLibraryList(lib, shown) end,
             })
         end
-        self:pushMenu(lib.name, entries, page.total and T(_("%1 titles"), page.total) or nil)
+        self:pushMenu(lib.name or _("All libraries"), entries, page.total and T(_("%1 titles"), page.total) or nil)
     end)
 end
 
@@ -2121,22 +2161,18 @@ function Trove:showSeriesGrid(detail, series_id, name, kind)
     end
     local toolbar = {}
     if #todo > 0 and is_comic then
-        table.insert(toolbar, { text = _("⇩ Download…"), callback = function()
+        table.insert(toolbar, { icon = "download", text = _("Download…"), callback = function()
             self:chooseDownload(series_id, sname) end })
     elseif #todo > 0 then
-        table.insert(toolbar, { text = T(_("⇩ All (%1)"), #todo), callback = function()
+        table.insert(toolbar, { icon = "download", text = T(_("All (%1)"), #todo), callback = function()
             self:closeGrid() self:downloadSeries(series_id, sname, false) end })
         if #unread > 0 and #unread < #todo then
-            table.insert(toolbar, { text = T(_("⇩ Unread (%1)"), #unread), callback = function()
+            table.insert(toolbar, { icon = "download", text = T(_("Unread (%1)"), #unread), callback = function()
                 self:closeGrid() self:downloadSeries(series_id, sname, true) end })
         end
     end
     table.insert(toolbar, { text = followed and _("★ Up to date") or _("☆ Keep up to date"), callback = function()
         self:setFollowSeries(series_id, sname, not followed, false)
-        reopen()
-    end })
-    table.insert(toolbar, { text = _("List"), callback = function()
-        self:setSeriesView(kind, false)
         reopen()
     end })
     local here = #all - #todo - online
@@ -2149,6 +2185,12 @@ function Trove:showSeriesGrid(detail, series_id, name, kind)
         entries = entries,
         resolve = function(e) e.cover = self:coverFor(e.item) end,
         toolbar = toolbar,
+        on_list = function()
+            self:setSeriesView(kind, false)
+            reopen()
+        end,
+        on_search = function() self:showSearch() end,
+        on_menu = function() self:showHomeMenu() end,
         cols = self.settings:readSetting("home_cols"),
         on_close = function() self.grid = nil end,
     }
@@ -2292,14 +2334,16 @@ function Trove:showSearchResults(q, items)
         entries = entries,
         resolve = function(e) e.cover = self:coverFor(e.item) end,
         toolbar = {
-            { text = _("New search"), callback = function() self:closeGrid() self:showSearch() end },
-            { text = _("List"), callback = function()
-                self.settings:saveSetting("search_covers", false)
-                self.settings:flush()
-                self:closeGrid()
-                self:showList(T(_("“%1”"), q), items, "search")
-            end },
+            { icon = "search", text = _("New search"), callback = function() self:closeGrid() self:showSearch() end },
         },
+        on_list = function()
+            self.settings:saveSetting("search_covers", false)
+            self.settings:flush()
+            self:closeGrid()
+            self:showList(T(_("“%1”"), q), items, "search")
+        end,
+        on_search = function() self:closeGrid() self:showSearch() end,
+        on_menu = function() self:showHomeMenu() end,
         cols = self.settings:readSetting("home_cols"),
         on_close = function() self.grid = nil end,
     }

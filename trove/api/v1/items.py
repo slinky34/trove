@@ -95,6 +95,7 @@ async def list_items(
     library_id: int | None = None,
     series_id: int | None = None,
     media_type: MediaType | None = None,
+    media_types: str | None = Query(default=None, description="Comma-separated, e.g. book,comic"),
     q: str | None = Query(default=None, description="Free-text title/author search"),
     sort: str = Query(default="title", pattern="^(title|added|published|series|random)$"),
     order: str = Query(default="asc", pattern="^(asc|desc)$"),
@@ -113,6 +114,7 @@ async def list_items(
     added_within_days: int | None = None,
     publishers: str | None = None,
     languages: str | None = None,
+    letters: bool = Query(default=False, description="On a title sort, also say where each letter starts"),
     session: AsyncSession = Depends(get_session),
     user: User = Depends(current_user),
 ) -> ItemPage:
@@ -130,6 +132,10 @@ async def list_items(
         filters.append(Item.series_id == series_id)
     if media_type is not None:
         filters.append(Item.media_type == media_type)
+    if media_types:
+        wanted = [MediaType(m.strip().lower()) for m in media_types.split(",")
+                  if m.strip().lower() in {t.value for t in MediaType}]
+        filters.append(Item.media_type.in_(wanted))
     if q:
         pattern = f"%{q.strip()}%"
         # Author search goes through a subquery rather than a join so an item with
@@ -179,7 +185,32 @@ async def list_items(
     out = [_to_out(i, progress.get(i.id)) for i in items]
     if collapse_series and series_id is None:
         await annotate_series_counts(session, out)
-    return ItemPage(total=total, offset=pagination.offset, limit=pagination.limit, items=out)
+    starts = None
+    if letters and sort == "title":
+        starts = await _letter_offsets(session, column, filters, collapse_series, order == "desc")
+    return ItemPage(total=total, offset=pagination.offset, limit=pagination.limit, items=out,
+                    letters=starts)
+
+
+async def _letter_offsets(session: AsyncSession, column, filters, joined: bool, desc: bool) -> list[dict]:
+    """Where each first letter starts in a title-sorted list, for an A–Z jump
+    bar. Anything that isn't A–Z counts as "#"."""
+    first = func.upper(func.substr(column, 1, 1))
+    stmt = select(first, func.count(Item.id))
+    if joined:
+        stmt = stmt.outerjoin(Series, Series.id == Item.series_id)
+    if filters:
+        stmt = stmt.where(*filters)
+    counts: dict[str, int] = {}
+    for ch, n in (await session.execute(stmt.group_by(first))).all():
+        key = ch if ch and "A" <= ch <= "Z" and len(ch) == 1 else "#"
+        counts[key] = counts.get(key, 0) + n
+    keys = sorted(counts, key=lambda k: "" if k == "#" else k, reverse=desc)
+    out, offset = [], 0
+    for k in keys:
+        out.append({"letter": k, "offset": offset})
+        offset += counts[k]
+    return out
 
 
 @router.get("/items/{item_id}", response_model=ItemDetail)
