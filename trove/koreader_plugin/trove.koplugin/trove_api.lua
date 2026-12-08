@@ -92,7 +92,7 @@ end
 
 function Api:request(method, path, body, extra_headers)
     local result, err, code = self:requestOnce(method, path, body, extra_headers)
-    if result == nil and code == nil and method == "GET" and err ~= "not connected" then
+    if result == nil and code == nil and method == "GET" and err ~= "not connected" and not self.quick then
         -- A slow or dropped connection (Wi-Fi waking up, a busy server):
         -- one more try before giving up.
         logger.info("Trove: retrying", path, err)
@@ -120,7 +120,13 @@ function Api:requestOnce(method, path, body, extra_headers)
         headers["Content-Type"] = "application/json"
         headers["Content-Length"] = tostring(#payload)
     end
-    socketutil:set_timeout(socketutil.LARGE_BLOCK_TIMEOUT, socketutil.LARGE_TOTAL_TIMEOUT)
+    if self.quick then
+        -- Behind-the-scenes calls on KOReader's main thread (sync, hello):
+        -- give up fast so a slow or busy server never freezes the Kobo.
+        socketutil:set_timeout(4, 8)
+    else
+        socketutil:set_timeout(socketutil.LARGE_BLOCK_TIMEOUT, socketutil.LARGE_TOTAL_TIMEOUT)
+    end
     local ok, code = client_for(url).request{
         url = url,
         method = method,
@@ -227,9 +233,19 @@ function Api:pending()
 end
 
 --- Send now when online, else keep it for later. Returns result, err, queued.
+--- Run fn with short timeouts and no retries (see Api:requestOnce).
+function Api:quickly(fn, ...)
+    local was = self.quick
+    self.quick = true
+    local ok, a, b, c = pcall(fn, ...)
+    self.quick = was
+    if not ok then error(a, 0) end
+    return a, b, c
+end
+
 function Api:send(key, method, path, body, headers)
     if online() then
-        local result, err, code = self:request(method, path, body, headers)
+        local result, err, code = self:quickly(self.request, self, method, path, body, headers)
         -- A refused change (4xx) won't succeed later either; a network failure might.
         if result or (type(code) == "number" and code >= 400 and code < 500) then return result, err, false end
     end
@@ -243,7 +259,7 @@ function Api:flush()
     if #box == 0 or not online() then return 0, #box end
     local left, sent = {}, 0
     for i, job in ipairs(box) do
-        local result, _, code = self:request(job.method, job.path, job.body, job.headers)
+        local result, _, code = self:quickly(self.request, self, job.method, job.path, job.body, job.headers)
         if result or (type(code) == "number" and code >= 400 and code < 500) then
             sent = sent + 1
         else

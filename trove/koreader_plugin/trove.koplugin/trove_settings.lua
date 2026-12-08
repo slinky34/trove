@@ -191,7 +191,7 @@ function Trove:showSettings()
             return {
                 { kind = "card", items = {
                     { icon = "door", title = _("Opening Trove"),
-                      sub = (self:flag("start_with_home", true) and _("Home when KOReader starts") or _("File browser first"))
+                      sub = (self:flag("start_with_home", self:homeDefault()) and _("Home when KOReader starts") or _("File browser first"))
                           .. " · " .. (self:currentShortcut() and _("shortcut set") or _("no shortcut")),
                       on_tap = function() self:showOpeningSettings() end },
                     { icon = "sync", title = _("Sync"), sub = _("Offline changes, new chapters, series kept up to date"),
@@ -234,11 +234,11 @@ function Trove:showOpeningSettings()
                       sub = (self:currentShortcut() or { title = _("No shortcut") }).title,
                       on_tap = function() self:showShortcutSettings() end },
                     { icon = "door", title = _("Open Trove Home when KOReader starts"),
-                      toggle = self:flag("start_with_home", true),
-                      on_tap = function() self:flipFlag("start_with_home", true) end },
+                      toggle = self:flag("start_with_home", self:homeDefault()),
+                      on_tap = function() self:flipFlag("start_with_home", self:homeDefault()) end },
                     { icon = "book", title = _("Back to Trove Home after closing a book"),
-                      toggle = self:flag("home_after_book", true),
-                      on_tap = function() self:flipFlag("home_after_book", true) end },
+                      toggle = self:flag("home_after_book", self:homeDefault()),
+                      on_tap = function() self:flipFlag("home_after_book", self:homeDefault()) end },
                     { icon = "history", title = _("Show the saved Home first, then update it"),
                       sub = _("Opens instantly, even without Wi-Fi"),
                       toggle = self:flag("home_saved_first", true),

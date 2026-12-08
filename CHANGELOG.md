@@ -18,6 +18,10 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.49
+
+- KOReader plugin 3.23.0: plays nicely with SimpleUI and other start-page plugins, and stops the freezes they made worse (see the plugin's changes).
+
 ## 0.35.48
 
 - KOReader plugin 3.22.1: Select → Download runs in the background (one book at a time) instead of freezing the Kobo until the whole selection is done.

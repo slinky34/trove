@@ -1,5 +1,12 @@
 # Trove plugin for KOReader
 
+## 3.23.0
+
+- Works alongside SimpleUI and other plugins that draw their own start page. When one is installed, Trove Home no longer opens by itself or after every book (that fought SimpleUI's own home screen). Trove says so once; you can still turn “Open Trove Home when KOReader starts” back on in Trove settings.
+- Trove's start-up jobs (saying hello to the server, sending saved highlights, checking kept-up-to-date series, the update check) now run once per KOReader session instead of every time the file browser opens, and at most every 2 minutes when Wi-Fi reconnects.
+- Behind-the-scenes calls to Trove (hello, highlights and status on closing a book, the offline outbox) give up after a few seconds instead of a minute or more, and don't retry, so a slow or unreachable server can't freeze the Kobo. Anything that fails is kept and sent later.
+- Only one background download queue runs at a time across the whole session, and every part of Trove shares one settings file, so changes no longer overwrite each other.
+
 ## 3.22.1
 
 - Select → Download no longer locks up the Kobo. The chosen books download in the background one at a time, so you can keep browsing, and each cover gets its downloaded mark as it arrives. If starting the downloads fails, Trove says why instead of crashing.

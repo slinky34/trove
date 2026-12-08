@@ -76,6 +76,29 @@ local shown_this_session = false
 -- Set when the user asked for the device's files: the file browser that opens
 -- next shouldn't jump straight back to Trove Home.
 local skip_home_once = false
+-- KOReader makes a new Trove each time the file browser opens. What should
+-- happen once per KOReader session, or be shared by every copy, lives here.
+local session = { started = false, hello = false, net_at = 0, syncing = false, noted_home = false }
+-- One background download queue for the whole session (never two at once).
+local bg = {}
+-- The Trove of the screen that's showing now.
+local live
+-- One settings file object for every copy, so none overwrites another's changes.
+local shared_settings
+
+--- Another plugin that draws its own start page (SimpleUI, Project: Title…).
+local OTHER_HOMES = { "simpleui", "projecttitle", "homescreen", "startpage", "coverbrowserhome" }
+local function other_home_plugin(ui)
+    local disabled = G_reader_settings:readSetting("plugins_disabled") or {}
+    for _i, name in ipairs(OTHER_HOMES) do
+        if ui and ui[name] then return name end
+        if not disabled[name] then
+            for _j, dir in ipairs{ DataStorage:getDataDir() .. "/plugins", "plugins" } do
+                if lfs.attributes(dir .. "/" .. name .. ".koplugin", "mode") == "directory" then return name end
+            end
+        end
+    end
+end
 
 local Trove = WidgetContainer:extend{
     name = "trove",
@@ -91,7 +114,10 @@ local function color_screen()
 end
 
 local function open_settings()
-    return LuaSettings:open(DataStorage:getSettingsDir() .. "/trove.lua")
+    if not shared_settings then
+        shared_settings = LuaSettings:open(DataStorage:getSettingsDir() .. "/trove.lua")
+    end
+    return shared_settings
 end
 
 function Trove:init()
@@ -109,17 +135,35 @@ function Trove:init()
         category = "none", event = "ShowTroveSync", title = _("Trove: sync this book"), reader = true,
     })
 
+    live = self
     if not self.ui.document then
         -- In the file manager: maybe open Home, maybe check for updates.
-        local want = self.settings:nilOrTrue("start_with_home") and self.api:isConnected()
-        local again = self.settings:nilOrTrue("home_after_book")
         if skip_home_once then
             skip_home_once = false
-        elseif want and (not shown_this_session or again) then
-            shown_this_session = true
-            UIManager:nextTick(function() self:showHome() end)
+        elseif self.api:isConnected() then
+            -- After every plugin has loaded, so another start page can be seen.
+            UIManager:nextTick(function()
+                if live ~= self or self.ui.document then return end
+                local want = self.settings:readSetting("start_with_home")
+                local again = self.settings:readSetting("home_after_book")
+                local other = other_home_plugin(self.ui)
+                if want == nil then want = not other end
+                if again == nil then again = not other end
+                if want and (not shown_this_session or again) then
+                    shown_this_session = true
+                    self:showHome()
+                elseif other and self.settings:readSetting("start_with_home") == nil and not session.noted_home then
+                    session.noted_home = true
+                    if not self.settings:isTrue("noted_other_home") then
+                        self.settings:saveSetting("noted_other_home", true)
+                        self.settings:flush()
+                        UIManager:show(InfoMessage:new{ timeout = 8, text = T(_("Trove found %1, which shows its own start page, so Trove Home no longer opens by itself. Open it from the Trove menu, or turn on “Open Trove Home when KOReader starts” in Trove settings (then switch off the other start page)."), other) })
+                    end
+                end
+            end)
         end
-        if self.api:isConnected() and NetworkMgr:isOnline() then
+        if not session.started and self.api:isConnected() and NetworkMgr:isOnline() then
+            session.started = true
             -- Let Trove know this device is here even if Home is never opened.
             UIManager:scheduleIn(3, function()
                 pcall(self.flushOutbox, self)
@@ -140,8 +184,9 @@ function Trove:init()
                 end)
             end
         end
-        if self.api:isConnected() and self.updater:dueForCheck() and NetworkMgr:isOnline() then
-            UIManager:scheduleIn(5, function() self:checkForUpdate(true) end)
+        if not session.update_checked and self.api:isConnected() and self.updater:dueForCheck() and NetworkMgr:isOnline() then
+            session.update_checked = true
+            UIManager:scheduleIn(5, function() pcall(self.checkForUpdate, self, true) end)
         end
     end
 end
@@ -477,21 +522,21 @@ end
 --- Once per session: tell Trove which device and plugin version this is, and
 --- pick up the plugin settings made in Trove.
 function Trove:hello()
-    if self.in_child or self.api.cache_only or self.said_hello or not self.api:isConnected() then return end
+    if self.in_child or self.api.cache_only or session.hello or not self.api:isConnected() then return end
     local device_id = G_reader_settings:readSetting("device_id")
     if not device_id then
         device_id = string.format("trove-%x%x", os.time(), math.random(0, 0xffffff))
         G_reader_settings:saveSetting("device_id", device_id)
     end
     local Device = require("device")
-    local reply = self.api:request("POST", "/api/v1/koreader/hello", {
+    local reply = self.api:quickly(self.api.request, self.api, "POST", "/api/v1/koreader/hello", {
         device_id = device_id, model = Device.model or (Device.isKobo and Device:isKobo() and "Kobo") or "KOReader",
         version = VERSION,
     })
     if reply and reply.settings then
         self.settings:saveSetting("server_prefs", reply.settings)
         self.settings:flush()
-        self.said_hello = true
+        session.hello = true
     end
 end
 
@@ -946,38 +991,39 @@ function Trove:fromSaved(build)
 end
 
 function Trove:backgroundDownload(items, label)
-    self.bg_queue = self.bg_queue or {}
-    self.bg_ids = self.bg_ids or {}
+    bg.queue = bg.queue or {}
+    bg.ids = bg.ids or {}
     for _i, it in ipairs(items or {}) do
-        if it and it.id and not self.bg_ids[it.id] and not self:localPath(it) then
-            self.bg_ids[it.id] = true
-            table.insert(self.bg_queue, it)
+        if it and it.id and not bg.ids[it.id] and not self:localPath(it) then
+            bg.ids[it.id] = true
+            table.insert(bg.queue, it)
         end
     end
-    if self.bg_running or #self.bg_queue == 0 then return end
-    self.bg_running, self.bg_got, self.bg_names = true, 0, {}
+    if bg.running or #bg.queue == 0 then return end
+    bg.running, bg.got, bg.names = true, 0, {}
     local ffiutil = require("ffi/util")
     local function finish()
-        self.bg_running = false
-        self.bg_ids = {}
-        if self.grid then pcall(self.grid.redraw, self.grid) end
-        local after = self.bg_after
-        self.bg_after = nil
+        bg.running = false
+        bg.ids = {}
+        local me = live or self
+        if me.grid then pcall(me.grid.redraw, me.grid) end
+        local after = bg.after
+        bg.after = nil
         if after then pcall(after) end
-        if self.bg_got > 0 then
+        if bg.got > 0 then
             local names = {}
-            for n in pairs(self.bg_names) do table.insert(names, n) end
+            for n in pairs(bg.names) do table.insert(names, n) end
             UIManager:show(Notification:new{
-                text = T(_("Trove: downloaded %1 new item(s) of %2"), self.bg_got, table.concat(names, ", ")) })
-            if self.home then pcall(self.refreshHome, self) end
+                text = T(_("Trove: downloaded %1 new item(s) of %2"), bg.got, table.concat(names, ", ")) })
+            if me.home then pcall(me.refreshHome, me) end
         end
     end
     local step
     step = function()
-        local item = table.remove(self.bg_queue, 1)
+        local item = table.remove(bg.queue, 1)
         if not item then return finish() end
         if not NetworkMgr:isOnline() or not self:roomToDownload() then
-            self.bg_queue = {}
+            bg.queue = {}
             return finish()
         end
         local dest, url = self:downloadTarget(item)
@@ -987,8 +1033,8 @@ function Trove:backgroundDownload(items, label)
         if not pid then
             -- No fork on this device: fall back to downloading here.
             if self:fetchItem(item) then
-                self.bg_got = self.bg_got + 1
-                self.bg_names[item.series_name or label or item.title or "?"] = true
+                bg.got = bg.got + 1
+                bg.names[item.series_name or label or item.title or "?"] = true
             end
             return UIManager:scheduleIn(0.2, step)
         end
@@ -1004,9 +1050,10 @@ function Trove:backgroundDownload(items, label)
             end
             if lfs.attributes(dest, "mode") == "file" then
                 self:recordDownload(item, dest)
-                self.bg_got = self.bg_got + 1
-                self.bg_names[item.series_name or label or item.title or "?"] = true
-                if self.grid and UIManager:isWidgetShown(self.grid) then pcall(self.grid.redraw, self.grid) end
+                bg.got = bg.got + 1
+                bg.names[item.series_name or label or item.title or "?"] = true
+                local me = live or self
+                if me.grid and UIManager:isWidgetShown(me.grid) then pcall(me.grid.redraw, me.grid) end
             end
             UIManager:scheduleIn(0.2, step)
         end
@@ -1075,7 +1122,7 @@ function Trove:downloadPicked(entries, after)
         end
         -- In the background, one at a time, so the Kobo stays usable (and
         -- doesn't freeze) while a big selection comes down.
-        self.bg_after = after
+        bg.after = after
         self:backgroundDownload(todo, _("your selection"))
         local text = T(_("Downloading %1 in the background. Covers get their mark as each one arrives."), #todo)
         if here > 0 then text = text .. "\n" .. T(_("%1 were already here."), here) end
@@ -1603,7 +1650,7 @@ end
 --- Check every series kept up to date and download what's new. Quiet unless
 --- something came down (or asked from the menu).
 function Trove:syncFollowedSeries(manual)
-    if self.syncing or not self.api:isConnected() then return end
+    if session.syncing or not self.api:isConnected() then return end
     self.last_sync = os.time()
     local follows = self:followedSeries()
     if next(follows) == nil then
@@ -1617,18 +1664,18 @@ function Trove:syncFollowedSeries(manual)
     if not manual and not self.series_warm then
         -- Ask Trove about every followed series in the background first, then
         -- work out what's missing from the saved answers here.
-        self.syncing = true
+        session.syncing = true
         self:inBackground(function()
             for sid in pairs(follows) do self.api:getCached(string.format("/api/v1/series/%s", sid)) end
         end, function()
-            self.syncing = false
+            session.syncing = false
             self.series_warm = true
             pcall(self.syncFollowedSeries, self, false)
             self.series_warm = false
         end, 180)
         return
     end
-    self.syncing = true
+    session.syncing = true
     local got, names, budget = 0, {}, 25
     local msg
     if manual then
@@ -1675,7 +1722,7 @@ function Trove:syncFollowedSeries(manual)
     if msg then UIManager:close(msg) end
     self.settings:saveSetting("last_series_sync", os.time())
     self.settings:flush()
-    self.syncing = false
+    session.syncing = false
     if got > 0 then
         UIManager:show(InfoMessage:new{ text = T(_("Trove: %1 new chapter(s) or book(s) downloaded\n%2"), got, table.concat(names, "\n")), timeout = 6 })
         if self.home then self:refreshHome() end
@@ -1697,7 +1744,10 @@ function Trove:scheduleSeriesSync(delay)
 end
 
 function Trove:onNetworkConnected()
+    -- Wi-Fi can come and go a lot on a Kobo; do this at most every 2 minutes.
+    if os.time() - session.net_at < 120 then return end
     if self.api and self.api:isConnected() then
+        session.net_at = os.time()
         pcall(self.flushOutbox, self)
         pcall(self.hello, self)
         self:scheduleSeriesSync(5)
@@ -3235,7 +3285,7 @@ function Trove:testConnection()
     local who, err, code = self.api:get("/api/v1/koreader/whoami")
     UIManager:close(msg)
     if who then
-        self.said_hello = false
+        session.hello = false
         pcall(self.hello, self)
         UIManager:show(InfoMessage:new{ text = T(_("Connected to %1 as %2. Server plugin version %3."),
             self.api:server(), who.username or "?", who.plugin_version or "?") })
@@ -3668,6 +3718,11 @@ end
 
 -- Events -------------------------------------------------------------------------------
 
+--- Trove Home opens by itself unless another plugin draws a start page.
+function Trove:homeDefault()
+    return not other_home_plugin(self.ui)
+end
+
 function Trove:onShowTroveHome()
     self:showHome()
     return true
@@ -3741,8 +3796,8 @@ function Trove:addToMainMenu(menu_items)
                 keep_menu_open = true,
                 callback = function() self:showConnectDialog() end,
             },
-            with({ text = _("Open Trove Home when KOReader starts") }, toggle("start_with_home", true)),
-            with({ text = _("Back to Trove Home after closing a book") }, toggle("home_after_book", true)),
+            with({ text = _("Open Trove Home when KOReader starts") }, toggle("start_with_home", self:homeDefault())),
+            with({ text = _("Back to Trove Home after closing a book") }, toggle("home_after_book", self:homeDefault())),
             with({ text = _("Hide empty sections") }, toggle("hide_empty_sections", false)),
             with({ text = _("Open Home from the saved copy, then update it") }, toggle("home_saved_first", true)),
             {
