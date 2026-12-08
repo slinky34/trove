@@ -94,6 +94,7 @@ end
 
 function Trove:init()
     self.settings = open_settings()
+    pcall(self.applyLook, self)
     self.api = Api.new(self.settings)
     self.updater = Updater.new(self.api, self.settings, self.path, VERSION)
     self:adoptBundledConfig()
@@ -1051,6 +1052,7 @@ end
 --- something came down (or asked from the menu).
 function Trove:syncFollowedSeries(manual)
     if self.syncing or not self.api:isConnected() then return end
+    self.last_sync = os.time()
     local follows = self:followedSeries()
     if next(follows) == nil then
         if manual then UIManager:show(InfoMessage:new{ text = _("No series are kept up to date yet. Open a series and pick “Download all” or “Keep up to date”."), timeout = 5 }) end
@@ -1475,15 +1477,18 @@ function Trove:buildBento(cont, data)
         if lfs.attributes(path, "mode") == "file" then here = here + 1 end
     end
     local disk = util.diskUsage and util.diskUsage(self:downloadDir()) or {}
+    local libs = self.api:getCached("/api/v1/libraries") or {}
+    self.home_counts = { library = data.library_total, authors = authors.total, series = series.total, here = here,
+        libraries = type(libs) == "table" and #libs or nil }
     local recent_covers = {}
     for _, e in ipairs(b.recent.entries) do if e.cover then table.insert(recent_covers, e.cover) end end
     b.counts = {
         { icon = "library", label = _("Library"), value = tostring(data.library_total or #(data.recent or {})), unit = _("titles"),
-          covers = recent_covers, on_tap = function() self:showLibrary() end },
+          covers = recent_covers, on_tap = function() self:showLibraryItems({ id = nil, name = nil }) end },
         { icon = "pen", label = _("Authors"), value = tostring(authors.total or #names), unit = _("authors"),
           sub = #names > 0 and (table.concat(names, ", ") .. "…") or nil, on_tap = function() self:showLibrary() end },
         { icon = "layers", label = _("Series"), value = tostring(series.total or 0), unit = _("series"),
-          on_tap = function() self:showLibrary() end },
+          on_tap = function() self:showAllSeries() end },
         { icon = "device", label = _("On device"), value = tostring(here), unit = here == 1 and _("book here") or _("books here"),
           bar = (disk.total and disk.used) and (disk.used / disk.total) or nil,
           bar_text = disk.available and T(_("%1 free"), disk.available >= 10 * 1073741824
@@ -1491,21 +1496,6 @@ function Trove:buildBento(cont, data)
           on_tap = function() self:closeHome() self:showHistory() end },
     }
     return b
-end
-
---- The menu icon on Home: where the tab bar used to take you.
-function Trove:showHomeMenu()
-    local ButtonDialog = require("ui/widget/buttondialog")
-    local dialog
-    local rows = {}
-    for _, t in ipairs(self:tabs("home")) do
-        if t.text ~= _("Home") then
-            table.insert(rows, { { text = t.text, callback = function() UIManager:close(dialog) t.callback() end } })
-        end
-    end
-    table.insert(rows, { { text = _("Cancel"), callback = function() UIManager:close(dialog) end } })
-    dialog = ButtonDialog:new{ buttons = rows }
-    UIManager:show(dialog)
 end
 
 --- Stat cards from Trove's /stats (the same numbers as the web Home).
@@ -1588,6 +1578,7 @@ function Trove:showHighlights()
 end
 
 function Trove:showHome()
+    self:applyLook()
     if self.home then return self:refreshHome() end
     if not self.api:isConnected() then
         self.home = TroveHome:new{ sections = {}, tabs = self:tabs("home"), on_close = function() self.home = nil end }
@@ -2141,7 +2132,7 @@ function Trove:showSeriesGrid(detail, series_id, name, kind)
     local entries = {}
     self.open_series = series_id
     local is_comic = (detail.media_type or "comic") == "comic"
-    for _, e in ipairs(all) do
+    for _i, e in ipairs(all) do
         local entry = self:entryFor(e, "library", true)
         local done = e.progress and e.progress.status == "finished"
         if is_comic then
@@ -2149,8 +2140,8 @@ function Trove:showSeriesGrid(detail, series_id, name, kind)
             local nm = chapter_name(e)
             entry.subtitle = (nm or "") .. (done and ((nm and " · " or "") .. _("Finished")) or "")
         else
-            entry.title = e.title or "?"
-            entry.subtitle = (e.side and _("Side story") or "") .. (done and ((e.side and " · " or "") .. _("Finished")) or "")
+            entry.title = string.format("%d. %s", #entries + 1, e.title or "?")
+            entry.subtitle = e.side and _("Side story") or (done and _("Read")) or _("Not started")
         end
         entry.dim = e.streamed and #(e.formats or {}) == 0 or nil
         table.insert(entries, entry)
@@ -2164,10 +2155,12 @@ function Trove:showSeriesGrid(detail, series_id, name, kind)
         table.insert(toolbar, { icon = "download", text = _("Download…"), callback = function()
             self:chooseDownload(series_id, sname) end })
     elseif #todo > 0 then
-        table.insert(toolbar, { icon = "download", text = T(_("All (%1)"), #todo), callback = function()
+        table.insert(toolbar, { icon = "download", text = T(_("All (%1)"), #todo),
+            menu_text = T(_("Download all (%1)"), #todo), callback = function()
             self:closeGrid() self:downloadSeries(series_id, sname, false) end })
         if #unread > 0 and #unread < #todo then
-            table.insert(toolbar, { icon = "download", text = T(_("Unread (%1)"), #unread), callback = function()
+            table.insert(toolbar, { icon = "download", text = T(_("Unread (%1)"), #unread),
+                menu_text = T(_("Download unread (%1)"), #unread), callback = function()
                 self:closeGrid() self:downloadSeries(series_id, sname, true) end })
         end
     end
@@ -2176,12 +2169,48 @@ function Trove:showSeriesGrid(detail, series_id, name, kind)
         reopen()
     end })
     local here = #all - #todo - online
-    local sub = { T(_("%1 on this device"), here) }
-    if online > 0 then table.insert(sub, T(_("%1 online-only"), online)) end
+    -- The panel at the top: covers, how much is read, and what's next.
+    local states, read, reading, current, covers = {}, 0, 0, nil, {}
+    for i, e in ipairs(all) do
+        local p = e.progress
+        local done = p and (p.status == "finished" or (p.percent or 0) >= 99)
+        if done then read = read + 1 table.insert(states, "done")
+        elseif p and (p.percent or 0) > 0 then reading = reading + 1 table.insert(states, "reading")
+        else table.insert(states, "none") end
+        if e.id == detail.continue_item_id then current = i end
+        if #covers < 3 then
+            local c = self:coverFor(e)
+            if c then table.insert(covers, c) end
+        end
+    end
+    local nxt = current and all[current]
+    local hero = { covers = covers, read = read, total = #all, reading = reading, states = states, current = current }
+    if nxt then
+        local p = nxt.progress
+        local pct = p and p.percent or 0
+        hero.next_label = is_comic and _("Up next") or T(_("Up next · Book %1"), current)
+        hero.next_title = is_comic and chapter_label(nxt) or (nxt.title or "?")
+        hero.next_action = pct > 0 and _("Continue") or _("Start")
+        hero.next_info = pct > 0 and (string.format("%d%%", math.floor(pct + 0.5))
+            .. (TroveGrid.when(p.last_read_at) and (" · " .. TroveGrid.when(p.last_read_at)) or "")) or nil
+        hero.on_continue = function() self:openItem(nxt) end
+    end
+    table.insert(toolbar, 1, { icon = "layers", text = T(is_comic and _("Chapters  %1") or _("Reading order  %1"), #all) })
+    local authors = {}
+    for _i, e in ipairs(all) do
+        for _i, a in ipairs(e.authors or {}) do
+            if #authors < 2 and not util.arrayContains(authors, a) then table.insert(authors, a) end
+        end
+    end
+    local sub = {}
+    if #authors > 0 then table.insert(sub, table.concat(authors, ", ")) end
+    table.insert(sub, is_comic and T(_("%1 chapters"), #all) or T(_("%1 books"), #all))
+    table.insert(sub, T(_("%1 on this device"), here))
     self:closeGrid()
     local grid = TroveGrid:new{
         title = sname or _("Series"),
         subtitle = table.concat(sub, " · "),
+        hero = hero,
         entries = entries,
         resolve = function(e) e.cover = self:coverFor(e.item) end,
         toolbar = toolbar,
@@ -2196,6 +2225,47 @@ function Trove:showSeriesGrid(detail, series_id, name, kind)
     }
     self.grid = grid
     UIManager:show(grid)
+end
+
+--- Every series, as covers.
+function Trove:showAllSeries()
+    UIManager:nextTick(function()
+        local page, err = self.api:getCached("/api/v1/series", { limit = 500 })
+        if not page then
+            UIManager:show(InfoMessage:new{ text = T(_("Couldn't load series: %1"), err) })
+            return
+        end
+        local hide_audio = (self.settings:readSetting("server_prefs") or {}).hide_audiobooks ~= false
+        local kinds = {}
+        for _i, l in ipairs(self.api:getCached("/api/v1/libraries") or {}) do kinds[l.id] = l.media_type end
+        local entries = {}
+        for _i, sr in ipairs(page.items or {}) do
+            local kind = sr.media_type or kinds[sr.library_id]
+            if not (hide_audio and (kind == "audiobook" or kind == "podcast")) then
+                local comic = kind == "comic"
+                table.insert(entries, {
+                    title = sr.name or "?",
+                    subtitle = T(comic and _("%1 chapters · %2 read") or _("%1 books · %2 read"), sr.item_count or 0, sr.read_count or 0),
+                    badge = tostring(sr.item_count or 0),
+                    sid = sr.id, has_cover = sr.has_cover,
+                    on_tap = function() self:showSeries(sr.id, sr.name) end,
+                })
+            end
+        end
+        self:closeGrid()
+        local grid = TroveGrid:new{
+            title = _("Series"),
+            subtitle = T(_("%1 series"), #entries),
+            entries = entries,
+            resolve = function(e) e.cover = e.has_cover and self:coverPath("series", e.sid) or nil end,
+            on_search = function() self:showSearch() end,
+            on_menu = function() self:showHomeMenu() end,
+            cols = self.settings:readSetting("home_cols"),
+            on_close = function() self.grid = nil end,
+        }
+        self.grid = grid
+        UIManager:show(grid)
+    end)
 end
 
 function Trove:showSeries(series_id, name)
@@ -2732,6 +2802,10 @@ function Trove:addToMainMenu(menu_items)
         sorting_hint = "tools",
         sub_item_table = {
             {
+                text = _("Open the Trove settings screen"),
+                callback = function() self:showSettings() end,
+            },
+            {
                 text_func = function()
                     return self.api:isConnected() and T(_("Signed in to %1"), self.api:server()) or _("Sign in to Trove…")
                 end,
@@ -2902,5 +2976,7 @@ function Trove:addToMainMenu(menu_items)
         },
     }
 end
+
+require("trove_settings")(Trove, { HOME_SECTIONS = HOME_SECTIONS, VERSION = VERSION, human_size = human_size })
 
 return Trove

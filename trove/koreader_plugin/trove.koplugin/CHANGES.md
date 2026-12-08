@@ -1,5 +1,13 @@
 # Trove plugin for KOReader
 
+## 3.6.0
+
+- **New menu.** The ☰ button on Home opens a sheet with your name, server and last sync; Sync now, Customize and Back to book (or Search) tiles; a Go to grid (Library, Libraries, Series, Shelves, Want to read, Highlights, On device) with counts; and Settings, Sync status and Help & about.
+- **Settings pages.** Settings are now card pages with switches: Opening, Sync, Home, Downloads and Comics, plus your account. Sync status shows changes waiting, the last sync and the series you keep up to date (each with its own switch).
+- **Home look.** Home settings → Tile style (Outline, Soft or Ink), Interface size (1.0x, 1.1x, 1.2x), covers per row, which sections show, and Reset Home.
+- **Series pages.** A series opens with its covers stacked, “1 of 7 read · 3 in progress” with a bar for each book, “Up next · Book 6” with Continue (or Start) and where you left off, then the reading order as a numbered cover grid. Download all, Download unread and Keep up to date sit in the toolbar (under More when they don't fit).
+- **Series browse.** The Series count on Home opens a cover grid of every series, with how many books each has.
+
 ## 3.5.0
 
 - **New library browse screen.** Libraries, shelves, series and search results open in a redesigned cover grid: a header with Wi-Fi, battery, time, search and menu; Sort, Filter and Library dropdowns; a list/grid switch; three rows of covers with a progress bar, “24% · Wednesday” or “Read · Jun 2026” under each, and a black corner tick on finished books; an A–Z bar on the right to jump by letter (title sorts); and a footer with the current letter and “17 of 42” (tap it to type a page).

@@ -43,6 +43,14 @@ local PALE = Blitbuffer.gray and Blitbuffer.gray(0.08) or Blitbuffer.COLOR_GRAY_
 local function px(n) return Screen:scaleBySize(n) end
 -- Text shrinks a little on screens where the tiles come out narrow.
 local SCALE = 1
+-- Home settings: tile style ("outline", "soft" or "ink") and interface size.
+local STYLE, SIZE = "outline", 1
+--- Border width, border colour and background for a plain tile in the chosen style.
+local function plain_style()
+    if STYLE == "soft" then return 0, GREY, PALE end
+    if STYLE == "ink" then return px(3), BLACK, WHITE end
+    return px(2), GREY, WHITE
+end
 local function fs(size) return math.max(8, math.floor(size * SCALE + 0.5)) end
 local function face(name, size) return Font:getFace(name, fs(size)) end
 
@@ -145,10 +153,13 @@ end
 local function tile(w, h, content, opts)
     opts = opts or {}
     local pad = opts.pad or px(14)
-    local b = opts.border == false and 0 or px(2)
+    local b, color, bg = plain_style()
+    if opts.dark then b, color, bg = px(2), BLACK, BLACK
+    elseif opts.pale then b, color, bg = 0, GREY, PALE end
+    if opts.border == false then b = 0 end
     local frame = FrameContainer:new{
         width = w, height = h, padding = 0, margin = 0, bordersize = b, radius = px(18),
-        color = opts.dark and BLACK or GREY, background = opts.dark and BLACK or (opts.pale and PALE or WHITE),
+        color = color, background = bg,
         OverlapGroup:new{ dimen = Geom:new{ w = w - 2 * b, h = h - 2 * b },
             HorizontalGroup:new{ HorizontalSpan:new{ width = pad },
                 VerticalGroup:new{ align = "left", VerticalSpan:new{ width = pad }, content } } },
@@ -259,9 +270,9 @@ function Bento.actions(b, w, h)
         VerticalSpan:new{ width = px(8) },
         HorizontalGroup:new{ btn(acts[3]), HorizontalSpan:new{ width = gap }, btn(acts[4]) },
     }
-    local b2 = px(2)
-    return FrameContainer:new{ width = w, height = h, padding = 0, bordersize = b2, radius = px(18), color = GREY,
-        background = WHITE, CenterContainer:new{ dimen = Geom:new{ w = w - 2 * b2, h = h - 2 * b2 }, grid } }
+    local b2, color, bg = plain_style()
+    return FrameContainer:new{ width = w, height = h, padding = 0, bordersize = b2, radius = px(18), color = color,
+        background = bg, CenterContainer:new{ dimen = Geom:new{ w = w - 2 * b2, h = h - 2 * b2 }, grid } }
 end
 
 function Bento.week(b, w, h)
@@ -307,8 +318,12 @@ function Bento.also(b, w, h)
         table.insert(group, TextBoxWidget:new{ text = _("Nothing else on the go."), face = face("cfont", 15), fgcolor = GREY, width = iw })
     end
     local avail = h - 2 * pad - group[1]:getSize().h - px(16)
-    local row_h = math.floor(avail / 3)
-    for i = 1, math.min(3, #rows) do
+    -- As many rows as fit (fewer when the interface size is turned up).
+    local natural = text("Ag", 16, { bold = true }):getSize().h + px(4) + px(7) + px(10)
+    local fit = math.max(1, math.min(3, math.floor(avail / natural)))
+    local n = math.min(fit, #rows)
+    local row_h = math.floor(avail / fit)
+    for i = 1, n do
         local e = rows[i]
         local th = row_h - px(6)
         local tw = math.floor(th * 0.68)
@@ -345,9 +360,9 @@ function Bento.event(b, w, h)
     local content = HorizontalGroup:new{ align = "center",
         ImageWidget:new{ file = ICONS .. "../trove.svg", width = gem, height = gem, alpha = true },
         HorizontalSpan:new{ width = px(12) }, bubble }
-    local b2 = px(2)
-    return tappable(FrameContainer:new{ width = w, height = h, padding = 0, bordersize = b2, radius = px(18), color = GREY,
-        background = WHITE, CenterContainer:new{ dimen = Geom:new{ w = w - 2 * b2, h = h - 2 * b2 }, content } }, ev.on_tap)
+    local b2, color, bg = plain_style()
+    return tappable(FrameContainer:new{ width = w, height = h, padding = 0, bordersize = b2, radius = px(18), color = color,
+        background = bg, CenterContainer:new{ dimen = Geom:new{ w = w - 2 * b2, h = h - 2 * b2 }, content } }, ev.on_tap)
 end
 
 function Bento.highlight(b, w, h)
@@ -462,7 +477,7 @@ end
 --- The tiles for a body `inner_w` wide and `avail` tall.
 function Bento.setScale(inner_w)
     local u1 = (inner_w - 3 * px(14)) / 4
-    SCALE = math.max(0.7, math.min(1.0, u1 / px(150)))
+    SCALE = math.max(0.7, math.min(1.0, u1 / px(150))) * SIZE
 end
 
 function Bento.build(b, inner_w, avail)
@@ -575,6 +590,11 @@ function Bento.footer(page, pages, label, on_prev, on_next)
         text(label or "", 17, { bold = true }), HorizontalSpan:new{ width = px(24) },
         tappable(FrameContainer:new{ bordersize = 0, padding = px(8), icon("chevron", px(22)) }, on_next),
     }
+end
+
+function Bento.setStyle(style, size)
+    STYLE = style or "outline"
+    SIZE = tonumber(size) or 1
 end
 
 --- The drawing helpers, for the other Trove screens.

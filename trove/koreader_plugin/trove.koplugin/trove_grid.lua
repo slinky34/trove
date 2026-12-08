@@ -50,6 +50,26 @@ function Corner:paintTo(bb, x, y)
     for j = 0, s - 1 do bb:paintRect(x + j, y + j, s - j, 1, BLACK) end
 end
 
+--- One bar per book or chapter: black when read, grey when started, light when not.
+local Segments = ui.Box:extend{ states = nil, current = nil }
+function Segments:paintTo(bb, x, y)
+    local n = #self.states
+    if n == 0 then return end
+    local gap = n > 20 and px(3) or px(8)
+    local sw = (self.width - (n - 1) * gap) / n
+    local h = self.height
+    for i, st in ipairs(self.states) do
+        local sx = math.floor(x + (i - 1) * (sw + gap))
+        local w = math.max(2, math.floor(sw))
+        local color = st == "done" and BLACK or (st == "reading" and GREY or LIGHT)
+        if i == self.current then
+            bb:paintRoundedRect(sx - px(3), y - px(3), w + px(6), h + px(6), BLACK, math.floor(h / 2) + px(3))
+            bb:paintRoundedRect(sx - px(1), y - px(1), w + px(2), h + px(2), WHITE, math.floor(h / 2) + px(1))
+        end
+        bb:paintRoundedRect(sx, y, w, h, color, math.floor(h / 2))
+    end
+end
+
 -- Dates --------------------------------------------------------------------------------
 
 local function parse(iso)
@@ -165,6 +185,7 @@ local TroveGrid = InputContainer:extend{
     on_search = nil,
     on_menu = nil,
     letters = nil,      -- { { letter = "A", offset = 12 }, … } on a title sort
+    hero = nil,         -- a series: { covers, read, total, reading, states, current, next_label, next_title, next_info, on_continue }
     cols = nil,
     page = 1,
     on_close = nil,
@@ -177,6 +198,8 @@ function TroveGrid:init()
     self.dimen = Geom:new{ x = 0, y = 0, w = Screen:getWidth(), h = Screen:getHeight() }
     self.ges_events = {
         Swipe = { GestureRange:new{ ges = "swipe", range = function() return self.dimen end } },
+        TapAnywhere = { GestureRange:new{ ges = "tap", range = function() return self.dimen end } },
+        HoldAnywhere = { GestureRange:new{ ges = "hold", range = function() return self.dimen end } },
     }
     if Device:hasKeys() then
         self.key_events = {
@@ -203,7 +226,8 @@ function TroveGrid:layout()
     local probe = GridTile:new{ entry = { title = "Ag", subtitle = "Ag" }, width = cover_w, height = cover_h }
     local row_gap = px(14)
     local text_h = probe:getSize().h - cover_h
-    local avail = H - head_h - bar_h - px(3) - px(10) - foot_h
+    local hero_h = self.hero and px(250) or 0
+    local avail = H - head_h - hero_h - bar_h - px(3) - px(10) - foot_h
     local rows = math.max(1, math.floor((avail + row_gap) / (cover_h + text_h + row_gap)))
     -- Shrink the covers a little (keeping their shape, with wider gaps) if
     -- that fits one more row.
@@ -215,7 +239,7 @@ function TroveGrid:layout()
     end
     return { W = W, H = H, margin = margin, inner_w = inner_w, gap = gap, row_gap = row_gap, cols = cols,
         cover_w = cover_w, cover_h = cover_h, head_h = head_h, bar_h = bar_h, foot_h = foot_h, avail = avail,
-        rows = rows, per_page = rows * cols, rail_w = rail_w, grid_w = grid_w }
+        rows = rows, per_page = rows * cols, rail_w = rail_w, grid_w = grid_w, hero_h = hero_h }
 end
 
 function TroveGrid:pageCount(L)
@@ -261,6 +285,74 @@ function TroveGrid:header(L)
         RightContainer:new{ dimen = Geom:new{ w = L.inner_w, h = L.head_h }, right } }
 end
 
+--- The top of a series: stacked covers, how much is read, and what's next.
+function TroveGrid:heroPanel(L)
+    local hero = self.hero
+    local h = L.hero_h - px(20)
+    local ch = h - px(16)
+    local cw = math.floor(ch * 0.68)
+    local stack = OverlapGroup:new{ dimen = Geom:new{ w = cw + px(48), h = h } }
+    local covers = hero.covers or {}
+    for i = math.min(3, #covers), 1, -1 do
+        local off = (i - 1) * px(16)
+        local img = FrameContainer:new{ padding = 0, bordersize = math.max(1, px(1)), color = GREY, background = LIGHT,
+            ImageWidget:new{ file = covers[i], width = cw - 2, height = ch - 2, scale_factor = 0 } }
+        img.overlap_offset = { off, math.max(0, px(16) - (i - 1) * px(8)) }
+        table.insert(stack, img)
+    end
+    if #covers == 0 then
+        table.insert(stack, FrameContainer:new{ padding = 0, bordersize = px(1), color = GREY, background = LIGHT,
+            ui.Box:new{ width = cw - 2, height = ch - 2 } })
+    end
+    local rw = L.inner_w - stack:getSize().w - px(30)
+    local col = VerticalGroup:new{ align = "left" }
+    table.insert(col, HorizontalGroup:new{ align = "bottom",
+        text(string.format(_("%d of %d read"), hero.read or 0, hero.total or 0), 25, { bold = true }),
+        HorizontalSpan:new{ width = px(14) },
+        (hero.reading or 0) > 0 and text(string.format(_("%d in progress"), hero.reading), 16, { color = GREY })
+            or HorizontalSpan:new{ width = 0 } })
+    table.insert(col, VerticalSpan:new{ width = px(14) })
+    local states = hero.states or {}
+    if #states > 0 and #states <= 60 then
+        table.insert(col, Segments:new{ width = rw, height = px(10), states = states, current = hero.current })
+        if #states <= 12 then
+            local nums = HorizontalGroup:new{ align = "center" }
+            local gap = px(8)
+            local sw = math.floor((rw - (#states - 1) * gap) / #states)
+            for i = 1, #states do
+                if i > 1 then table.insert(nums, HorizontalSpan:new{ width = gap }) end
+                table.insert(nums, CenterContainer:new{ dimen = Geom:new{ w = sw, h = px(26) },
+                    text(tostring(i), 14, { bold = i == hero.current, color = i == hero.current and BLACK or GREY }) })
+            end
+            table.insert(col, VerticalSpan:new{ width = px(6) })
+            table.insert(col, nums)
+        end
+    else
+        table.insert(col, ui.Bar:new{ width = rw, height = px(10),
+            percentage = (hero.total or 0) > 0 and (hero.read or 0) / hero.total or 0 })
+    end
+    if hero.next_title then
+        table.insert(col, VerticalSpan:new{ width = px(14) })
+        table.insert(col, text(hero.next_label or _("Up next"), 15, { bold = true, color = GREY, max_width = rw }))
+        table.insert(col, VerticalSpan:new{ width = px(4) })
+        table.insert(col, text(hero.next_title, 19, { bold = true, max_width = rw }))
+        table.insert(col, VerticalSpan:new{ width = px(10) })
+        local pill = FrameContainer:new{ bordersize = 0, background = BLACK, radius = px(26),
+            padding = px(10), padding_left = px(22), padding_right = px(26),
+            HorizontalGroup:new{ align = "center", icon("book-white", px(26)), HorizontalSpan:new{ width = px(10) },
+                text(hero.next_action or _("Continue"), 18, { bold = true, color = WHITE }) } }
+        local line = HorizontalGroup:new{ align = "center", tappable(pill, hero.on_continue) }
+        if hero.next_info then
+            table.insert(line, HorizontalSpan:new{ width = px(18) })
+            table.insert(line, text(hero.next_info, 16, { color = GREY }))
+        end
+        table.insert(col, line)
+    end
+    return OverlapGroup:new{ dimen = Geom:new{ w = L.inner_w, h = L.hero_h },
+        LeftContainer:new{ dimen = Geom:new{ w = L.inner_w, h = L.hero_h },
+            HorizontalGroup:new{ align = "center", stack, HorizontalSpan:new{ width = px(30) }, col } } }
+end
+
 function TroveGrid:toolbarRow(L)
     local toggle
     if self.on_list then
@@ -273,9 +365,9 @@ function TroveGrid:toolbarRow(L)
                     CenterContainer:new{ dimen = Geom:new{ w = cell + px(16), h = cell }, icon("grid-white", px(26)) } } } }
     end
     local room = L.inner_w - (toggle and toggle:getSize().w + px(16) or 0)
-    local function row(size, spacing)
+    local function row(size, spacing, items)
         local bar = HorizontalGroup:new{ align = "center" }
-        for i, t in ipairs(self.toolbar or {}) do
+        for i, t in ipairs(items) do
             if i > 1 then table.insert(bar, HorizontalSpan:new{ width = spacing }) end
             local g = HorizontalGroup:new{ align = "center" }
             if t.icon then
@@ -292,15 +384,42 @@ function TroveGrid:toolbarRow(L)
         end
         return bar
     end
-    local bar = row(18, px(34))
-    if bar:getSize().w > room then bar = row(16, px(20)) end
-    if bar:getSize().w > room then bar = row(14, px(12)) end
+    local items = self.toolbar or {}
+    local bar = row(18, px(34), items)
+    if bar:getSize().w > room then bar = row(16, px(20), items) end
+    if bar:getSize().w > room then bar = row(16, px(24), self:toolbarFolded(items, room, 16, px(24), row)) end
     local out = OverlapGroup:new{ dimen = Geom:new{ w = L.inner_w, h = L.bar_h },
         LeftContainer:new{ dimen = Geom:new{ w = L.inner_w, h = L.bar_h }, bar } }
     if toggle then
         table.insert(out, RightContainer:new{ dimen = Geom:new{ w = L.inner_w, h = L.bar_h }, toggle })
     end
     return out
+end
+
+--- When the toolbar can't fit, keep what fits and put the rest under "More".
+function TroveGrid:toolbarFolded(items, room, size, spacing, row)
+    local ButtonDialog = require("ui/widget/buttondialog")
+    for keep = #items - 1, 1, -1 do
+        local rest = {}
+        for i = keep + 1, #items do table.insert(rest, items[i]) end
+        local more = { icon = "sliders", text = _("More"), dropdown = true, callback = function()
+            local dlg
+            local buttons = {}
+            for _i, t in ipairs(rest) do
+                table.insert(buttons, { { text = t.menu_text or t.text, callback = function()
+                    UIManager:close(dlg)
+                    if t.callback then t.callback() end
+                end } })
+            end
+            dlg = ButtonDialog:new{ buttons = buttons }
+            UIManager:show(dlg)
+        end }
+        local list = {}
+        for i = 1, keep do table.insert(list, items[i]) end
+        table.insert(list, more)
+        if keep == 1 or row(size, spacing, list):getSize().w <= room then return list end
+    end
+    return items
 end
 
 function TroveGrid:rail(L, h, first)
@@ -403,10 +522,13 @@ function TroveGrid:build()
         VerticalGroup:new{
             align = "center",
             CenterContainer:new{ dimen = Geom:new{ w = L.W, h = L.head_h }, self:header(L) },
+            self.hero and CenterContainer:new{ dimen = Geom:new{ w = L.W, h = L.hero_h }, self:heroPanel(L) }
+                or VerticalSpan:new{ width = 0 },
             CenterContainer:new{ dimen = Geom:new{ w = L.W, h = L.bar_h }, self:toolbarRow(L) },
             Rect:new{ width = L.inner_w, height = px(3) },
             VerticalSpan:new{ width = px(10) },
-            HorizontalGroup:new{ HorizontalSpan:new{ width = L.margin }, middle },
+            HorizontalGroup:new{ HorizontalSpan:new{ width = L.margin }, middle,
+                HorizontalSpan:new{ width = L.margin } },
             CenterContainer:new{ dimen = Geom:new{ w = L.W, h = L.foot_h }, self:footer(L, pages, first) },
         },
     }
@@ -457,6 +579,8 @@ function TroveGrid:onSwipe(_, ges)
     if dir == "south" or dir == "east" then return self:goPage(-1) end
 end
 
+function TroveGrid:onTapAnywhere() return true end
+function TroveGrid:onHoldAnywhere() return true end
 function TroveGrid:onNextPage() return self:goPage(1) end
 function TroveGrid:onPrevPage() return self:goPage(-1) end
 
@@ -469,5 +593,7 @@ end
 function TroveGrid:onShow()
     UIManager:setDirty(self, "full")
 end
+
+TroveGrid.when = when
 
 return TroveGrid

@@ -18,6 +18,15 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.14
+
+- KOReader plugin 3.6: a new ☰ menu sheet on Home (Sync now, Customize,
+  Go to with counts, Settings, Sync status, Help & about), card-style settings
+  pages with switches, a Home look (Outline, Soft or Ink tiles; interface size
+  1.0x–1.2x; covers per row), a Series browse grid, and a series page with
+  stacked covers, a per-book read bar, "Up next" with Continue, and the
+  reading order as a numbered cover grid.
+
 ## 0.35.13
 
 - KOReader plugin 3.5: a new library browse screen on the Kobo (Sort, Filter
