@@ -2279,3 +2279,25 @@ async def test_title_sort_reports_where_each_letter_starts(client, session, make
     assert plain["letters"] is None
     assert (await client.get("/api/v1/items?media_types=book,comic", headers=_auth(token))).json()["total"] == 5
     assert (await client.get("/api/v1/items?media_types=audiobook", headers=_auth(token))).json()["total"] == 0
+
+
+async def test_similar_books_share_the_most_tags(client, session, make_epub, tmp_path):
+    token = await _register(client)
+    root = tmp_path / "books"
+    for i, title in enumerate(["Seed", "Twin", "Cousin", "Stranger"]):
+        make_epub(filename=f"{i}.epub", title=title, author="Ann Writer", directory=root)
+    lib = Library(name="S", path=str(root), media_type=MediaType.BOOK)
+    session.add(lib)
+    await session.commit()
+    await LibraryScanner(session).scan(lib)
+    items = {i["title"]: i["id"] for i in
+             (await client.get("/api/v1/items?limit=10", headers=_auth(token))).json()["items"]}
+    tags = {"Seed": ["Horror", "Thriller"], "Twin": ["Horror", "Thriller"], "Cousin": ["Thriller"],
+            "Stranger": ["Romance"]}
+    for title, t in tags.items():
+        r = await client.patch(f"/api/v1/items/{items[title]}", json={"tags": t}, headers=_auth(token))
+        assert r.status_code == 200, r.text
+    got = (await client.get(f"/api/v1/items/{items['Seed']}/similar", headers=_auth(token))).json()
+    assert [i["title"] for i in got] == ["Twin", "Cousin"]
+    none = (await client.get(f"/api/v1/items/{items['Stranger']}/similar", headers=_auth(token))).json()
+    assert none == []

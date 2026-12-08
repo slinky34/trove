@@ -393,7 +393,7 @@ function Trove:openItem(item)
     local path = self:localPath(item)
     if path then return self:openFile(path) end
     if self.settings:nilOrTrue("ask_before_download") then
-        return self:showItemSheet(item)
+        return self:showBook(item)
     end
     self:downloadItem(item, true)
 end
@@ -410,7 +410,140 @@ local function human_size(n)
     return string.format("%d KB", math.floor(n / 1024))
 end
 
-function Trove:showItemSheet(item)
+--- Holding a cover, or a book that isn't on the Kobo yet: the book's own page.
+function Trove:showItemSheet(item) return self:showBook(item) end
+
+--- The book's page: cover, details, your rating and status, the description,
+--- and similar books, more by the author and more in the series.
+function Trove:showBook(item)
+    local TroveBook = require("trove_book")
+    local detail = self.api:getCached(string.format("/api/v1/items/%d", item.id)) or {}
+    local function fresh() return self.api:getCached(string.format("/api/v1/items/%d/review", item.id)) or {} end
+    local review = fresh()
+    local fmt = pick_format(item)
+    local is_comic = item.media_type == "comic"
+    local title = (is_comic and (item.series_name or detail.series_name)) and chapter_label(item) or item.title or "?"
+    local meta = {}
+    local year = detail.published_at and tostring(detail.published_at):match("^(%d%d%d%d)") or (item.year and tostring(item.year))
+    if year then table.insert(meta, year) end
+    if detail.publisher and detail.publisher ~= "" then table.insert(meta, detail.publisher) end
+    local pages = item.page_count or detail.page_count
+    if pages and pages > 1 then table.insert(meta, T(_("%1 pages"), pages)) end
+    local series_name = item.series_name or detail.series_name
+    local idx = item.series_index or detail.series_index
+    if series_name and not is_comic then
+        table.insert(meta, idx and T(_("Book %1 of %2"), num_str(idx), series_name) or series_name)
+    elseif series_name then
+        table.insert(meta, series_name)
+    end
+    local blurb = detail.description and util.trim((detail.description:gsub("<[^>]+>", " "):gsub("%s+", " "))) or nil
+    if blurb == "" then blurb = nil end
+    local function status_of(r)
+        return r.status or (detail.progress and detail.progress.status) or (item.progress and item.progress.status)
+    end
+    local function primary()
+        local here = self:localPath(item)
+        local p = detail.progress or item.progress
+        local pct = p and p.percent or 0
+        if here then
+            return { text = pct > 0 and pct < 99 and _("Continue reading") or _("Read"),
+                callback = function() self:openFile(here) end }
+        elseif fmt then
+            return { text = T(_("Download (%1)"), fmt:upper()), callback = function() self:downloadItem(item, true) end }
+        end
+        return { text = _("Can't open this format"), callback = function() end }
+    end
+    local p = detail.progress or item.progress
+    local pct = p and p.percent or 0
+    local note
+    if pct > 0 then
+        note = string.format("%d%%", math.floor(pct + 0.5))
+        local w = TroveGrid.when(p.last_read_at)
+        if w then note = note .. " · " .. w end
+    elseif pages and pages > 1 then
+        note = T(_("%1 pages"), pages)
+    end
+    local page
+    local function entries(list, kind)
+        local out = {}
+        for _i, it in ipairs(list or {}) do
+            if it.id ~= item.id then
+                local e = self:entryFor(it, kind)
+                e.on_tap = function() self:showBook(it) end
+                e.on_hold = e.on_tap
+                table.insert(out, e)
+            end
+        end
+        return out
+    end
+    local tabs = {
+        { label = _("Similar books"), load = function()
+            return entries(self.api:getCached(string.format("/api/v1/items/%d/similar", item.id), { limit = 12 }))
+        end },
+    }
+    local author = (item.authors or {})[1]
+    if author and not is_comic then
+        table.insert(tabs, { label = _("More by author"), load = function()
+            local page_ = self.api:getCached("/api/v1/items", { authors = author, limit = 13, sort = "published" })
+            return entries(page_ and page_.items)
+        end })
+    end
+    if item.series_id then
+        table.insert(tabs, { label = is_comic and _("More chapters") or _("More in series"), load = function()
+            local sdetail = self.api:getCached(string.format("/api/v1/series/%d", item.series_id)) or {}
+            return entries(self:seriesEntries(sdetail, item.series_id))
+        end })
+    end
+    local function rating_of(r) return r.rating and math.floor(r.rating + 0.5) or nil end
+    page = TroveBook:new{
+        book = {
+            title = title,
+            authors = table.concat(item.authors or {}, ", "),
+            meta = table.concat(meta, " · "),
+            rating = rating_of(review),
+            tags = detail.tags,
+            status = STATUS_LABEL[status_of(review) or "unread"] or _("Unread"),
+            pct = pct,
+            progress_note = note,
+            cover = self:coverFor(item),
+            description = blurb,
+            primary = primary(),
+            on_rate = function(n)
+                self:setStatus(item, nil, n)
+                page:update{ rating = n }
+            end,
+            on_status = function()
+                local ButtonDialog = require("ui/widget/buttondialog")
+                local dlg
+                local rows = {}
+                for _i, key in ipairs({ "unread", "want_to_read", "reading", "finished", "abandoned" }) do
+                    table.insert(rows, { { text = STATUS_LABEL[key], callback = function()
+                        UIManager:close(dlg)
+                        self:setStatus(item, key)
+                        page:update{ status = STATUS_LABEL[key] }
+                    end } })
+                end
+                dlg = ButtonDialog:new{ title = _("Mark as"), buttons = rows }
+                UIManager:show(dlg)
+            end,
+            on_description = blurb and function()
+                local TextViewer = require("ui/widget/textviewer")
+                UIManager:show(TextViewer:new{ title = title, text = blurb })
+            end or nil,
+            on_more = function() self:showItemActions(item) end,
+            tabs = tabs,
+        },
+        on_home = function()
+            self:closeMenus()
+            if self.grid then self:closeGrid() end
+            self:showHome()
+        end,
+    }
+    UIManager:show(page)
+end
+
+--- Everything you can do with an item, as a list of buttons (the ⋯ on a book's page).
+function Trove:showItemActions(item)
     local ButtonDialog = require("ui/widget/buttondialog")
     local fmt = pick_format(item)
     if not fmt then
@@ -425,24 +558,9 @@ function Trove:showItemSheet(item)
     end
     local folder = self:folderFor(item)
     local name = file_name(item, fmt, self.settings:readSetting("server_prefs"))
+    -- The book's page already shows who wrote it and the series.
     local lines = {}
-    local by = table.concat(item.authors or {}, ", ")
-    if by ~= "" then table.insert(lines, by) end
     local series_name = item.series_name or detail.series_name
-    local idx = item.series_index or detail.series_index
-    if series_name and item.media_type == "comic" then
-        table.insert(lines, T(_("%1 of %2"), chapter_label(item, false), series_name))
-    elseif series_name then
-        table.insert(lines, idx and T(_("Book %1 of %2"), (idx % 1 == 0) and string.format("%d", idx) or tostring(idx), series_name)
-            or T(_("Part of %1"), series_name))
-    end
-    local blurb = detail.description and util.trim((detail.description:gsub("<[^>]+>", " "):gsub("%s+", " "))) or ""
-    if blurb ~= "" then
-        if #blurb > 220 then blurb = blurb:sub(1, 220):gsub("[^%s]*$", "") .. "…" end
-        table.insert(lines, "")
-        table.insert(lines, blurb)
-        table.insert(lines, "")
-    end
     -- The next book (or chapter) in the series, when there's one after this.
     local next_up
     if item.series_id then
@@ -483,15 +601,6 @@ function Trove:showItemSheet(item)
         },
         {
             { text = _("Download only"), callback = function() UIManager:close(dialog) self:downloadItem(item, false) end },
-            { text = _("Details"), callback = function()
-                UIManager:close(dialog)
-                local desc = detail.description and detail.description:gsub("<[^>]+>", "") or _("No description.")
-                local tags = table.concat(detail.tags or {}, ", ")
-                UIManager:show(InfoMessage:new{
-                    text = (item.title or "") .. "\n\n" .. desc .. (tags ~= "" and ("\n\n" .. tags) or ""),
-                    show_icon = false,
-                })
-            end },
         },
     }
     if next_up then
@@ -1455,12 +1564,12 @@ function Trove:buildBento(cont, data)
     end
     local pool = self.discover_pool
     if not pool then
-        local page = self.api:getCached("/api/v1/items", { sort = "random", collapse_series = "true", unread_only = "true", limit = 9 })
+        local page = self.api:getCached("/api/v1/items", { sort = "random", collapse_series = "true", unread_only = "true", limit = 10 })
         pool = page and page.items or {}
         self.discover_pool = pool
     end
     b.discover = { entries = covers3(pool, "recent"), on_shuffle = function()
-        local page = self.api:get("/api/v1/items", { sort = "random", collapse_series = "true", unread_only = "true", limit = 9 })
+        local page = self.api:get("/api/v1/items", { sort = "random", collapse_series = "true", unread_only = "true", limit = 10 })
         if page and page.items then self.discover_pool = page.items end
         self:refreshHome()
     end }
@@ -1495,6 +1604,52 @@ function Trove:buildBento(cont, data)
               and string.format("%d GB", math.floor(disk.available / 1073741824)) or human_size(disk.available)) or nil,
           on_tap = function() self:closeHome() self:showHistory() end },
     }
+
+    -- The "Shelves" layout (Home settings → Starting layout) uses the same
+    -- numbers, laid out as plain lines.
+    b.layout = self.settings:readSetting("home_layout") or "tiles"
+    if b.layout == "classic" then
+        local today = by_day[os.date("%Y-%m-%d")] or 0
+        local cont_entries, disc_entries = {}, {}
+        for i = 1, math.min(10, #cont) do table.insert(cont_entries, self:entryFor(cont[i], "continue")) end
+        for _i, it in ipairs(pool) do
+            if it.media_type ~= "podcast" and it.media_type ~= "audiobook" then
+                local e = self:entryFor(it, "recent")
+                if it.media_type == "comic" and it.series_name then e.title = it.series_name end
+                table.insert(disc_entries, e)
+            end
+        end
+        local streak = st.streak and st.streak.current or 0
+        b.classic = {
+            stats = {
+                { value = today > 0 and duration(today) or _("Not yet"), label = _("Today"), on_tap = b.on_stats },
+                { value = duration(total), label = _("Past 7 days"), on_tap = b.on_stats },
+                { value = tostring(streak), label = _("Day streak"), on_tap = b.on_stats },
+                { value = tostring(data.library_total or 0), label = _("Library"),
+                  on_tap = function() self:showLibraryItems({ id = nil, name = nil }) end },
+                { value = tostring(here), label = _("On device"), on_tap = function() self:closeHome() self:showHistory() end },
+            },
+            continue = cont_entries,
+            discover = disc_entries,
+            on_shuffle = b.discover.on_shuffle,
+            browse = {
+                { icon = "bookmark", label = _("In progress"), count = #cont > 0 and #cont or nil,
+                  on_tap = function() self:showList(_("Continue reading"), cont, "continue") end },
+                { icon = "device", label = _("On device"), count = here,
+                  on_tap = function() self:closeHome() self:showHistory() end },
+                { icon = "shelves", label = _("Libraries"), count = self.home_counts.libraries,
+                  on_tap = function() self:showLibrary() end },
+                { icon = "book", label = _("All books"),
+                  on_tap = function() self:showLibraryItems({ id = nil, name = nil }) end },
+                { icon = "pen", label = _("Authors"), on_tap = function() self:showLibrary() end },
+                { icon = "layers", label = _("Series"), count = series.total,
+                  on_tap = function() self:showAllSeries() end },
+                { icon = "folder", label = _("Shelves"), on_tap = function() self:showShelves() end },
+                { icon = "star", label = _("Want to read"), on_tap = function() self:showWantToRead() end },
+                { icon = "quote", label = _("Highlights"), on_tap = function() self:showHighlights() end },
+            },
+        }
+    end
     return b
 end
 

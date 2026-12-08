@@ -18,6 +18,17 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.15
+
+- KOReader plugin 3.7: a book page on the Kobo (cover, year, publisher and
+  series, tap-to-rate stars, genre tags, a status dropdown, progress, a
+  Download or Read button, the description, and Similar books / More by author
+  / More in series covers), and a "Shelves" layout for the first page of Home
+  (a stats strip, Continue reading cards, a Discover row and a Browse list),
+  picked in Home settings → Starting layout.
+- `GET /api/v1/items/{id}/similar`: items of the same kind that share the most
+  genres/tags, leaving out the rest of the item's series.
+
 ## 0.35.14
 
 - KOReader plugin 3.6: a new ☰ menu sheet on Home (Sync now, Customize,

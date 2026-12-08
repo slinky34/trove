@@ -244,6 +244,45 @@ async def get_item(
     )
 
 
+@router.get("/items/{item_id}/similar", response_model=list[ItemOut])
+async def similar_items(
+    item_id: int,
+    limit: int = Query(default=12, ge=1, le=50),
+    session: AsyncSession = Depends(get_session),
+    user: User = Depends(current_user),
+) -> list[ItemOut]:
+    """Books like this one: the same kind of item sharing the most genres/tags,
+    leaving out the item itself and the rest of its series."""
+    item = await session.get(Item, item_id, options=list(_DETAIL_LOADERS))
+    from trove.api.access import check_item_async, library_condition
+    from trove.models import item_tags
+
+    await check_item_async(session, user, item)
+    tag_ids = [t.id for t in item.tags]
+    if not tag_ids:
+        return []
+    shared = func.count(item_tags.c.tag_id).label("shared")
+    stmt = (
+        select(item_tags.c.item_id, shared)
+        .join(Item, Item.id == item_tags.c.item_id)
+        .where(item_tags.c.tag_id.in_(tag_ids), Item.id != item.id, Item.media_type == item.media_type)
+        .group_by(item_tags.c.item_id)
+        .order_by(shared.desc(), func.random())
+        .limit(limit)
+    )
+    if item.series_id is not None:
+        stmt = stmt.where(or_(Item.series_id.is_(None), Item.series_id != item.series_id))
+    if (limit_libs := library_condition(user)) is not None:
+        stmt = stmt.where(limit_libs)
+    ids = [row[0] for row in (await session.execute(stmt)).all()]
+    if not ids:
+        return []
+    rows = await session.execute(select(Item).options(*_DETAIL_LOADERS).where(Item.id.in_(ids)))
+    by_id = {i.id: i for i in rows.scalars()}
+    progress = await _progress_map(session, user.id, ids)
+    return [_to_out(by_id[i], progress.get(i)) for i in ids if i in by_id]
+
+
 def _custom(item: Item) -> dict[str, str]:
     import json
 

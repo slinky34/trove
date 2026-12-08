@@ -1,5 +1,10 @@
 # Trove plugin for KOReader
 
+## 3.7.0
+
+- **Book page.** Tapping a book that isn't on the Kobo (or holding any cover) opens its own page: the cover, title, authors, year, publisher and series; five stars you tap to rate it; its genres; how far you are and a status dropdown (Unread, Want to read, Reading, Finished, Did not finish); a Download (EPUB) or Read button; the description (tap for all of it); and three rows of covers to flip through: Similar books, More by author and More in series. The ⋯ button has the rest (download only, next in series, the whole series, remove from this device, download folder).
+- **Shelves layout for Home.** Home settings → Starting layout → Shelves swaps the tiles on page 1 for plain lines: Today, Past 7 days, Day streak, Library and On device along the top; Continue reading cards with ‹ ›; a Discover row of covers (shuffle, ‹ ›); and a Browse list (In progress, On device, Libraries, All books, Authors, Series, Shelves, Want to read, Highlights).
+
 ## 3.6.0
 
 - **New menu.** The ☰ button on Home opens a sheet with your name, server and last sync; Sync now, Customize and Back to book (or Search) tiles; a Go to grid (Library, Libraries, Series, Shelves, Want to read, Highlights, On device) with counts; and Settings, Sync status and Help & about.

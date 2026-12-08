@@ -236,6 +236,14 @@ function Trove:showHomeSettings()
             return {
                 { kind = "label", text = _("Look") },
                 { kind = "card", items = {
+                    { segments = { _("Tiles"), _("Shelves") },
+                      selected = (self.settings:readSetting("home_layout") == "classic") and 2 or 1,
+                      title = _("Starting layout"), sub = _("How the first page of Home is laid out"),
+                      on_pick = function(i)
+                          self.settings:saveSetting("home_layout", i == 2 and "classic" or "tiles")
+                          self.settings:flush()
+                          redraw_home()
+                      end },
                     { segments = { _("Outline"), _("Soft"), _("Ink") }, selected = style_i, title = _("Tile style"),
                       on_pick = function(i)
                           self.settings:saveSetting("tile_style", STYLES[i][1])
@@ -259,9 +267,9 @@ function Trove:showHomeSettings()
                 { kind = "label", text = _("What Home shows") },
                 { kind = "card", items = sections },
                 { kind = "card", items = {
-                    { icon = "rotate", title = _("Reset Home"), sub = _("Back to the starting sections, outline tiles and 1.0x"),
+                    { icon = "rotate", title = _("Reset Home"), sub = _("Back to the starting sections, tiles, outline and 1.0x"),
                       chevron = false, on_tap = function()
-                          for _, k in ipairs({ "home_sections", "tile_style", "ui_size", "home_cols", "hide_empty_sections" }) do
+                          for _, k in ipairs({ "home_sections", "tile_style", "ui_size", "home_cols", "hide_empty_sections", "home_layout" }) do
                               self.settings:delSetting(k)
                           end
                           self.settings:flush()
@@ -284,7 +292,7 @@ function Trove:showDownloadSettings()
                 { kind = "card", items = {
                     { icon = "folder", title = _("Download folder"), sub = self:downloadDir(),
                       on_tap = function() self:chooseDownloadDir() end },
-                    { icon = "download", title = _("Ask before downloading"), sub = _("Show the book's sheet first"),
+                    { icon = "download", title = _("Ask before downloading"), sub = _("Show the book's page first"),
                       toggle = self:flag("ask_before_download", true),
                       on_tap = function() self:flipFlag("ask_before_download", true) end },
                 } },
