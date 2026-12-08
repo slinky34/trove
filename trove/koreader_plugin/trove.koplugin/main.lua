@@ -539,7 +539,7 @@ function Trove:bookPage(item)
         local p = detail.progress or item.progress
         local pct = p and p.percent or 0
         if here then
-            return { text = pct > 0 and pct < 99 and _("Continue reading") or _("Read"),
+            return { read = true, text = pct > 0 and pct < 99 and _("Continue reading") or _("Read"),
                 callback = function() self:openFile(here) end }
         elseif fmt then
             return { text = T(_("Download (%1)"), fmt:upper()), callback = function() self:downloadItem(item, true) end }

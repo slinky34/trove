@@ -43,16 +43,31 @@ local PALE = Blitbuffer.gray and Blitbuffer.gray(0.08) or Blitbuffer.COLOR_GRAY_
 local function px(n) return Screen:scaleBySize(n) end
 -- Text shrinks a little on screens where the tiles come out narrow.
 local SCALE = 1
--- Home settings: tile style ("outline", "soft" or "ink") and interface size.
-local STYLE, SIZE = "outline", 1
+-- Home settings: tile style and interface size. "folio" is Trove's own look:
+-- square corners, hairlines, serif titles. "outline", "soft" and "ink" are the
+-- older rounded tiles.
+local STYLE, SIZE = "folio", 1
+local function folio() return STYLE == "folio" end
+--- A corner radius, or square corners in the folio look.
+local function round(r) return folio() and 0 or r end
+local function hair() return math.max(1, math.floor(px(1.5))) end
 --- Border width, border colour and background for a plain tile in the chosen style.
 local function plain_style()
+    if STYLE == "folio" then return hair(), BLACK, WHITE end
     if STYLE == "soft" then return 0, GREY, PALE end
     if STYLE == "ink" then return px(3), BLACK, WHITE end
     return px(2), GREY, WHITE
 end
 local function fs(size) return math.max(8, math.floor(size * SCALE + 0.5)) end
-local function face(name, size) return Font:getFace(name, fs(size)) end
+local SERIF = { [true] = "NotoSerif-Bold.ttf", [false] = "NotoSerif-Regular.ttf" }
+local function face(name, size)
+    -- Big numbers and titles ("tfont") are set in serif in the folio look.
+    if folio() and name == "tfont" then name = SERIF[true] end
+    if name == "serif" then name = folio() and SERIF[false] or "cfont" end
+    if name == "serif-bold" then name = folio() and SERIF[true] or "tfont" end
+    local ok, f = pcall(Font.getFace, Font, name, fs(size))
+    return ok and f or Font:getFace("cfont", fs(size))
+end
 
 local function italic(size)
     local ok, f = pcall(Font.getFace, Font, "NotoSerif-Italic.ttf", fs(size))
@@ -65,8 +80,12 @@ end
 
 local function text(t, size, opts)
     opts = opts or {}
+    local font, bold = opts.font or "cfont", opts.bold
+    -- Titles: serif in the folio look (the serif has a real bold, so no fake one).
+    if opts.serif and folio() then font, bold = SERIF[bold and true or false], false end
+    if font == "tfont" and folio() then bold = false end
     return TextWidget:new{
-        text = t or "", face = face(opts.font or "cfont", size), bold = opts.bold,
+        text = t or "", face = face(font, size), bold = bold,
         fgcolor = opts.color or BLACK, max_width = opts.max_width,
     }
 end
@@ -79,6 +98,14 @@ function Box:getSize() return Geom:new{ w = self.width, h = self.height } end
 --- A rounded progress bar, with its own colours (for the black card too).
 local Bar = Box:extend{ percentage = 0, bg = LIGHT, fg = BLACK }
 function Bar:paintTo(bb, x, y)
+    if folio() then
+        -- A hairline track with a solid rule for what's read.
+        local fw = math.floor(self.width * math.max(0, math.min(1, self.percentage)))
+        local t = math.max(1, math.floor(self.height / 3))
+        bb:paintRect(x, y + math.floor((self.height - t) / 2), self.width, t, self.bg == LIGHT and GREY or self.bg)
+        if fw > 0 then bb:paintRect(x, y, fw, self.height, self.fg) end
+        return
+    end
     local r = math.floor(self.height / 2)
     bb:paintRoundedRect(x, y, self.width, self.height, self.bg, r)
     local fw = math.floor(self.width * math.max(0, math.min(1, self.percentage)))
@@ -94,7 +121,10 @@ function Dots:paintTo(bb, x, y)
     local step = (self.width - 2 * r) / math.max(1, n - 1)
     for i, on in ipairs(self.days) do
         local cx = math.floor(x + r + (i - 1) * step)
-        if on then
+        if folio() then
+            if on then bb:paintRect(cx - r, y, 2 * r, 2 * r, BLACK)
+            else bb:paintBorder(cx - r, y, 2 * r, 2 * r, math.max(1, math.floor(r / 3)), GREY) end
+        elseif on then
             bb:paintCircle(cx, y + r, r, BLACK)
         else
             bb:paintCircle(cx, y + r, r, GREY, math.max(1, math.floor(r / 3)))
@@ -127,6 +157,11 @@ local Circle = Box:extend{ on = false }
 function Circle:paintTo(bb, x, y)
     local r = math.floor(math.min(self.width, self.height) / 2)
     local cx, cy = x + math.floor(self.width / 2), y + math.floor(self.height / 2)
+    if folio() then
+        if self.on then bb:paintRect(x, y, self.width, self.height, BLACK)
+        else bb:paintBorder(x, y, self.width, self.height, hair(), BLACK) end
+        return
+    end
     if self.on then bb:paintCircle(cx, cy, r, BLACK) else bb:paintCircle(cx, cy, r, BLACK, math.max(2, px(2))) end
 end
 
@@ -184,7 +219,7 @@ local function tile(w, h, content, opts)
     elseif opts.pale then b, color, bg = 0, GREY, PALE end
     if opts.border == false then b = 0 end
     local frame = FrameContainer:new{
-        width = w, height = h, padding = 0, margin = 0, bordersize = b, radius = px(18),
+        width = w, height = h, padding = 0, margin = 0, bordersize = b, radius = round(px(18)),
         color = color, background = bg,
         OverlapGroup:new{ dimen = Geom:new{ w = w - 2 * b, h = h - 2 * b },
             HorizontalGroup:new{ HorizontalSpan:new{ width = pad },
@@ -194,8 +229,24 @@ local function tile(w, h, content, opts)
 end
 
 --- Title on the left, something (an icon, "All 12 ›") on the right.
+--- A thin line, for the folio look's section headings.
+local Rule = Box:extend{ color = BLACK }
+function Rule:paintTo(bb, x, y) bb:paintRect(x, y, self.width, self.height, self.color) end
+
 local function header(title, w, right, size)
     size = size or 16
+    if folio() then
+        -- Small capitals with a hairline under them, like a contents page.
+        local small = size - 3
+        local hh = px(fs(small) + 8)
+        local rw = right and right:getSize().w + px(6) or 0
+        local row = OverlapGroup:new{ dimen = Geom:new{ w = w, h = hh },
+            LeftContainer:new{ dimen = Geom:new{ w = w, h = hh },
+                text(tostring(title or ""):upper(), small, { bold = true, max_width = w - rw }) } }
+        if right then table.insert(row, RightContainer:new{ dimen = Geom:new{ w = w, h = hh }, right }) end
+        return VerticalGroup:new{ align = "left", row, VerticalSpan:new{ width = px(3) },
+            Rule:new{ width = w, height = hair() }, VerticalSpan:new{ width = px(4) } }
+    end
     local hh = px(fs(size) + 6)
     local rw = right and right:getSize().w + px(6) or 0
     local row = OverlapGroup:new{ dimen = Geom:new{ w = w, h = hh },
@@ -207,25 +258,87 @@ local function header(title, w, right, size)
 end
 
 local function see_all(label)
-    return HorizontalGroup:new{ align = "center", text(label, 15, { bold = true }), HorizontalSpan:new{ width = px(3) }, icon("chevron", px(14)) }
+    if folio() then label = label:upper() end
+    return HorizontalGroup:new{ align = "center", text(label, folio() and 13 or 15, { bold = true }), HorizontalSpan:new{ width = px(3) }, icon("chevron", px(14)) }
 end
 
 local function cover_image(path, w, h, title)
     if path then
         local ok, img = pcall(ImageWidget.new, ImageWidget, { file = path, width = w, height = h, scale_factor = 0 })
-        if ok and img then return FrameContainer:new{ padding = 0, bordersize = 1, color = GREY, img } end
+        if ok and img then return FrameContainer:new{ padding = 0, bordersize = 1, color = folio() and BLACK or GREY, img } end
     end
-    return FrameContainer:new{ padding = 0, bordersize = 1, color = GREY, background = LIGHT,
+    -- No cover: a plain cloth binding with the title in serif.
+    local bg = folio() and PALE or LIGHT
+    return FrameContainer:new{ padding = 0, bordersize = 1, color = folio() and BLACK or GREY, background = bg,
         CenterContainer:new{ dimen = Geom:new{ w = w - 2, h = h - 2 },
-            TextBoxWidget:new{ text = title or "", face = face("cfont", 11), width = w - px(8), alignment = "center",
-                bgcolor = LIGHT, height = h - px(8), height_overflow_show_ellipsis = true } } }
+            TextBoxWidget:new{ text = title or "", face = face(folio() and "serif" or "cfont", 11), width = w - px(8), alignment = "center",
+                bgcolor = bg, height = h - px(8), height_overflow_show_ellipsis = true } } }
 end
 
 local Bento = {}
 
 -- Tiles ---------------------------------------------------------------------------------
 
+--- The folio look's "Now reading": a white page with the cover on the left,
+--- the title in serif, a ruled progress line and a black Resume bar with a
+--- ribbon bookmark.
+local function folio_hero(b, w, h)
+    local hero = b.hero
+    local pad = px(16)
+    local inner_w, inner_h = w - 2 * pad - px(4), h - 2 * pad - px(4)
+    if not hero then
+        return tile(w, h, VerticalGroup:new{ align = "left",
+            header(_("Now reading"), inner_w),
+            TextBoxWidget:new{ text = _("Nothing in progress. Pick something from Discover or your library."),
+                face = face("serif", 17), width = inner_w },
+        }, { pad = pad })
+    end
+    local ch = inner_h
+    local cw = math.min(math.floor(ch * 0.68), math.floor(inner_w * 0.40))
+    local tw = inner_w - cw - px(20)
+    local pct = hero.progress or 0
+    local resume = FrameContainer:new{ background = BLACK, bordersize = 0, radius = 0,
+        padding = px(6), padding_left = px(14), padding_right = px(18),
+        HorizontalGroup:new{ align = "center", icon("ribbon-white", px(18)), HorizontalSpan:new{ width = px(10) },
+            TextWidget:new{ text = (pct > 0 and _("Resume") or _("Start")):upper(), face = face("cfont", 15), bold = true, fgcolor = WHITE } } }
+    local function build_info(lines, with_sub)
+        local title_size = 22
+        local title = TextBoxWidget:new{ text = hero.title or "", face = face("serif-bold", title_size), width = tw }
+        local line_h = text("Ag", title_size, { serif = true, bold = true }):getSize().h
+        if title:getSize().h > line_h * lines then
+            title = TextBoxWidget:new{ text = hero.title or "", face = face("serif-bold", title_size), width = tw,
+                height = line_h * lines, height_overflow_show_ellipsis = true }
+        end
+        return VerticalGroup:new{ align = "left",
+            header(_("Now reading"), tw),
+            title,
+            with_sub and TextWidget:new{ text = hero.subtitle or "", face = face("serif", 16), fgcolor = GREY, max_width = tw }
+                or VerticalSpan:new{ width = 0 },
+            VerticalSpan:new{ width = px(6) },
+            HorizontalGroup:new{ align = "center",
+                Bar:new{ width = tw - px(64), height = px(6), percentage = pct / 100 },
+                HorizontalSpan:new{ width = px(10) },
+                text(string.format("%d%%", math.floor(pct + 0.5)), 14, { bold = true }) },
+            VerticalSpan:new{ width = px(8) },
+            resume,
+        }
+    end
+    local info
+    for _i, try in ipairs({ { 2, true }, { 1, true }, { 1, false } }) do
+        info = build_info(try[1], try[2])
+        if info:getSize().h <= inner_h then break end
+    end
+    if info:getSize().h > inner_h then
+        table.remove(info) table.remove(info)
+        info:resetLayout()
+        trim(info, inner_h)
+    end
+    local row = HorizontalGroup:new{ align = "top", cover_image(hero.cover, cw, ch, hero.title), HorizontalSpan:new{ width = px(20) }, info }
+    return tile(w, h, row, { pad = pad, on_tap = hero.on_tap, on_hold = hero.on_hold })
+end
+
 function Bento.hero(b, w, h)
+    if folio() then return folio_hero(b, w, h) end
     local hero = b.hero
     local pad = px(14)
     local inner_w, inner_h = w - 2 * pad - px(4), h - 2 * pad - px(4)
@@ -241,7 +354,7 @@ function Bento.hero(b, w, h)
     local cw = math.min(math.floor(ch * 0.68), math.floor(inner_w * 0.38))
     local tw = inner_w - cw - px(18)
     local pct = hero.progress or 0
-    local resume = FrameContainer:new{ background = WHITE, bordersize = 0, radius = px(24),
+    local resume = FrameContainer:new{ background = WHITE, bordersize = 0, radius = round(px(24)),
         padding = px(8), padding_left = px(16), padding_right = px(20),
         HorizontalGroup:new{ align = "center", icon("play", px(16)), HorizontalSpan:new{ width = px(8) },
             text(pct > 0 and _("Resume") or _("Start"), 17, { bold = true }) } }
@@ -303,14 +416,16 @@ function Bento.actions(b, w, h)
         HorizontalGroup:new{ btn(acts[3]), HorizontalSpan:new{ width = gap }, btn(acts[4]) },
     }
     local b2, color, bg = plain_style()
-    return FrameContainer:new{ width = w, height = h, padding = 0, bordersize = b2, radius = px(18), color = color,
+    return FrameContainer:new{ width = w, height = h, padding = 0, bordersize = b2, radius = round(px(18)), color = color,
         background = bg, CenterContainer:new{ dimen = Geom:new{ w = w - 2 * b2, h = h - 2 * b2 }, grid } }
 end
 
 function Bento.week(b, w, h)
     local wk = b.week or { text = "0m", bars = {} }
     local iw = w - 2 * px(11) - px(6)
-    local head = VerticalGroup:new{ align = "left", text(_("This week"), 16, { bold = true }), text(wk.text, 16, { bold = true }) }
+    local head = folio()
+        and VerticalGroup:new{ align = "left", header(_("Week"), iw, text(wk.text, 15, { font = "tfont", bold = true })) }
+        or VerticalGroup:new{ align = "left", text(_("This week"), 16, { bold = true }), text(wk.text, 16, { bold = true }) }
     local chart_h = math.max(px(16), h - head:getSize().h - 2 * px(11) - px(10))
     return tile(w, h, VerticalGroup:new{ align = "left", head, VerticalSpan:new{ width = px(4) },
         Chart:new{ width = iw, height = chart_h, values = wk.bars } }, { on_tap = b.on_stats, pad = px(11) })
@@ -362,7 +477,7 @@ function Bento.also(b, w, h)
         local text_w = iw - tw - px(12)
         local pct = e.progress or 0
         local pct_txt = text(string.format("%d%%", math.floor(pct + 0.5)), 13, { bold = true })
-        local t1 = text(e.title or "", 16, { bold = true, max_width = text_w })
+        local t1 = text(e.title or "", 16, { bold = true, serif = true, max_width = text_w })
         local t2 = text(e.subtitle or "", 13, { color = GREY, max_width = text_w })
         local line = VerticalGroup:new{ align = "left", t1 }
         if t1:getSize().h + t2:getSize().h + px(14) <= row_h and (e.subtitle or "") ~= "" then table.insert(line, t2) end
@@ -384,16 +499,16 @@ function Bento.event(b, w, h)
     local pad = px(14)
     local gem = math.min(px(56), math.floor(h * 0.5))
     local bw = w - 2 * pad - gem - px(40)
-    local bubble = FrameContainer:new{ bordersize = px(2), radius = px(14), color = BLACK, background = WHITE,
+    local bubble = FrameContainer:new{ bordersize = folio() and 0 or px(2), radius = round(px(14)), color = BLACK, background = WHITE,
         padding = px(5), padding_left = px(12), width = bw,
         VerticalGroup:new{ align = "left",
-            text(ev.title or "", 16, { bold = true, max_width = bw - px(26) }),
+            text(ev.title or "", folio() and 18 or 16, { bold = true, serif = true, max_width = bw - px(26) }),
             text(ev.text or "", 13, { color = GREY, max_width = bw - px(26) }) } }
     local content = HorizontalGroup:new{ align = "center",
         ImageWidget:new{ file = ICONS .. "../trove.svg", width = gem, height = gem, alpha = true },
         HorizontalSpan:new{ width = px(12) }, bubble }
     local b2, color, bg = plain_style()
-    return tappable(FrameContainer:new{ width = w, height = h, padding = 0, bordersize = b2, radius = px(18), color = color,
+    return tappable(FrameContainer:new{ width = w, height = h, padding = 0, bordersize = b2, radius = round(px(18)), color = color,
         background = bg, CenterContainer:new{ dimen = Geom:new{ w = w - 2 * b2, h = h - 2 * b2 }, content } }, ev.on_tap)
 end
 
@@ -401,7 +516,8 @@ function Bento.highlight(b, w, h)
     local hl = b.highlight
     local pad = px(11)
     local iw = w - 2 * pad - px(6)
-    local head = HorizontalGroup:new{ align = "center", icon("quote", px(16)), HorizontalSpan:new{ width = px(6) },
+    local head = folio() and header(_("Highlight of the day"), iw, icon("quote", px(16)))
+        or HorizontalGroup:new{ align = "center", icon("quote", px(16)), HorizontalSpan:new{ width = px(6) },
         text(_("Highlight of the day"), 15, { bold = true, color = GREY }) }
     if not hl then
         return tile(w, h, VerticalGroup:new{ align = "left", head, VerticalSpan:new{ width = px(10) },
@@ -446,7 +562,7 @@ local function cover_strip(title, right, entries, w, h)
         if e then
             table.insert(row, tappable(VerticalGroup:new{ align = "left",
                 cover_image(e.cover, cw, ch, e.title), VerticalSpan:new{ width = px(6) },
-                text(e.title or "", 13, { bold = true, max_width = cw }) }, e.on_tap, e.on_hold))
+                text(e.title or "", 13, { bold = true, serif = true, max_width = cw }) }, e.on_tap, e.on_hold))
         end
     end
     if #entries == 0 then
@@ -489,6 +605,7 @@ function Bento.count(c, w, h)
         end
     end
     local left = VerticalGroup:new{ align = "left",
+        folio() and header(c.label, iw, icon(c.icon, px(18))) or
         HorizontalGroup:new{ align = "center", icon(c.icon, px(18)), HorizontalSpan:new{ width = px(6) },
             text(c.label, 16, { bold = true, max_width = iw - px(26) }) },
         VerticalSpan:new{ width = px(2) },
@@ -540,14 +657,14 @@ function Bento.calendar(b, w, h)
     local body = VerticalGroup:new{ align = "center",
         text(os.date("%B"):upper(), 13, { bold = true, color = GREY }), day,
         text(os.date("%A"), 15, { color = GREY }) }
-    return FrameContainer:new{ width = w, height = h, padding = 0, bordersize = b2, radius = px(18), color = color,
+    return FrameContainer:new{ width = w, height = h, padding = 0, bordersize = b2, radius = round(px(18)), color = color,
         background = bg, CenterContainer:new{ dimen = Geom:new{ w = w - 2 * b2, h = h - 2 * b2 }, body } }
 end
 
 --- Empty space, to push the other tiles around.
 function Bento.spacer(b, w, h)
     if EDIT then
-        return FrameContainer:new{ width = w, height = h, padding = 0, bordersize = math.max(1, px(1)), radius = px(18),
+        return FrameContainer:new{ width = w, height = h, padding = 0, bordersize = math.max(1, px(1)), radius = round(px(18)),
             color = LIGHT, CenterContainer:new{ dimen = Geom:new{ w = w - 2, h = h - 2 }, text(_("Empty space"), 14, { color = GREY }) } }
     end
     return Box:new{ width = w, height = h }
@@ -816,7 +933,7 @@ function Bento.header(b, inner_w, h)
     local right = Bento.status(b.on_search, b.on_menu)
     local left_w = inner_w - right:getSize().w - px(12)
     local left = VerticalGroup:new{ align = "left",
-        text(b.greeting or "", 24, { font = "tfont", bold = true, max_width = left_w }),
+        text(b.greeting or "", folio() and 26 or 24, { font = "tfont", bold = true, max_width = left_w }),
         text(b.message or os.date("%A, %d %B"):gsub(" 0", " "), 14, { color = GREY, max_width = left_w }),
     }
     return OverlapGroup:new{ dimen = Geom:new{ w = inner_w, h = h },
@@ -836,18 +953,19 @@ function Bento.footer(page, pages, label, on_prev, on_next)
     return HorizontalGroup:new{ align = "center",
         tappable(FrameContainer:new{ bordersize = 0, padding = px(8), prev }, on_prev),
         HorizontalSpan:new{ width = px(24) }, dots, HorizontalSpan:new{ width = px(24) },
-        text(label or "", 17, { bold = true }), HorizontalSpan:new{ width = px(24) },
+        text(folio() and (label or ""):upper() or label or "", folio() and 14 or 17, { bold = true }), HorizontalSpan:new{ width = px(24) },
         tappable(FrameContainer:new{ bordersize = 0, padding = px(8), icon("chevron", px(22)) }, on_next),
     }
 end
 
 function Bento.setStyle(style, size)
-    STYLE = style or "outline"
+    STYLE = style or "folio"
     SIZE = tonumber(size) or 1
 end
 
 --- The drawing helpers, for the other Trove screens.
 Bento.ui = { px = px, icon = icon, text = text, face = face, tappable = tappable, Box = Box, Bar = Bar,
+    round = round, folio = folio, hair = hair, header = header, Rule = Rule, cover = cover_image,
     BLACK = BLACK, WHITE = WHITE, GREY = GREY, LIGHT = LIGHT, PALE = PALE }
 
 return Bento

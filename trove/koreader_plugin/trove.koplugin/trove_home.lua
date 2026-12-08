@@ -78,7 +78,7 @@ end
 --- A small filled label (Trove red on colour screens, black elsewhere).
 local function chip(text, size)
     return FrameContainer:new{
-        background = accent(), bordersize = 0, radius = Screen:scaleBySize(6),
+        background = accent(), bordersize = 0, radius = Bento.ui.round(Screen:scaleBySize(6)),
         padding = Screen:scaleBySize(2), padding_left = Screen:scaleBySize(8), padding_right = Screen:scaleBySize(8),
         TextWidget:new{ text = text, face = Font:getFace("smallinfofont", size or 13), bold = true, fgcolor = Blitbuffer.COLOR_WHITE },
     }
@@ -158,7 +158,7 @@ function CoverTile:init()
             RightContainer:new{
                 dimen = Geom:new{ w = w - Screen:scaleBySize(6), h = Screen:scaleBySize(34) },
                 FrameContainer:new{
-                    background = accent(), bordersize = 0, radius = Screen:scaleBySize(10),
+                    background = accent(), bordersize = 0, radius = Bento.ui.round(Screen:scaleBySize(10)),
                     padding = Screen:scaleBySize(3), padding_left = Screen:scaleBySize(7), padding_right = Screen:scaleBySize(7),
                     TextWidget:new{ text = self.entry.badge, face = Font:getFace("smallinfofont", 13), fgcolor = Blitbuffer.COLOR_WHITE },
                 },
@@ -219,7 +219,7 @@ local function card(inner, w, pad)
     pad = pad or Screen:scaleBySize(12)
     local b = Size.border.thin
     return FrameContainer:new{
-        padding = pad, bordersize = b, radius = Screen:scaleBySize(12),
+        padding = pad, bordersize = b, radius = Bento.ui.round(Screen:scaleBySize(12)),
         color = Blitbuffer.COLOR_GRAY, background = Blitbuffer.COLOR_WHITE,
         LeftContainer:new{ dimen = Geom:new{ w = w - 2 * (pad + b), h = inner:getSize().h }, inner },
     }
@@ -362,7 +362,7 @@ function TroveHome:buildTop(L)
                 TextWidget:new{ text = string.format("%d%%", math.floor(pct + 0.5)), face = Font:getFace("smallinfofont", 15) },
             },
             VerticalSpan:new{ width = Screen:scaleBySize(10) },
-            Button:new{ text = pct > 0 and _("Continue") or _("Start reading"), radius = Screen:scaleBySize(8),
+            Button:new{ text = pct > 0 and _("Continue") or _("Start reading"), radius = Bento.ui.round(Screen:scaleBySize(8)),
                 text_font_bold = true, width = math.min(text_w, Screen:scaleBySize(200)),
                 callback = hero.on_tap, show_parent = self },
         }
@@ -403,7 +403,7 @@ function TroveHome:buildTop(L)
         local row = HorizontalGroup:new{}
         for i, a in ipairs(self.actions) do
             if i > 1 then table.insert(row, HorizontalSpan:new{ width = agap }) end
-            table.insert(row, Button:new{ text = a.text, width = aw, radius = Screen:scaleBySize(8),
+            table.insert(row, Button:new{ text = a.text, width = aw, radius = Bento.ui.round(Screen:scaleBySize(8)),
                 text_font_size = 15, callback = a.callback, show_parent = self })
         end
         table.insert(group, row)

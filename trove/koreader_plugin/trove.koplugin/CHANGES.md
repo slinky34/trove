@@ -1,5 +1,9 @@
 # Trove plugin for KOReader
 
+## 3.11.0
+
+- **Trove's own look.** A new default style, "Trove (square, serif)": square corners and thin black frames, titles and big numbers in serif, section headings in small capitals with a rule underneath, a black Resume bar with a ribbon bookmark, book pages with the cover standing off the page on a solid shadow, tags as a catalogue line and the description in serif. Library grids, the Trove menu, settings and the sync sheet follow it. The rounded styles (Outline, Soft, Ink) are still under Settings → Home → Tile style.
+
 ## 3.10.4
 
 - **Downloads land on the Kobo's storage again.** After a fresh KOReader install (no home folder set yet), books and chapters were saved inside KOReader's own folder, `.adds/koreader/Trove`. They now go to `/mnt/onboard/Trove`, and anything already saved in the old place is moved there once, with your progress and Trove's record of each file kept. A folder you picked yourself under Settings → Downloads is left as it is.

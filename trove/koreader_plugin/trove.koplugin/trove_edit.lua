@@ -53,7 +53,7 @@ end
 local function pill(label, w, h, dark, on_tap, dim)
     local color = dim and LIGHT or BLACK
     local f = FrameContainer:new{ bordersize = dark and 0 or px(2), color = color, background = dark and BLACK or WHITE,
-        radius = math.floor(h / 2), padding = 0,
+        radius = ui.round(math.floor(h / 2)), padding = 0,
         CenterContainer:new{ dimen = Geom:new{ w = w - (dark and 0 or 2 * px(2)), h = h - (dark and 0 or 2 * px(2)) },
             label and text(label, 17, { bold = true, color = dark and WHITE or (dim and LIGHT or BLACK), max_width = w - px(16) }) } }
     if dim then return f end
@@ -128,7 +128,7 @@ function AddSheet:build()
     local pages = math.max(1, math.ceil(#list / per))
     if self.page > pages then self.page = pages end
 
-    local close = tappable(FrameContainer:new{ bordersize = px(2), color = BLACK, radius = px(26), padding = px(10),
+    local close = tappable(FrameContainer:new{ bordersize = px(2), color = BLACK, radius = ui.round(px(26)), padding = px(10),
         icon("close", px(26)) }, function() self:onClose() end)
     local head_left = VerticalGroup:new{ align = "left",
         text(_("Add a widget"), 24, { bold = true }),
@@ -191,14 +191,14 @@ function AddSheet:build()
             local ok_p, preview = pcall(Bento.render, ed.b, wd.id, tw, th)
             Bento.setEdit(false)
             if not ok_p then preview = text(wd.name, 15) end
-            local box = FrameContainer:new{ bordersize = 0, background = PALE, radius = px(18), padding = 0,
+            local box = FrameContainer:new{ bordersize = 0, background = PALE, radius = ui.round(px(18)), padding = 0,
                 CenterContainer:new{ dimen = Geom:new{ w = cw, h = prev_h }, preview } }
             local chips = HorizontalGroup:new{ align = "center" }
             for _j, s in ipairs({ "L", "M", "S" }) do
                 for _k, a in ipairs(wd.sizes) do
                     if a == s then
                         table.insert(chips, HorizontalSpan:new{ width = px(6) })
-                        table.insert(chips, FrameContainer:new{ bordersize = px(2), color = GREY, radius = px(8),
+                        table.insert(chips, FrameContainer:new{ bordersize = px(2), color = GREY, radius = ui.round(px(8)),
                             padding = 0, padding_left = px(6), padding_right = px(6), text(s, 13, { bold = true, color = GREY }) })
                     end
                 end
@@ -232,7 +232,7 @@ function AddSheet:build()
     local body = VerticalGroup:new{ align = "left",
         head, VerticalSpan:new{ width = px(26) }, tabs, rule, VerticalSpan:new{ width = px(22) },
         grid, VerticalSpan:new{ width = px(14) }, rule, pager }
-    local sheet = FrameContainer:new{ bordersize = px(2), color = BLACK, background = WHITE, radius = px(28),
+    local sheet = FrameContainer:new{ bordersize = px(2), color = BLACK, background = WHITE, radius = ui.round(px(28)),
         padding = m, padding_bottom = m + px(10), margin = 0, width = W + 2 * px(2), body }
     local sh = sheet:getSize().h
     local top = math.max(0, H - sh + px(14))
@@ -335,7 +335,7 @@ function TroveEdit:build()
         Bento.setEdit(false)
         local over = OverlapGroup:new{ dimen = Geom:new{ w = w, h = h }, tile }
         if self.sel == i then
-            table.insert(over, Outline:new{ width = w, height = h, thick = px(6), radius = px(18) })
+            table.insert(over, Outline:new{ width = w, height = h, thick = px(6), radius = ui.round(px(18)) })
         end
         local dot = OverlapGroup:new{ dimen = Geom:new{ w = d, h = d }, Dot:new{ width = d, height = d },
             CenterContainer:new{ dimen = Geom:new{ w = d, h = d }, icon("close", px(16)) } }

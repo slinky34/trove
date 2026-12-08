@@ -18,6 +18,13 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.26
+
+- KOReader plugin 3.11.0: Trove's own look. Square corners, hairline frames,
+  serif titles, small-caps section headings and a ribbon-bookmark Resume bar on
+  Home, book pages, library, menus and the sync sheet. The older rounded styles
+  are still under Settings → Home.
+
 ## 0.35.25
 
 - KOReader plugin 3.10.4: downloads go to the e-reader's storage

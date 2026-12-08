@@ -102,10 +102,11 @@ function GridTile:init()
     if e.cover then
         cover = ImageWidget:new{ file = e.cover, width = w - 2 * b, height = h - 2 * b, scale_factor = 0 }
     else
-        cover = TextBoxWidget:new{ text = e.title or "", face = ui.face("cfont", 16), width = w - px(16),
-            alignment = "center", bgcolor = LIGHT }
+        cover = TextBoxWidget:new{ text = e.title or "", face = ui.face("serif", 16), width = w - px(16),
+            alignment = "center", bgcolor = ui.folio() and ui.PALE or LIGHT }
     end
-    local framed = FrameContainer:new{ padding = 0, bordersize = b, color = GREY, background = LIGHT,
+    local framed = FrameContainer:new{ padding = 0, bordersize = b, color = ui.folio() and BLACK or GREY,
+        background = ui.folio() and ui.PALE or LIGHT,
         width = w, height = h,
         CenterContainer:new{ dimen = Geom:new{ w = w - 2 * b, h = h - 2 * b }, cover } }
     local p = e.item and e.item.progress
@@ -114,7 +115,7 @@ function GridTile:init()
     local over = OverlapGroup:new{ dimen = Geom:new{ w = w, h = h }, framed }
     if e.badge then
         table.insert(over, RightContainer:new{ dimen = Geom:new{ w = w - px(6), h = px(36) },
-            FrameContainer:new{ background = BLACK, bordersize = 0, radius = px(10),
+            FrameContainer:new{ background = BLACK, bordersize = 0, radius = ui.round(px(10)),
                 padding = px(3), padding_left = px(8), padding_right = px(8),
                 text(e.badge, 14, { bold = true, color = WHITE }) } })
     elseif finished then
@@ -155,7 +156,7 @@ function GridTile:init()
     end
     self[1] = VerticalGroup:new{ align = "left",
         over, bar, VerticalSpan:new{ width = px(6) },
-        text(e.title or "", 16, { bold = true, max_width = w }),
+        text(e.title or "", 16, { bold = true, serif = true, max_width = w }),
         VerticalSpan:new{ width = px(2) },
         sub,
     }
@@ -337,7 +338,7 @@ function TroveGrid:heroPanel(L)
         table.insert(col, VerticalSpan:new{ width = px(4) })
         table.insert(col, text(hero.next_title, 19, { bold = true, max_width = rw }))
         table.insert(col, VerticalSpan:new{ width = px(10) })
-        local pill = FrameContainer:new{ bordersize = 0, background = BLACK, radius = px(26),
+        local pill = FrameContainer:new{ bordersize = 0, background = BLACK, radius = ui.round(px(26)),
             padding = px(10), padding_left = px(22), padding_right = px(26),
             HorizontalGroup:new{ align = "center", icon("book-white", px(26)), HorizontalSpan:new{ width = px(10) },
                 text(hero.next_action or _("Continue"), 18, { bold = true, color = WHITE }) } }
@@ -357,11 +358,11 @@ function TroveGrid:toolbarRow(L)
     local toggle
     if self.on_list then
         local cell = px(44)
-        toggle = FrameContainer:new{ bordersize = px(2), color = BLACK, radius = px(14), padding = px(3),
+        toggle = FrameContainer:new{ bordersize = px(2), color = BLACK, radius = ui.round(px(14)), padding = px(3),
             HorizontalGroup:new{ align = "center",
                 tappable(CenterContainer:new{ dimen = Geom:new{ w = cell + px(16), h = cell }, icon("list", px(26)) },
                     function() self.on_list() end),
-                FrameContainer:new{ bordersize = 0, background = BLACK, radius = px(11), padding = 0,
+                FrameContainer:new{ bordersize = 0, background = BLACK, radius = ui.round(px(11)), padding = 0,
                     CenterContainer:new{ dimen = Geom:new{ w = cell + px(16), h = cell }, icon("grid-white", px(26)) } } } }
     end
     local room = L.inner_w - (toggle and toggle:getSize().w + px(16) or 0)
@@ -434,7 +435,7 @@ function TroveGrid:rail(L, h, first)
             width = L.rail_w - px(4), fgcolor = on and WHITE or (c.offset and BLACK or LIGHT),
             bgcolor = on and BLACK or WHITE, line_height = 0 }
         local cell = FrameContainer:new{ bordersize = 0, padding = 0, background = on and BLACK or WHITE,
-            radius = on and px(6) or 0,
+            radius = on and ui.round(px(6)) or 0,
             CenterContainer:new{ dimen = Geom:new{ w = L.rail_w, h = cell_h - px(1) }, tb } }
         if c.offset then
             local off = c.offset

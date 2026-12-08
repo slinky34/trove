@@ -60,7 +60,7 @@ function SyncSheet:init()
 end
 
 local function chip(label, icon_name, dark)
-    return FrameContainer:new{ bordersize = 0, radius = px(14), background = dark and BLACK or PALE,
+    return FrameContainer:new{ bordersize = 0, radius = ui.round(px(14)), background = dark and BLACK or PALE,
         padding = px(4), padding_left = px(12), padding_right = px(14),
         HorizontalGroup:new{ align = "center", icon(icon_name, px(18)), HorizontalSpan:new{ width = px(8) },
             text(label, 15, { bold = true, color = dark and WHITE or BLACK }) } }
@@ -82,7 +82,7 @@ function SyncSheet:build()
     local state = info.linked and chip(_("Linked to Trove"), "check", false) or chip(_("Not matched yet"), "unlink", false)
     local head_left = HorizontalGroup:new{ align = "top", icon("book", px(40)), HorizontalSpan:new{ width = px(16) },
         VerticalGroup:new{ align = "left",
-            text(info.title or "?", 19, { bold = true, max_width = tw }),
+            text(info.title or "?", ui.folio() and 21 or 19, { bold = true, serif = true, max_width = tw }),
             VerticalSpan:new{ width = px(8) },
             state,
             info.linked_title and VerticalSpan:new{ width = px(6) } or VerticalSpan:new{ width = 0 },
@@ -103,7 +103,7 @@ function SyncSheet:build()
             RightContainer:new{ dimen = Geom:new{ w = iw - px(22), h = rh },
                 text(value or "", 16, { color = GREY, max_width = math.floor(iw * 0.55) }) } }
     end
-    local card = FrameContainer:new{ bordersize = px(2), color = LIGHT, radius = px(16), padding = 0,
+    local card = FrameContainer:new{ bordersize = ui.folio() and ui.hair() or px(2), color = ui.folio() and BLACK or LIGHT, radius = ui.round(px(16)), padding = 0,
         VerticalGroup:new{ align = "left",
             row("device", _("This device"), info.device),
             HorizontalGroup:new{ HorizontalSpan:new{ width = px(18) }, Rect:new{ width = iw - px(40), height = math.max(1, px(1)), color = LIGHT } },
@@ -112,13 +112,13 @@ function SyncSheet:build()
     -- Buttons.
     local bw = math.floor((iw - px(18)) / 2)
     local bh = px(54)
-    local sync = tappable(FrameContainer:new{ bordersize = 0, radius = math.floor(bh / 2), background = BLACK, padding = 0,
+    local sync = tappable(FrameContainer:new{ bordersize = 0, radius = ui.round(math.floor(bh / 2)), background = BLACK, padding = 0,
         CenterContainer:new{ dimen = Geom:new{ w = bw, h = bh }, HorizontalGroup:new{ align = "center",
             icon("sync-white", px(24)), HorizontalSpan:new{ width = px(14) },
             text(info.busy and _("Syncing…") or (info.linked and _("Sync now") or _("Match and sync")), 18,
                 { bold = true, color = WHITE, max_width = bw - px(60) }) } } },
         function() if self.on_sync and not info.busy then self.on_sync() end end)
-    local open = tappable(FrameContainer:new{ bordersize = px(2), color = BLACK, radius = math.floor(bh / 2), padding = 0,
+    local open = tappable(FrameContainer:new{ bordersize = px(2), color = BLACK, radius = ui.round(math.floor(bh / 2)), padding = 0,
         CenterContainer:new{ dimen = Geom:new{ w = bw - 2 * px(2), h = bh - 2 * px(2) },
             text(self.open_label or _("Open in Trove"), 18, { bold = true, max_width = bw - px(30) }) } },
         function() if self.on_open then self.on_open() end end)
@@ -160,7 +160,7 @@ function SyncSheet:build()
         table.insert(body, VerticalSpan:new{ width = px(14) })
         table.insert(body, text(info.note, 14, { color = GREY, max_width = iw }))
     end
-    local sheet = FrameContainer:new{ bordersize = px(2), color = GREY, background = WHITE, radius = px(26),
+    local sheet = FrameContainer:new{ bordersize = px(2), color = ui.folio() and BLACK or GREY, background = WHITE, radius = ui.round(px(26)),
         padding = pad, padding_bottom = pad + px(10), margin = 0, body }
     local sh = sheet:getSize().h
     self.sheet_dimen = Geom:new{ x = margin, y = H - sh + px(10), w = w, h = sh }

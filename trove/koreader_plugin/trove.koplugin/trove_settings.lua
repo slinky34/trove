@@ -14,7 +14,7 @@ local TrovePage = require("trove_page")
 return function(Trove, env)
 
 local SIZES = { 1.0, 1.05, 1.1, 1.15, 1.2 }
-local STYLES = { { "outline", _("Outline") }, { "soft", _("Soft") }, { "ink", _("Ink") } }
+local STYLES = { { "folio", _("Trove (square, serif)") }, { "outline", _("Outline") }, { "soft", _("Soft") }, { "ink", _("Ink") } }
 local COLS = { 0, 3, 4, 5, 6 }
 
 local function host(url)
@@ -49,7 +49,7 @@ end
 
 --- Tile style and interface size, applied before Trove screens are drawn.
 function Trove:applyLook()
-    require("trove_bento").setStyle(self.settings:readSetting("tile_style") or "outline",
+    require("trove_bento").setStyle(self.settings:readSetting("tile_style") or "folio",
         self.settings:readSetting("ui_size") or 1)
 end
 
@@ -145,7 +145,7 @@ function Trove:showSettings()
         make = function()
             local look = {}
             for _, st in ipairs(STYLES) do
-                if st[1] == (self.settings:readSetting("tile_style") or "outline") then table.insert(look, st[2]) end
+                if st[1] == (self.settings:readSetting("tile_style") or "folio") then table.insert(look, st[2]) end
             end
             table.insert(look, (string.format("%.2fx", self.settings:readSetting("ui_size") or 1):gsub("0x$", "x")))
             local waiting = self.api:pending()
@@ -386,7 +386,7 @@ function Trove:showHomeSettings()
     page = self:openPage{
         title = _("Home"), subtitle = _("Settings"),
         make = function()
-            local style = self.settings:readSetting("tile_style") or "outline"
+            local style = self.settings:readSetting("tile_style") or "folio"
             local style_i, size_i, cols_i = 1, 1, 1
             for i, st in ipairs(STYLES) do if st[1] == style then style_i = i end end
             for i, sz in ipairs(SIZES) do if math.abs(sz - (self.settings:readSetting("ui_size") or 1)) < 0.001 then size_i = i end end

@@ -53,15 +53,24 @@ local function cover(path, w, h, title)
             { file = path, width = w - 2 * b, height = h - 2 * b, scale_factor = 0 })
         if ok then inner = img end
     end
-    inner = inner or TextBoxWidget:new{ text = title or "", face = ui.face("cfont", 16), width = w - px(16),
-        alignment = "center", bgcolor = LIGHT }
-    return FrameContainer:new{ padding = 0, bordersize = b, color = GREY, background = LIGHT, width = w, height = h,
+    local bg = ui.folio() and ui.PALE or LIGHT
+    inner = inner or TextBoxWidget:new{ text = title or "", face = ui.face("serif", 16), width = w - px(16),
+        alignment = "center", bgcolor = bg }
+    local frame = FrameContainer:new{ padding = 0, bordersize = b, color = ui.folio() and BLACK or GREY, background = bg, width = w, height = h,
         CenterContainer:new{ dimen = Geom:new{ w = w - 2 * b, h = h - 2 * b }, inner } }
+    if not ui.folio() or w < px(120) then return frame end
+    -- The folio look: the book stands a little off the page, with a solid shadow.
+    local off = px(6)
+    local shadow = Rect:new{ width = w, height = h }
+    shadow.overlap_offset = { off, off }
+    return OverlapGroup:new{ dimen = Geom:new{ w = w, h = h }, shadow, frame }
 end
 
 local function textbox(t, size, width, opts)
     opts = opts or {}
-    return TextBoxWidget:new{ text = t or "", face = ui.face(opts.font or "cfont", size), bold = opts.bold,
+    local bold = opts.bold
+    if ui.folio() and opts.font == "tfont" then bold = false end
+    return TextBoxWidget:new{ text = t or "", face = ui.face(opts.font or "cfont", size), bold = bold,
         width = width, height = opts.height, height_overflow_show_ellipsis = opts.height and true or nil,
         fgcolor = opts.color or BLACK, alignment = opts.align or "left" }
 end
@@ -155,10 +164,19 @@ function TroveBook:stars(size)
 end
 
 function TroveBook:tags(w)
+    if ui.folio() then
+        -- Small capitals in a line, like a catalogue entry.
+        local list = {}
+        for i, t in ipairs(self.book.tags or {}) do
+            if i > 5 then break end
+            table.insert(list, t:upper())
+        end
+        return text(table.concat(list, "  ·  "), 13, { bold = true, color = GREY, max_width = w })
+    end
     local row = HorizontalGroup:new{ align = "center" }
     local used = 0
     for i, t in ipairs(self.book.tags or {}) do
-        local pill = FrameContainer:new{ bordersize = px(2), color = BLACK, radius = px(10),
+        local pill = FrameContainer:new{ bordersize = px(2), color = BLACK, radius = ui.round(px(10)),
             padding = px(4), padding_left = px(12), padding_right = px(12),
             text(t:upper(), 13, { bold = true, max_width = w - px(30) }) }
         local pw = pill:getSize().w + (i > 1 and px(12) or 0)
@@ -181,7 +199,7 @@ function TroveBook:details(w, h)
     if tb:getSize().h < px(80) then col[1] = tb end
     if b.authors and b.authors ~= "" then
         table.insert(col, VerticalSpan:new{ width = px(4) })
-        table.insert(col, text(b.authors, 19, { max_width = w }))
+        table.insert(col, text(b.authors, 19, { serif = true, max_width = w }))
     end
     if b.meta and b.meta ~= "" then
         table.insert(col, VerticalSpan:new{ width = px(4) })
@@ -205,10 +223,21 @@ function TroveBook:details(w, h)
     local button
     if b.primary then
         local bh = px(54)
-        button = tappable(FrameContainer:new{ bordersize = px(3), color = BLACK, radius = px(4), padding = 0,
+        if ui.folio() then
+            local TextWidget = require("ui/widget/textwidget")
+            button = tappable(FrameContainer:new{ bordersize = 0, radius = 0, padding = 0, background = BLACK,
+                CenterContainer:new{ dimen = Geom:new{ w = w, h = bh },
+                    HorizontalGroup:new{ align = "center",
+                        b.primary.read and icon("ribbon-white", px(20)) or HorizontalSpan:new{ width = 0 },
+                        HorizontalSpan:new{ width = b.primary.read and px(12) or 0 },
+                        TextWidget:new{ text = b.primary.text:upper(), face = ui.face("cfont", 17), bold = true,
+                            fgcolor = WHITE, max_width = w - px(60) } } } }, b.primary.callback)
+        else
+        button = tappable(FrameContainer:new{ bordersize = px(3), color = BLACK, radius = ui.round(px(4)), padding = 0,
             background = WHITE,
             CenterContainer:new{ dimen = Geom:new{ w = w - 2 * px(3), h = bh },
                 text(b.primary.text, 19, { bold = true, max_width = w - px(30) }) } }, b.primary.callback)
+        end
     end
     local bottom = VerticalGroup:new{ align = "left", line, VerticalSpan:new{ width = px(8) },
         ui.Bar:new{ width = w, height = px(8), percentage = (b.pct or 0) / 100 } }
@@ -306,9 +335,9 @@ function TroveBook:build()
     local desc_h = rest - shelf_h - tabs_h - px(20)
     local body = VerticalGroup:new{ align = "left", top, VerticalSpan:new{ width = px(20) } }
     local desc = b.description and b.description ~= "" and b.description or _("No description.")
-    local line_h = textbox("Ag", 17, w):getSize().h
+    local line_h = textbox("Ag", 17, w, { font = "serif" }):getSize().h
     local lines = math.max(1, math.floor(desc_h / line_h))
-    local box = textbox(desc, 17, w, { height = lines * line_h, color = b.description and BLACK or GREY })
+    local box = textbox(desc, 17, w, { font = "serif", height = lines * line_h, color = b.description and BLACK or GREY })
     table.insert(body, tappable(box, b.on_description))
     table.insert(body, VerticalSpan:new{ width = math.max(px(10), desc_h - box:getSize().h) })
     if tabs then

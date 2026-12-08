@@ -56,6 +56,15 @@ function Switch:paintTo(bb, x, y)
     local h, w = self.height, self.width
     local r = math.floor(h / 2)
     local t = math.max(2, px(2))
+    if ui.folio() then
+        -- Square: a black frame with a black block on the side that's on.
+        bb:paintRect(x, y, w, h, BLACK)
+        bb:paintRect(x + t, y + t, w - 2 * t, h - 2 * t, WHITE)
+        local kw = math.floor(w / 2) - 2 * t
+        local kx = self.on and (x + w - 2 * t - kw) or (x + 2 * t)
+        bb:paintRect(kx, y + 2 * t, kw, h - 4 * t, self.on and BLACK or GREY)
+        return
+    end
     bb:paintRoundedRect(x, y, w, h, BLACK, r)
     if not self.on then bb:paintRoundedRect(x + t, y + t, w - 2 * t, h - 2 * t, WHITE, r - t) end
     local kr = r - 2 * t
@@ -71,10 +80,10 @@ end
 
 local function card(w, content, opts)
     opts = opts or {}
-    local b = opts.thick and px(4) or px(2)
+    local b = opts.thick and px(4) or (ui.folio() and ui.hair() or px(2))
     -- FrameContainer's own size follows its content, so pad the content to the full width.
     return FrameContainer:new{ padding = 0, margin = 0, bordersize = b,
-        radius = px(18), color = opts.thick and BLACK or GREY, background = opts.bg or WHITE,
+        radius = ui.round(px(18)), color = (opts.thick or ui.folio()) and BLACK or GREY, background = opts.bg or WHITE,
         VerticalGroup:new{ align = "left", HorizontalSpan:new{ width = w - 2 * b }, content } }
 end
 
@@ -173,7 +182,7 @@ function TrovePage:segments(s, w)
             local next_on = on or (i - 1) == s.selected
             table.insert(bar, Rect:new{ width = math.max(1, px(1)), height = cell_h - px(16), color = next_on and WHITE or LIGHT })
         end
-        local cell = FrameContainer:new{ bordersize = 0, padding = 0, radius = px(10), background = on and BLACK or WHITE,
+        local cell = FrameContainer:new{ bordersize = 0, padding = 0, radius = ui.round(px(10)), background = on and BLACK or WHITE,
             CenterContainer:new{ dimen = Geom:new{ w = cell_w - math.max(1, px(1)), h = cell_h },
                 text(label, 17, { bold = on, color = on and WHITE or BLACK, max_width = cell_w - px(8) }) } }
         table.insert(bar, tappable(cell, function()
@@ -181,7 +190,7 @@ function TrovePage:segments(s, w)
             self:refresh()
         end))
     end
-    table.insert(col, FrameContainer:new{ bordersize = b, color = BLACK, radius = px(12), padding = px(2), bar })
+    table.insert(col, FrameContainer:new{ bordersize = b, color = BLACK, radius = ui.round(px(12)), padding = px(2), bar })
     table.insert(col, VerticalSpan:new{ width = px(16) })
     return HorizontalGroup:new{ HorizontalSpan:new{ width = pad }, col }, pad
 end
@@ -223,8 +232,8 @@ function TrovePage:tilesBlock(blk, w)
     h = h + 2 * px(16) + 2 * px(2)
     for i, t in ipairs(blk.tiles) do
         if i > 1 then table.insert(hg, HorizontalSpan:new{ width = g }) end
-        local fc = FrameContainer:new{ padding = 0, bordersize = px(2), radius = px(18),
-            color = GREY, background = WHITE,
+        local fc = FrameContainer:new{ padding = 0, bordersize = px(2), radius = ui.round(px(18)),
+            color = ui.folio() and BLACK or GREY, background = WHITE,
             OverlapGroup:new{ dimen = Geom:new{ w = tw - 2 * px(2), h = h - 2 * px(2) },
                 HorizontalGroup:new{ HorizontalSpan:new{ width = px(22) },
                     VerticalGroup:new{ align = "left", VerticalSpan:new{ width = px(18) }, made[i] } } } }
@@ -298,7 +307,7 @@ function TrovePage:choicesBlock(blk, w)
         local over = OverlapGroup:new{ dimen = Geom:new{ w = cw, h = fc:getSize().h }, fc }
         if ch.selected then
             table.insert(over, RightContainer:new{ dimen = Geom:new{ w = cw - px(18), h = px(100) },
-                FrameContainer:new{ bordersize = 0, background = BLACK, radius = px(22), padding = px(6),
+                FrameContainer:new{ bordersize = 0, background = BLACK, radius = ui.round(px(22)), padding = px(6),
                     icon("check-white", px(30)) } })
         end
         table.insert(row, tappable(over, function() if ch.on_tap then ch.on_tap() end self:refresh() end))
@@ -309,7 +318,7 @@ end
 function TrovePage:block(blk, w)
     if blk.kind == "label" then
         local g = VerticalGroup:new{ align = "left", VerticalSpan:new{ width = px(8) },
-            text(blk.text, 17, { bold = true }), VerticalSpan:new{ width = px(4) } }
+            ui.folio() and ui.header(blk.text, w) or text(blk.text, 17, { bold = true }), VerticalSpan:new{ width = px(4) } }
         g._label = true
         return g
     elseif blk.kind == "card" then return self:cardBlock(blk, w)
@@ -318,7 +327,7 @@ function TrovePage:block(blk, w)
     elseif blk.kind == "choices" then return self:choicesBlock(blk, w)
     elseif blk.kind == "info" then
         local iw = w - 2 * px(28) - px(44)
-        return FrameContainer:new{ bordersize = 0, radius = px(18), background = PALE, padding = px(22),
+        return FrameContainer:new{ bordersize = 0, radius = ui.round(px(18)), background = PALE, padding = px(22),
             padding_left = px(28), padding_right = w - px(28) - px(30) - px(18) - iw, HorizontalGroup:new{ align = "top", icon("info", px(30)), HorizontalSpan:new{ width = px(18) },
                 textbox(blk.text, 16, iw, { bg = PALE }) } }
     elseif blk.kind == "note" then
