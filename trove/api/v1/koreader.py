@@ -290,3 +290,195 @@ async def highlights(
         }
         for b in rows.scalars()
     ]
+
+
+# -- Linking books already on the e-reader ------------------------------------
+# A book copied onto the Kobo some other way (sideloaded, a different edition,
+# one Calibre rewrote) has a KOReader hash Trove doesn't know, so its progress,
+# status and highlights don't land anywhere. The plugin asks Trove which of its
+# files it knows, gets best guesses for the rest, and links the ones the reader
+# confirms (a KoreaderAlias, as for the screen-sized comic copies).
+
+_CHAPTER_RE = re.compile(r"(?:\bch(?:apter|ap)?\.?\s*|\bep(?:isode)?\.?\s*|\bvol(?:ume)?\.?\s*|#)(\d+(?:\.\d+)?)", re.I)
+_HASH_RE = re.compile(r"^[A-Za-z0-9_]{1,64}$")
+
+
+def _norm(text: str) -> str:
+    text = text.lower().replace("’", "'").replace("‘", "'").replace("_", " ")
+    text = re.sub(r"[\[\(\{].*?[\]\)\}]", " ", text)
+    text = re.sub(r"[^\w' ]+", " ", text)
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def parse_name(text: str) -> tuple[str, float | None]:
+    """'Who's Your Daddy - Ch.47 THE END [Official]' -> ("who's your daddy", 47.0).
+    A plain book title comes back with no number."""
+    text = re.sub(r"\.(epub|kepub|pdf|cbz|cbr|zip|mobi|azw3?|fb2|txt)$", "", text.strip(), flags=re.I)
+    text = text.replace("_", " ")
+    number = None
+    m = _CHAPTER_RE.search(text)
+    if m:
+        number = float(m.group(1))
+        text = text[: m.start()]
+    elif " - " in text:
+        head, _, tail = text.partition(" - ")
+        lead = re.match(r"\s*(\d+(?:\.\d+)?)\b", tail)
+        if lead:
+            number, text = float(lead.group(1)), head
+    base = _norm(text.split(" - ")[0] if number is not None else text)
+    return base.strip(" -"), number
+
+
+class MatchFile(BaseModel):
+    hash: str = Field(min_length=1, max_length=64)
+    title: str | None = Field(default=None, max_length=512)
+    authors: str | None = Field(default=None, max_length=512)
+    name: str | None = Field(default=None, max_length=1024)
+
+
+class MatchIn(BaseModel):
+    files: list[MatchFile] = Field(max_length=200)
+    guesses: int = Field(default=4, ge=0, le=10)
+
+
+async def _guess(session: AsyncSession, user: User, f: MatchFile, limit: int) -> list[tuple[float, object]]:
+    """Library items this file is probably a copy of, best first, with a 0–1 score."""
+    from difflib import SequenceMatcher
+
+    from trove.api.access import library_condition
+    from trove.models import Author, Item, ItemCredit, Series
+
+    scored: dict[int, tuple[float, object]] = {}
+    allowed = library_condition(user)
+    tries = [parse_name(t) for t in (f.title, f.name) if t]
+    for base, number in tries:
+        if not base:
+            continue
+        # Search on the longest plain word: quotes and apostrophes differ between copies.
+        words = sorted((w for w in re.split(r"[^\w]+", base) if len(w) >= 3), key=len, reverse=True)
+        key = words[0] if words else base
+        if number is not None:
+            series = (await session.execute(
+                select(Series).where(Series.name.ilike(f"%{key}%")).limit(60))).scalars().all()
+            for s in series:
+                ratio = SequenceMatcher(None, base, _norm(s.name)).ratio()
+                if ratio < 0.6:
+                    continue
+                stmt = select(Item).where(Item.series_id == s.id, Item.series_index == number)
+                if allowed is not None:
+                    stmt = stmt.where(allowed)
+                for it in (await session.execute(stmt.limit(3))).scalars():
+                    score = 0.5 + 0.5 * ratio
+                    if it.id not in scored or scored[it.id][0] < score:
+                        scored[it.id] = (score, it)
+        stmt = select(Item).where(Item.title.ilike(f"%{key}%"))
+        if allowed is not None:
+            stmt = stmt.where(allowed)
+        for it in (await session.execute(stmt.limit(80))).scalars():
+            ratio = SequenceMatcher(None, base, _norm(it.title)).ratio()
+            if number is not None and it.series_index is not None and it.series_index != number:
+                ratio -= 0.3
+            if ratio < 0.6:
+                continue
+            score = 0.85 * ratio
+            if f.authors:
+                names = (await session.execute(
+                    select(Author.name).join(ItemCredit).where(ItemCredit.item_id == it.id))).scalars().all()
+                if any(_norm(a) in _norm(f.authors) or _norm(f.authors) in _norm(a) for a in names):
+                    score += 0.15
+            if it.id not in scored or scored[it.id][0] < score:
+                scored[it.id] = (score, it)
+    return sorted(scored.values(), key=lambda p: -p[0])[:limit]
+
+
+@router.post("/koreader/match")
+async def match_files(body: MatchIn, session: AsyncSession = Depends(get_session),
+                      user: User = Depends(current_user)) -> dict:
+    """For each file on the e-reader: the Trove item it already syncs with
+    (by its KOReader hash), or the likeliest items it could be linked to."""
+    from trove.api.access import check_item_async
+    from trove.api.v1.items import _DETAIL_LOADERS, _progress_map, _to_out
+    from trove.kosync.router import item_for_hash
+    from trove.models import Item, MediaFile
+
+    results = []
+    for f in body.files:
+        entry: dict = {"hash": f.hash, "item": None, "linked": None, "guesses": []}
+        item_id = await item_for_hash(session, f.hash[:64]) if _HASH_RE.match(f.hash) else None
+        if item_id is not None:
+            item = await session.get(Item, item_id, options=list(_DETAIL_LOADERS))
+            try:
+                await check_item_async(session, user, item)
+            except HTTPException:
+                item = None
+            if item is not None:
+                progress = await _progress_map(session, user.id, [item.id])
+                entry["item"] = _to_out(item, progress.get(item.id)).model_dump(mode="json")
+                own = await session.scalar(select(MediaFile.id).where(MediaFile.koreader_hash == f.hash).limit(1))
+                entry["linked"] = "file" if own else "link"
+        if entry["item"] is None and body.guesses:
+            found = await _guess(session, user, f, body.guesses)
+            if found:
+                ids = [it.id for _s, it in found]
+                rows = {i.id: i for i in (await session.execute(
+                    select(Item).options(*_DETAIL_LOADERS).where(Item.id.in_(ids)))).scalars()}
+                progress = await _progress_map(session, user.id, ids)
+                entry["guesses"] = [
+                    {"score": round(score, 3), "item": _to_out(rows[it.id], progress.get(it.id)).model_dump(mode="json")}
+                    for score, it in found if it.id in rows
+                ]
+        results.append(entry)
+    return {"results": results}
+
+
+class LinkIn(BaseModel):
+    hash: str = Field(min_length=1, max_length=64)
+    item_id: int
+
+
+@router.post("/koreader/link")
+async def link_file(body: LinkIn, session: AsyncSession = Depends(get_session),
+                    user: User = Depends(current_user)) -> dict:
+    """Link a file on the e-reader (by its KOReader hash) to a Trove item, so
+    its progress, status and highlights land on that item from now on. What
+    KOReader already sent for it is copied over straight away."""
+    from trove.api.access import check_item_async
+    from trove.api.v1.items import _DETAIL_LOADERS, _progress_map, _to_out
+    from trove.kosync.router import _mirror
+    from trove.models import Item, KoreaderAlias, KosyncDocument, MediaFile
+
+    if not _HASH_RE.match(body.hash):
+        raise HTTPException(400, "Not a KOReader document hash")
+    item = await session.get(Item, body.item_id, options=list(_DETAIL_LOADERS))
+    await check_item_async(session, user, item)
+    if await session.scalar(select(MediaFile.id).where(MediaFile.koreader_hash == body.hash).limit(1)):
+        raise HTTPException(409, "That file is already one of Trove's own files")
+    alias = await session.get(KoreaderAlias, body.hash)
+    if alias is None:
+        session.add(KoreaderAlias(hash=body.hash, item_id=item.id))
+    else:
+        alias.item_id = item.id
+    await session.flush()
+    doc = await session.scalar(select(KosyncDocument).where(
+        KosyncDocument.user_id == user.id, KosyncDocument.document == body.hash))
+    if doc is not None and doc.percentage:
+        await _mirror(session, user.id, body.hash, doc.percentage, doc.device)
+    await session.commit()
+    progress = await _progress_map(session, user.id, [item.id])
+    return {"item": _to_out(item, progress.get(item.id)).model_dump(mode="json")}
+
+
+@router.delete("/koreader/link/{doc_hash}")
+async def unlink_file(doc_hash: str, session: AsyncSession = Depends(get_session),
+                      user: User = Depends(current_user)) -> dict:
+    """Undo a link made with POST /koreader/link."""
+    from trove.api.access import check_item_async
+    from trove.models import Item, KoreaderAlias
+
+    alias = await session.get(KoreaderAlias, doc_hash[:64])
+    if alias is None:
+        return {"ok": True}
+    await check_item_async(session, user, await session.get(Item, alias.item_id))
+    await session.delete(alias)
+    await session.commit()
+    return {"ok": True}

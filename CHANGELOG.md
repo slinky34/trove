@@ -18,6 +18,19 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.16
+
+- KOReader plugin 3.8: sync books Trove didn't download. "Trove: sync this
+  book" (reader menu, or a gesture) opens a sheet showing whether the book is
+  linked to Trove, your position here and on Trove, Sync now, Open in Trove and
+  an Auto-sync switch. A copy Trove doesn't recognise is matched by title, or by
+  series and chapter from the file name, and linked once you pick the book.
+  Settings → Sync status → "Link books already on this Kobo" does the same for
+  every book on the device.
+- `POST /api/v1/koreader/match`, `POST /api/v1/koreader/link` and
+  `DELETE /api/v1/koreader/link/{hash}`: which Trove item a KOReader file
+  fingerprint belongs to, best guesses for unknown ones, and linking them.
+
 ## 0.35.15
 
 - KOReader plugin 3.7: a book page on the Kobo (cover, year, publisher and

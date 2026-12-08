@@ -1,5 +1,10 @@
 # Trove plugin for KOReader
 
+## 3.8.0
+
+- **Sync books Trove didn't download.** A book you copied onto the Kobo yourself (or a different copy of one that's in Trove) can now sync too. While reading, open the menu → “Trove: sync this book” (or give it a gesture: it's in the gesture actions as “Trove: sync this book”). The sheet shows whether it's linked to Trove, where you are here and on Trove, and has Sync now, Open in Trove and an Auto-sync switch for every book. If Trove doesn't know the file yet, Match and sync suggests the Trove book (from the title, or the series and chapter in a name like “Series - Ch.47 [..].cbz”) or lets you search; once you pick it, its progress, finished status and highlights land on that Trove book. If Trove is further along than this copy, it asks whether to jump there.
+- **Link everything at once.** Settings → Sync status → “Link books already on this Kobo” looks through the books on the device, shows the likely Trove match for each one Trove doesn't recognise (the confident ones ticked already), and links the ones you leave ticked.
+
 ## 3.7.0
 
 - **Book page.** Tapping a book that isn't on the Kobo (or holding any cover) opens its own page: the cover, title, authors, year, publisher and series; five stars you tap to rate it; its genres; how far you are and a status dropdown (Unread, Want to read, Reading, Finished, Did not finish); a Download (EPUB) or Read button; the description (tap for all of it); and three rows of covers to flip through: Similar books, More by author and More in series. The ⋯ button has the rest (download only, next in series, the whole series, remove from this device, download folder).

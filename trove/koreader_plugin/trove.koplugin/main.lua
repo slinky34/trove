@@ -102,6 +102,9 @@ function Trove:init()
     Dispatcher:registerAction("trove_home", {
         category = "none", event = "ShowTroveHome", title = _("Trove Home"), general = true,
     })
+    Dispatcher:registerAction("trove_sync_book", {
+        category = "none", event = "ShowTroveSync", title = _("Trove: sync this book"), reader = true,
+    })
 
     if not self.ui.document then
         -- In the file manager: maybe open Home, maybe check for updates.
@@ -2952,6 +2955,10 @@ function Trove:addToMainMenu(menu_items)
     menu_items.trove_library = { text = _("Browse Trove library"), callback = function() self:showLibrary() end }
     menu_items.trove_search = { text = _("Search Trove"), callback = function() self:showSearch() end }
     menu_items.trove_files = { text = _("Files on this device"), callback = function() self:showLocalFiles() end }
+    if self.ui.document then
+        menu_items.trove_sync_book = { text = _("Trove: sync this book"), sorting_hint = "tools",
+            callback = function() self:showSyncSheet() end }
+    end
     menu_items.trove = {
         text = _("Trove settings"),
         sorting_hint = "tools",
@@ -3133,5 +3140,6 @@ function Trove:addToMainMenu(menu_items)
 end
 
 require("trove_settings")(Trove, { HOME_SECTIONS = HOME_SECTIONS, VERSION = VERSION, human_size = human_size })
+require("trove_link")(Trove, { chapter_label = chapter_label })
 
 return Trove

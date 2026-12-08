@@ -2301,3 +2301,46 @@ async def test_similar_books_share_the_most_tags(client, session, make_epub, tmp
     assert [i["title"] for i in got] == ["Twin", "Cousin"]
     none = (await client.get(f"/api/v1/items/{items['Stranger']}/similar", headers=_auth(token))).json()
     assert none == []
+
+
+def test_parse_name_splits_series_and_chapter():
+    from trove.api.v1.koreader import parse_name
+
+    assert parse_name("Who's Your Daddy - Ch.47 THE END [Official translation].cbz") == ("who's your daddy", 47.0)
+    assert parse_name("Solo Leveling Chapter 12.5") == ("solo leveling", 12.5)
+    assert parse_name("heat_stroke_chapter_10.cbz") == ("heat stroke", 10.0)
+    assert parse_name("The Long Way Round.epub") == ("the long way round", None)
+
+
+async def test_sideloaded_file_can_be_matched_and_linked(client, session, make_epub, tmp_path):
+    token = await _register(client)
+    root = tmp_path / "books"
+    make_epub(filename="a.epub", title="The Lantern Keeper", author="Iris Vale", directory=root)
+    make_epub(filename="b.epub", title="Who’s Your Daddy", author="Kim", series="Who’s Your Daddy",
+              series_index="47", directory=root)
+    lib = Library(name="M", path=str(root), media_type=MediaType.BOOK)
+    session.add(lib)
+    await session.commit()
+    await LibraryScanner(session).scan(lib)
+    items = {i["title"]: i for i in (await client.get("/api/v1/items", headers=_auth(token))).json()["items"]}
+
+    body = {"files": [
+        {"hash": "a" * 32, "title": "The Lantern Keeper (Special Edition)", "authors": "Iris Vale"},
+        {"hash": "b" * 32, "name": "Who's Your Daddy - Ch.47 THE END [Official t].cbz"},
+        {"hash": "c" * 32, "name": "Something else entirely.epub"},
+    ]}
+    res = (await client.post("/api/v1/koreader/match", json=body, headers=_auth(token))).json()["results"]
+    assert res[0]["item"] is None and res[0]["guesses"][0]["item"]["id"] == items["The Lantern Keeper"]["id"]
+    assert res[1]["guesses"][0]["item"]["id"] == items["Who’s Your Daddy"]["id"]
+    assert res[2]["guesses"] == []
+
+    r = await client.post("/api/v1/koreader/link", json={"hash": "a" * 32, "item_id": items["The Lantern Keeper"]["id"]},
+                          headers=_auth(token))
+    assert r.status_code == 200, r.text
+    again = (await client.post("/api/v1/koreader/match", json={"files": [{"hash": "a" * 32}]},
+                               headers=_auth(token))).json()["results"][0]
+    assert again["linked"] == "link" and again["item"]["id"] == items["The Lantern Keeper"]["id"]
+    assert (await client.delete(f"/api/v1/koreader/link/{'a' * 32}", headers=_auth(token))).status_code == 200
+    gone = (await client.post("/api/v1/koreader/match", json={"files": [{"hash": "a" * 32}], "guesses": 0},
+                              headers=_auth(token))).json()["results"][0]
+    assert gone["item"] is None

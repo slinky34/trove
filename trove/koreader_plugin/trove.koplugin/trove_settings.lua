@@ -374,6 +374,9 @@ function Trove:showSyncStatus()
                       on_tap = function() self:syncNow() end },
                     { icon = "pulse", title = _("Test connection to Trove"), chevron = false,
                       on_tap = function() self:testConnection() end },
+                    { icon = "book", title = _("Link books already on this Kobo"),
+                      sub = _("Books you copied over yourself, so they sync too"),
+                      on_tap = function() self:linkBooksOnDevice() end },
                 } },
                 { kind = "label", text = T(_("Series kept up to date (%1)"), #series) },
             }
