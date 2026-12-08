@@ -207,6 +207,31 @@ async def continue_items(
     return [_to_out(i, progress.get(i.id)) for i in items]
 
 
+@router.get("/dashboard/recent-finished", response_model=list[ItemOut])
+async def recent_finished(
+    limit: int = Query(5, ge=1, le=50),
+    session: AsyncSession = Depends(get_session),
+    user: User = Depends(current_user),
+) -> list[ItemOut]:
+    """What you finished most recently, newest first (the Kobo Home's "Book
+    finished!" card)."""
+    stmt = (
+        select(Item)
+        .join(ReadingProgress, ReadingProgress.item_id == Item.id)
+        .where(ReadingProgress.user_id == user.id, ReadingProgress.status == ReadStatus.FINISHED)
+        .order_by(ReadingProgress.finished_at.desc().nulls_last(), ReadingProgress.last_read_at.desc().nulls_last())
+        .limit(limit)
+        .options(*_LIST_LOAD)
+    )
+    from trove.api.access import library_condition
+
+    if (limit_libs := library_condition(user)) is not None:
+        stmt = stmt.where(limit_libs)
+    items = list((await session.execute(stmt)).scalars().unique())
+    progress = await _progress_map(session, user.id, [i.id for i in items])
+    return [_to_out(i, progress.get(i.id)) for i in items]
+
+
 @router.get("/dashboard/new-chapters", response_model=list[ItemOut])
 async def new_chapters(
     library_id: int | None = None,

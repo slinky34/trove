@@ -1,0 +1,554 @@
+--[[ Trove Home, page 1: a dashboard of rounded tiles.
+
+    Good afternoon, Name                 wifi 100% 17:42  (search) (menu)
+    Monday, 19 October
+    ┌──── Continue reading ────┐ ┌ Streak ┐ ┌ actions ┐
+    │ cover  Title  ███░ 23%   │ ├ Week  ─┤ ├ Goal ───┤
+    │        [ ▶ Resume ]      │ └────────┘ └─────────┘
+    ┌ Also reading ── All N › ┐ ┌ Book finished! ──────┐
+    │ ▪ title ████░░░ 46%     │ ├ Highlight of the day ┤
+    ┌ Discover ─────── ⤮ ─────┐ ┌ Recently added ─ › ──┐
+    │ [c] [c] [c]             │ │ [c] [c] [c]          │
+    [Library] [Authors] [Series] [On device]
+
+Built by trove_home.lua from the `bento` table main.lua fills in.
+]]
+local Blitbuffer = require("ffi/blitbuffer")
+local CenterContainer = require("ui/widget/container/centercontainer")
+local Device = require("device")
+local Font = require("ui/font")
+local FrameContainer = require("ui/widget/container/framecontainer")
+local Geom = require("ui/geometry")
+local GestureRange = require("ui/gesturerange")
+local HorizontalGroup = require("ui/widget/horizontalgroup")
+local HorizontalSpan = require("ui/widget/horizontalspan")
+local ImageWidget = require("ui/widget/imagewidget")
+local InputContainer = require("ui/widget/container/inputcontainer")
+local LeftContainer = require("ui/widget/container/leftcontainer")
+local OverlapGroup = require("ui/widget/overlapgroup")
+local RightContainer = require("ui/widget/container/rightcontainer")
+local TextBoxWidget = require("ui/widget/textboxwidget")
+local TextWidget = require("ui/widget/textwidget")
+local VerticalGroup = require("ui/widget/verticalgroup")
+local VerticalSpan = require("ui/widget/verticalspan")
+local Widget = require("ui/widget/widget")
+local _ = require("gettext")
+local Screen = Device.screen
+
+local ICONS = ((debug.getinfo(1, "S").source or ""):match("^@(.*/)") or "./") .. "icons/"
+local BLACK, WHITE = Blitbuffer.COLOR_BLACK, Blitbuffer.COLOR_WHITE
+local GREY, LIGHT = Blitbuffer.COLOR_DARK_GRAY, Blitbuffer.COLOR_LIGHT_GRAY
+local PALE = Blitbuffer.gray and Blitbuffer.gray(0.08) or Blitbuffer.COLOR_GRAY_E or LIGHT
+
+local function px(n) return Screen:scaleBySize(n) end
+-- Text shrinks a little on screens where the tiles come out narrow.
+local SCALE = 1
+local function fs(size) return math.max(8, math.floor(size * SCALE + 0.5)) end
+local function face(name, size) return Font:getFace(name, fs(size)) end
+
+local function italic(size)
+    local ok, f = pcall(Font.getFace, Font, "NotoSerif-Italic.ttf", fs(size))
+    return ok and f or face("cfont", size)
+end
+
+local function icon(name, size)
+    return ImageWidget:new{ file = ICONS .. name .. ".svg", width = size, height = size, alpha = true }
+end
+
+local function text(t, size, opts)
+    opts = opts or {}
+    return TextWidget:new{
+        text = t or "", face = face(opts.font or "cfont", size), bold = opts.bold,
+        fgcolor = opts.color or BLACK, max_width = opts.max_width,
+    }
+end
+
+-- Small painted widgets ------------------------------------------------------------
+
+local Box = Widget:extend{ width = 0, height = 0 }
+function Box:getSize() return Geom:new{ w = self.width, h = self.height } end
+
+--- A rounded progress bar, with its own colours (for the black card too).
+local Bar = Box:extend{ percentage = 0, bg = LIGHT, fg = BLACK }
+function Bar:paintTo(bb, x, y)
+    local r = math.floor(self.height / 2)
+    bb:paintRoundedRect(x, y, self.width, self.height, self.bg, r)
+    local fw = math.floor(self.width * math.max(0, math.min(1, self.percentage)))
+    if fw > 0 then bb:paintRoundedRect(x, y, math.max(fw, self.height), self.height, self.fg, r) end
+end
+
+--- A row of dots: filled for days you read.
+local Dots = Box:extend{ days = nil }
+function Dots:paintTo(bb, x, y)
+    local n = #self.days
+    if n == 0 then return end
+    local r = math.floor(self.height / 2)
+    local step = (self.width - 2 * r) / math.max(1, n - 1)
+    for i, on in ipairs(self.days) do
+        local cx = math.floor(x + r + (i - 1) * step)
+        if on then
+            bb:paintCircle(cx, y + r, r, BLACK)
+        else
+            bb:paintCircle(cx, y + r, r, GREY, math.max(1, math.floor(r / 3)))
+        end
+    end
+end
+
+--- The week as bars on a baseline (today's bar black, the rest grey).
+local Chart = Box:extend{ values = nil }
+function Chart:paintTo(bb, x, y)
+    local vals = self.values or {}
+    local n = #vals
+    if n == 0 then return end
+    local top = 1
+    for _, v in ipairs(vals) do top = math.max(top, v) end
+    local slot = self.width / n
+    local bw = math.max(2, math.floor(slot * 0.6))
+    local base = y + self.height - px(2)
+    for i, v in ipairs(vals) do
+        local h = math.max(px(3), math.floor((self.height - px(4)) * v / top))
+        if v <= 0 then h = px(3) end
+        local bx = math.floor(x + (i - 1) * slot + (slot - bw) / 2)
+        bb:paintRect(bx, base - h, bw, h, i == n and BLACK or GREY)
+    end
+    bb:paintRect(x, base, self.width, px(2), BLACK)
+end
+
+--- A round button: filled black when on.
+local Circle = Box:extend{ on = false }
+function Circle:paintTo(bb, x, y)
+    local r = math.floor(math.min(self.width, self.height) / 2)
+    local cx, cy = x + math.floor(self.width / 2), y + math.floor(self.height / 2)
+    if self.on then bb:paintCircle(cx, cy, r, BLACK) else bb:paintCircle(cx, cy, r, BLACK, math.max(2, px(2))) end
+end
+
+-- Tappable tiles ------------------------------------------------------------------------
+
+local Tap = InputContainer:extend{ on_tap = nil, on_hold = nil }
+function Tap:init()
+    local sz = self[1]:getSize()
+    self.dimen = Geom:new{ w = sz.w, h = sz.h }
+    self.ges_events = {
+        Tap = { GestureRange:new{ ges = "tap", range = function() return self.dimen end } },
+        Hold = { GestureRange:new{ ges = "hold", range = function() return self.dimen end } },
+    }
+end
+function Tap:onTap() if self.on_tap then self.on_tap() return true end end
+function Tap:onHold() if self.on_hold then self.on_hold() return true end end
+
+local function tappable(widget, on_tap, on_hold)
+    if not on_tap and not on_hold then return widget end
+    return Tap:new{ on_tap = on_tap, on_hold = on_hold, widget }
+end
+
+--- A rounded tile exactly w × h, its content at the top left.
+local function tile(w, h, content, opts)
+    opts = opts or {}
+    local pad = opts.pad or px(14)
+    local b = opts.border == false and 0 or px(2)
+    local frame = FrameContainer:new{
+        width = w, height = h, padding = 0, margin = 0, bordersize = b, radius = px(18),
+        color = opts.dark and BLACK or GREY, background = opts.dark and BLACK or (opts.pale and PALE or WHITE),
+        OverlapGroup:new{ dimen = Geom:new{ w = w - 2 * b, h = h - 2 * b },
+            HorizontalGroup:new{ HorizontalSpan:new{ width = pad },
+                VerticalGroup:new{ align = "left", VerticalSpan:new{ width = pad }, content } } },
+    }
+    return tappable(frame, opts.on_tap, opts.on_hold)
+end
+
+--- Title on the left, something (an icon, "All 12 ›") on the right.
+local function header(title, w, right, size)
+    size = size or 16
+    local hh = px(fs(size) + 6)
+    local rw = right and right:getSize().w + px(6) or 0
+    local row = OverlapGroup:new{ dimen = Geom:new{ w = w, h = hh },
+        LeftContainer:new{ dimen = Geom:new{ w = w, h = hh }, text(title, size, { bold = true, max_width = w - rw }) } }
+    if right then
+        table.insert(row, RightContainer:new{ dimen = Geom:new{ w = w, h = hh }, right })
+    end
+    return row
+end
+
+local function see_all(label)
+    return HorizontalGroup:new{ align = "center", text(label, 15, { bold = true }), HorizontalSpan:new{ width = px(3) }, icon("chevron", px(14)) }
+end
+
+local function cover_image(path, w, h, title)
+    if path then
+        local ok, img = pcall(ImageWidget.new, ImageWidget, { file = path, width = w, height = h, scale_factor = 0 })
+        if ok and img then return FrameContainer:new{ padding = 0, bordersize = 1, color = GREY, img } end
+    end
+    return FrameContainer:new{ padding = 0, bordersize = 1, color = GREY, background = LIGHT,
+        CenterContainer:new{ dimen = Geom:new{ w = w - 2, h = h - 2 },
+            TextBoxWidget:new{ text = title or "", face = face("cfont", 11), width = w - px(8), alignment = "center",
+                bgcolor = LIGHT, height = h - px(8), height_overflow_show_ellipsis = true } } }
+end
+
+local Bento = {}
+
+-- Tiles ---------------------------------------------------------------------------------
+
+function Bento.hero(b, w, h)
+    local hero = b.hero
+    local pad = px(14)
+    local inner_w, inner_h = w - 2 * pad - px(4), h - 2 * pad - px(4)
+    if not hero then
+        return tile(w, h, VerticalGroup:new{ align = "left",
+            text(_("Continue reading"), 15, { color = LIGHT, bold = true }),
+            VerticalSpan:new{ width = px(10) },
+            TextBoxWidget:new{ text = _("Nothing in progress. Pick something from Discover or your library."),
+                face = face("cfont", 16), fgcolor = WHITE, bgcolor = BLACK, width = inner_w },
+        }, { dark = true, pad = pad })
+    end
+    local ch = inner_h
+    local cw = math.min(math.floor(ch * 0.68), math.floor(inner_w * 0.38))
+    local tw = inner_w - cw - px(18)
+    local pct = hero.progress or 0
+    local resume = FrameContainer:new{ background = WHITE, bordersize = 0, radius = px(24),
+        padding = px(8), padding_left = px(16), padding_right = px(20),
+        HorizontalGroup:new{ align = "center", icon("play", px(16)), HorizontalSpan:new{ width = px(8) },
+            text(pct > 0 and _("Resume") or _("Start"), 17, { bold = true }) } }
+    local function build_info(lines)
+        return VerticalGroup:new{ align = "left",
+            text(_("Continue reading"), 14, { color = LIGHT, bold = true, max_width = tw }),
+            VerticalSpan:new{ width = px(4) },
+            TextBoxWidget:new{ text = hero.title or "", face = face("tfont", 19), bold = true, fgcolor = WHITE, bgcolor = BLACK,
+                width = tw, height = text("Ag", 19, { font = "tfont", bold = true }):getSize().h * lines,
+                height_adjust = true, height_overflow_show_ellipsis = true },
+            text(hero.subtitle or "", 15, { color = LIGHT, max_width = tw }),
+            VerticalSpan:new{ width = px(10) },
+            HorizontalGroup:new{ align = "center",
+                Bar:new{ width = tw - px(56), height = px(8), percentage = pct / 100, bg = GREY, fg = WHITE },
+                HorizontalSpan:new{ width = px(8) },
+                text(string.format("%d%%", math.floor(pct + 0.5)), 15, { bold = true, color = WHITE }) },
+            VerticalSpan:new{ width = px(12) },
+            resume,
+        }
+    end
+    local info = build_info(2)
+    if info:getSize().h > inner_h then info = build_info(1) end
+    local row = HorizontalGroup:new{ align = "top", cover_image(hero.cover, cw, ch, hero.title), HorizontalSpan:new{ width = px(18) }, info }
+    return tile(w, h, row, { dark = true, pad = pad, on_tap = hero.on_tap, on_hold = hero.on_hold })
+end
+
+function Bento.streak(b, w, h)
+    local s = b.streak or { days = 0, week = {} }
+    local iw = w - 2 * px(11) - px(6)
+    return tile(w, h, VerticalGroup:new{ align = "left",
+        header(_("Streak"), iw, icon("flame", px(20))),
+        HorizontalGroup:new{ align = "bottom", text(tostring(s.days or 0), 24, { font = "tfont", bold = true }),
+            HorizontalSpan:new{ width = px(5) }, text(s.days == 1 and _("day") or _("days"), 15, { color = GREY }) },
+        VerticalSpan:new{ width = px(2) },
+        Dots:new{ width = iw, height = px(9), days = s.week or {} },
+    }, { on_tap = b.on_stats, pad = px(11) })
+end
+
+function Bento.actions(b, w, h)
+    local acts = b.actions or {}
+    local d = math.floor(math.min((w - px(38)) / 2, (h - px(30)) / 2, px(54)))
+    local function btn(a)
+        if not a then return HorizontalSpan:new{ width = d } end
+        local face_icon = icon(a.icon .. (a.on and "-white" or ""), math.floor(d * 0.52))
+        return tappable(OverlapGroup:new{ dimen = Geom:new{ w = d, h = d },
+            Circle:new{ width = d, height = d, on = a.on },
+            CenterContainer:new{ dimen = Geom:new{ w = d, h = d }, face_icon } }, a.callback)
+    end
+    local gap = px(14)
+    local grid = VerticalGroup:new{
+        HorizontalGroup:new{ btn(acts[1]), HorizontalSpan:new{ width = gap }, btn(acts[2]) },
+        VerticalSpan:new{ width = px(8) },
+        HorizontalGroup:new{ btn(acts[3]), HorizontalSpan:new{ width = gap }, btn(acts[4]) },
+    }
+    local b2 = px(2)
+    return FrameContainer:new{ width = w, height = h, padding = 0, bordersize = b2, radius = px(18), color = GREY,
+        background = WHITE, CenterContainer:new{ dimen = Geom:new{ w = w - 2 * b2, h = h - 2 * b2 }, grid } }
+end
+
+function Bento.week(b, w, h)
+    local wk = b.week or { text = "0m", bars = {} }
+    local iw = w - 2 * px(11) - px(6)
+    local head = VerticalGroup:new{ align = "left", text(_("This week"), 16, { bold = true }), text(wk.text, 16, { bold = true }) }
+    local chart_h = math.max(px(16), h - head:getSize().h - 2 * px(11) - px(10))
+    return tile(w, h, VerticalGroup:new{ align = "left", head, VerticalSpan:new{ width = px(4) },
+        Chart:new{ width = iw, height = chart_h, values = wk.bars } }, { on_tap = b.on_stats, pad = px(11) })
+end
+
+function Bento.goal(b, w, h)
+    local g = b.goal or {}
+    local iw = w - 2 * px(11) - px(6)
+    local body
+    if g.target and g.target > 0 then
+        body = VerticalGroup:new{ align = "left",
+            HorizontalGroup:new{ align = "bottom", text(tostring(g.done or 0), 24, { font = "tfont", bold = true }),
+                HorizontalSpan:new{ width = px(6) },
+                text(string.format(_("of %d"), g.target), 15, { color = GREY, max_width = iw - px(40) }) },
+            text(g.pace and string.format(_("on pace for %d"), g.pace) or "", 14, { color = GREY, max_width = iw }),
+        }
+    else
+        body = VerticalGroup:new{ align = "left",
+            HorizontalGroup:new{ align = "bottom", text(tostring(g.done or 0), 24, { font = "tfont", bold = true }),
+                HorizontalSpan:new{ width = px(6) }, text(_("finished"), 15, { color = GREY }) },
+            text(_("Set a goal in Trove"), 14, { color = GREY, max_width = iw }),
+        }
+    end
+    return tile(w, h, VerticalGroup:new{ align = "left",
+        header(string.format(_("%s goal"), g.year or os.date("%Y")), iw, icon("trophy", px(20))), body }, { on_tap = b.on_stats, pad = px(11) })
+end
+
+function Bento.also(b, w, h)
+    local a = b.also or { entries = {} }
+    local pad = px(14)
+    local iw = w - 2 * pad - px(6)
+    local group = VerticalGroup:new{ align = "left",
+        header(_("Also reading"), iw, (a.total or 0) > 0 and tappable(see_all(string.format(_("All %d"), a.total)), a.on_more) or nil) }
+    local rows = a.entries or {}
+    if #rows == 0 then
+        table.insert(group, VerticalSpan:new{ width = px(10) })
+        table.insert(group, TextBoxWidget:new{ text = _("Nothing else on the go."), face = face("cfont", 15), fgcolor = GREY, width = iw })
+    end
+    local avail = h - 2 * pad - group[1]:getSize().h - px(16)
+    local row_h = math.floor(avail / 3)
+    for i = 1, math.min(3, #rows) do
+        local e = rows[i]
+        local th = row_h - px(6)
+        local tw = math.floor(th * 0.68)
+        local text_w = iw - tw - px(12)
+        local pct = e.progress or 0
+        local pct_txt = text(string.format("%d%%", math.floor(pct + 0.5)), 13, { bold = true })
+        local t1 = text(e.title or "", 16, { bold = true, max_width = text_w })
+        local t2 = text(e.subtitle or "", 13, { color = GREY, max_width = text_w })
+        local line = VerticalGroup:new{ align = "left", t1 }
+        if t1:getSize().h + t2:getSize().h + px(14) <= row_h and (e.subtitle or "") ~= "" then table.insert(line, t2) end
+        table.insert(line, VerticalSpan:new{ width = px(4) })
+        local bar_row = 
+            HorizontalGroup:new{ align = "center",
+                Bar:new{ width = text_w - pct_txt:getSize().w - px(10), height = px(7), percentage = pct / 100 },
+                HorizontalSpan:new{ width = px(10) }, pct_txt }
+        table.insert(line, bar_row)
+        local r = HorizontalGroup:new{ align = "center", cover_image(e.cover, tw, th, e.title), HorizontalSpan:new{ width = px(12) }, line }
+        table.insert(group, VerticalSpan:new{ width = px(4) })
+        table.insert(group, tappable(r, e.on_tap, e.on_hold))
+    end
+    return tile(w, h, group, { pad = pad })
+end
+
+function Bento.event(b, w, h)
+    local ev = b.event or { title = _("Welcome back"), text = "" }
+    local pad = px(14)
+    local gem = math.min(px(56), math.floor(h * 0.5))
+    local bw = w - 2 * pad - gem - px(40)
+    local bubble = FrameContainer:new{ bordersize = px(2), radius = px(14), color = BLACK, background = WHITE,
+        padding = px(5), padding_left = px(12), width = bw,
+        VerticalGroup:new{ align = "left",
+            text(ev.title or "", 16, { bold = true, max_width = bw - px(26) }),
+            text(ev.text or "", 13, { color = GREY, max_width = bw - px(26) }) } }
+    local content = HorizontalGroup:new{ align = "center",
+        ImageWidget:new{ file = ICONS .. "../trove.svg", width = gem, height = gem, alpha = true },
+        HorizontalSpan:new{ width = px(12) }, bubble }
+    local b2 = px(2)
+    return tappable(FrameContainer:new{ width = w, height = h, padding = 0, bordersize = b2, radius = px(18), color = GREY,
+        background = WHITE, CenterContainer:new{ dimen = Geom:new{ w = w - 2 * b2, h = h - 2 * b2 }, content } }, ev.on_tap)
+end
+
+function Bento.highlight(b, w, h)
+    local hl = b.highlight
+    local pad = px(11)
+    local iw = w - 2 * pad - px(6)
+    local head = HorizontalGroup:new{ align = "center", icon("quote", px(16)), HorizontalSpan:new{ width = px(6) },
+        text(_("Highlight of the day"), 15, { bold = true, color = GREY }) }
+    if not hl then
+        return tile(w, h, VerticalGroup:new{ align = "left", head, VerticalSpan:new{ width = px(10) },
+            TextBoxWidget:new{ text = _("Highlights you make in KOReader or Trove show up here."), face = face("cfont", 14),
+                fgcolor = GREY, bgcolor = PALE, width = iw } }, { pale = true, border = false, pad = pad })
+    end
+    local book = text(hl.book or "", 15, { bold = true, max_width = iw })
+    local quote = "‘" .. (hl.text or "") .. "’"
+    local avail = h - 2 * pad - head:getSize().h - px(12)
+    local line_h = TextBoxWidget:new{ text = "Ag", face = italic(15), width = iw }:getSize().h
+    local natural = TextBoxWidget:new{ text = quote, face = italic(15), width = iw }:getSize().h
+    local book_h = book:getSize().h
+    local show_book, quote_h = true, natural
+    if natural + book_h > avail then
+        quote_h = math.floor((avail - book_h) / line_h) * line_h
+        if quote_h < line_h then
+            show_book = false
+            quote_h = math.max(line_h, math.floor(avail / line_h) * line_h)
+        end
+    end
+    return tile(w, h, VerticalGroup:new{ align = "left", head, VerticalSpan:new{ width = px(6) },
+        TextBoxWidget:new{ text = quote, face = italic(15), width = iw, bgcolor = PALE,
+            height = quote_h, height_overflow_show_ellipsis = true },
+        VerticalSpan:new{ width = px(6) }, show_book and book or VerticalSpan:new{ width = 0 } }, { pale = true, border = false, pad = pad, on_tap = hl.on_tap })
+end
+
+--- Three covers with their titles under a header.
+local function cover_strip(title, right, entries, w, h)
+    local pad = px(14)
+    local iw = w - 2 * pad - px(6)
+    local gap = px(12)
+    local cw = math.floor((iw - 2 * gap) / 3)
+    local head = header(title, iw, right)
+    local title_h = text("Ag", 13, { bold = true }):getSize().h
+    local ch = math.min(math.floor(cw * 1.5), h - 2 * pad - head:getSize().h - title_h - px(16))
+    cw = math.min(cw, math.floor(ch / 1.45))
+    local row = HorizontalGroup:new{ align = "top" }
+    for i = 1, 3 do
+        local e = entries[i]
+        if i > 1 then table.insert(row, HorizontalSpan:new{ width = gap }) end
+        if e then
+            table.insert(row, tappable(VerticalGroup:new{ align = "left",
+                cover_image(e.cover, cw, ch, e.title), VerticalSpan:new{ width = px(6) },
+                text(e.title or "", 13, { bold = true, max_width = cw }) }, e.on_tap, e.on_hold))
+        end
+    end
+    if #entries == 0 then
+        table.insert(row, text(_("Nothing here yet."), 15, { color = GREY }))
+    end
+    return tile(w, h, VerticalGroup:new{ align = "left", head, VerticalSpan:new{ width = px(6) }, row }, { pad = pad })
+end
+
+function Bento.discover(b, w, h)
+    local d = b.discover or { entries = {} }
+    return cover_strip(_("Discover"), tappable(icon("shuffle", px(22)), d.on_shuffle), d.entries or {}, w, h)
+end
+
+function Bento.recent(b, w, h)
+    local r = b.recent or { entries = {} }
+    return cover_strip(_("Recently added"), tappable(see_all(_("See all")), r.on_more), r.entries or {}, w, h)
+end
+
+function Bento.count(c, w, h)
+    local pad = px(11)
+    local iw = w - 2 * pad - px(6)
+    local number = HorizontalGroup:new{ align = "bottom", text(c.value or "–", 24, { font = "tfont", bold = true }),
+        HorizontalSpan:new{ width = px(5) }, text(c.unit or "", 13, { color = GREY }) }
+    local num_row = number
+    if c.covers and #c.covers > 0 then
+        local th = number:getSize().h + px(6)
+        local thumbs = HorizontalGroup:new{ align = "bottom" }
+        local tw = math.floor(th * 0.66)
+        local room = iw - number:getSize().w - px(8)
+        for i, p in ipairs(c.covers) do
+            if i > 3 or thumbs:getSize().w + tw + px(3) > room then break end
+            if i > 1 then table.insert(thumbs, HorizontalSpan:new{ width = px(3) }) end
+            table.insert(thumbs, cover_image(p, tw, th))
+            thumbs:resetLayout()
+        end
+        if thumbs:getSize().w + number:getSize().w + px(8) <= iw then
+            num_row = OverlapGroup:new{ dimen = Geom:new{ w = iw, h = th },
+                LeftContainer:new{ dimen = Geom:new{ w = iw, h = th }, number },
+                RightContainer:new{ dimen = Geom:new{ w = iw, h = th }, thumbs } }
+        end
+    end
+    local left = VerticalGroup:new{ align = "left",
+        HorizontalGroup:new{ align = "center", icon(c.icon, px(18)), HorizontalSpan:new{ width = px(6) },
+            text(c.label, 16, { bold = true, max_width = iw - px(26) }) },
+        VerticalSpan:new{ width = px(2) },
+        num_row,
+    }
+    if c.sub then table.insert(left, text(c.sub, 13, { color = GREY, max_width = iw })) end
+    if c.bar then
+        table.insert(left, VerticalSpan:new{ width = px(4) })
+        local bt = text(c.bar_text or "", 13, { color = GREY, max_width = math.floor(iw * 0.7) })
+        table.insert(left, HorizontalGroup:new{ align = "center",
+            Bar:new{ width = math.max(px(16), iw - bt:getSize().w - px(8)), height = px(7), percentage = c.bar },
+            HorizontalSpan:new{ width = px(8) }, bt })
+    end
+    return tile(w, h, left, { pad = pad, on_tap = c.on_tap })
+end
+
+-- The page ------------------------------------------------------------------------------------
+
+--- The tiles for a body `inner_w` wide and `avail` tall.
+function Bento.setScale(inner_w)
+    local u1 = (inner_w - 3 * px(14)) / 4
+    SCALE = math.max(0.7, math.min(1.0, u1 / px(150)))
+end
+
+function Bento.build(b, inner_w, avail)
+    Bento.setScale(inner_w)
+    local g = px(14)
+    local u2 = math.floor((inner_w - g) / 2)
+    local u1 = math.floor((u2 - g) / 2)
+    local count_h = math.max(px(96), math.floor(avail * 0.125))
+    local rest = avail - count_h - 3 * g
+    local row1 = math.floor(rest * 0.37)
+    local row_h = math.floor(rest * 0.33)
+    local row3 = rest - row1 - row_h
+    local small_h = math.floor((row1 - g) / 2)
+    local function hspan() return HorizontalSpan:new{ width = g } end
+    local function vspan() return VerticalSpan:new{ width = g } end
+
+    local right1 = VerticalGroup:new{
+        HorizontalGroup:new{ Bento.streak(b, u1, small_h), hspan(), Bento.actions(b, u1, small_h) },
+        vspan(),
+        HorizontalGroup:new{ Bento.week(b, u1, small_h), hspan(), Bento.goal(b, u1, small_h) },
+    }
+    local event_h = math.max(px(60), math.floor((row_h - g) * 0.34))
+    local right2 = VerticalGroup:new{ Bento.event(b, u2, event_h), vspan(), Bento.highlight(b, u2, row_h - g - event_h) }
+    local counts = HorizontalGroup:new{ align = "top" }
+    for i, c in ipairs(b.counts or {}) do
+        if i > 1 then table.insert(counts, hspan()) end
+        table.insert(counts, Bento.count(c, u1, count_h))
+    end
+    return VerticalGroup:new{ align = "left",
+        HorizontalGroup:new{ align = "top", Bento.hero(b, u2, row1), hspan(), right1 },
+        vspan(),
+        HorizontalGroup:new{ align = "top", Bento.also(b, u2, row_h), hspan(), right2 },
+        vspan(),
+        HorizontalGroup:new{ align = "top", Bento.discover(b, u2, row3), hspan(), Bento.recent(b, u2, row3) },
+        vspan(),
+        counts,
+    }
+end
+
+--- The top: greeting and date on the left; Wi-Fi, battery, time, search and menu on the right.
+function Bento.header(b, inner_w, h)
+    Bento.setScale(inner_w)
+    local status = {}
+    local ok_net, NetworkMgr = pcall(require, "ui/network/manager")
+    local right = HorizontalGroup:new{ align = "center" }
+    if ok_net and NetworkMgr.isWifiOn and NetworkMgr:isWifiOn() then
+        table.insert(right, icon("wifi", px(18)))
+        table.insert(right, HorizontalSpan:new{ width = px(10) })
+    end
+    local ok_pow, powerd = pcall(function() return Device:getPowerDevice() end)
+    if ok_pow and powerd and powerd.getCapacity then
+        local cap = powerd:getCapacity()
+        if cap then table.insert(status, tostring(cap) .. "%") end
+    end
+    table.insert(right, text(table.concat(status, " "), 15, { color = GREY }))
+    table.insert(right, HorizontalSpan:new{ width = px(8) })
+    table.insert(right, text(os.date("%H:%M"), 15, { bold = true }))
+    table.insert(right, HorizontalSpan:new{ width = px(16) })
+    table.insert(right, tappable(icon("search", px(26)), b.on_search))
+    table.insert(right, HorizontalSpan:new{ width = px(16) })
+    table.insert(right, tappable(icon("menu", px(26)), b.on_menu))
+    local left_w = inner_w - right:getSize().w - px(12)
+    local left = VerticalGroup:new{ align = "left",
+        text(b.greeting or "", 24, { font = "tfont", bold = true, max_width = left_w }),
+        text(b.message or os.date("%A, %d %B"):gsub(" 0", " "), 14, { color = GREY, max_width = left_w }),
+    }
+    return OverlapGroup:new{ dimen = Geom:new{ w = inner_w, h = h },
+        LeftContainer:new{ dimen = Geom:new{ w = inner_w, h = h }, left },
+        RightContainer:new{ dimen = Geom:new{ w = inner_w, h = h }, right } }
+end
+
+--- The bottom: ‹  ● ○ ○  Home  ›
+function Bento.footer(page, pages, label, on_prev, on_next)
+    local dots = HorizontalGroup:new{ align = "center" }
+    local r = px(5)
+    for i = 1, pages do
+        if i > 1 then table.insert(dots, HorizontalSpan:new{ width = px(10) }) end
+        table.insert(dots, Dots:new{ width = 2 * r, height = 2 * r, days = { i == page } })
+    end
+    local prev = icon("chevron-left", px(22))
+    return HorizontalGroup:new{ align = "center",
+        tappable(FrameContainer:new{ bordersize = 0, padding = px(8), prev }, on_prev),
+        HorizontalSpan:new{ width = px(24) }, dots, HorizontalSpan:new{ width = px(24) },
+        text(label or "", 17, { bold = true }), HorizontalSpan:new{ width = px(24) },
+        tappable(FrameContainer:new{ bordersize = 0, padding = px(8), icon("chevron", px(22)) }, on_next),
+    }
+end
+
+return Bento

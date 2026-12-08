@@ -44,6 +44,7 @@ local VerticalGroup = require("ui/widget/verticalgroup")
 local VerticalSpan = require("ui/widget/verticalspan")
 local _ = require("gettext")
 local Screen = Device.screen
+local Bento = require("trove_bento")
 
 --- Trove red on colour screens (Kobo Libra/Clara Colour), black elsewhere.
 local function accent()
@@ -259,6 +260,7 @@ local TroveHome = InputContainer:extend{
     hero = nil,       -- the book you're reading: a cover entry + progress, authors
     stats = nil,      -- { { value, label } } stat cards
     actions = nil,    -- { { text, callback } } quick actions
+    bento = nil,      -- page 1 as a dashboard of tiles (trove_bento.lua); nil = the older layout
     page = 1,
     on_close = nil,
 }
@@ -287,6 +289,9 @@ function TroveHome:layout()
     local status_h = Screen:scaleBySize(30)
     local head_h = Screen:scaleBySize(62)
     local nav_h = Screen:scaleBySize(64)
+    if self.bento then
+        status_h, head_h, nav_h = Screen:scaleBySize(10), Screen:scaleBySize(74), Screen:scaleBySize(50)
+    end
     -- A section = its title + one row of real tiles + the gap under it.
     local probe = CoverTile:new{ entry = { title = "Ag", subtitle = "Ag", progress = 50 }, width = cover_w, height = cover_h }
     local section_h = Screen:scaleBySize(40) + probe:getSize().h + Screen:scaleBySize(14)
@@ -297,6 +302,12 @@ function TroveHome:layout()
         status_h = status_h, head_h = head_h, nav_h = nav_h, avail = avail, per_page = per_page,
         section_h = section_h,
     }
+    if self.bento then
+        -- Page 1 is all tiles; the sections start on page 2.
+        self.top = nil
+        L.first_page = 0
+        return L
+    end
     -- Page 1 starts with the dashboard (now reading, stats, actions); sections
     -- fill what's left of it, then the following pages.
     self.top = self:buildTop(L)
@@ -317,6 +328,7 @@ function TroveHome:pageCount()
     local L = self:layout()
     local n = #(self.sections or {})
     if n <= L.first_page then return 1 end
+    if self.bento then return 1 + math.ceil(n / L.per_page) end
     return 1 + math.ceil((n - L.first_page) / L.per_page)
 end
 
@@ -426,13 +438,16 @@ function TroveHome:build()
     }
 
     local body = VerticalGroup:new{ align = "left" }
-    if self.message and self.sections and #self.sections > 0 then
+    if self.message and self.sections and #self.sections > 0 and not self.bento then
         table.insert(body, TextBoxWidget:new{ text = self.message, face = Font:getFace("cfont", 15),
             width = inner_w, fgcolor = Blitbuffer.COLOR_DARK_GRAY })
         table.insert(body, VerticalSpan:new{ width = Screen:scaleBySize(6) })
     end
     local first, last
-    if self.page == 1 then
+    if self.bento and self.page == 1 then
+        table.insert(body, Bento.build(self.bento, inner_w, L.avail))
+        first, last = 1, 0
+    elseif self.page == 1 then
         if self.top then
             table.insert(body, self.top)
             table.insert(body, VerticalSpan:new{ width = Screen:scaleBySize(10) })
@@ -470,6 +485,26 @@ function TroveHome:build()
         })
     end
 
+    if self.bento then
+        local label = self.page == 1 and _("Home") or ((self.sections[first] or {}).title or "")
+        self[1] = FrameContainer:new{
+            background = Blitbuffer.COLOR_WHITE, bordersize = 0, padding = 0, margin = 0,
+            width = L.W, height = L.H,
+            VerticalGroup:new{
+                align = "center",
+                VerticalSpan:new{ width = L.status_h },
+                CenterContainer:new{ dimen = Geom:new{ w = L.W, h = L.head_h }, Bento.header(self.bento, inner_w, L.head_h) },
+                HorizontalGroup:new{
+                    HorizontalSpan:new{ width = L.margin },
+                    VerticalGroup:new{ align = "left", body, VerticalSpan:new{ width = math.max(0, L.avail - body:getSize().h) } },
+                    HorizontalSpan:new{ width = L.margin },
+                },
+                CenterContainer:new{ dimen = Geom:new{ w = L.W, h = L.nav_h },
+                    Bento.footer(self.page, pages, label, function() self:goPage(-1) end, function() self:goPage(1) end) },
+            },
+        }
+        return
+    end
     local tabs = HorizontalGroup:new{}
     local tab_w = math.floor(L.W / math.max(1, #self.tabs))
     for _, t in ipairs(self.tabs or {}) do

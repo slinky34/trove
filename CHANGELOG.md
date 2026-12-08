@@ -18,6 +18,14 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.12
+
+- KOReader plugin 3.4: Home on the Kobo opens with a tile dashboard (Continue
+  reading, streak, this week, yearly goal, quick buttons, also reading, last
+  finished, highlight of the day, Discover, Recently added, and library counts).
+  Switch back with Home settings → "Dashboard tiles on page 1".
+- New `GET /api/v1/dashboard/recent-finished`: what you finished most recently.
+
 ## 0.35.11
 
 - KOReader plugin 3.3 (updates itself on the Kobo):

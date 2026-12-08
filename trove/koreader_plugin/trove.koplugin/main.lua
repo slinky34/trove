@@ -404,6 +404,7 @@ local STATUS_LABEL = {
 
 local function human_size(n)
     if not n or n <= 0 then return nil end
+    if n >= 1024 * 1024 * 1024 then return string.format("%.1f GB", n / 1073741824) end
     if n >= 1024 * 1024 then return string.format("%.1f MB", n / 1048576) end
     return string.format("%d KB", math.floor(n / 1024))
 end
@@ -1213,6 +1214,7 @@ end
 
 --- The home sections you've switched on (Trove settings → Home sections).
 local HOME_SECTIONS = {
+    { key = "tiles", label = _("Dashboard tiles on page 1"), default = true },
     { key = "hero", label = _("Now reading card"), default = true },
     { key = "stats", label = _("Reading stats (streak, goal, this week)"), default = true },
     { key = "actions", label = _("Quick actions (Wi-Fi, light, new chapters)"), default = true },
@@ -1248,7 +1250,7 @@ function Trove:loadSections()
     fetch("continue", "/api/v1/dashboard/continue", { limit = 12 })
     fetch("new", "/api/v1/dashboard/new-chapters", { days = 30, limit = 12 })
     fetch("recent", "/api/v1/items", { sort = "added", order = "desc", collapse_series = "true", limit = 12 },
-        function(page) return page.items end)
+        function(page) data.library_total = page.total return page.items end)
     fetch("want", "/api/v1/want-to-read", nil)
     if self:sectionOn("stats") then
         local got = self.api:getCached("/api/v1/stats", { days = 7 })
@@ -1325,7 +1327,185 @@ function Trove:loadSections()
     for _, s in ipairs(sections) do
         s.on_more = function() self:showList(s.title, s.raw, s.kind) end
     end
+    self.home_bento = nil
+    if self:sectionOn("tiles") then
+        local ok, bento = pcall(self.buildBento, self, cont, data)
+        if ok then self.home_bento = bento else logger.warn("Trove: home tiles failed", bento) end
+    end
     return sections
+end
+
+local function greeting_text()
+    local h = tonumber(os.date("%H"))
+    if h < 5 then return _("Good night") end
+    if h < 12 then return _("Good morning") end
+    if h < 18 then return _("Good afternoon") end
+    return _("Good evening")
+end
+
+local function duration(secs)
+    local h, m = math.floor(secs / 3600), math.floor((secs % 3600) / 60)
+    return h > 0 and string.format("%dh %02dm", h, m) or string.format("%dm", m)
+end
+
+--- Page 1 of Home as tiles (trove_bento.lua): what's on the go, the week,
+--- the goal, a highlight, something to discover and what's new.
+function Trove:buildBento(cont, data)
+    local b = {}
+    local name = self.settings:readSetting("username")
+    b.greeting = greeting_text() .. ((name and name ~= "") and (", " .. name:gsub("^%l", string.upper)) or "")
+    b.message = self.home_message
+    b.on_search = function() self:showSearch() end
+    b.on_menu = function() self:showHomeMenu() end
+    b.on_stats = function() self:showTroveMenu() end
+    b.hero = self.home_hero or (cont[1] and self:entryFor(cont[1], "continue")) or nil
+
+    -- Streak, the week and the goal, from /stats.
+    local st = self.api:getCached("/api/v1/stats", { days = 7 }) or {}
+    local by_day = {}
+    for _, d in ipairs(st.days or {}) do if d.day then by_day[d.day] = d.seconds or 0 end end
+    local week, bars, total = {}, {}, 0
+    for i = 6, 0, -1 do
+        local secs = by_day[os.date("%Y-%m-%d", os.time() - i * 86400)] or 0
+        table.insert(week, secs > 0)
+        table.insert(bars, secs)
+        total = total + secs
+    end
+    b.streak = { days = st.streak and st.streak.current or 0, week = week }
+    b.week = { text = duration(total), bars = bars }
+    local goal = st.goal or {}
+    local yday = tonumber(os.date("%j")) or 1
+    local year_days = (tonumber(os.date("%Y")) % 4 == 0) and 366 or 365
+    b.goal = { done = goal.done or 0, target = goal.target, year = goal.year or os.date("%Y"),
+               pace = (goal.done or 0) > 0 and math.floor((goal.done or 0) / yday * year_days + 0.5) or nil }
+
+    local Event = require("ui/event")
+    local Device = require("device")
+    local wifi_on = NetworkMgr.isWifiOn and NetworkMgr:isWifiOn()
+    b.actions = {
+        { icon = "wifi", on = wifi_on, callback = function()
+            UIManager:broadcastEvent(Event:new("ToggleWifi"))
+            UIManager:scheduleIn(4, function() if self.home then self:refreshHome() end end)
+        end },
+        { icon = "moon", callback = function()
+            if Device.hasFrontlight and Device:hasFrontlight() then UIManager:broadcastEvent(Event:new("ShowFlDialog")) end
+        end },
+        { icon = "cloud", callback = function() NetworkMgr:runWhenOnline(function() self:syncFollowedSeries(true) end) end },
+        { icon = "sync", callback = function() self:refreshHome() end },
+    }
+
+    -- Also reading: the rest of what's in progress.
+    local also = {}
+    for i = 2, math.min(4, #cont) do
+        local e = self:entryFor(cont[i], "continue")
+        table.insert(also, e)
+    end
+    b.also = { entries = also, total = #cont, on_more = function() self:showList(_("Continue reading"), cont, "continue") end }
+
+    -- The latest thing to celebrate: a book finished this fortnight, else new chapters.
+    local done = self.api:getCached("/api/v1/dashboard/recent-finished", { limit = 1 })
+    local last = done and done[1]
+    if last and last.progress and last.progress.finished_at then
+        local y, m, d = tostring(last.progress.finished_at):match("^(%d+)-(%d+)-(%d+)")
+        if y and os.time() - os.time{ year = tonumber(y), month = tonumber(m), day = tonumber(d), hour = 12 } > 14 * 86400 then
+            last = nil
+        end
+    end
+    if last then
+        local comic = last.media_type == "comic"
+        b.event = { title = comic and _("Chapter finished!") or _("Book finished!"),
+            text = comic and ((last.series_name or "") .. " · " .. chapter_label(last, false)) or (last.title or ""),
+            on_tap = function() self:showItemSheet(last) end }
+    elseif data.new and data.new[1] then
+        local n = data.new[1]
+        b.event = { title = _("New chapter!"), text = (n.series_name or n.title or ""),
+            on_tap = function() self:openItem(n) end }
+    else
+        b.event = { title = _("Welcome back"), text = os.date("%A") }
+    end
+
+    -- Highlight of the day: a different one each day.
+    local hls = self.api:getCached("/api/v1/highlights")
+    if type(hls) == "table" and #hls > 0 then
+        local pickable = {}
+        for _, h in ipairs(hls) do if h.text and h.text ~= "" then table.insert(pickable, h) end end
+        local h = pickable[(yday % math.max(1, #pickable)) + 1]
+        if h then
+            b.highlight = { text = h.text:gsub("%s+", " "), book = h.book, on_tap = function()
+                local item = self.api:getCached(string.format("/api/v1/items/%d", h.item_id))
+                if item then self:openItem(item) end
+            end }
+        end
+    end
+
+    -- Discover: three you haven't started, picked at random.
+    local function covers3(items, kind)
+        local out = {}
+        for _, it in ipairs(items or {}) do
+            if #out >= 3 then break end
+            if it.media_type ~= "podcast" and it.media_type ~= "audiobook" then
+                local e = self:entryFor(it, kind)
+                if it.media_type == "comic" and it.series_name then e.title = it.series_name end
+                table.insert(out, e)
+            end
+        end
+        return out
+    end
+    local pool = self.discover_pool
+    if not pool then
+        local page = self.api:getCached("/api/v1/items", { sort = "random", collapse_series = "true", unread_only = "true", limit = 9 })
+        pool = page and page.items or {}
+        self.discover_pool = pool
+    end
+    b.discover = { entries = covers3(pool, "recent"), on_shuffle = function()
+        local page = self.api:get("/api/v1/items", { sort = "random", collapse_series = "true", unread_only = "true", limit = 9 })
+        if page and page.items then self.discover_pool = page.items end
+        self:refreshHome()
+    end }
+    b.recent = { entries = covers3(data.recent, "recent"), on_more = function()
+        self:showList(_("Recently added"), data.recent, "recent") end }
+
+    -- Counts along the bottom.
+    local authors = self.api:getCached("/api/v1/authors", { limit = 3 }) or {}
+    local series = self.api:getCached("/api/v1/series", { limit = 1 }) or {}
+    local names = {}
+    for _, a in ipairs(authors.items or {}) do table.insert(names, a.name) end
+    local here = 0
+    for _, path in pairs(self.settings:readSetting("downloads") or {}) do
+        if lfs.attributes(path, "mode") == "file" then here = here + 1 end
+    end
+    local disk = util.diskUsage and util.diskUsage(self:downloadDir()) or {}
+    local recent_covers = {}
+    for _, e in ipairs(b.recent.entries) do if e.cover then table.insert(recent_covers, e.cover) end end
+    b.counts = {
+        { icon = "library", label = _("Library"), value = tostring(data.library_total or #(data.recent or {})), unit = _("titles"),
+          covers = recent_covers, on_tap = function() self:showLibrary() end },
+        { icon = "pen", label = _("Authors"), value = tostring(authors.total or #names), unit = _("authors"),
+          sub = #names > 0 and (table.concat(names, ", ") .. "…") or nil, on_tap = function() self:showLibrary() end },
+        { icon = "layers", label = _("Series"), value = tostring(series.total or 0), unit = _("series"),
+          on_tap = function() self:showLibrary() end },
+        { icon = "device", label = _("On device"), value = tostring(here), unit = here == 1 and _("book here") or _("books here"),
+          bar = (disk.total and disk.used) and (disk.used / disk.total) or nil,
+          bar_text = disk.available and T(_("%1 free"), disk.available >= 10 * 1073741824
+              and string.format("%d GB", math.floor(disk.available / 1073741824)) or human_size(disk.available)) or nil,
+          on_tap = function() self:closeHome() self:showHistory() end },
+    }
+    return b
+end
+
+--- The menu icon on Home: where the tab bar used to take you.
+function Trove:showHomeMenu()
+    local ButtonDialog = require("ui/widget/buttondialog")
+    local dialog
+    local rows = {}
+    for _, t in ipairs(self:tabs("home")) do
+        if t.text ~= _("Home") then
+            table.insert(rows, { { text = t.text, callback = function() UIManager:close(dialog) t.callback() end } })
+        end
+    end
+    table.insert(rows, { { text = _("Cancel"), callback = function() UIManager:close(dialog) end } })
+    dialog = ButtonDialog:new{ buttons = rows }
+    UIManager:show(dialog)
 end
 
 --- Stat cards from Trove's /stats (the same numbers as the web Home).
@@ -1435,6 +1615,7 @@ function Trove:showHome()
     self.home = TroveHome:new{
         sections = sections, tabs = self:tabs("home"),
         hero = ok and self.home_hero or nil, stats = ok and self.home_stats or nil,
+        bento = ok and self.home_bento or nil,
         actions = self:sectionOn("actions") and self:homeActions() or nil,
         message = not ok and T(_("Couldn't reach Trove: %1"), tostring(sections)) or self.home_message,
         cols = self.settings:readSetting("home_cols"),
@@ -1454,6 +1635,7 @@ function Trove:refreshHome()
             self.home.message = self.home_message
             self.home.hero = self.home_hero
             self.home.stats = self.home_stats
+            self.home.bento = self.home_bento
             self.home.actions = self:sectionOn("actions") and self:homeActions() or nil
             self.home:refresh(sections)
         end

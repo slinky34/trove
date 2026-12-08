@@ -1,5 +1,9 @@
 # Trove plugin for KOReader
 
+## 3.4.0
+
+- **Tile dashboard Home.** Page 1 of Home is now a tile layout: a greeting with the date, Wi-Fi, battery and time; a big “Continue reading” card with Resume; your reading streak; this week's reading chart; your yearly goal and pace; quick buttons (Wi-Fi, frontlight, sync followed series, refresh); what else you're reading; a card for the last chapter or book you finished; a highlight of the day; Discover (tap shuffle for new picks) and Recently added; and Library, Authors, Series and On device counts. The section pages follow after it. Turn it off with Home settings → “Dashboard tiles on page 1”.
+
 ## 3.3.0
 
 - **Download chapters ahead.** A comic series' “Download chapters…” (and “Download chapters ahead…” on a chapter's sheet) offers the next 5, the next 10, all chapters ahead, or the whole series. Picking 5 or 10 keeps that many unread chapters on the Kobo: each time you close a chapter, Trove tops it back up.
