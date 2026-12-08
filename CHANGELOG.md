@@ -18,6 +18,21 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.17
+
+- KOReader plugin 3.9: Edit Home. Menu → Customize (or Home settings →
+  Customize Home) shows Home's tiles with a ✕ on each. Tap a tile to move it
+  earlier or later, make it small, medium or large, or remove it. "+ Add a
+  widget" opens a sheet of 21 widgets by kind (Not on Home, Reading, Stats,
+  Library, Device, Decor), with new ones: Today, New chapters, Want to read,
+  Go to, Clock, Calendar page and Empty space. Tiles that come out short drop
+  their extra lines instead of spilling over.
+- Settings → Opening Trove → Shortcut: pick a corner tap or hold that opens
+  Trove Home (or none). Whatever that spot did before comes back when you
+  pick another one.
+- Home settings → "Tap Continue reading": turn it off to open the book's page
+  instead of the book.
+
 ## 0.35.16
 
 - KOReader plugin 3.8: sync books Trove didn't download. "Trove: sync this

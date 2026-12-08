@@ -449,7 +449,7 @@ function TroveHome:build()
         if self.bento.layout == "classic" then
             table.insert(body, require("trove_classic").build(self.bento, inner_w, L.avail))
         else
-            table.insert(body, Bento.build(self.bento, inner_w, L.avail))
+            table.insert(body, Bento.build(self.bento, inner_w, L.avail, self.bento.tiles))
         end
         first, last = 1, 0
     elseif self.page == 1 then

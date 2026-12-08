@@ -1,5 +1,12 @@
 # Trove plugin for KOReader
 
+## 3.9.0
+
+- **Edit Home.** Menu → Customize (or Home settings → Customize Home) shows your Home tiles with a ✕ on each. Tap a tile to select it, then move it earlier or later (‹ ›), make it S, M or L, or remove it. “+ Add a widget” opens a sheet with every widget, by kind: Not on Home, Reading, Stats, Library, Device and Decor, four to a page with a preview of each. New widgets: Today (time read today), New chapters, Want to read, Go to (libraries, series, shelves, highlights), Clock (time, date, battery), Calendar page and Empty space. Done saves it; Reset goes back to the usual layout.
+- **Shortcut.** Settings → Opening Trove → Shortcut: hold the top-left corner (in books), tap the bottom-right corner, two-finger tap top right, tap the top-right corner (in books), or no shortcut. It says what a spot does now before you take it, and gives it back when you choose another.
+- **Tap Continue reading.** Home settings has a switch for the big Continue reading card: on opens the book, off opens its page.
+- Small tiles that are too short now drop their extra lines (names, pace, free space) instead of running past the edge.
+
 ## 3.8.0
 
 - **Sync books Trove didn't download.** A book you copied onto the Kobo yourself (or a different copy of one that's in Trove) can now sync too. While reading, open the menu → “Trove: sync this book” (or give it a gesture: it's in the gesture actions as “Trove: sync this book”). The sheet shows whether it's linked to Trove, where you are here and on Trove, and has Sync now, Open in Trove and an Auto-sync switch for every book. If Trove doesn't know the file yet, Match and sync suggests the Trove book (from the title, or the series and chapter in a name like “Series - Ch.47 [..].cbz”) or lets you search; once you pick it, its progress, finished status and highlights land on that Trove book. If Trove is further along than this copy, it asks whether to jump there.

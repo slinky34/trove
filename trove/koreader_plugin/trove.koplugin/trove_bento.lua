@@ -144,15 +144,41 @@ end
 function Tap:onTap() if self.on_tap then self.on_tap() return true end end
 function Tap:onHold() if self.on_hold then self.on_hold() return true end end
 
+-- While Edit Home draws its tiles, nothing inside them reacts to taps.
+local EDIT = false
+
 local function tappable(widget, on_tap, on_hold)
-    if not on_tap and not on_hold then return widget end
+    if EDIT or (not on_tap and not on_hold) then return widget end
     return Tap:new{ on_tap = on_tap, on_hold = on_hold, widget }
+end
+
+--- Drops lines from the bottom of a column (and of the column at its bottom)
+--- until it is no taller than max_h, so a short tile loses its extras, not its numbers.
+local function trim(group, max_h)
+    for _guard = 1, 30 do
+        if group:getSize().h <= max_h or #group <= 1 then return end
+        local last = group[#group]
+        if getmetatable(last) == VerticalGroup and #last > 1 then
+            local before = last:getSize().h
+            trim(last, math.max(0, last:getSize().h - (group:getSize().h - max_h)))
+            last:resetLayout()
+            if last:getSize().h == before then table.remove(group) end
+        else
+            table.remove(group)
+        end
+        group:resetLayout()
+    end
 end
 
 --- A rounded tile exactly w × h, its content at the top left.
 local function tile(w, h, content, opts)
     opts = opts or {}
     local pad = opts.pad or px(14)
+    if getmetatable(content) == VerticalGroup then
+        local bw = plain_style()
+        if opts.dark then bw = px(2) elseif opts.pale or opts.border == false then bw = 0 end
+        trim(content, h - 2 * bw - pad - px(4))
+    end
     local b, color, bg = plain_style()
     if opts.dark then b, color, bg = px(2), BLACK, BLACK
     elseif opts.pale then b, color, bg = 0, GREY, PALE end
@@ -238,6 +264,12 @@ function Bento.hero(b, w, h)
     end
     local info = build_info(2)
     if info:getSize().h > inner_h then info = build_info(1) end
+    if info:getSize().h > inner_h then
+        -- A short tile: no Resume button (the whole card still opens the book).
+        table.remove(info) table.remove(info)
+        info:resetLayout()
+        trim(info, inner_h)
+    end
     local row = HorizontalGroup:new{ align = "top", cover_image(hero.cover, cw, ch, hero.title), HorizontalSpan:new{ width = px(18) }, info }
     return tile(w, h, row, { dark = true, pad = pad, on_tap = hero.on_tap, on_hold = hero.on_hold })
 end
@@ -407,6 +439,7 @@ local function cover_strip(title, right, entries, w, h)
     local ch = math.min(math.floor(cw * 1.5), h - 2 * pad - head:getSize().h - title_h - px(16))
     cw = math.min(cw, math.floor(ch / 1.45))
     local row = HorizontalGroup:new{ align = "top" }
+    if ch < px(30) then entries = {} end
     for i = 1, 3 do
         local e = entries[i]
         if i > 1 then table.insert(row, HorizontalSpan:new{ width = gap }) end
@@ -472,6 +505,245 @@ function Bento.count(c, w, h)
     return tile(w, h, left, { pad = pad, on_tap = c.on_tap })
 end
 
+--- Today: minutes read today.
+function Bento.today(b, w, h)
+    local t = b.today or {}
+    local iw = w - 2 * px(11) - px(6)
+    return tile(w, h, VerticalGroup:new{ align = "left",
+        header(_("Today"), iw, icon("history", px(20))),
+        text(t.text or "0m", 24, { font = "tfont", bold = true, max_width = iw }),
+        text(t.sub or _("read so far"), 14, { color = GREY, max_width = iw }),
+    }, { on_tap = b.on_stats, pad = px(11) })
+end
+
+--- The time, the date and the battery, big.
+function Bento.clock(b, w, h)
+    local iw = w - 2 * px(11) - px(6)
+    local ok_pow, powerd = pcall(function() return Device:getPowerDevice() end)
+    local cap = ok_pow and powerd and powerd.getCapacity and powerd:getCapacity() or nil
+    local body = VerticalGroup:new{ align = "left",
+        text(os.date("%H:%M"), 30, { font = "tfont", bold = true, max_width = iw }),
+        text((os.date("%a %d %b"):gsub(" 0", " ")), 15, { color = GREY, max_width = iw }) }
+    if cap then
+        table.insert(body, VerticalSpan:new{ width = px(6) })
+        table.insert(body, HorizontalGroup:new{ align = "center",
+            Bar:new{ width = math.max(px(20), iw - px(60)), height = px(7), percentage = cap / 100 },
+            HorizontalSpan:new{ width = px(8) }, text(cap .. "%", 13, { color = GREY }) })
+    end
+    return tile(w, h, body, { pad = px(11) })
+end
+
+--- A page from a desk calendar.
+function Bento.calendar(b, w, h)
+    local b2, color, bg = plain_style()
+    local day = text(tostring(tonumber(os.date("%d"))), math.min(60, math.floor(h / px(3))), { font = "tfont", bold = true })
+    local body = VerticalGroup:new{ align = "center",
+        text(os.date("%B"):upper(), 13, { bold = true, color = GREY }), day,
+        text(os.date("%A"), 15, { color = GREY }) }
+    return FrameContainer:new{ width = w, height = h, padding = 0, bordersize = b2, radius = px(18), color = color,
+        background = bg, CenterContainer:new{ dimen = Geom:new{ w = w - 2 * b2, h = h - 2 * b2 }, body } }
+end
+
+--- Empty space, to push the other tiles around.
+function Bento.spacer(b, w, h)
+    if EDIT then
+        return FrameContainer:new{ width = w, height = h, padding = 0, bordersize = math.max(1, px(1)), radius = px(18),
+            color = LIGHT, CenterContainer:new{ dimen = Geom:new{ w = w - 2, h = h - 2 }, text(_("Empty space"), 14, { color = GREY }) } }
+    end
+    return Box:new{ width = w, height = h }
+end
+
+--- A few places to go, one per line.
+function Bento.places(b, w, h)
+    local pad = px(14)
+    local iw = w - 2 * pad - px(6)
+    local group = VerticalGroup:new{ align = "left", header(_("Go to"), iw) }
+    local line_h = math.max(px(34), text("Ag", 16):getSize().h + px(10))
+    local fit = math.max(1, math.floor((h - 2 * pad - group[1]:getSize().h - px(6)) / line_h))
+    for i, p in ipairs(b.places or {}) do
+        if i > fit then break end
+        local row = OverlapGroup:new{ dimen = Geom:new{ w = iw, h = line_h },
+            LeftContainer:new{ dimen = Geom:new{ w = iw, h = line_h }, HorizontalGroup:new{ align = "center",
+                icon(p.icon, px(20)), HorizontalSpan:new{ width = px(12) }, text(p.label, 16, { max_width = iw - px(80) }) } } }
+        if p.count then
+            table.insert(row, RightContainer:new{ dimen = Geom:new{ w = iw, h = line_h }, text(tostring(p.count), 15, { color = GREY }) })
+        end
+        table.insert(group, tappable(row, p.on_tap))
+    end
+    return tile(w, h, group, { pad = pad })
+end
+
+function Bento.newch(b, w, h)
+    local n = b.newch or { entries = {} }
+    return cover_strip(_("New chapters"), tappable(see_all(_("See all")), n.on_more), n.entries or {}, w, h)
+end
+
+function Bento.want(b, w, h)
+    local n = b.want or { entries = {} }
+    return cover_strip(_("Want to read"), tappable(see_all(_("See all")), n.on_more), n.entries or {}, w, h)
+end
+
+local function count_tile(key)
+    return function(b, w, h)
+        for _i, c in ipairs(b.counts or {}) do
+            if c.key == key then return Bento.count(c, w, h) end
+        end
+        return Bento.spacer(b, w, h)
+    end
+end
+
+-- What can go on Home -------------------------------------------------------------------
+
+--- Sizes, in cells of a 4-across grid.
+Bento.SIZES = { S = { 1, 1 }, M = { 2, 1 }, L = { 2, 2 } }
+Bento.MAX_ROWS = 9
+
+--- Every widget, in picker order. sizes: the ones it can take, its usual one first.
+Bento.WIDGETS = {
+    { id = "hero", name = _("Continue reading"), blurb = _("The book you're on, with Resume"), cat = "reading", sizes = { "L", "M" }, fn = Bento.hero },
+    { id = "also", name = _("Also reading"), blurb = _("Everything else in progress"), cat = "reading", sizes = { "L", "M" }, fn = Bento.also },
+    { id = "newch", name = _("New chapters"), blurb = _("The latest chapters of series you follow"), cat = "reading", sizes = { "L", "M" }, fn = Bento.newch },
+    { id = "event", name = _("Milestone"), blurb = _("Your last finished book or a new chapter"), cat = "reading", sizes = { "M", "S" }, fn = Bento.event },
+    { id = "highlight", name = _("Highlight of the day"), blurb = _("A different highlight every day"), cat = "reading", sizes = { "M", "L" }, fn = Bento.highlight },
+    { id = "streak", name = _("Streak"), blurb = _("Days in a row, and this week's dots"), cat = "stats", sizes = { "S", "M" }, fn = Bento.streak },
+    { id = "today", name = _("Today"), blurb = _("How long you've read today"), cat = "stats", sizes = { "S", "M" }, fn = Bento.today },
+    { id = "week", name = _("This week"), blurb = _("Reading time, day by day"), cat = "stats", sizes = { "S", "M" }, fn = Bento.week },
+    { id = "goal", name = _("Yearly goal"), blurb = _("Books finished this year, and your pace"), cat = "stats", sizes = { "S", "M" }, fn = Bento.goal },
+    { id = "discover", name = _("Discover"), blurb = _("Three you haven't started, shuffled"), cat = "library", sizes = { "L", "M" }, fn = Bento.discover },
+    { id = "recent", name = _("Recently added"), blurb = _("The newest in your libraries"), cat = "library", sizes = { "L", "M" }, fn = Bento.recent },
+    { id = "want", name = _("Want to read"), blurb = _("Books you've saved for later"), cat = "library", sizes = { "L", "M" }, fn = Bento.want },
+    { id = "places", name = _("Go to"), blurb = _("Libraries, series, shelves and highlights"), cat = "library", sizes = { "M", "L" }, fn = Bento.places },
+    { id = "count_library", name = _("Library"), blurb = _("How many titles, with the newest covers"), cat = "library", sizes = { "S", "M" }, fn = count_tile("library") },
+    { id = "count_authors", name = _("Authors"), blurb = _("How many authors you have"), cat = "library", sizes = { "S", "M" }, fn = count_tile("authors") },
+    { id = "count_series", name = _("Series"), blurb = _("How many series you have"), cat = "library", sizes = { "S", "M" }, fn = count_tile("series") },
+    { id = "count_device", name = _("On device"), blurb = _("Books on this Kobo and free space"), cat = "device", sizes = { "S", "M" }, fn = count_tile("device") },
+    { id = "actions", name = _("Quick buttons"), blurb = _("Wi-Fi, light, new chapters, refresh"), cat = "device", sizes = { "S", "M" }, fn = Bento.actions },
+    { id = "clock", name = _("Clock"), blurb = _("Time, date and battery"), cat = "device", sizes = { "S", "M" }, fn = Bento.clock },
+    { id = "calendar", name = _("Calendar page"), blurb = _("Today's date, big"), cat = "decor", sizes = { "S", "M" }, fn = Bento.calendar },
+    { id = "spacer", name = _("Empty space"), blurb = _("A gap, to move the other tiles"), cat = "decor", sizes = { "S", "M", "L" }, fn = Bento.spacer },
+}
+Bento.BY_ID = {}
+for _i, wd in ipairs(Bento.WIDGETS) do Bento.BY_ID[wd.id] = wd end
+
+Bento.DEFAULT = {
+    { id = "hero", size = "L" }, { id = "streak", size = "S" }, { id = "actions", size = "S" },
+    { id = "week", size = "S" }, { id = "goal", size = "S" },
+    { id = "also", size = "L" }, { id = "event", size = "M" }, { id = "highlight", size = "M" },
+    { id = "discover", size = "L" }, { id = "recent", size = "L" },
+    { id = "count_library", size = "S" }, { id = "count_authors", size = "S" }, { id = "count_series", size = "S" }, { id = "count_device", size = "S" },
+}
+
+--- The saved layout, minus anything unknown.
+function Bento.clean(layout)
+    local out = {}
+    for _i, t in ipairs(type(layout) == "table" and layout or Bento.DEFAULT) do
+        local wd = t.id and Bento.BY_ID[t.id]
+        if wd then
+            local size = t.size
+            local ok = false
+            for _j, s in ipairs(wd.sizes) do if s == size then ok = true end end
+            table.insert(out, { id = t.id, size = ok and size or wd.sizes[1] })
+        end
+    end
+    return out
+end
+
+--- Where each tile goes: the first free spot, top to bottom, left to right.
+--- Returns the spots ({ col, row, cols, rows } from 0) and how many rows it takes.
+function Bento.pack(layout)
+    local taken, spots, rows = {}, {}, 0
+    local function free(c, r, w, h)
+        if c + w > 4 then return false end
+        for y = r, r + h - 1 do for x = c, c + w - 1 do
+            if taken[y * 4 + x] then return false end
+        end end
+        return true
+    end
+    for i, t in ipairs(layout) do
+        local sz = Bento.SIZES[t.size] or Bento.SIZES.S
+        local placed = false
+        local r = 0
+        while not placed do
+            for c = 0, 3 do
+                if free(c, r, sz[1], sz[2]) then
+                    for y = r, r + sz[2] - 1 do for x = c, c + sz[1] - 1 do taken[y * 4 + x] = true end end
+                    spots[i] = { c, r, sz[1], sz[2] }
+                    rows = math.max(rows, r + sz[2])
+                    placed = true
+                    break
+                end
+            end
+            r = r + 1
+        end
+    end
+    return spots, rows
+end
+
+--- Whether a layout fits on one page.
+function Bento.fits(layout)
+    local _s, rows = Bento.pack(layout)
+    return rows <= Bento.MAX_ROWS
+end
+
+--- Where everything goes in a body inner_w × avail: the spots, and a grid
+--- { cw, g, top = { y of each row }, hs = { height of each row } }.
+--- Rows holding a small (S) tile get at least px(92), so small tiles keep their
+--- numbers; rows that only big tiles cross share what's left.
+function Bento.grid(inner_w, avail, layout)
+    local spots, rows = Bento.pack(layout)
+    local g = px(14)
+    local cw = (inner_w - 3 * g) / 4
+    local n = math.max(rows, 6)
+    local even = (avail - (n - 1) * g) / n
+    local small = {}
+    for i, sp in ipairs(spots) do
+        if sp[3] == 1 and sp[4] == 1 then small[sp[2]] = true end
+    end
+    local n_small, n_big = 0, 0
+    for r = 0, rows - 1 do if small[r] then n_small = n_small + 1 else n_big = n_big + 1 end end
+    local hs_small, hs_big = even, even
+    if n_big > 0 and rows >= n then
+        local want = math.max(even, px(92))
+        local big = (avail - (rows - 1) * g - n_small * want) / n_big
+        if big >= want * 0.55 then
+            hs_small, hs_big = want, big
+        else
+            -- Crowded: big rows down to their floor, the small ones share the rest.
+            big = want * 0.55
+            local sm = n_small > 0 and (avail - (rows - 1) * g - n_big * big) / n_small or even
+            if sm > even then hs_small, hs_big = sm, big end
+        end
+    end
+    local top, hs, y = {}, {}, 0
+    for r = 0, math.max(rows, 1) - 1 do
+        top[r] = y
+        hs[r] = small[r] and hs_small or hs_big
+        y = y + hs[r] + g
+    end
+    return spots, { cw = cw, g = g, top = top, hs = hs }
+end
+
+--- One tile's pixel box.
+function Bento.box(spot, grid)
+    local cw, g = grid.cw, grid.g
+    local x = math.floor(spot[1] * (cw + g))
+    local w = math.floor((spot[1] + spot[3]) * (cw + g) - g) - x
+    local y = math.floor(grid.top[spot[2]])
+    local last = spot[2] + spot[4] - 1
+    local h = math.floor(grid.top[last] + grid.hs[last]) - y
+    return x, y, w, h
+end
+
+--- Draws one widget; a broken one becomes an empty tile instead of breaking Home.
+function Bento.render(b, id, w, h)
+    local wd = Bento.BY_ID[id]
+    local ok, widget = pcall(wd.fn, b, w, h)
+    if ok and widget then return widget end
+    return Bento.spacer(b, w, h)
+end
+
+function Bento.setEdit(on) EDIT = on and true or false end
+
 -- The page ------------------------------------------------------------------------------------
 
 --- The tiles for a body `inner_w` wide and `avail` tall.
@@ -480,41 +752,18 @@ function Bento.setScale(inner_w)
     SCALE = math.max(0.7, math.min(1.0, u1 / px(150))) * SIZE
 end
 
-function Bento.build(b, inner_w, avail)
+function Bento.build(b, inner_w, avail, layout)
     Bento.setScale(inner_w)
-    local g = px(14)
-    local u2 = math.floor((inner_w - g) / 2)
-    local u1 = math.floor((u2 - g) / 2)
-    local count_h = math.max(px(96), math.floor(avail * 0.125))
-    local rest = avail - count_h - 3 * g
-    local row1 = math.floor(rest * 0.37)
-    local row_h = math.floor(rest * 0.33)
-    local row3 = rest - row1 - row_h
-    local small_h = math.floor((row1 - g) / 2)
-    local function hspan() return HorizontalSpan:new{ width = g } end
-    local function vspan() return VerticalSpan:new{ width = g } end
-
-    local right1 = VerticalGroup:new{
-        HorizontalGroup:new{ Bento.streak(b, u1, small_h), hspan(), Bento.actions(b, u1, small_h) },
-        vspan(),
-        HorizontalGroup:new{ Bento.week(b, u1, small_h), hspan(), Bento.goal(b, u1, small_h) },
-    }
-    local event_h = math.max(px(60), math.floor((row_h - g) * 0.34))
-    local right2 = VerticalGroup:new{ Bento.event(b, u2, event_h), vspan(), Bento.highlight(b, u2, row_h - g - event_h) }
-    local counts = HorizontalGroup:new{ align = "top" }
-    for i, c in ipairs(b.counts or {}) do
-        if i > 1 then table.insert(counts, hspan()) end
-        table.insert(counts, Bento.count(c, u1, count_h))
+    layout = Bento.clean(layout)
+    local spots, grid = Bento.grid(inner_w, avail, layout)
+    local group = OverlapGroup:new{ dimen = Geom:new{ w = inner_w, h = avail } }
+    for i, t in ipairs(layout) do
+        local x, y, w, h = Bento.box(spots[i], grid)
+        local widget = Bento.render(b, t.id, w, h)
+        widget.overlap_offset = { x, y }
+        table.insert(group, widget)
     end
-    return VerticalGroup:new{ align = "left",
-        HorizontalGroup:new{ align = "top", Bento.hero(b, u2, row1), hspan(), right1 },
-        vspan(),
-        HorizontalGroup:new{ align = "top", Bento.also(b, u2, row_h), hspan(), right2 },
-        vspan(),
-        HorizontalGroup:new{ align = "top", Bento.discover(b, u2, row3), hspan(), Bento.recent(b, u2, row3) },
-        vspan(),
-        counts,
-    }
+    return group
 end
 
 --- The top: greeting and date on the left; Wi-Fi, battery, time, search and menu on the right.

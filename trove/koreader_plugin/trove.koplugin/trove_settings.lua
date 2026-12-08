@@ -84,8 +84,8 @@ function Trove:showHomeMenu()
                 { icon = "sync", title = _("Sync now"),
                   sub = waiting > 0 and T(_("%1 waiting"), waiting) or _("Up to date"),
                   on_tap = go(function() self:syncNow() end) },
-                { icon = "grid", title = _("Customize"), sub = _("Home settings"),
-                  on_tap = function() self:showHomeSettings() end },
+                { icon = "grid", title = _("Customize"), sub = _("Edit Home"),
+                  on_tap = go(function() self:editHome() end) },
             }
             if last then
                 table.insert(tiles, { icon = "book", title = _("Back to book"),
@@ -153,7 +153,7 @@ function Trove:showSettings()
                 { kind = "card", items = {
                     { icon = "door", title = _("Opening Trove"),
                       sub = (self:flag("start_with_home", true) and _("Home when KOReader starts") or _("File browser first"))
-                          .. " · " .. (self:flag("home_after_book", true) and _("Home after a book") or _("stay in files")),
+                          .. " · " .. (self:currentShortcut() and _("shortcut set") or _("no shortcut")),
                       on_tap = function() self:showOpeningSettings() end },
                     { icon = "sync", title = _("Sync"), sub = _("Offline changes, new chapters, series kept up to date"),
                       on_tap = function() self:showSyncStatus() end },
@@ -189,6 +189,9 @@ function Trove:showOpeningSettings()
         make = function()
             return {
                 { kind = "card", items = {
+                    { icon = "sliders", title = _("Shortcut"),
+                      sub = (self:currentShortcut() or { title = _("No shortcut") }).title,
+                      on_tap = function() self:showShortcutSettings() end },
                     { icon = "door", title = _("Open Trove Home when KOReader starts"),
                       toggle = self:flag("start_with_home", true),
                       on_tap = function() self:flipFlag("start_with_home", true) end },
@@ -204,6 +207,173 @@ function Trove:showOpeningSettings()
             }
         end,
     }
+end
+
+-- Shortcut ---------------------------------------------------------------------------------
+
+--- Where a gesture can open Trove Home. `books`: only while reading.
+local SHORTCUTS = {
+    { key = "hold_top_left_corner", title = _("In books: hold the top-left corner"), books = true,
+      dots = { { 0.12, 0.1, ring = true } } },
+    { key = "tap_right_bottom_corner", title = _("Tap the bottom-right corner"), dots = { { 0.88, 0.9 } } },
+    { key = "two_finger_tap_top_right_corner", title = _("Two-finger tap, top right"), dots = { { 0.74, 0.1 }, { 0.88, 0.13 } } },
+    { key = "tap_top_right_corner", title = _("In books: tap the top-right corner"), books = true, dots = { { 0.88, 0.1 } } },
+}
+
+--- A little e-reader with the spot to touch.
+local function device_art(dots, crossed)
+    local Bento = require("trove_bento")
+    local ui = Bento.ui
+    local px = ui.px
+    local Art = ui.Box:extend{}
+    function Art:paintTo(bb, x, y)
+        local w, h = self.width, self.height
+        local t = math.max(2, px(3))
+        bb:paintRoundedRect(x, y, w, h, ui.BLACK, px(10))
+        bb:paintRoundedRect(x + t, y + t, w - 2 * t, h - 2 * t, ui.WHITE, px(8))
+        local sx, sy, sw, sh = x + px(7), y + px(8), w - px(14), h - px(18)
+        bb:paintBorder(sx, sy, sw, sh, math.max(1, px(1)), ui.GREY)
+        for i = 0, 5 do
+            local lw = (i == 5) and math.floor(sw * 0.45) or math.floor(sw * 0.8)
+            bb:paintRect(sx + px(5), sy + px(9) + i * px(9), lw, math.max(2, px(2)), ui.LIGHT)
+        end
+        if crossed then
+            for k = 0, math.floor(sw * 0.5) do
+                local cx = sx + math.floor(sw * 0.25) + k
+                local dy = math.floor(k * (sh * 0.4) / (sw * 0.5))
+                bb:paintRect(cx, sy + math.floor(sh * 0.3) + dy, px(2), px(2), ui.GREY)
+                bb:paintRect(cx, sy + math.floor(sh * 0.7) - dy, px(2), px(2), ui.GREY)
+            end
+        end
+        local r = px(6)
+        for _i, d in ipairs(dots or {}) do
+            local cx, cy = x + math.floor(w * d[1]), y + math.floor(h * d[2])
+            bb:paintCircle(cx, cy, r, ui.BLACK)
+            if d.ring then bb:paintCircle(cx, cy, r + px(5), ui.BLACK, math.max(2, px(2))) end
+        end
+    end
+    return Art:new{ width = px(54), height = px(76) }
+end
+
+--- KOReader's gesture settings: { gesture_fm = {…}, gesture_reader = {…} } and a save function.
+function Trove:gestureData()
+    local g = self.ui and self.ui.gestures
+    if g and g.data then
+        return g.data, function()
+            g.updated = true
+            if g.constructor and g.constructor.settings then g.constructor.settings:flush()
+            elseif g.settings and g.settings.flush then g.settings:flush() end
+        end
+    end
+    local DataStorage = require("datastorage")
+    local LuaSettings = require("luasettings")
+    local file = LuaSettings:open(DataStorage:getSettingsDir() .. "/gestures.lua")
+    file.data.gesture_fm = file.data.gesture_fm or {}
+    file.data.gesture_reader = file.data.gesture_reader or {}
+    return file.data, function() file:flush() end
+end
+
+--- The shortcut that opens Home now (a SHORTCUTS entry), or nil.
+function Trove:currentShortcut()
+    local data = self:gestureData()
+    for _i, sc in ipairs(SHORTCUTS) do
+        local r = data.gesture_reader and data.gesture_reader[sc.key]
+        local f = data.gesture_fm and data.gesture_fm[sc.key]
+        if (r and r.trove_home) or (f and f.trove_home) then return sc end
+    end
+end
+
+--- What a gesture does now, in words ("Toggle bookmark"), or nil.
+local function action_name(gesture)
+    if type(gesture) ~= "table" or gesture.trove_home then return nil end
+    local ok, Dispatcher = pcall(require, "dispatcher")
+    if ok and Dispatcher.menuTextFunc then
+        local ok2, name = pcall(Dispatcher.menuTextFunc, Dispatcher, gesture)
+        if ok2 and name and name ~= "" then return name end
+    end
+    return _("another action")
+end
+
+function Trove:setShortcut(choice)
+    local data, save = self:gestureData()
+    local backup = self.settings:readSetting("shortcut_backup") or {}
+    -- Take Trove off the old spot and give back what was there before.
+    for _i, sc in ipairs(SHORTCUTS) do
+        for _j, section in ipairs({ "gesture_reader", "gesture_fm" }) do
+            local cur = data[section] and data[section][sc.key]
+            if cur and cur.trove_home then
+                local old = backup[section .. ":" .. sc.key]
+                data[section][sc.key] = (type(old) == "table" and next(old)) and old or nil
+            end
+        end
+    end
+    backup = {}
+    if choice then
+        local sections = choice.books and { "gesture_reader" } or { "gesture_reader", "gesture_fm" }
+        for _j, section in ipairs(sections) do
+            data[section] = data[section] or {}
+            local old = data[section][choice.key]
+            if old then backup[section .. ":" .. choice.key] = old end
+            data[section][choice.key] = { trove_home = true }
+        end
+    end
+    self.settings:saveSetting("shortcut_backup", backup)
+    self.settings:flush()
+    save()
+end
+
+function Trove:showShortcutSettings()
+    self:openPage{
+        title = _("Shortcut"), subtitle = _("Choose where to open Trove"),
+        make = function()
+            local data = self:gestureData()
+            local cur = self:currentShortcut()
+            local choices = {}
+            for _i, sc in ipairs(SHORTCUTS) do
+                local warn
+                local selected = cur == sc
+                if not selected then
+                    local r = action_name(data.gesture_reader and data.gesture_reader[sc.key])
+                    local f = not sc.books and action_name(data.gesture_fm and data.gesture_fm[sc.key])
+                    if r and f and r ~= f then warn = T(_("Replaces %1 and %2"), r, f)
+                    elseif r then warn = T(_("In books, replaces %1"), r)
+                    elseif f then warn = T(_("In files, replaces %1"), f) end
+                end
+                table.insert(choices, { art = device_art(sc.dots), title = sc.title, sub = _("Free"), warn = warn,
+                    selected = selected, on_tap = function() self:setShortcut(sc) end })
+            end
+            table.insert(choices, { art = device_art({}, true), title = _("No shortcut"), sub = _("Menu only"),
+                selected = cur == nil, on_tap = function() self:setShortcut(nil) end })
+            local blocks = {
+                { kind = "choices", choices = choices },
+                { kind = "info", text = _("Top-left hold and top-right tap work in books only. The others also work in the file browser. Whatever the spot did before comes back when you pick another one.") },
+            }
+            if G_reader_settings:isTrue("ignore_hold_corners") then
+                table.insert(blocks, { kind = "note", text = _("Holding corners is turned off in KOReader (Taps and gestures), so the top-left hold won't work until you turn it back on.") })
+            end
+            return blocks
+        end,
+    }
+end
+
+--- Edit Home: move, resize, add and remove the tiles on page 1.
+function Trove:editHome()
+    if not self.home_bento then pcall(self.loadSections, self) end
+    local TroveEdit = require("trove_edit")
+    UIManager:show(TroveEdit:new{
+        b = self.home_bento or {},
+        layout = self.settings:readSetting("home_tiles"),
+        on_done = function(layout)
+            self.settings:saveSetting("home_tiles", layout)
+            -- Editing the tiles means you want them: tiles on, tile layout.
+            self.settings:saveSetting("home_layout", "tiles")
+            local on = self.settings:readSetting("home_sections") or {}
+            on.tiles = true
+            self.settings:saveSetting("home_sections", on)
+            self.settings:flush()
+            if self.home then self:refreshHome() end
+        end,
+    })
 end
 
 function Trove:showHomeSettings()
@@ -234,6 +404,14 @@ function Trove:showHomeSettings()
             table.insert(sections, { title = _("Hide empty sections"), toggle = self:flag("hide_empty_sections", false),
                 on_tap = function() self:flipFlag("hide_empty_sections", false) redraw_home() end })
             return {
+                { kind = "card", items = {
+                    { icon = "grid", title = _("Customize Home"), sub = _("Move, resize, add and remove widgets"),
+                      on_tap = function() self:editHome() end },
+                    { icon = "book", title = _("Tap Continue reading"),
+                      sub = _("Opens the book when it is on this device (off: its page)"),
+                      toggle = self:flag("hero_opens", true),
+                      on_tap = function() self:flipFlag("hero_opens", true) redraw_home() end },
+                } },
                 { kind = "label", text = _("Look") },
                 { kind = "card", items = {
                     { segments = { _("Tiles"), _("Shelves") },
@@ -269,7 +447,7 @@ function Trove:showHomeSettings()
                 { kind = "card", items = {
                     { icon = "rotate", title = _("Reset Home"), sub = _("Back to the starting sections, tiles, outline and 1.0x"),
                       chevron = false, on_tap = function()
-                          for _, k in ipairs({ "home_sections", "tile_style", "ui_size", "home_cols", "hide_empty_sections", "home_layout" }) do
+                          for _, k in ipairs({ "home_sections", "tile_style", "ui_size", "home_cols", "hide_empty_sections", "home_layout", "home_tiles", "hero_opens" }) do
                               self.settings:delSetting(k)
                           end
                           self.settings:flush()

@@ -282,17 +282,17 @@ function TrovePage:choicesBlock(blk, w)
             table.insert(row, HorizontalSpan:new{ width = g })
         end
         local iw = cw - 2 * px(28)
-        local col = VerticalGroup:new{ align = "left", VerticalSpan:new{ width = px(26) } }
-        if ch.art then table.insert(col, ch.art) table.insert(col, VerticalSpan:new{ width = px(24) }) end
+        local col = VerticalGroup:new{ align = "left", VerticalSpan:new{ width = px(18) } }
+        if ch.art then table.insert(col, ch.art) table.insert(col, VerticalSpan:new{ width = px(14) }) end
         table.insert(col, textbox(ch.title, 18, iw, { bold = true }))
-        table.insert(col, VerticalSpan:new{ width = px(12) })
+        table.insert(col, VerticalSpan:new{ width = px(8) })
         if ch.warn then
             table.insert(col, HorizontalGroup:new{ align = "center", icon("warn", px(20)), HorizontalSpan:new{ width = px(8) },
                 textbox(ch.warn, 15, iw - px(28), { bold = true, color = GREY }) })
         else
             table.insert(col, textbox(ch.sub or "", 15, iw, { color = GREY }))
         end
-        table.insert(col, VerticalSpan:new{ width = px(24) })
+        table.insert(col, VerticalSpan:new{ width = px(18) })
         local inner = HorizontalGroup:new{ HorizontalSpan:new{ width = px(28) }, col }
         local fc = card(cw, inner, { thick = ch.selected })
         local over = OverlapGroup:new{ dimen = Geom:new{ w = cw, h = fc:getSize().h }, fc }

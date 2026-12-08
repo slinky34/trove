@@ -1352,8 +1352,14 @@ function Trove:loadSections()
     self.cover_failures = 0
     pcall(self.hello, self)
     local data, first_err, stale = { continue = {}, new = {}, recent = {}, want = {} }, nil, false
+    -- The Home tiles that need a list even when its row below is turned off.
+    local tile_on = {}
+    if self:sectionOn("tiles") then
+        for _i, t in ipairs(require("trove_bento").clean(self.settings:readSetting("home_tiles"))) do tile_on[t.id] = true end
+    end
+    local TILE_FOR = { new = "newch", want = "want", recent = "recent" }
     local function fetch(key, path, params, pick)
-        if not self:sectionOn(key) then return end
+        if not self:sectionOn(key) and not tile_on[TILE_FOR[key] or ""] then return end
         local got, err, old = self.api:getCached(path, params)
         if got then
             data[key] = pick and pick(got) or got
@@ -1473,6 +1479,11 @@ function Trove:buildBento(cont, data)
     b.on_menu = function() self:showHomeMenu() end
     b.on_stats = function() self:showTroveMenu() end
     b.hero = self.home_hero or (cont[1] and self:entryFor(cont[1], "continue")) or nil
+    if b.hero and cont[1] and not self:flag("hero_opens", true) then
+        local first = cont[1]
+        b.hero.on_tap = function() self:showBook(first) end
+    end
+    b.tiles = self.settings:readSetting("home_tiles")
 
     -- Streak, the week and the goal, from /stats.
     local st = self.api:getCached("/api/v1/stats", { days = 7 }) or {}
@@ -1486,6 +1497,9 @@ function Trove:buildBento(cont, data)
         total = total + secs
     end
     b.streak = { days = st.streak and st.streak.current or 0, week = week }
+    local today_secs = by_day[os.date("%Y-%m-%d")] or 0
+    b.today = { text = today_secs > 0 and duration(today_secs) or _("Not yet"),
+        sub = today_secs > 0 and _("read today") or _("nothing read today") }
     b.week = { text = duration(total), bars = bars }
     local goal = st.goal or {}
     local yday = tonumber(os.date("%j")) or 1
@@ -1578,6 +1592,9 @@ function Trove:buildBento(cont, data)
     end }
     b.recent = { entries = covers3(data.recent, "recent"), on_more = function()
         self:showList(_("Recently added"), data.recent, "recent") end }
+    b.newch = { entries = covers3(data.new, "new"), on_more = function()
+        self:showList(_("New chapters"), data.new or {}, "new") end }
+    b.want = { entries = covers3(data.want, "want"), on_more = function() self:showWantToRead() end }
 
     -- Counts along the bottom.
     local authors = self.api:getCached("/api/v1/authors", { limit = 3 }) or {}
@@ -1595,17 +1612,26 @@ function Trove:buildBento(cont, data)
     local recent_covers = {}
     for _, e in ipairs(b.recent.entries) do if e.cover then table.insert(recent_covers, e.cover) end end
     b.counts = {
-        { icon = "library", label = _("Library"), value = tostring(data.library_total or #(data.recent or {})), unit = _("titles"),
+        { key = "library", icon = "library", label = _("Library"), value = tostring(data.library_total or #(data.recent or {})), unit = _("titles"),
           covers = recent_covers, on_tap = function() self:showLibraryItems({ id = nil, name = nil }) end },
-        { icon = "pen", label = _("Authors"), value = tostring(authors.total or #names), unit = _("authors"),
+        { key = "authors", icon = "pen", label = _("Authors"), value = tostring(authors.total or #names), unit = _("authors"),
           sub = #names > 0 and (table.concat(names, ", ") .. "…") or nil, on_tap = function() self:showLibrary() end },
-        { icon = "layers", label = _("Series"), value = tostring(series.total or 0), unit = _("series"),
+        { key = "series", icon = "layers", label = _("Series"), value = tostring(series.total or 0), unit = _("series"),
           on_tap = function() self:showAllSeries() end },
-        { icon = "device", label = _("On device"), value = tostring(here), unit = here == 1 and _("book here") or _("books here"),
+        { key = "device", icon = "device", label = _("On device"), value = tostring(here), unit = here == 1 and _("book here") or _("books here"),
           bar = (disk.total and disk.used) and (disk.used / disk.total) or nil,
           bar_text = disk.available and T(_("%1 free"), disk.available >= 10 * 1073741824
               and string.format("%d GB", math.floor(disk.available / 1073741824)) or human_size(disk.available)) or nil,
           on_tap = function() self:closeHome() self:showHistory() end },
+    }
+
+    b.places = {
+        { icon = "shelves", label = _("Libraries"), count = self.home_counts.libraries, on_tap = function() self:showLibrary() end },
+        { icon = "layers", label = _("Series"), count = series.total, on_tap = function() self:showAllSeries() end },
+        { icon = "folder", label = _("Shelves"), on_tap = function() self:showShelves() end },
+        { icon = "star", label = _("Want to read"), on_tap = function() self:showWantToRead() end },
+        { icon = "quote", label = _("Highlights"), on_tap = function() self:showHighlights() end },
+        { icon = "device", label = _("On device"), count = here, on_tap = function() self:closeHome() self:showHistory() end },
     }
 
     -- The "Shelves" layout (Home settings → Starting layout) uses the same
