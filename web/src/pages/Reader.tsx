@@ -3,12 +3,13 @@ import { ArrowLeft, ChevronLeft, ChevronRight, Highlighter, List, Trash2, Type, 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
-import { api, auth, type Highlight } from "../lib/api";
+import { api, auth, fontFaceCss, type Highlight, type ReaderFont } from "../lib/api";
 
 /** Reading look, kept per browser (like a Kindle's Aa menu). */
 interface ReaderPrefs {
   theme: "light" | "sepia" | "dark" | "black";
-  font: "publisher" | "serif" | "sans" | "dyslexic";
+  /** A built-in key ("publisher", "serif", …) or "custom:<family>" for a server font. */
+  font: string;
   size: number; // percent
   line: number; // line-height
   width: number; // max text width in px
@@ -20,7 +21,7 @@ const THEMES: Record<ReaderPrefs["theme"], { bg: string; fg: string; label: stri
   dark: { bg: "#1e1f22", fg: "#d7d7db", label: "Dark" },
   black: { bg: "#000000", fg: "#c8c8c8", label: "Black" },
 };
-const FONTS: Record<ReaderPrefs["font"], { css: string | null; label: string }> = {
+const FONTS: Record<string, { css: string | null; label: string }> = {
   publisher: { css: null, label: "Publisher" },
   serif: { css: "Georgia, 'Iowan Old Style', 'Palatino Linotype', serif", label: "Serif" },
   sans: { css: "-apple-system, 'Segoe UI', Inter, Roboto, sans-serif", label: "Sans" },
@@ -38,6 +39,21 @@ function loadPrefs(): ReaderPrefs {
   }
 }
 
+/** The CSS font stack for a font choice; null keeps the book's own fonts. */
+function fontCss(font: string): string | null {
+  if (font.startsWith("custom:")) return `${JSON.stringify(font.slice(7))}, Georgia, serif`;
+  return (FONTS[font] ?? FONTS.publisher).css;
+}
+
+/** Server fonts as @font-face rules inside one page of the book. Absolute
+ * URLs: the book's iframe doesn't share the page's address. */
+function addFontFaces(doc: Document | undefined, fonts: ReaderFont[]) {
+  if (!doc?.head) return;
+  const el = doc.getElementById("trove-reader-fonts") ?? Object.assign(doc.createElement("style"), { id: "trove-reader-fonts" });
+  el.textContent = fontFaceCss(fonts, window.location.origin);
+  doc.head.appendChild(el);
+}
+
 function applyPrefs(rendition: Rendition, prefs: ReaderPrefs) {
   const t = THEMES[prefs.theme];
   const themes = rendition.themes;
@@ -47,7 +63,7 @@ function applyPrefs(rendition: Rendition, prefs: ReaderPrefs) {
   // epub.js sizes the body itself in scrolled flow, so the text column is made
   // with side padding (percent of the frame) rather than max-width + auto margins.
 
-  const font = FONTS[prefs.font].css;
+  const font = fontCss(prefs.font);
   if (font) themes.override("font-family", font, true);
   else themes.override("font-family", "", false);
   themes.fontSize(`${prefs.size}%`);
@@ -113,6 +129,21 @@ export default function ReaderPage() {
   const tocRef = useRef<TocEntry[]>([]);
   const prefsRef = useRef(prefs);
   prefsRef.current = prefs;
+  const [serverFonts, setServerFonts] = useState<ReaderFont[]>([]);
+  const fontsRef = useRef<ReaderFont[]>([]);
+  fontsRef.current = serverFonts;
+  const customFamilies = [...new Set(serverFonts.map((f) => f.family))];
+
+  useEffect(() => {
+    api.fonts().then(setServerFonts).catch(() => undefined);
+  }, []);
+  // The font faces in this page (for the font buttons) and in every page of
+  // the book already on screen.
+  useEffect(() => {
+    addFontFaces(document, serverFonts);
+    const r = renditionRef.current as unknown as { getContents?: () => { document: Document }[] } | null;
+    for (const c of r?.getContents?.() ?? []) addFontFaces(c.document, serverFonts);
+  }, [serverFonts]);
 
   const chapterFor = useCallback((href: string | undefined): string => {
     if (!href) return "";
@@ -213,6 +244,7 @@ export default function ReaderPage() {
         });
         localRendition = rendition;
         renditionRef.current = rendition;
+        rendition.hooks.content.register((contents: { document: Document }) => addFontFaces(contents.document, fontsRef.current));
         applyPrefs(rendition, prefsRef.current);
 
         rendition.on("selected", (cfiRange: string, contents: { window: Window }) => {
@@ -418,11 +450,19 @@ export default function ReaderPage() {
             </div>
             <label>Font</label>
             <div className="seg">
-              {(Object.keys(FONTS) as ReaderPrefs["font"][]).map((k) => (
+              {Object.keys(FONTS).map((k) => (
                 <button key={k} className={prefs.font === k ? "on" : ""} style={{ fontFamily: FONTS[k].css ?? undefined }}
                   onClick={() => setPrefs({ ...prefs, font: k })}>{FONTS[k].label}</button>
               ))}
             </div>
+            {customFamilies.length > 0 && (
+              <div className="seg font-list">
+                {customFamilies.map((fam) => (
+                  <button key={fam} className={prefs.font === `custom:${fam}` ? "on" : ""} style={{ fontFamily: JSON.stringify(fam) }}
+                    onClick={() => setPrefs({ ...prefs, font: `custom:${fam}` })}>{fam}</button>
+                ))}
+              </div>
+            )}
             <label>Size <span className="muted">{prefs.size}%</span></label>
             <input type="range" min={70} max={200} step={5} value={prefs.size} onChange={(e) => setPrefs({ ...prefs, size: Number(e.target.value) })} />
             <label>Line spacing <span className="muted">{prefs.line.toFixed(1)}</span></label>

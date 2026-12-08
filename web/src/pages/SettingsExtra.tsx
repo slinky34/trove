@@ -23,6 +23,8 @@ import {
   type Library,
   type KoreaderOverview,
   type KoreaderPrefs,
+  type ReaderFont,
+  fontFaceCss,
   type SeriesCard,
   type Service,
   type User,
@@ -1917,5 +1919,113 @@ function SourceOrder({ values, set }: {
         ))}
       </div>
     </FoldCard>
+  );
+}
+
+
+const WEIGHT_NAMES: Record<number, string> = {
+  100: "Thin", 200: "Extra light", 300: "Light", 400: "Regular", 500: "Medium",
+  600: "Semibold", 700: "Bold", 800: "Extra bold", 900: "Black",
+};
+
+/** Admin: font files on the server that everyone can pick in the EPUB reader. */
+export function ReaderFontsPanel() {
+  const [fonts, setFonts] = useState<ReaderFont[]>([]);
+  const [note, setNote] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [names, setNames] = useState<Record<string, string>>({});
+  const load = () => api.fonts().then(setFonts).catch(() => undefined);
+  useEffect(() => { void load(); }, []);
+  // Show each family in its own font here too.
+  useEffect(() => {
+    const el = document.getElementById("trove-reader-fonts") ?? Object.assign(document.createElement("style"), { id: "trove-reader-fonts" });
+    el.textContent = fontFaceCss(fonts);
+    document.head.appendChild(el);
+  }, [fonts]);
+  const families = [...new Set(fonts.map((f) => f.family))];
+  const upload = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    setBusy(true);
+    setNote(null);
+    try {
+      const added = await api.addFonts([...files]);
+      setNote(`Added ${added.length} font file${added.length === 1 ? "" : "s"}: ${[...new Set(added.map((f) => f.family))].join(", ")}.`);
+      await load();
+    } catch (err) {
+      setNote(msg(err, "Couldn't add those fonts"));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const rename = async (family: string) => {
+    const to = (names[family] ?? "").trim();
+    if (!to || to === family) return;
+    try {
+      for (const f of fonts.filter((x) => x.family === family)) await api.editFont(f.id, { family: to });
+      setNames({ ...names, [family]: "" });
+      await load();
+    } catch (err) {
+      setNote(msg(err, "Couldn't rename"));
+    }
+  };
+  return (
+    <PanelFold id="reader-fonts" title="Reader fonts"
+      meta={fonts.length ? `${families.length} famil${families.length === 1 ? "y" : "ies"}` : "None added"}>
+      <p className="muted small">
+        Fonts added here show up for everyone in the EPUB reader under Text and theme. Add TTF, OTF, WOFF or WOFF2
+        files. Add each style of a family (Regular, Bold, Italic, Bold Italic) so bold and italic text look right. The
+        family, weight and style come from the file name, like <code>Literata-BoldItalic.ttf</code>.
+      </p>
+      <label className="row" style={{ marginBottom: 12 }}>
+        <input type="file" multiple accept=".ttf,.otf,.woff,.woff2,font/*" disabled={busy}
+          onChange={(e) => { void upload(e.target.files); e.target.value = ""; }} />
+        {busy && <span className="muted small">Uploading…</span>}
+      </label>
+      {note && <p className="small">{note}</p>}
+      {families.length === 0 && <p className="muted small">No fonts yet. The reader offers Publisher, Serif, Sans and Readable.</p>}
+      {families.map((family) => {
+        const files = fonts.filter((f) => f.family === family);
+        return (
+          <div key={family} className="card" style={{ padding: 12, marginBottom: 10 }}>
+            <div className="row" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
+              <strong style={{ fontFamily: JSON.stringify(family), fontSize: 20 }}>{family}</strong>
+              <span className="row small" style={{ gap: 6 }}>
+                <input placeholder="Rename family" value={names[family] ?? ""} style={{ width: 160 }}
+                  onChange={(e) => setNames({ ...names, [family]: e.target.value })} />
+                <button disabled={!(names[family] ?? "").trim() || names[family].trim() === family}
+                  onClick={() => void rename(family)}>Save</button>
+              </span>
+            </div>
+            <p style={{ fontFamily: JSON.stringify(family), margin: "8px 0" }}>
+              The quick brown fox jumps over the lazy dog. <b>Bold</b> <i>Italic</i>
+            </p>
+            <ul className="small" style={{ listStyle: "none", padding: 0, margin: 0 }}>
+              {files.map((f) => (
+                <li key={f.id} className="row" style={{ justifyContent: "space-between", gap: 8, padding: "4px 0" }}>
+                  <span style={{ fontFamily: JSON.stringify(family), fontWeight: f.weight, fontStyle: f.style }}>
+                    {WEIGHT_NAMES[f.weight] ?? f.weight}{f.style === "italic" ? " Italic" : ""}
+                  </span>
+                  <span className="row" style={{ gap: 6 }}>
+                    <select value={f.weight} onChange={(e) => void api.editFont(f.id, { weight: Number(e.target.value) }).then(load)}>
+                      {Object.entries(WEIGHT_NAMES).map(([w, n]) => <option key={w} value={w}>{n}</option>)}
+                    </select>
+                    <select value={f.style} onChange={(e) => void api.editFont(f.id, { style: e.target.value as "normal" | "italic" }).then(load)}>
+                      <option value="normal">Upright</option>
+                      <option value="italic">Italic</option>
+                    </select>
+                    <span className="muted">{Math.round(f.size / 1024)} KB</span>
+                    <button className="ghost" onClick={() => {
+                      if (confirm(`Remove ${family} ${WEIGHT_NAMES[f.weight] ?? f.weight}${f.style === "italic" ? " Italic" : ""}?`)) {
+                        void api.deleteFont(f.id).then(load);
+                      }
+                    }}>Remove</button>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        );
+      })}
+    </PanelFold>
   );
 }

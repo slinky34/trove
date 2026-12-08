@@ -8,6 +8,7 @@ import { ApiError, api, type Library, type MediaType, type Provider, type User }
 import {
   AccountPanel,
   BackupsPanel,
+  ReaderFontsPanel,
   DuplicatesPanel,
   LibraryHealthPanel,
   NotificationsPanel,
@@ -88,6 +89,7 @@ export default function SettingsPage({
               <ImportPanel />
               <EmailPanel />
               <NotificationsPanel />
+              <ReaderFontsPanel />
               <BackupsPanel />
               <LibraryHealthPanel />
               <DuplicatesPanel />

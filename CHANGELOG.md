@@ -18,6 +18,10 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.38
+
+- Reader fonts: admins add font files (TTF, OTF, WOFF, WOFF2) in Settings → Email, backups & tools → Reader fonts. Each family shows up for everyone in the EPUB reader's Text and theme panel. Family, weight and style are read from the file name and can be changed. Files are kept in the data volume under `fonts/`.
+
 ## 0.35.37
 
 - KOReader plugin 3.17.0: the Home sync button now syncs reading progress both ways for every Trove book on the Kobo, plus new chapters. Whichever side you read last wins: Kobo progress goes to Trove, and books you moved ahead or marked finished on the web are updated on the Kobo. New `/kosync/trove/sync` endpoint.

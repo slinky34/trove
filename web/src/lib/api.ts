@@ -656,7 +656,7 @@ export async function request<T>(
 ): Promise<T> {
   const headers = new Headers(init.headers);
   if (auth.access) headers.set("Authorization", `Bearer ${auth.access}`);
-  if (init.body && !headers.has("Content-Type")) {
+  if (init.body && !(init.body instanceof FormData) && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
 
@@ -699,6 +699,24 @@ function qs(params: Record<string, string | number | boolean | undefined | null>
     if (value !== undefined && value !== null && value !== "") query.set(key, String(value));
   }
   return query.toString();
+}
+
+/** A font an admin added to the server, for the EPUB reader. */
+export interface ReaderFont {
+  id: string;
+  family: string;
+  weight: number;
+  style: "normal" | "italic";
+  format: string;
+  url: string;
+  size: number;
+}
+
+/** @font-face rules for the server's reader fonts. */
+export function fontFaceCss(fonts: ReaderFont[], origin = ""): string {
+  return fonts.map((f) =>
+    `@font-face{font-family:${JSON.stringify(f.family)};src:url(${JSON.stringify(origin + f.url)}) format(${JSON.stringify(f.format)});` +
+    `font-weight:${f.weight};font-style:${f.style};font-display:swap}`).join("\n");
 }
 
 export const api = {
@@ -1008,6 +1026,16 @@ export const api = {
     }),
   importOpml: (file: File) =>
     request<{ queued: number }>("/podcasts/opml", { method: "POST", body: file, headers: { "Content-Type": "text/xml" } }),
+  fonts: () => request<ReaderFont[]>("/fonts"),
+  addFonts: (files: File[], family?: string) => {
+    const form = new FormData();
+    files.forEach((f) => form.append("files", f, f.name));
+    if (family) form.append("family", family);
+    return request<ReaderFont[]>("/fonts", { method: "POST", body: form });
+  },
+  editFont: (id: string, body: { family?: string; weight?: number; style?: "normal" | "italic" }) =>
+    request<ReaderFont>(`/fonts/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
+  deleteFont: (id: string) => request<void>(`/fonts/${id}`, { method: "DELETE" }),
   opmlUrl: () => `/api/v1/podcasts/opml?access_token=${auth.access ?? ""}`,
   ssoConfig: () => request<{ enabled: boolean; name: string; only: boolean }>("/auth/oidc/config"),
   ssoLink: () => request<{ url: string }>("/auth/oidc/link", { method: "POST" }),

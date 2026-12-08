@@ -10,6 +10,7 @@ from trove.api.v1 import (
     bookmarks,
     devices,
     feeds,
+    fonts,
     items,
     koreader,
     libraries,
@@ -52,3 +53,4 @@ api_router.include_router(feeds.router)
 api_router.include_router(activity.router)
 api_router.include_router(tracking.router)
 api_router.include_router(audiobooks.router)
+api_router.include_router(fonts.router)

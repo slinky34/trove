@@ -167,3 +167,42 @@ async def test_series_links_manual_and_anilist(client, session, tmp_path, monkey
     assert ("adaptation", "Batman TV", False) in rels and all(t != "The Anime" for _, t, _ in rels)
     manual = next(x for x in links if x["source"] == "manual")
     assert (await client.delete(f"/api/v1/series/{bat.id}/links/{manual['id']}", headers=h)).status_code == 204
+
+
+async def test_reader_fonts_admin_adds_users_list_file_is_public(full_client):
+    from trove.api.v1.fonts import guess_style
+
+    assert guess_style("Literata-SemiBoldItalic.ttf") == ("Literata", 600, "italic")
+    assert guess_style("AtkinsonHyperlegible-Bold.woff2") == ("Atkinson Hyperlegible", 700, "normal")
+    assert guess_style("Merriweather.otf") == ("Merriweather", 400, "normal")
+
+    admin = (await full_client.post("/api/v1/auth/register",
+                                    json={"username": "boss", "password": "correct-horse-battery"})).json()["access_token"]
+    h = {"Authorization": f"Bearer {admin}"}
+    ttf = b"\x00\x01\x00\x00" + b"\x00" * 200
+    r = await full_client.post("/api/v1/fonts", headers=h,
+                               files=[("files", ("Literata-BoldItalic.ttf", ttf, "font/ttf"))])
+    assert r.status_code == 200, r.text
+    font = r.json()[0]
+    assert (font["family"], font["weight"], font["style"], font["format"]) == ("Literata", 700, "italic", "truetype")
+    bad = await full_client.post("/api/v1/fonts", headers=h,
+                                 files=[("files", ("evil.ttf", b"<html>nope</html>", "font/ttf"))])
+    assert bad.status_code == 400
+
+    got = await full_client.get(font["url"])  # no sign-in: loaded from inside the book
+    assert got.status_code == 200 and got.content == ttf and got.headers["content-type"] == "font/ttf"
+
+    r = await full_client.patch(f"/api/v1/fonts/{font['id']}", headers=h, json={"family": "Literata Pro"})
+    assert r.json()["family"] == "Literata Pro"
+    assert [f["family"] for f in (await full_client.get("/api/v1/fonts", headers=h)).json()] == ["Literata Pro"]
+
+    await full_client.post("/api/v1/auth/register", json={"username": "reader", "password": "correct-horse-battery"})
+    tok = (await full_client.post("/api/v1/auth/login",
+                                  json={"username": "reader", "password": "correct-horse-battery"})).json().get("access_token")
+    if tok:
+        rh = {"Authorization": f"Bearer {tok}"}
+        assert len((await full_client.get("/api/v1/fonts", headers=rh)).json()) == 1
+        assert (await full_client.delete(f"/api/v1/fonts/{font['id']}", headers=rh)).status_code == 403
+
+    assert (await full_client.delete(f"/api/v1/fonts/{font['id']}", headers=h)).status_code == 200
+    assert (await full_client.get(font["url"])).status_code == 404

@@ -548,6 +548,8 @@ details.panel[open] summary::before { transform: rotate(90deg); }
 .seg { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
 .seg button { padding: 8px; border-radius: 8px; }
 .seg button.on { border-color: var(--accent); color: var(--accent); }
+.seg.font-list { margin-top: 6px; }
+.seg.font-list button { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .toc { list-style: none; margin: 0; padding: 0; }
 .toc li button { width: 100%; text-align: left; background: transparent; border: 0; padding: 7px 8px; border-radius: 8px; font-size: 14px; }
 .toc li button:hover { background: var(--surface-2, rgba(127,127,127,.12)); }
