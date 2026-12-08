@@ -1539,3 +1539,17 @@ html.comic-open, html.comic-open body { background: #000; overscroll-behavior: n
 .tap-guide-note { position: absolute; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); transform: translateX(-50%); background: rgba(0, 0, 0, 0.75); padding: 10px 16px; border-radius: 12px; text-align: center; font-size: 13.5px; line-height: 1.5; width: max-content; max-width: calc(100% - 32px); }
 .tap-guide-note .muted { color: #bbb; }
 
+
+/* Settings panels that start collapsed */
+.panel.panel-fold { padding-top: 6px; padding-bottom: 6px; }
+.panel.panel-fold.open { padding-bottom: 22px; }
+.panel-fold-head { display: flex; align-items: center; gap: 10px; }
+.panel-fold-head > button {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 14px 0; background: none; border: none;
+  border-radius: 0; text-align: left; justify-content: flex-start; color: var(--text);
+}
+.panel-fold-head > button:hover:not(:disabled) { background: none; color: var(--accent-2); }
+.panel-fold-head h3 { margin: 0; flex: 1; min-width: 0; }
+.panel-fold.open .fold-chev { transform: rotate(90deg); }
+.panel-fold-body { display: block; }
+.panel-fold-body > :first-child { margin-top: 0; }

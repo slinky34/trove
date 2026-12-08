@@ -122,6 +122,17 @@ async def push_readwise(session: AsyncSession, user_id: int, bookmark_ids: list[
         .where(Bookmark.id.in_(bookmark_ids), Bookmark.highlight_text.is_not(None))
         .options(selectinload(Item.credits).selectinload(ItemCredit.author))
     )).all()
+    from trove.tracking import excluded, library_ids
+
+    only = library_ids(integration)
+    keep = []
+    for b, item in rows:
+        if only is not None and item.library_id not in only:
+            continue
+        if await excluded(session, user_id, item):
+            continue
+        keep.append((b, item))
+    rows = keep
     payload = [{
         "text": b.highlight_text[:8191],
         "title": item.title,

@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import uuid
+
+from sqlalchemy import select
 
 from trove import highlights, readinglists, serieslinks
 from trove.models import Bookmark, Item, Library, MediaType, Series, UserIntegration
@@ -94,6 +97,14 @@ async def test_readwise_push_shapes_the_payload(client, session, tmp_path, monke
     assert sent["headers"]["Authorization"] == "Token rw-token"
     hl = sent["json"]["highlights"][0]
     assert hl["text"] == "Quote" and hl["title"] == "Dune" and hl["note"] == "n" and hl["category"] == "books"
+
+    # A library left out of Readwise in Settings sends nothing.
+    rw = await session.scalar(select(UserIntegration).where(UserIntegration.provider == "readwise"))
+    rw.library_ids = json.dumps([dune.library_id + 999])
+    await session.commit()
+    sent.clear()
+    assert await highlights.push_readwise(session, 1, [b.id]) == 0
+    assert sent == {}
 
 
 CBL = b"""<?xml version="1.0"?>

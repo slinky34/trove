@@ -250,7 +250,7 @@ export default function ItemDetailPage({ user }: { user: User }) {
             {canEdit && <button onClick={() => setDialog("find")}><Search size={16} /> Find metadata</button>}
             {canEdit && <button className="icon" title="Refresh metadata from its source" onClick={() => void refresh()}><RefreshCw size={16} /></button>}
           </div>
-          <TrackingToggle itemId={item.id} media={item.media_type} />
+          <TrackingToggle itemId={item.id} media={item.media_type} libraryId={item.library_id} />
           {item.media_type === "audiobook" && <AudioTools item={item} isAdmin={user.is_admin} onChanged={() => setVersion((v) => v + 1)} />}
 
           {item.tags.length > 0 && (

@@ -151,7 +151,7 @@ export default function SeriesPage({ user }: { user: User }) {
             {user.is_admin && <button onClick={() => setDialog("edit")}><Pencil size={16} /> Edit</button>}
             {user.is_admin && <button onClick={() => setEditing(true)}><ListOrdered size={16} /> {books ? "Edit order" : "Edit chapters"}</button>}
           </div>
-          <TrackingToggle seriesId={s.id} media={books ? s.media_type! : "comic"} />
+          <TrackingToggle seriesId={s.id} media={books ? s.media_type! : "comic"} libraryId={s.library_id} />
 
           {s.genres.length > 0 && (
             <div className="row small" style={{ gap: 6 }}>

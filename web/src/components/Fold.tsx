@@ -1,6 +1,6 @@
 /** A collapsible settings section; remembers open/closed per browser. */
 import { ChevronRight } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type FormEvent, type ReactNode, useState } from "react";
 
 export default function Fold({
   id,
@@ -42,5 +42,73 @@ export default function Fold({
       </button>
       {open && <div className="fold-body">{children}</div>}
     </section>
+  );
+}
+
+function remembered(key: string, fallback: boolean): boolean {
+  try {
+    const v = localStorage.getItem(key);
+    return v === null ? fallback : v === "1";
+  } catch {
+    return fallback;
+  }
+}
+
+/** A whole settings panel that starts collapsed (title, chevron, a short summary) and
+ * opens on tap; remembered per browser. `as="form"` keeps a panel that saves on submit. */
+export function PanelFold({
+  id,
+  title,
+  meta,
+  actions,
+  defaultOpen = false,
+  as = "div",
+  onSubmit,
+  children,
+}: {
+  id: string;
+  title: ReactNode;
+  meta?: ReactNode;
+  actions?: ReactNode;
+  defaultOpen?: boolean;
+  as?: "div" | "form";
+  onSubmit?: (e: FormEvent<HTMLFormElement>) => void;
+  children: ReactNode;
+}) {
+  const key = `trove.panel.${id}`;
+  const [open, setOpen] = useState<boolean>(() => remembered(key, defaultOpen));
+  const toggle = () =>
+    setOpen((o) => {
+      try {
+        localStorage.setItem(key, o ? "0" : "1");
+      } catch {
+        /* not remembered */
+      }
+      return !o;
+    });
+  const head = (
+    <div className="panel-fold-head">
+      <button type="button" onClick={toggle} aria-expanded={open}>
+        <ChevronRight size={18} className="fold-chev" />
+        <h3>{title}</h3>
+        {meta != null && meta !== "" && <span className="fold-meta">{meta}</span>}
+      </button>
+      {open && actions}
+    </div>
+  );
+  const cls = `panel panel-fold${open ? " open" : ""}`;
+  if (as === "form") {
+    return (
+      <form className={cls} onSubmit={onSubmit}>
+        {head}
+        {open && <div className="panel-fold-body">{children}</div>}
+      </form>
+    );
+  }
+  return (
+    <div className={cls}>
+      {head}
+      {open && <div className="panel-fold-body">{children}</div>}
+    </div>
   );
 }

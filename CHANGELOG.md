@@ -18,6 +18,12 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.31
+
+- The "Sync to Hardcover" tick on a book or series page now follows Settings → Tracking → Libraries. When the book's library is turned off for every connected tracker, the page says "Not synced to Hardcover: this library is turned off" instead of showing a tick. (Syncing itself already skipped those libraries.)
+- Readwise highlights now skip libraries left out in its Libraries setting, and books or series kept out of tracking.
+- Settings: every section now starts collapsed, showing just its title and a short summary (libraries, users, "3 of 170 linked", extensions installed). Tap a title to open it; each section remembers being open or closed in that browser.
+
 ## 0.35.30
 
 - Web Settings → KOReader → Where each library saves: each library shows where

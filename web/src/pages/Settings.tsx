@@ -1,6 +1,7 @@
 import { ChevronRight, DownloadCloud, FolderOpen, HardDrive, Music, Tablet, UserCog, Users } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 
+import { PanelFold } from "../components/Fold";
 import FolderPicker from "../components/FolderPicker";
 import { ApiError, api, type Library, type MediaType, type Provider, type User } from "../lib/api";
 import {
@@ -293,8 +294,7 @@ function Libraries({ onChanged }: { onChanged: () => void }) {
   }
 
   return (
-    <div className="panel">
-      <h3>Libraries</h3>
+    <PanelFold id="libraries" title="Libraries" meta={`${libraries.length} ${libraries.length === 1 ? "library" : "libraries"}`}>
       <p className="muted">
         Pick any folder the container can see: everything under <code>/library</code>, plus any optional extra
         mounts you added to the stack.
@@ -447,7 +447,7 @@ function Libraries({ onChanged }: { onChanged: () => void }) {
       {error && <div className="error">{error}</div>}
       {notice && <div className="notice">{notice}</div>}
       {sourcesFor && <SourcesDialog library={sourcesFor} onClose={() => setSourcesFor(null)} />}
-    </div>
+    </PanelFold>
   );
 }
 
@@ -468,8 +468,7 @@ function Integrations({ isAdmin }: { isAdmin: boolean }) {
   }, []);
 
   return (
-    <div className="panel">
-      <h3>Integrations</h3>
+    <PanelFold id="integrations" title="Integrations">
       <p className="muted">
         Nothing is connected until you connect it. Trove makes no requests to these
         services — and scans never contact them at all — until a provider below is
@@ -488,7 +487,7 @@ function Integrations({ isAdmin }: { isAdmin: boolean }) {
         ))}
         {providers.length === 0 && <span className="muted">Loading…</span>}
       </div>
-    </div>
+    </PanelFold>
   );
 }
 
@@ -746,8 +745,7 @@ function KoboDevices() {
   }
 
   return (
-    <div className="panel">
-      <h3>Kobo devices</h3>
+    <PanelFold id="kobo-devices" title="Kobo devices">
       <p className="muted">
         Register a device to get its sync URL, then set <code>api_endpoint</code> in
         <code>.kobo/Kobo/Kobo eReader.conf</code> on the device to that URL.
@@ -795,7 +793,7 @@ function KoboDevices() {
         </button>
       </form>
       {error && <div className="error">{error}</div>}
-    </div>
+    </PanelFold>
   );
 }
 
@@ -939,8 +937,7 @@ function ImportPanel() {
     }
   }
   return (
-    <div className="panel">
-      <h3>Move in from another app</h3>
+    <PanelFold id="move-in-from-another-app" title="Move in from another app">
       <p className="muted small" style={{ marginTop: 0 }}>
         Brings reading state over from the app you're replacing. Nothing in the other app is changed. Check first: it shows what matches before anything is written.
       </p>
@@ -981,6 +978,6 @@ function ImportPanel() {
           )}
         </div>
       )}
-    </div>
+    </PanelFold>
   );
 }

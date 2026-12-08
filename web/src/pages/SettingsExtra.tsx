@@ -4,7 +4,7 @@ import { createPortal } from "react-dom";
 
 import FoldCard from "../components/FoldCard";
 import FolderPicker from "../components/FolderPicker";
-import Fold from "../components/Fold";
+import Fold, { PanelFold } from "../components/Fold";
 import { Link } from "react-router-dom";
 
 import {
@@ -39,8 +39,7 @@ export function ServicesPanel() {
     void refresh();
   }, []);
   return (
-    <div className="panel">
-      <h3>Music services</h3>
+    <PanelFold id="music-services" title="Music services">
       <p className="muted">
         Music requests are passed to Lidarr (albums, artists) or deemix (songs, albums). URLs are as seen from
         the Trove container. With <code>docker compose --profile music</code> that's the service name, e.g.{" "}
@@ -49,7 +48,7 @@ export function ServicesPanel() {
       {services.map((s) => (
         <ServiceCard key={s.name} service={s} onChanged={refresh} />
       ))}
-    </div>
+    </PanelFold>
   );
 }
 
@@ -159,8 +158,7 @@ export function UsersPanel({ me }: { me: User }) {
     api.updateUser(id, body).then(refresh).catch((err) => setError(msg(err, "Update failed")));
 
   return (
-    <div className="panel">
-      <h3>Users</h3>
+    <PanelFold id="users" title="Users" meta={`${users.length} ${users.length === 1 ? "user" : "users"}`}>
       <table className="table">
         <thead>
           <tr>
@@ -258,7 +256,7 @@ export function UsersPanel({ me }: { me: User }) {
           }}
         />
       )}
-    </div>
+    </PanelFold>
   );
 }
 
@@ -431,11 +429,9 @@ export function KoreaderOverviewPanel() {
   const file = o.settings.file === "index_title" ? `${example.index} - ${example.title}` : o.settings.file === "author_title" ? `${example.author} - ${example.title}` : example.title;
   const devices = o.devices.filter((d) => showRetired || !d.retired);
   return (
-    <div className="panel stack" style={{ gap: 14 }}>
-      <div className="row" style={{ alignItems: "center" }}>
-        <h3 style={{ margin: 0, flex: 1 }}>KOReader status</h3>
-        <button onClick={() => void load()}><RefreshCw size={14} /> Refresh</button>
-      </div>
+    <PanelFold id="koreader-status" title="KOReader status" meta={`last sync ${ago(o.last_sync)}`}
+      actions={<button type="button" onClick={() => void load()}><RefreshCw size={14} /> Refresh</button>}>
+      <div className="stack" style={{ gap: 14 }}>
       <div className="ko-stats">
         <div><span className="muted small">Sync as</span><b>{o.username}</b></div>
         <div><span className="muted small">Last sync</span><b>{ago(o.last_sync)}</b></div>
@@ -515,7 +511,7 @@ export function KoreaderOverviewPanel() {
           </div>
         </>
       )}
-    </div>
+    </div></PanelFold>
   );
 }
 
@@ -594,8 +590,7 @@ export function KoreaderPanel() {
   }
 
   return (
-    <div className="panel">
-      <h3>KOReader</h3>
+    <PanelFold id="koreader" title="KOReader">
       <p className="muted">
         Trove works as a KOReader progress-sync server (kosync) and an OPDS catalog. The Trove plugin sets
         both up in one step, and also sends reading status and highlights back to Trove.
@@ -664,7 +659,7 @@ export function KoreaderPanel() {
           Trove username and password.
         </li>
       </ul>
-    </div>
+    </PanelFold>
   );
 }
 
@@ -1070,8 +1065,7 @@ export function ChapterOrderPanel() {
   const set = rows.filter((r) => r.official_url);
   const shown = rows.filter((r) => (show === "all" ? true : show === "set" ? r.official_url : !r.official_url));
   return (
-    <div className="panel">
-      <h3>Official chapter order</h3>
+    <PanelFold id="official-chapter-order" title="Official chapter order" meta={`${set.length} of ${rows.length} linked`}>
       <p className="muted small">
         Every comic and manhwa series, and whether it follows the publisher's chapter order (WEBTOON, Tapas, Lezhin,
         Tappytoon, Manta, Mr.Blue). {set.length} of {rows.length} have a link. Refresh after new chapters arrive so
@@ -1134,7 +1128,7 @@ export function ChapterOrderPanel() {
           ))}
         </tbody>
       </table>
-    </div>
+    </PanelFold>
   );
 }
 
@@ -1189,8 +1183,7 @@ export function SourcesPanel() {
         }}
       />
     )}
-    <form className="panel" onSubmit={save}>
-      <h3>Sources</h3>
+    <PanelFold id="sources" title="Sources" as="form" onSubmit={save}>
       <p className="muted">
         Trove finds and downloads requested books, audiobooks and manga itself, then files them into your
         libraries.
@@ -1286,7 +1279,7 @@ export function SourcesPanel() {
         <button className="primary">Save</button>
         {note && <span className="muted small">{note}</span>}
       </div>
-    </form>
+    </PanelFold>
     </>
   );
 }
@@ -1347,8 +1340,7 @@ export function ExtensionsPanel() {
     .sort((a, b) => Number(b.isInstalled) - Number(a.isInstalled) || a.name.localeCompare(b.name));
 
   return (
-    <div className="panel">
-      <h3>Manga extensions</h3>
+    <PanelFold id="manga-extensions" title="Manga extensions" meta={exts.length ? `${exts.filter((e) => e.isInstalled).length} installed` : undefined}>
       <p className="muted">
         Add Mihon / Tachiyomi extension repositories (like Suwayomi) to search and download from many more
         manga, manhwa and comic sites. Trove runs the extensions itself; nothing else to install.
@@ -1484,7 +1476,7 @@ export function ExtensionsPanel() {
           </div>
         </>
       )}
-    </div>
+    </PanelFold>
   );
 }
 
@@ -1509,8 +1501,7 @@ export function EmailPanel() {
     setNote(t.ok ? `Saved. ${t.detail}` : `Saved, but: ${t.detail}`);
   }
   return (
-    <form className="panel" onSubmit={save}>
-      <h3>Email (Send to device)</h3>
+    <PanelFold id="email-send-to-device" title="Email (Send to device)" as="form" onSubmit={save}>
       <p className="muted small">
         Lets everyone email books to their Kindle, Kobo or any e-reader address from a book's page. For Kindle,
         add the "From" address below to Amazon's <em>Approved Personal Document E-mail List</em>.
@@ -1537,7 +1528,7 @@ export function EmailPanel() {
         <button className="primary">Save and test</button>
       </div>
       {note && <div className="notice">{note}</div>}
-    </form>
+    </PanelFold>
   );
 }
 
@@ -1548,8 +1539,7 @@ export function DeviceEmailPanel() {
     api.preferences().then((p) => setEmail(String(p.ereader_email ?? ""))).catch(() => undefined);
   }, []);
   return (
-    <div className="panel">
-      <h3>Send to device</h3>
+    <PanelFold id="send-to-device" title="Send to device">
       <p className="muted small">Your Kindle / Kobo / e-reader email address. “Send to device” on a book emails it here.</p>
       <form
         className="row"
@@ -1564,7 +1554,7 @@ export function DeviceEmailPanel() {
         <button className="primary">Save</button>
       </form>
       {note && <div className="notice">{note}</div>}
-    </div>
+    </PanelFold>
   );
 }
 
@@ -1578,8 +1568,7 @@ export function BackupsPanel() {
     api.sourceSettings().then(setCfg).catch(() => undefined);
   }, []);
   return (
-    <div className="panel">
-      <h3>Backups</h3>
+    <PanelFold id="backups" title="Backups">
       <p className="muted small">
         A backup holds the database (libraries, progress, shelves, ratings, settings) and its encryption key. Your
         media files aren't included. Backups are kept in the data volume under <code>backups/</code>.
@@ -1659,7 +1648,7 @@ export function BackupsPanel() {
           {list.length === 0 && <tr><td className="muted">No backups yet.</td></tr>}
         </tbody>
       </table>
-    </div>
+    </PanelFold>
   );
 }
 
@@ -1686,8 +1675,7 @@ export function DuplicatesPanel() {
   }
 
   return (
-    <div className="panel">
-      <h3>Duplicates</h3>
+    <PanelFold id="duplicates" title="Duplicates">
       <p className="muted small">Books and audiobooks that look like the same work (same ISBN, or same title and author). Merging keeps one entry and folds the other files into it as extra formats, like Calibre.</p>
       {note && <div className="notice">{note}</div>}
       {groups === null && <div className="muted">Looking…</div>}
@@ -1705,7 +1693,7 @@ export function DuplicatesPanel() {
           <button style={{ marginTop: 6 }} onClick={() => void merge(gi, g)}>Merge into selected</button>
         </div>
       ))}
-    </div>
+    </PanelFold>
   );
 }
 
@@ -1737,8 +1725,7 @@ export function NotificationsPanel() {
     setNote(t.ok ? `Saved. Test sent: ${t.detail}` : `Saved, but: ${t.detail}`);
   }
   return (
-    <form className="panel" onSubmit={save}>
-      <h3>Notifications</h3>
+    <PanelFold id="notifications" title="Notifications" as="form" onSubmit={save}>
       <p className="muted small">
         One URL per line. Discord webhook URLs post an embed, <code>https://ntfy.sh/your-topic</code> (or your own ntfy server,
         <code>?token=</code> for auth) sends a push, any other URL gets a JSON POST <code>{"{event, title, message, url}"}</code>.
@@ -1767,7 +1754,7 @@ export function NotificationsPanel() {
         )}
       </div>
       {note && <div className="notice">{note}</div>}
-    </form>
+    </PanelFold>
   );
 }
 
@@ -1780,7 +1767,7 @@ export function LibraryHealthPanel() {
   useEffect(() => {
     void load();
   }, []);
-  if (!h) return <div className="panel"><h3>Library health</h3><div className="muted">Checking…</div></div>;
+  if (!h) return <PanelFold id="library-health" title="Library health" meta="checking…"><div className="muted">Checking…</div></PanelFold>;
 
   const Section = ({ title, rows, action }: { title: string; rows: { key: string; node: JSX.Element }[]; action?: JSX.Element }) => (
     <details open={rows.length > 0 && rows.length < 8}>
@@ -1794,8 +1781,8 @@ export function LibraryHealthPanel() {
   );
 
   return (
-    <div className="panel stack" style={{ gap: 10 }}>
-      <div className="row"><h3 style={{ margin: 0, flex: 1 }}>Library health</h3><button onClick={() => void load()}>Re-check</button></div>
+    <PanelFold id="library-health" title="Library health" actions={<button type="button" onClick={() => void load()}>Re-check</button>}>
+      <div className="stack" style={{ gap: 10 }}>
       <Section
         title="Missing files"
         rows={h.missing_files.map((m) => ({ key: m.path, node: <><Link to={`/item/${m.item_id}`}>{m.title}</Link> <span className="muted">{m.path}</span></> }))}
@@ -1818,7 +1805,7 @@ export function LibraryHealthPanel() {
       />
       <Section title="Requests stuck downloading for 2+ days" rows={h.stuck_requests.map((m) => ({ key: String(m.id), node: <Link to="/requests">{m.title}</Link> }))} />
       {note && <div className="notice">{note}</div>}
-    </div>
+    </div></PanelFold>
   );
 }
 
