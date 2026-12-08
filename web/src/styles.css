@@ -1565,3 +1565,17 @@ html.comic-open, html.comic-open body { background: #000; overscroll-behavior: n
 }
 @keyframes saved-in { from { opacity: 0; transform: translate(-50%, 8px); } to { opacity: 1; transform: translate(-50%, 0); } }
 @media (max-width: 760px) { .saved-toast { bottom: calc(76px + env(safe-area-inset-bottom)); } }
+
+/* Reader: night light, hidden bars, bookmarks */
+.night-light { position: absolute; inset: 0; z-index: 20; pointer-events: none;
+  background: rgba(255, 138, 30, calc(var(--warm) * 0.32)); mix-blend-mode: multiply; }
+.night-light::after { content: ""; position: absolute; inset: 0; background: rgba(0, 0, 0, var(--dim)); }
+.reader.bars-hidden header, .reader.bars-hidden footer { display: none; }
+.reader.bars-hidden .page-turn { opacity: 0; }
+.reader-panel .check-row { align-items: center; margin-top: 14px; }
+.reader-panel .panel-sub { margin: 14px 0 2px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.reader-panel .page-note textarea { width: 100%; resize: vertical; }
+.reader-panel .page-note .row { display: flex; gap: 8px; margin-top: 6px; }
+.reader-panel .page-note .spacer { flex: 1; }
+.bm-row { border-left-color: var(--accent) !important; }
+.reader footer { padding-bottom: calc(8px + env(safe-area-inset-bottom)); }

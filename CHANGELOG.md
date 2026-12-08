@@ -18,6 +18,13 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.42
+
+- Web EPUB reader: the whole book is one continuous scroll. The next chapter loads below the one you're reading, so there's no tapping arrows between chapters.
+- Web EPUB reader: full screen button (where the browser allows it), and tapping the page hides or shows the top and bottom bars.
+- Web EPUB reader: night light (warm filter with warmth and dim sliders) from the moon button or Text and theme.
+- Web EPUB reader: bookmarks (bookmark button at the top) and notes on a page without selecting text. The Notes panel lists bookmarks, page notes and highlights.
+
 ## 0.35.41
 
 - KOReader plugin 3.19.0: **Bookshelf start page.** Trove's Home now opens as a bookshelf: your current book on top (cover, title, author, series, progress and time left), tabs for Home, Recent, Series and Favorites, and folder and book cards with covers underneath. It reads only what's on the Kobo, so it's quick and works offline. The ▦ button opens the full Trove dashboard; Settings → Home → Starting layout switches back to Tiles or Shelves.

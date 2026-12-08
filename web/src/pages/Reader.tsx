@@ -1,9 +1,9 @@
-import ePub, { type Book, type Rendition } from "epubjs";
-import { ArrowLeft, ChevronLeft, ChevronRight, Highlighter, List, Trash2, Type, X } from "lucide-react";
+import ePub, { type Book, EpubCFI, type Rendition } from "epubjs";
+import { ArrowLeft, Bookmark, BookmarkCheck, ChevronLeft, ChevronRight, Highlighter, List, Maximize, Minimize, Moon, NotebookPen, Trash2, Type, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
-import { api, auth, fontFaceCss, type Highlight, type ReaderFont } from "../lib/api";
+import { api, auth, type BookmarkRow, fontFaceCss, type Highlight, type ReaderFont } from "../lib/api";
 
 /** Reading look, kept per browser (like a Kindle's Aa menu). */
 interface ReaderPrefs {
@@ -13,8 +13,12 @@ interface ReaderPrefs {
   size: number; // percent
   line: number; // line-height
   width: number; // max text width in px
+  /** Night light: a warm filter over the page (and optional dimming). */
+  night: boolean;
+  warmth: number; // 0–100
+  dim: number; // 0–70
 }
-const DEFAULT_PREFS: ReaderPrefs = { theme: "light", font: "publisher", size: 100, line: 1.6, width: 720 };
+const DEFAULT_PREFS: ReaderPrefs = { theme: "light", font: "publisher", size: 100, line: 1.6, width: 720, night: false, warmth: 45, dim: 0 };
 const THEMES: Record<ReaderPrefs["theme"], { bg: string; fg: string; label: string }> = {
   light: { bg: "#ffffff", fg: "#1d1d1f", label: "Light" },
   sepia: { bg: "#f4ecd8", fg: "#5b4636", label: "Sepia" },
@@ -71,7 +75,7 @@ function applyPrefs(rendition: Rendition, prefs: ReaderPrefs) {
   // (A stylesheet rule with !important: epub.js later writes its own inline
   // padding without !important, which would replace an inline override.)
   themes.default({
-    body: { padding: `24px max(28px, calc((100% - ${prefs.width}px) / 2)) 96px !important` },
+    body: { padding: `24px max(28px, calc((100% - ${prefs.width}px) / 2)) 48px !important` },
     "a, a:link, a:visited": { color: prefs.theme === "light" || prefs.theme === "sepia" ? "#1a5fb4" : "#8ab4f8 !important" },
     "p, li, span, div, h1, h2, h3, h4, h5, h6, blockquote": prefs.theme === "dark" || prefs.theme === "black"
       ? { color: "inherit !important", background: "transparent !important" } : {},
@@ -125,6 +129,12 @@ export default function ReaderPage() {
   const [highlights, setHighlights] = useState<Highlight[]>([]);
   const [selection, setSelection] = useState<{ cfi: string; text: string } | null>(null);
   const [note, setNote] = useState("");
+  const [bookmarks, setBookmarks] = useState<BookmarkRow[]>([]);
+  const [here, setHere] = useState<{ start: string; end: string } | null>(null);
+  const [pageNote, setPageNote] = useState<string | null>(null);
+  const [bars, setBars] = useState(true);
+  const [fullscreen, setFullscreen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
   const bookRef = useRef<Book | null>(null);
   const tocRef = useRef<TocEntry[]>([]);
   const prefsRef = useRef(prefs);
@@ -237,16 +247,16 @@ export default function ReaderPage() {
         });
         if (cancelled) return;
 
-        // Scrolled flow rather than epub.js's paginated columns. Pagination
-        // depends on the container reporting final pixel dimensions at attach
-        // time; inside a flex layout it intermittently mis-sizes, leaving blank
-        // pages and — worse — stopping "relocated" from firing, which silently
-        // breaks progress saving. Scrolled flow has no such dependency, and
-        // matches how most people read in a browser anyway.
+        // One continuous scroll through the whole book: the next chapter is
+        // loaded below the current one as you scroll, so there's no tapping
+        // to move between chapters. (Paginated columns are avoided: inside a
+        // flex layout they intermittently mis-size, leaving blank pages and
+        // stopping "relocated", which breaks progress saving.)
         const rendition = book.renderTo(container, {
           width: "100%",
           height: "100%",
-          flow: "scrolled-doc",
+          flow: "scrolled",
+          manager: "continuous",
         });
         localRendition = rendition;
         renditionRef.current = rendition;
@@ -263,6 +273,14 @@ export default function ReaderPage() {
           });
           // keep the browser's own selection menu out of the way on touch screens
           void contents;
+        });
+
+        // A tap on the page (not a text selection) shows or hides the bars.
+        rendition.on("click", (event: MouseEvent) => {
+          const win = (event.view ?? null) as Window | null;
+          if (win?.getSelection()?.toString()) return;
+          if ((event.target as HTMLElement | null)?.closest?.("a")) return;
+          setBars((b) => !b);
         });
 
         const record = (cfi: string, immediate = false) => {
@@ -293,6 +311,7 @@ export default function ReaderPage() {
         rendition.on("relocated", (location: { start: { cfi: string } }) => {
           if (cancelled || !location?.start?.cfi) return;
           lastCfi = location.start.cfi;
+          setHere({ start: location.start.cfi, end: (location as unknown as { end?: { cfi?: string } }).end?.cfi ?? location.start.cfi });
           if (jumping) openingCfi = location.start.cfi;
           else record(location.start.cfi);
           setChapter(chapterFor((location.start as unknown as { href?: string }).href));
@@ -313,6 +332,7 @@ export default function ReaderPage() {
           setHighlights(mine);
           mine.forEach(paint);
         }).catch(() => undefined);
+        void api.bookmarks(id).then((rows) => { if (!cancelled) setBookmarks(rows); }).catch(() => undefined);
 
         // currentLocation() returns a promise when the view is not ready yet, so
         // it is always awaited.
@@ -337,6 +357,8 @@ export default function ReaderPage() {
             const cfi = await locate();
             if (cfi && cfi !== lastCfi) {
               lastCfi = cfi;
+              const loc = (await Promise.resolve(rendition.currentLocation())) as unknown as { end?: { cfi?: string } };
+              setHere({ start: cfi, end: loc?.end?.cfi ?? cfi });
               record(cfi);
             }
           } catch {
@@ -423,6 +445,83 @@ export default function ReaderPage() {
     setHighlights((prev) => prev.filter((x) => x.id !== h.id));
   }
 
+  /** The bookmark on the part of the book that's on screen, if any. */
+  const cfi = new EpubCFI();
+  const bookmarkHere = here ? bookmarks.find((b) => {
+    if (!b.locator.startsWith("epubcfi")) return false;
+    try {
+      return cfi.compare(b.locator, here.start) >= 0 && cfi.compare(b.locator, here.end) <= 0;
+    } catch { return false; }
+  }) : undefined;
+
+  function percentOf(locator: string): number | undefined {
+    try {
+      const book = bookRef.current;
+      if (!book || book.locations.length() === 0) return undefined;
+      return Math.round((book.locations.percentageFromCfi(locator) || 0) * 1000) / 10;
+    } catch { return undefined; }
+  }
+
+  async function toggleBookmark() {
+    if (bookmarkHere) {
+      await api.deleteBookmark(bookmarkHere.id);
+      setBookmarks((prev) => prev.filter((b) => b.id !== bookmarkHere.id));
+      return;
+    }
+    if (!here) return;
+    const b = await api.addBookmark(id, { locator: here.start, title: chapter || title, percent: percentOf(here.start) });
+    setBookmarks((prev) => [...prev, b].sort((x, y) => (x.percent ?? 0) - (y.percent ?? 0)));
+  }
+
+  /** A note on this page (no text selected): kept as a bookmark with a note. */
+  async function savePageNote() {
+    const text = (pageNote ?? "").trim();
+    if (!text || !here) { setPageNote(null); return; }
+    if (bookmarkHere) {
+      const b = await api.editBookmark(bookmarkHere.id, { note: text });
+      setBookmarks((prev) => prev.map((x) => (x.id === b.id ? b : x)));
+    } else {
+      const b = await api.addBookmark(id, { locator: here.start, title: chapter || title, note: text, percent: percentOf(here.start) });
+      setBookmarks((prev) => [...prev, b].sort((x, y) => (x.percent ?? 0) - (y.percent ?? 0)));
+    }
+    setPageNote(null);
+  }
+
+  async function removeBookmark(b: BookmarkRow) {
+    await api.deleteBookmark(b.id);
+    setBookmarks((prev) => prev.filter((x) => x.id !== b.id));
+  }
+
+  // Full screen where the browser allows it (iPad Safari, desktop). Where it
+  // doesn't (iPhone), the button still hides the bars.
+  useEffect(() => {
+    const onChange = () => {
+      const on = !!(document.fullscreenElement ?? (document as unknown as { webkitFullscreenElement?: Element }).webkitFullscreenElement);
+      setFullscreen(on);
+      if (on) setBars(false);
+    };
+    document.addEventListener("fullscreenchange", onChange);
+    document.addEventListener("webkitfullscreenchange", onChange);
+    return () => {
+      document.removeEventListener("fullscreenchange", onChange);
+      document.removeEventListener("webkitfullscreenchange", onChange);
+    };
+  }, []);
+
+  function toggleFullscreen() {
+    const doc = document as unknown as { webkitFullscreenElement?: Element; webkitExitFullscreen?: () => void };
+    if (document.fullscreenElement || doc.webkitFullscreenElement) {
+      if (document.exitFullscreen) void document.exitFullscreen();
+      else doc.webkitExitFullscreen?.();
+      setBars(true);
+      return;
+    }
+    const el = rootRef.current as unknown as { requestFullscreen?: () => Promise<void>; webkitRequestFullscreen?: () => void } | null;
+    if (el?.requestFullscreen) void el.requestFullscreen().catch(() => setBars(false));
+    else if (el?.webkitRequestFullscreen) el.webkitRequestFullscreen();
+    else setBars(false);
+  }
+
   const theme = THEMES[prefs.theme];
 
   // Arrow keys and space are what people actually use to turn pages.
@@ -430,13 +529,19 @@ export default function ReaderPage() {
     function onKey(event: KeyboardEvent) {
       if (event.key === "ArrowRight" || event.key === " ") renditionRef.current?.next();
       if (event.key === "ArrowLeft") renditionRef.current?.prev();
+      if (event.key === "Escape") setBars(true);
     }
     window.addEventListener("keyup", onKey);
     return () => window.removeEventListener("keyup", onKey);
   }, []);
 
   return (
-    <div className={`reader reader-${prefs.theme}`} style={{ ["--page-bg" as string]: theme.bg, ["--page-fg" as string]: theme.fg }}>
+    <div ref={rootRef} className={`reader reader-${prefs.theme}${bars ? "" : " bars-hidden"}`} style={{ ["--page-bg" as string]: theme.bg, ["--page-fg" as string]: theme.fg }}>
+      {prefs.night && (
+        <div className="night-light" aria-hidden style={{
+          ["--warm" as string]: String(prefs.warmth / 100), ["--dim" as string]: String(prefs.dim / 100),
+        }} />
+      )}
       <header>
         <Link to={`/item/${id}`} className="icon-btn" title="Back"><ArrowLeft size={18} /></Link>
         <div className="reader-titles">
@@ -444,9 +549,16 @@ export default function ReaderPage() {
           {chapter && <span className="muted">{chapter}</span>}
         </div>
         <div className="spacer" />
+        <button className={`icon-btn${bookmarkHere ? " active" : ""}`} title={bookmarkHere ? "Remove bookmark" : "Bookmark this page"} onClick={() => void toggleBookmark()}>
+          {bookmarkHere ? <BookmarkCheck size={18} /> : <Bookmark size={18} />}
+        </button>
+        <button className={`icon-btn${prefs.night ? " active" : ""}`} title="Night light" onClick={() => setPrefs({ ...prefs, night: !prefs.night })}><Moon size={18} /></button>
+        <button className="icon-btn" title={fullscreen ? "Exit full screen" : "Full screen"} onClick={toggleFullscreen}>
+          {fullscreen ? <Minimize size={18} /> : <Maximize size={18} />}
+        </button>
         <button className={`icon-btn${panel === "toc" ? " active" : ""}`} title="Contents" onClick={() => setPanel(panel === "toc" ? "none" : "toc")}><List size={18} /></button>
-        <button className={`icon-btn${panel === "notes" ? " active" : ""}`} title="Highlights and notes" onClick={() => setPanel(panel === "notes" ? "none" : "notes")}>
-          <Highlighter size={18} />{highlights.length > 0 && <span className="badge-dot">{highlights.length}</span>}
+        <button className={`icon-btn${panel === "notes" ? " active" : ""}`} title="Notes, highlights and bookmarks" onClick={() => setPanel(panel === "notes" ? "none" : "notes")}>
+          <Highlighter size={18} />{highlights.length + bookmarks.length > 0 && <span className="badge-dot">{highlights.length + bookmarks.length}</span>}
         </button>
         <button className={`icon-btn${panel === "look" ? " active" : ""}`} title="Text and theme" onClick={() => setPanel(panel === "look" ? "none" : "look")}><Type size={18} /></button>
       </header>
@@ -492,6 +604,16 @@ export default function ReaderPage() {
             <input type="range" min={1.1} max={2.4} step={0.1} value={prefs.line} onChange={(e) => setPrefs({ ...prefs, line: Number(e.target.value) })} />
             <label>Page width <span className="muted">{prefs.width}px</span></label>
             <input type="range" min={480} max={1200} step={20} value={prefs.width} onChange={(e) => setPrefs({ ...prefs, width: Number(e.target.value) })} />
+            <label className="check-row">
+              <span>Night light</span>
+              <input type="checkbox" checked={prefs.night} onChange={(e) => setPrefs({ ...prefs, night: e.target.checked })} />
+            </label>
+            {prefs.night && <>
+              <label>Warmth <span className="muted">{prefs.warmth}%</span></label>
+              <input type="range" min={0} max={100} step={5} value={prefs.warmth} onChange={(e) => setPrefs({ ...prefs, warmth: Number(e.target.value) })} />
+              <label>Dim <span className="muted">{prefs.dim}%</span></label>
+              <input type="range" min={0} max={70} step={5} value={prefs.dim} onChange={(e) => setPrefs({ ...prefs, dim: Number(e.target.value) })} />
+            </>}
             <button className="ghost" onClick={() => setPrefs(DEFAULT_PREFS)}>Reset</button>
           </aside>
         )}
@@ -513,11 +635,37 @@ export default function ReaderPage() {
         {panel === "notes" && (
           <aside className="reader-panel">
             <div className="panel-head">
-              <strong>Highlights</strong>
+              <strong>Notes</strong>
               <Link to={`/highlights?item_id=${id}`} className="muted small">All highlights</Link>
               <button className="icon-btn" onClick={() => setPanel("none")}><X size={16} /></button>
             </div>
-            {highlights.length === 0 && <p className="muted">Select text to highlight it or add a note.</p>}
+            {pageNote === null ? (
+              <button className="ghost" onClick={() => setPageNote(bookmarkHere?.note ?? "")}><NotebookPen size={15} /> {bookmarkHere?.note ? "Edit the note on this page" : "Add a note on this page"}</button>
+            ) : (
+              <div className="page-note">
+                <textarea autoFocus rows={3} placeholder="Your note" value={pageNote} onChange={(e) => setPageNote(e.target.value)} />
+                <div className="row"><span className="spacer" /><button className="ghost" onClick={() => setPageNote(null)}>Cancel</button><button className="primary" onClick={() => void savePageNote()}>Save note</button></div>
+              </div>
+            )}
+            <h4 className="panel-sub">Bookmarks and notes</h4>
+            {bookmarks.length === 0 && <p className="muted small">Tap the bookmark button at the top to mark a page.</p>}
+            <ul className="hl-list">
+              {bookmarks.map((b) => (
+                <li key={b.id} className="bm-row">
+                  <button className="hl-text" disabled={!b.locator.startsWith("epubcfi")}
+                    onClick={() => { void renditionRef.current?.display(b.locator); setPanel("none"); }}>
+                    <strong>{b.title || "Bookmark"}</strong>{b.percent != null && <span className="muted"> · {Math.round(b.percent)}%</span>}
+                  </button>
+                  {b.note && <p className="hl-note">{b.note}</p>}
+                  <div className="hl-meta muted">
+                    <span className="spacer" />
+                    <button className="icon-btn" title="Delete" onClick={() => void removeBookmark(b)}><Trash2 size={14} /></button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+            <h4 className="panel-sub">Highlights</h4>
+            {highlights.length === 0 && <p className="muted small">Select text to highlight it or add a note to it.</p>}
             <ul className="hl-list">
               {highlights.map((h) => (
                 <li key={h.id} style={{ borderColor: HL_COLORS[h.color ?? "yellow"] }}>
