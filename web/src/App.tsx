@@ -436,7 +436,7 @@ function NavSection({
   action?: ReactNode;
   children: ReactNode;
 }) {
-  const [collapsed, setCollapsed] = useStoredFlag(`trove.sidebar.${id}.collapsed`, false);
+  const [collapsed, setCollapsed] = useStoredFlag(`trove.sidebar.${id}.collapsed`, true);
   const open = rail || !collapsed;
   return (
     <div className={`nav-section${open ? "" : " collapsed"}`}>

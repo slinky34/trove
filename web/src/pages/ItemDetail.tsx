@@ -339,7 +339,7 @@ export default function ItemDetailPage({ user }: { user: User }) {
           )}
 
           {item.chapters.length > 1 && (
-            <details className="panel" open={item.chapters.length <= 30}>
+            <details className="panel">
               <summary>{item.chapters.length} chapters</summary>
               <ol className="chapters">
                 {item.chapters.map((c, i) => (

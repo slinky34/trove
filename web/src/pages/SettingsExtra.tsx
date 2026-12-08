@@ -1831,7 +1831,7 @@ export function LibraryHealthPanel() {
   if (!h) return <PanelFold id="library-health" title="Library health" meta="checking…"><div className="muted">Checking…</div></PanelFold>;
 
   const Section = ({ title, rows, action }: { title: string; rows: { key: string; node: JSX.Element }[]; action?: JSX.Element }) => (
-    <details open={rows.length > 0 && rows.length < 8}>
+    <details>
       <summary className="row" style={{ cursor: "pointer" }}>
         <strong style={{ flex: 1 }}>{title}</strong>
         <span className={`badge${rows.length ? " processing" : ""}`}>{rows.length}{rows.length === 200 ? "+" : ""}</span>

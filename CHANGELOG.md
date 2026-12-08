@@ -18,6 +18,10 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.60
+
+- Everything that folds now starts folded: sidebar Libraries, Shelves and Activity sections, Library health groups, and an audiobook's chapter list. Your open/closed choice is still remembered.
+
 ## 0.35.59
 
 - KOReader plugin 3.26.0: cleans up leftovers that could keep the plugin failing after an update, and adds Repair the plugin.
