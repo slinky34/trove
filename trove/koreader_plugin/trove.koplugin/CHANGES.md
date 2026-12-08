@@ -1,5 +1,16 @@
 # Trove plugin for KOReader
 
+## 3.26.0
+
+- After each update, the plugin clears out anything that could keep it failing (once, about 20 seconds after start):
+  - a second copy of the plugin in KOReader's plugins folder (an old zip unzipped next to the new one) is switched off by renaming it, keeping the newer copy, since two copies fight over every event;
+  - files an older version had that this one no longer ships;
+  - a half-finished update;
+  - unfinished downloads and broken covers (fetched again when shown);
+  - settings left in a shape older versions used.
+- New **Repair the plugin** (Help & about, and the Trove menu): runs the full cleanup, also checks every saved cover and list, downloads every plugin file again from Trove, then offers a restart.
+- Updates are safer: the files being replaced are kept aside until every new file is in place, and put back if a move fails, so an update can't leave a mix of two versions.
+
 ## 3.25.0
 
 - Cover grids show straight away with the covers already on the Kobo. Missing covers download in the background (this page's and the next page's, in one go) and fill in when they arrive. Before, each missing cover was downloaded while the screen waited, which froze page turns on a slow connection.

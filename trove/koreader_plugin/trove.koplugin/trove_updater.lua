@@ -106,17 +106,43 @@ function Updater:install(latest)
             return nil, f.path .. ": checksum mismatch"
         end
     end
-    -- Everything arrived intact: move it into place.
+    -- Everything arrived intact: move it into place. The files being replaced
+    -- go to .backup first, so a failed move can put everything back.
+    local backup = self.dir .. "/.backup"
+    rmtree(backup)
+    local moved = {}
+    local function roll_back()
+        for i = #moved, 1, -1 do
+            local m = moved[i]
+            os.remove(m.target)
+            if m.saved then os.rename(m.saved, m.target) end
+        end
+        rmtree(backup)
+        rmtree(staging)
+    end
     for _, f in ipairs(latest.files or {}) do
         local target = self.dir .. "/" .. f.path
         mkdirs(dirname(target))
-        os.remove(target)
+        local saved
+        if lfs.attributes(target, "mode") == "file" then
+            saved = backup .. "/" .. f.path
+            mkdirs(dirname(saved))
+            if not os.rename(target, saved) then saved = nil os.remove(target) end
+        end
         local ok, err = os.rename(staging .. "/" .. f.path, target)
+        table.insert(moved, { target = target, saved = saved })
         if not ok then
             logger.warn("Trove updater: couldn't move", f.path, err)
+            roll_back()
             return nil, err
         end
     end
+    rmtree(backup)
+    -- What this version is made of, so the cleanup can drop files it no longer ships.
+    local list = {}
+    for _, f in ipairs(latest.files or {}) do table.insert(list, f.path) end
+    local fh = io.open(self.dir .. "/.files", "w")
+    if fh then fh:write(table.concat(list, "\n"), "\n") fh:close() end
     rmtree(staging)
     self.settings:delSetting("update_available")
     self.settings:flush()

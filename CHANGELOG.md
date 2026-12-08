@@ -18,6 +18,11 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.59
+
+- KOReader plugin 3.26.0: cleans up leftovers that could keep the plugin failing after an update, and adds Repair the plugin.
+- The plugin zip includes a `.files` list of what that version ships, so the plugin can remove files an older version left behind.
+
 ## 0.35.58
 
 - KOReader plugin 3.25.0: cover grids no longer wait on the network, and memory is handed back as you browse (ideas taken from how the BookOrbit and Bookshelf plugins stay smooth).

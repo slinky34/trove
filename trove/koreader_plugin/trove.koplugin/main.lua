@@ -182,6 +182,10 @@ function Trove:init()
                 end)
             end
         end
+        if not session.cleaned then
+            session.cleaned = true
+            UIManager:scheduleIn(20, function() pcall(self.tidyAfterUpdate, self) end)
+        end
         if not session.pruned then
             session.pruned = true
             UIManager:scheduleIn(45, function()
@@ -3344,6 +3348,7 @@ function Trove:showTroveMenu()
         end }},
         {{ text = update and T(_("Install update %1"), update) or _("Check for updates"),
            callback = function() UIManager:close(dialog) self:checkForUpdate(false) end }},
+        {{ text = _("Repair the plugin"), callback = function() UIManager:close(dialog) self:repairPlugin() end }},
         {{ text = self.api:isConnected() and T(_("Signed in to %1"), self.api:server()) or _("Sign in to Trove…"),
            callback = function() UIManager:close(dialog) self:showConnectDialog() end }},
         {{ text = _("Files on this device"), callback = function() UIManager:close(dialog) self:showLocalFiles() end }},
@@ -3404,6 +3409,64 @@ function Trove:checkForUpdate(quiet)
             ok_callback = function() self:installUpdate(latest) end,
         })
     end)
+end
+
+--- Once per new version: clear what older versions or a broken update left
+--- behind (see trove_cleanup.lua).
+function Trove:tidyAfterUpdate()
+    if self.settings:readSetting("cleaned_version") == VERSION then return end
+    local fixed, restart = require("trove_cleanup").run(self.path, self.settings, false)
+    if restart then return self:askRestartForCopy() end
+    self.settings:saveSetting("cleaned_version", VERSION)
+    self.settings:flush()
+    if #fixed > 0 then
+        UIManager:show(InfoMessage:new{ timeout = 5,
+            text = T(_("Trove tidied up after the update:\n• %1"), table.concat(fixed, "\n• ")) })
+    end
+end
+
+function Trove:askRestartForCopy()
+    local ConfirmBox = require("ui/widget/confirmbox")
+    UIManager:show(ConfirmBox:new{
+        text = _("There were two copies of the Trove plugin, which makes it freeze. The older one (this one) is switched off. Restart KOReader now to use the newer one?"),
+        ok_text = _("Restart"),
+        ok_callback = function() UIManager:restartKOReader() end,
+    })
+end
+
+--- Repair: the full cleanup, then every plugin file downloaded again from
+--- Trove (even when the version is the same), then a restart.
+function Trove:repairPlugin()
+    local msg = InfoMessage:new{ text = _("Repairing the Trove plugin…"), dismissable = false }
+    UIManager:show(msg)
+    UIManager:forceRePaint()
+    local fixed, restart = require("trove_cleanup").run(self.path, self.settings, true)
+    if restart then
+        UIManager:close(msg)
+        return self:askRestartForCopy()
+    end
+    local reinstalled, err
+    if self.api:isConnected() and NetworkMgr:isOnline() then
+        local latest
+        latest, err = self.api:get("/api/v1/koreader/plugin/latest")
+        if latest then reinstalled, err = self.updater:install(latest) end
+    else
+        err = _("not online")
+    end
+    UIManager:close(msg)
+    self.settings:saveSetting("cleaned_version", VERSION)
+    self.settings:flush()
+    local lines = {}
+    for _, f in ipairs(fixed) do table.insert(lines, "• " .. f) end
+    if #lines == 0 then table.insert(lines, _("• nothing broken found on the Kobo")) end
+    table.insert(lines, reinstalled and _("• every plugin file downloaded again from Trove")
+        or T(_("• couldn't download the plugin again (%1)"), err or "?"))
+    local ConfirmBox = require("ui/widget/confirmbox")
+    UIManager:show(ConfirmBox:new{
+        text = T(_("Repair finished:\n%1\n\nRestart KOReader now?"), table.concat(lines, "\n")),
+        ok_text = _("Restart"),
+        ok_callback = function() UIManager:restartKOReader() end,
+    })
 end
 
 function Trove:installUpdate(latest)
@@ -4036,6 +4099,11 @@ function Trove:addToMainMenu(menu_items)
                     return u and T(_("Install update %1"), u) or T(_("Check for updates (you have %1)"), VERSION)
                 end,
                 callback = function() self:checkForUpdate(false) end,
+            },
+            {
+                text = _("Repair the plugin"),
+                help_text = _("Clears leftovers from older versions or a broken update, switches off a second copy of the plugin, and downloads every plugin file again."),
+                callback = function() self:repairPlugin() end,
                 separator = true,
             },
             with({ text = _("Check for updates daily") }, toggle("auto_update_check", true)),

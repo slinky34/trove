@@ -48,8 +48,11 @@ def _plugin_notes(version: str) -> str:
 def _zip(extra: dict[str, str] | None = None) -> bytes:
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
-        for path in _plugin_files():
+        files = _plugin_files()
+        for path in files:
             zf.write(path, f"trove.koplugin/{path.relative_to(PLUGIN_DIR)}")
+        # What this version is made of, so the plugin can drop files it no longer ships.
+        zf.writestr("trove.koplugin/.files", "".join(f"{p.relative_to(PLUGIN_DIR)}\n" for p in files))
         for name, body in (extra or {}).items():
             zf.writestr(f"trove.koplugin/{name}", body)
     return buf.getvalue()
