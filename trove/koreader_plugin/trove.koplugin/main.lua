@@ -749,6 +749,7 @@ function Trove:showItemActions(item)
                 UIManager:close(dialog)
                 local freed = self:forgetFile(here)
                 self.settings:flush()
+                self:flushReportsSoon()
                 UIManager:show(InfoMessage:new{ text = T(_("Removed. Freed %1; it stays in Trove."), human_size(freed)), timeout = 3 })
             end },
         })
@@ -1073,10 +1074,11 @@ function Trove:roomToDownload()
     if self.settings:nilOrTrue("clean_when_full") then
         local found = self:readChapters()
         for _i, file in ipairs(found) do
-            self:forgetFile(file)
+            self:forgetFile(file, true)
             if (self:freeSpace() or 0) >= need then break end
         end
         self.settings:flush()
+        self:flushReportsSoon()
         free = self:freeSpace() or 0
         if free >= need then return true end
     end
@@ -1228,8 +1230,49 @@ local function is_finished(file)
 end
 
 --- Delete one downloaded chapter, its reading data and Trove's notes about it.
-function Trove:forgetFile(file)
+--- Before a finished chapter is deleted, tell Trove it's read. Queued on the
+--- device (the outbox), so it goes the moment there's Wi-Fi even if the
+--- chapter was deleted offline; nothing has to be synced one by one.
+function Trove:reportFinished(file, finished)
+    if not self.api or not self.api:isConnected() then return end
+    local id = ((self.settings:readSetting("comic_files") or {})[file] or {}).id
+    if not id then
+        for k, path in pairs(self.settings:readSetting("downloads") or {}) do
+            if path == file then id = tonumber(k) break end
+        end
+    end
+    local hash
+    local ok, DocSettings = pcall(require, "docsettings")
+    if ok and DocSettings:hasSidecarFile(file) then
+        local ds = DocSettings:open(file)
+        local summary = ds:readSetting("summary") or {}
+        local pct = tonumber(ds:readSetting("percent_finished")) or 0
+        if summary.status == "complete" or pct >= 0.99 then finished = true end
+        hash = ds:readSetting("partial_md5_checksum")
+    end
+    if not finished then return end
+    if not hash then
+        local okh, h = pcall(util.partialMD5, file)
+        hash = okh and h or nil
+    end
+    if not id and not hash then return end
+    self.api:queue("docstatus:" .. (hash or ("item" .. id)), "PUT", "/kosync/trove/status",
+        { document = hash, item_id = id, status = "complete" }, self:syncHeaders())
+    self.report_flush = true
+end
+
+--- Send the read chapters queued by reportFinished, shortly after a clean-up.
+function Trove:flushReportsSoon()
+    if not self.report_flush then return end
+    self.report_flush = false
+    if NetworkMgr:isOnline() then
+        UIManager:scheduleIn(2, function() pcall(self.flushOutbox, self) end)
+    end
+end
+
+function Trove:forgetFile(file, finished)
     local size = lfs.attributes(file, "size") or 0
+    pcall(self.reportFinished, self, file, finished)
     os.remove(file)
     local ok, DocSettings = pcall(require, "docsettings")
     if ok then pcall(function() DocSettings:open(file):purge() end) end
@@ -1303,8 +1346,9 @@ function Trove:cleanUpReadChapters()
         ok_text = _("Delete"),
         ok_callback = function()
             local freed = 0
-            for _, file in ipairs(found) do freed = freed + self:forgetFile(file) end
+            for _, file in ipairs(found) do freed = freed + self:forgetFile(file, true) end
             self.settings:flush()
+            self:flushReportsSoon()
             UIManager:show(InfoMessage:new{ text = T(_("Freed %1."), human_size(freed)), timeout = 3 })
         end,
     })
@@ -3466,8 +3510,9 @@ function Trove:openNextChapter(quiet)
                     local ReaderUI = require("apps/reader/readerui")
                     local open = ReaderUI.instance and ReaderUI.instance.document and ReaderUI.instance.document.file
                     if open ~= finished and lfs.attributes(finished, "mode") == "file" then
-                        self:forgetFile(finished)
+                        self:forgetFile(finished, true)
                         self.settings:flush()
+                        self:flushReportsSoon()
                     end
                 end)
             end

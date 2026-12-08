@@ -256,6 +256,19 @@ async def put_status(
     body = await request.json()
     status = _STATUS.get(str(body.get("status") or "").lower())
     item_id = await _item_for(session, str(body.get("document") or ""))
+    if item_id is None and body.get("item_id") is not None:
+        # A chapter the plugin downloaded and has since deleted: it knows the
+        # Trove id even when the file's fingerprint isn't on record.
+        from trove.api.access import allowed_libraries
+        from trove.models import Item
+
+        try:
+            item = await session.get(Item, int(body["item_id"]))
+        except (TypeError, ValueError):
+            item = None
+        allowed = allowed_libraries(user)
+        if item is not None and (allowed is None or item.library_id in allowed):
+            item_id = item.id
     if status is None:
         return _json({"code": 2003, "message": "Unknown status"}, 400)
     if item_id is None:

@@ -18,6 +18,11 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.43
+
+- KOReader plugin 3.19.1: a finished chapter that the plugin deletes (moving on to the next chapter, "Clean up read chapters", or making room when storage is full) is marked as read in Trove first. Offline, it's saved on the Kobo and sent as soon as Wi-Fi is back, so chapters never have to be synced one by one.
+- KOReader sync: `PUT /kosync/trove/status` also accepts the Trove `item_id`, for a file that's already gone.
+
 ## 0.35.42
 
 - Web EPUB reader: the whole book is one continuous scroll. The next chapter loads below the one you're reading, so there's no tapping arrows between chapters.

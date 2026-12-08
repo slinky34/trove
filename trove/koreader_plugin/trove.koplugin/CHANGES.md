@@ -1,5 +1,9 @@
 # Trove plugin for KOReader
 
+## 3.19.1
+
+- Deleted chapters count as read. Before Trove deletes a finished chapter (moving on to the next one, Clean up read chapters, or making room), it tells Trove the chapter is read. Without Wi-Fi it's kept on the Kobo and sent when you're back online.
+
 ## 3.19.0
 
 - **Bookshelf start page.** Home opens as a bookshelf: the book you're reading on top (cover, title, author, series, progress, time left), tabs for Home, Recent, Series and Favorites, and folder and book cards with covers. It only reads the Kobo, so it's fast and works offline. Hold a book for its details. ▦ opens the full Trove dashboard, and Settings → Home → Starting layout switches to Tiles or Shelves. With Trove set to open when KOReader starts, it can replace other start-page plugins.

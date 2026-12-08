@@ -255,6 +255,23 @@ async def test_kosync_two_way_sync_newest_wins(full_client, session, make_epub, 
     assert bad.status_code == 401
 
 
+async def test_kosync_status_by_item_id_for_deleted_chapter(full_client, session, make_epub, tmp_path):
+    token = await _register(full_client)
+    await full_client.put("/api/v1/me/koreader", headers=_auth(token),
+                          json={"username": "bob-kr", "password": "sync-pass"})
+    item, _doc = await _book_with_hash(session, make_epub, tmp_path)
+    h = {"x-auth-user": "bob-kr", "x-auth-key": hashlib.md5(b"sync-pass").hexdigest()}
+    # Unknown fingerprint (the file is gone), but the plugin knows the Trove id.
+    r = await full_client.put("/kosync/trove/status", headers=h,
+                              json={"document": "0" * 32, "item_id": item.id, "status": "complete"})
+    assert r.status_code == 200
+    progress = (await full_client.get(f"/api/v1/progress/{item.id}", headers=_auth(token))).json()
+    assert progress["status"] == "finished" and progress["percent"] == 100.0
+    missing = await full_client.put("/kosync/trove/status", headers=h,
+                                    json={"document": "0" * 32, "item_id": 999999, "status": "complete"})
+    assert missing.status_code == 404
+
+
 async def test_kosync_rejects_bad_document_ids(full_client):
     token = await _register(full_client)
     await full_client.put(
