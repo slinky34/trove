@@ -831,6 +831,11 @@ def test_classify_volumes_chapters_specials():
     assert classify(it("Chapter 12.5"))["number"] == 12.5
     assert classify(it("Omake - Beach Day"))["kind"] == "special"
     assert classify(it("Some Title", 7))["number"] == 7
+    # The source's own spelling ("bounus") is still a bonus chapter, not chapter 1.
+    for title in ("bounus.1 : Jaeyoon sees off his father", "bounus.2 : Merry Christmas", "Bouns 3"):
+        c = classify(it(title, 1))
+        assert c["kind"] == "special" and c.get("side"), title
+    assert classify(it("bounus.3 : Sticker", 3))["number"] == 3
 
 
 async def test_series_detail_progress_and_mark_read(client, session, make_cbz, tmp_path):

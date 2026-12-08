@@ -33,6 +33,46 @@ def cached_path(item_id: int, src: Path, width: int, color: bool = False) -> Pat
     return d / f"{item_id}-{width}{'c' if color else ''}-{stamp}.cbz"
 
 
+_gate = None  # asyncio.Semaphore, made on first use (needs the running loop)
+_building: dict[str, object] = {}
+
+
+async def build_once(src: Path, dest: Path, width: int, color: bool = False) -> Path:
+    """Make the copy unless it's there, one chapter at a time.
+
+    Downloading a long series asks for chapter after chapter; an e-reader that
+    gives up on a slow request asks again. Without this, each request started
+    its own conversion in parallel, and a few big webtoon chapters at once
+    could take the whole server down. Now conversions queue up, and a second
+    request for the same chapter waits for the first instead of starting over."""
+    import asyncio
+
+    global _gate
+    if _gate is None:
+        _gate = asyncio.Semaphore(1)
+    key = str(dest)
+    running = _building.get(key)
+    if running is not None:
+        await asyncio.shield(running)  # type: ignore[arg-type]
+        return dest
+
+    async def work() -> Path:
+        async with _gate:
+            if not dest.is_file():
+                await asyncio.to_thread(build, src, dest, width, color)
+        return dest
+
+    task = asyncio.ensure_future(work())
+    _building[key] = task
+    try:
+        return await asyncio.shield(task)
+    finally:
+        if task.done():
+            _building.pop(key, None)
+        else:
+            task.add_done_callback(lambda _t: _building.pop(key, None))
+
+
 def build(src: Path, dest: Path, width: int, color: bool = False) -> Path:
     """Shrink every page to `width`. Grayscale for black-and-white screens;
     `color` keeps the colours for colour e-readers (Kobo Libra/Clara Colour)."""
@@ -51,9 +91,15 @@ def build(src: Path, dest: Path, width: int, color: bool = False) -> Path:
                 continue
             try:
                 with Image.open(io.BytesIO(data)) as im:
+                    if im.width > width and im.format == "JPEG":
+                        # Decode a JPEG at reduced size straight away: a long
+                        # webtoon strip decoded at full size is what eats
+                        # memory and CPU on the server.
+                        im.draft("RGB" if color else "L", (width, max(1, im.height * width // im.width)))
                     im = im.convert("RGB" if color else "L")
                     if im.width > width:
-                        im = im.resize((width, max(1, round(im.height * width / im.width))), Image.LANCZOS)
+                        im = im.resize((width, max(1, round(im.height * width / im.width))), Image.LANCZOS,
+                                       reducing_gap=2.0)
                     buf = io.BytesIO()
                     im.save(buf, "JPEG", quality=80, optimize=True)
                 zout.writestr(Path(name).with_suffix(".jpg").as_posix(), buf.getvalue())

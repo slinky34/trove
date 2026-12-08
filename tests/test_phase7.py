@@ -201,6 +201,45 @@ def test_eink_copy_is_grayscale_and_screen_width(tmp_path):
         assert r > 150 and g < 80
 
 
+async def test_eink_copies_are_made_one_at_a_time(tmp_path, monkeypatch):
+    import asyncio
+    import io
+    import zipfile
+
+    from PIL import Image
+
+    from trove import eink
+
+    src = tmp_path / "ch.cbz"
+    with zipfile.ZipFile(src, "w") as z:
+        buf = io.BytesIO()
+        Image.new("RGB", (1600, 9000), (20, 120, 220)).save(buf, "JPEG")
+        z.writestr("000.jpg", buf.getvalue())
+    calls, running, peak = [], 0, 0
+    real = eink.build
+
+    def slow_build(s, d, w, c=False):
+        nonlocal running, peak
+        running += 1
+        peak = max(peak, running)
+        calls.append(d.name)
+        try:
+            import time
+            time.sleep(0.05)
+            return real(s, d, w, c)
+        finally:
+            running -= 1
+
+    monkeypatch.setattr(eink, "build", slow_build)
+    eink._gate = None
+    a, b2 = tmp_path / "a.cbz", tmp_path / "b.cbz"
+    # The same chapter asked for twice, plus another chapter, all at once.
+    await asyncio.gather(eink.build_once(src, a, 1072), eink.build_once(src, a, 1072), eink.build_once(src, b2, 1072))
+    assert sorted(calls) == ["a.cbz", "b.cbz"] and peak == 1
+    with zipfile.ZipFile(a) as z, Image.open(io.BytesIO(z.read("000.jpg"))) as im:
+        assert im.width == 1072
+
+
 async def test_official_order_puts_side_stories_in_place(client, session, tmp_path, monkeypatch):
     from trove import officialorder
     from trove.officialorder import Official
@@ -277,6 +316,14 @@ def test_publisher_page_parsers():
     lz = parse_lezhin(f'<script>self.__next_f.push([1,"{rsc}"])</script>')
     assert [(o.title, o.number, o.side) for o in lz] == [("Episode 1", 1.0, False), ("Episode 2", 2.0, False),
                                                        ("Special Episode (1)", None, True)]
+    # Other shapes Lezhin has used: a preview list before the full one, a
+    # second push argument, the list inside a JSON string, a plain <script>.
+    two = json.dumps('{"preview":{"episodes":[' + json.dumps(eps[1]) + ']},"x":"{\\"episodes\\":'
+                     + json.dumps(eps).replace('"', '\\"') + '}"}')[1:-1]
+    lz2 = parse_lezhin(f'<script nonce="n">self.__next_f.push([1, "{two}"]);</script>')
+    assert len(lz2) == 3
+    lz3 = parse_lezhin('<script>window.__DATA__ = {"episodeList": ' + json.dumps(eps) + '};</script>')
+    assert len(lz3) == 3 and lz3[2].side
 
     def nd(props):
         return f'<script id="__NEXT_DATA__" type="application/json">{json.dumps({"props": props})}</script>'

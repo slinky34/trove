@@ -536,15 +536,13 @@ async def download_file(
 
     filename = f"{_safe_filename(item.title)}.{media_file.fmt}"
     if eink_width and media_file.fmt in ("cbz", "zip"):
-        import asyncio
-
         from trove import eink
 
         width = eink.pick_width(eink_width)
         target = eink.cached_path(item.id, path, width, eink_color)
         if not target.is_file():
             try:
-                await asyncio.to_thread(eink.build, path, target, width, eink_color)
+                await eink.build_once(path, target, width, eink_color)
             except Exception:  # noqa: BLE001 - fall back to the original file
                 log.warning("couldn't make an e-ink copy of %s", path, exc_info=True)
                 target = None

@@ -521,6 +521,9 @@ function Trove:showDownloadSettings()
                     { icon = "download", title = _("Ask before downloading"), sub = _("Show the book's page first"),
                       toggle = self:flag("ask_before_download", true),
                       on_tap = function() self:flipFlag("ask_before_download", true) end },
+                    { icon = "book", title = _("Open books after downloading"), sub = _("Off: a book stays on its page once it's here"),
+                      toggle = self:flag("open_after_download", false),
+                      on_tap = function() self:flipFlag("open_after_download", false) end },
                 } },
                 { kind = "label", text = _("Comics") },
                 { kind = "card", items = {

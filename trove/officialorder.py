@@ -14,6 +14,7 @@ them.
 from __future__ import annotations
 
 import html
+import logging
 import re
 from dataclasses import dataclass
 
@@ -21,6 +22,7 @@ import httpx
 
 from trove import __version__
 
+log = logging.getLogger(__name__)
 UA = f"Trove/{__version__} (+https://github.com/slinky34/trove)"
 SITES = {"webtoons.com": "WEBTOON", "tapas.io": "Tapas", "lezhin.com": "Lezhin", "lezhinus.com": "Lezhin",
          "lezhin.jp": "Lezhin", "lezhin.es": "Lezhin", "tappytoon.com": "Tappytoon", "manta.net": "Manta",
@@ -29,7 +31,7 @@ BROWSER_UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/537.36 (
               "Chrome/131.0 Safari/537.36")
 # Query parameters a series link needs; everything else (utm_*, fbclid, share ids) is dropped.
 _KEEP_PARAMS = {"title_no", "seriesId", "series_id"}
-_SIDE = re.compile(r"\b(side[\s\-]?stor(?:y|ies)|side(?=[\s._\-]*\d)|extra|special|bonus|epilogue|prologue|"
+_SIDE = re.compile(r"\b(side[\s\-]?stor(?:y|ies)|side(?=[\s._\-]*\d)|extra|special|bonus|bounus|bouns|epilogue|prologue|"
                    r"afterword|announcement|notice|hiatus|q\s*&\s*a)\b", re.I)
 _NUM = re.compile(r"(?:ep(?:isode)?\.?|ch(?:apter)?\.?|#)\s*(\d+(?:\.\d+)?)", re.I)
 
@@ -130,7 +132,7 @@ def _rsc_text(page: str) -> str:
     import json
 
     out = []
-    for chunk in re.findall(r'self\.__next_f\.push\(\[1,"(.*?)"\]\)</script>', page, re.S):
+    for chunk in re.findall(r'self\.__next_f\.push\(\[\s*1\s*,\s*"((?:[^"\\]|\\.)*)"\s*\]\)', page, re.S):
         try:
             out.append(json.loads(f'"{chunk}"'))
         except ValueError:
@@ -151,12 +153,34 @@ def _json_after(text: str, key: str):
     return value
 
 
+def _lezhin_episodes(page: str) -> list[dict]:
+    """The longest list of episodes anywhere on the page: in the streamed
+    Next.js data, the page itself, or JSON nested inside a string."""
+    import json
+
+    rsc = _rsc_text(page)
+    texts = [rsc, page, rsc.replace('\\"', '"'), html.unescape(page).replace('\\"', '"')]
+    best: list[dict] = []
+    for text in texts:
+        for key in ("episodes", "episodeList", "allEpisodes"):
+            for m in re.finditer(rf'"{key}"\s*:\s*(?=\[)', text):
+                try:
+                    value, _ = json.JSONDecoder().raw_decode(text[m.end():])
+                except ValueError:
+                    continue
+                if not isinstance(value, list):
+                    continue
+                eps = [e for e in value if isinstance(e, dict) and e.get("seq") is not None]
+                if len(eps) > len(best):
+                    best = eps
+    return best
+
+
 def parse_lezhin(page: str) -> list[Official]:
     """Lezhin's series page: episodes with seq (reading order), name ("12", "x3",
     "e1"…) and display.type: g = main story, x = side story / special,
     e = epilogue / creator's note, p = prologue / notice."""
-    eps = _json_after(_rsc_text(page), "episodes") or []
-    eps = [e for e in eps if isinstance(e, dict) and e.get("seq") is not None]
+    eps = _lezhin_episodes(page)
     out = []
     for i, e in enumerate(sorted(eps, key=lambda e: e["seq"]), 1):
         disp = e.get("display") or {}
@@ -261,6 +285,13 @@ async def fetch(url: str, cookies: dict[str, str] | None = None) -> list[Officia
             if out and total and total > len(out):
                 raise PartialList(out, total)
         if not out:
+            if site == "Lezhin":
+                log.warning("Lezhin page without an episode list: %s (%d bytes, %s cookie)",
+                            str(r.url), len(page), "with" if cookie else "no")
+                raise OrderError("Trove opened that Lezhin series page but the episode list wasn't in it. "
+                                 "Lezhin usually leaves it out when the saved sign-in has expired or the account "
+                                 "isn't age-verified: copy a fresh cookie into Settings → Sources → Publisher "
+                                 "sign-ins and try again.")
             raise OrderError(f"Couldn't find the chapter list on that {site} page. Use the series page link.")
         return out
     async with httpx.AsyncClient(timeout=30, headers={"User-Agent": UA}, follow_redirects=True) as c:

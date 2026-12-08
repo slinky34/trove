@@ -31,6 +31,7 @@ local UIManager = require("ui/uimanager")
 local VerticalGroup = require("ui/widget/verticalgroup")
 local VerticalSpan = require("ui/widget/verticalspan")
 local _ = require("gettext")
+local T = require("ffi/util").template
 local Screen = Device.screen
 
 local Bento = require("trove_bento")
@@ -125,6 +126,19 @@ function GridTile:init()
                 RightContainer:new{ dimen = Geom:new{ w = s - math.floor(s * 0.08), h = math.floor(s * 0.55) },
                     icon("check-white", math.floor(s * 0.5)) } } })
     end
+    if self.picking then
+        -- Select mode: a round tick at the top left, filled when chosen.
+        local d = math.max(px(34), math.floor(w * 0.22))
+        local mark = FrameContainer:new{ bordersize = px(3), color = BLACK, radius = math.floor(d / 2),
+            background = self.picked and BLACK or WHITE, padding = 0,
+            CenterContainer:new{ dimen = Geom:new{ w = d - px(6), h = d - px(6) },
+                self.picked and icon("check-white", math.floor(d * 0.55)) or VerticalSpan:new{ width = 0 } } }
+        table.insert(over, FrameContainer:new{ bordersize = 0, padding = px(6), mark })
+        if self.picked then
+            table.insert(over, FrameContainer:new{ bordersize = px(5), color = BLACK, padding = 0,
+                width = w, height = h, VerticalSpan:new{ width = 0 } })
+        end
+    end
     local bar
     if pct > 0 and not finished then
         bar = HorizontalGroup:new{ Rect:new{ width = math.max(px(6), math.floor(w * math.min(1, pct / 100))), height = px(7) } }
@@ -167,8 +181,16 @@ function GridTile:init()
     }
 end
 
-function GridTile:onTap() if self.entry.on_tap then self.entry.on_tap() end return true end
-function GridTile:onHold() if self.entry.on_hold then self.entry.on_hold() end return true end
+function GridTile:onTap()
+    if self.on_toggle then self.on_toggle() return true end
+    if self.entry.on_tap then self.entry.on_tap() end
+    return true
+end
+function GridTile:onHold()
+    if self.on_toggle then self.on_toggle() return true end
+    if self.entry.on_hold then self.entry.on_hold() end
+    return true
+end
 
 -- The screen ---------------------------------------------------------------------------
 
@@ -190,6 +212,8 @@ local TroveGrid = InputContainer:extend{
     cols = nil,
     page = 1,
     on_close = nil,
+    on_pick = nil,      -- fn(entries): adds "Select" to the toolbar; called with the chosen covers
+    can_pick = nil,     -- fn(entry) -> bool: which covers can be chosen (all by default)
 }
 
 -- The jump bar's cells, two letters to a cell like a phone book.
@@ -280,7 +304,8 @@ function TroveGrid:header(L)
     local left = HorizontalGroup:new{ align = "center", back, HorizontalSpan:new{ width = px(10) },
         VerticalGroup:new{ align = "left",
             text(self.title or "", 27, { font = "tfont", bold = true, max_width = left_w }),
-            self.subtitle and text(self.subtitle, 16, { color = GREY, max_width = left_w }) or VerticalSpan:new{ width = 0 } } }
+            (self.picking and text(T(_("%1 selected · tap covers to choose"), self:pickedCount()), 16, { bold = true, max_width = left_w }))
+            or (self.subtitle and text(self.subtitle, 16, { color = GREY, max_width = left_w })) or VerticalSpan:new{ width = 0 } } }
     return OverlapGroup:new{ dimen = Geom:new{ w = L.inner_w, h = L.head_h },
         LeftContainer:new{ dimen = Geom:new{ w = L.inner_w, h = L.head_h }, left },
         RightContainer:new{ dimen = Geom:new{ w = L.inner_w, h = L.head_h }, right } }
@@ -365,7 +390,22 @@ function TroveGrid:toolbarRow(L)
                 FrameContainer:new{ bordersize = 0, background = BLACK, radius = ui.round(px(11)), padding = 0,
                     CenterContainer:new{ dimen = Geom:new{ w = cell + px(16), h = cell }, icon("grid-white", px(26)) } } } }
     end
-    local room = L.inner_w - (toggle and toggle:getSize().w + px(16) or 0)
+    local select_btn
+    if self.on_pick and not self.picking then
+        -- Its own button beside the list/grid switch, so it never folds away.
+        select_btn = tappable(FrameContainer:new{ bordersize = px(2), color = BLACK, radius = ui.round(px(14)),
+            padding = px(3), padding_left = px(14), padding_right = px(16),
+            HorizontalGroup:new{ align = "center",
+                CenterContainer:new{ dimen = Geom:new{ w = px(30), h = px(44) }, icon("check", px(24)) },
+                HorizontalSpan:new{ width = px(6) }, text(_("Select"), 16, { bold = true }) } },
+            function() self:startPicking() end)
+    end
+    local right = HorizontalGroup:new{ align = "center" }
+    if select_btn then table.insert(right, select_btn) end
+    if select_btn and toggle then table.insert(right, HorizontalSpan:new{ width = px(12) }) end
+    if toggle then table.insert(right, toggle) end
+    local right_w = right:getSize().w
+    local room = L.inner_w - (right_w > 0 and right_w + px(16) or 0)
     local function row(size, spacing, items)
         local bar = HorizontalGroup:new{ align = "center" }
         for i, t in ipairs(items) do
@@ -385,16 +425,98 @@ function TroveGrid:toolbarRow(L)
         end
         return bar
     end
-    local items = self.toolbar or {}
+    local items = self:toolbarItems()
     local bar = row(18, px(34), items)
     if bar:getSize().w > room then bar = row(16, px(20), items) end
     if bar:getSize().w > room then bar = row(16, px(24), self:toolbarFolded(items, room, 16, px(24), row)) end
     local out = OverlapGroup:new{ dimen = Geom:new{ w = L.inner_w, h = L.bar_h },
         LeftContainer:new{ dimen = Geom:new{ w = L.inner_w, h = L.bar_h }, bar } }
-    if toggle then
-        table.insert(out, RightContainer:new{ dimen = Geom:new{ w = L.inner_w, h = L.bar_h }, toggle })
+    if right_w > 0 then
+        table.insert(out, RightContainer:new{ dimen = Geom:new{ w = L.inner_w, h = L.bar_h }, right })
     end
     return out
+end
+
+--- The toolbar: the screen's own, plus "Select"; in select mode, what to do
+--- with the chosen covers.
+function TroveGrid:toolbarItems()
+    if not self.on_pick then return self.toolbar or {} end
+    if not self.picking then return self.toolbar or {} end
+    local n = self:pickedCount()
+    local items = {
+        { icon = "download", text = T(_("Download (%1)"), n), callback = function() self:finishPicking() end },
+        { icon = "check", text = self:pageAllPicked() and _("Clear page") or _("Select page"),
+            callback = function() self:pickPage() end },
+        { icon = "close", text = _("Cancel"), callback = function() self:stopPicking() end },
+    }
+    return items
+end
+
+function TroveGrid:pickable(e)
+    return e and (not self.can_pick or self.can_pick(e))
+end
+
+function TroveGrid:pickedCount()
+    local n = 0
+    for _e in pairs(self.picked or {}) do n = n + 1 end
+    return n
+end
+
+function TroveGrid:startPicking()
+    self.picking, self.picked = true, {}
+    self:redraw()
+end
+
+function TroveGrid:stopPicking()
+    self.picking, self.picked = false, nil
+    self:redraw()
+end
+
+function TroveGrid:togglePick(e)
+    if not self:pickable(e) then return end
+    if self.picked[e] then self.picked[e] = nil else self.picked[e] = true end
+    self:redraw()
+end
+
+--- The covers on the page that's showing.
+function TroveGrid:pageEntries()
+    local L = self:layout()
+    local first = (self.page - 1) * L.per_page + 1
+    local out = {}
+    for i = first, math.min(#self.entries, first + L.per_page - 1) do
+        if self:pickable(self.entries[i]) then table.insert(out, self.entries[i]) end
+    end
+    return out
+end
+
+function TroveGrid:pageAllPicked()
+    local list = self:pageEntries()
+    if #list == 0 then return false end
+    for _i, e in ipairs(list) do if not self.picked[e] then return false end end
+    return true
+end
+
+function TroveGrid:pickPage()
+    local clear = self:pageAllPicked()
+    for _i, e in ipairs(self:pageEntries()) do self.picked[e] = (not clear) or nil end
+    self:redraw()
+end
+
+function TroveGrid:finishPicking()
+    local chosen = {}
+    for _i, e in ipairs(self.entries) do if self.picked[e] then table.insert(chosen, e) end end
+    if #chosen == 0 then
+        UIManager:show(require("ui/widget/infomessage"):new{ text = _("Tap covers to choose them first."), timeout = 2 })
+        return
+    end
+    self.picking, self.picked = false, nil
+    self:redraw()
+    self.on_pick(chosen)
+end
+
+function TroveGrid:redraw()
+    self:build()
+    UIManager:setDirty(self, "ui")
 end
 
 --- When the toolbar can't fit, keep what fits and put the rest under "More".
@@ -500,7 +622,10 @@ function TroveGrid:build()
                     e.resolved = true
                 end
                 if c > 1 then table.insert(row, HorizontalSpan:new{ width = L.gap }) end
-                table.insert(row, GridTile:new{ entry = e, width = L.cover_w, height = L.cover_h })
+                local tile = GridTile:new{ entry = e, width = L.cover_w, height = L.cover_h,
+                    picking = self.picking and self:pickable(e), picked = self.picked and self.picked[e] }
+                if self.picking then tile.on_toggle = function() self:togglePick(e) end end
+                table.insert(row, tile)
                 any = true
             end
         end

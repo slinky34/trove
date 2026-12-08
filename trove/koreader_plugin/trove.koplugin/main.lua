@@ -503,7 +503,7 @@ function Trove:openItem(item)
     if self.settings:nilOrTrue("ask_before_download") then
         return self:showBook(item)
     end
-    self:downloadItem(item, true)
+    self:downloadItem(item)
 end
 
 local STATUS_LABEL = {
@@ -581,7 +581,15 @@ function Trove:bookPage(item)
             return { read = true, text = pct > 0 and pct < 99 and _("Continue reading") or _("Read"),
                 callback = function() self:openFile(here) end }
         elseif fmt then
-            return { text = T(_("Download (%1)"), fmt:upper()), callback = function() self:downloadItem(item, true) end }
+            return { text = T(_("Download (%1)"), fmt:upper()), callback = function()
+                self:downloadItem(item, nil, function()
+                    -- Back on the book's page, now with "Read".
+                    if self.book_page and UIManager:isWidgetShown(self.book_page) then
+                        UIManager:close(self.book_page)
+                        self:showBook(item)
+                    end
+                end)
+            end }
         end
         return { text = _("Can't open this format"), callback = function() end }
     end
@@ -1002,7 +1010,10 @@ function Trove:backgroundDownload(items, label)
     step()
 end
 
-function Trove:downloadItem(item, open_after)
+--- Download one book. open_after: true opens it, false doesn't, nil follows
+--- the "Open books after downloading" setting (off by default).
+function Trove:downloadItem(item, open_after, done)
+    if open_after == nil then open_after = self.settings:isTrue("open_after_download") end
     if not pick_format(item) then
         UIManager:show(InfoMessage:new{ text = T(_("“%1” isn't in a format KOReader can open (%2)."),
             item.title or "", table.concat(item.formats or {}, ", ")) })
@@ -1021,8 +1032,48 @@ function Trove:downloadItem(item, open_after)
         if open_after then
             self:openFile(dest)
         else
+            if done then done(dest) end
             UIManager:show(InfoMessage:new{ text = T(_("Downloaded “%1”."), item.title or ""), timeout = 2 })
         end
+    end)
+end
+
+--- Covers chosen in a grid's select mode: download the books, and every
+--- chapter or book of a chosen series, that aren't on the Kobo yet.
+function Trove:downloadPicked(entries, after)
+    NetworkMgr:runWhenOnline(function()
+        local todo, seen, online, here = {}, {}, 0, 0
+        local function add(it)
+            if seen[it.id] then return end
+            seen[it.id] = true
+            if self:localPath(it) then here = here + 1
+            elseif pick_format(it) and not (it.streamed and #(it.formats or {}) == 0) then table.insert(todo, it)
+            else online = online + 1 end
+        end
+        for _i, e in ipairs(entries) do
+            local sid = e.pick_series or e.sid
+            if sid then
+                local detail = self.api:get(string.format("/api/v1/series/%d", sid))
+                if detail then
+                    for _j, it in ipairs(self:seriesEntries(detail, sid)) do add(it) end
+                end
+            elseif e.item then
+                add(e.item)
+            end
+        end
+        if #todo == 0 then
+            UIManager:show(InfoMessage:new{ timeout = 4, text = online > 0
+                and T(_("Nothing to download: %1 already here, %2 have no file KOReader can open."), here, online)
+                or _("Everything you chose is already on this device.") })
+            return
+        end
+        local done, failed = self:downloadMany(todo, _("your selection"))
+        local text = T(_("Downloaded %1 of %2."), done, #todo)
+        if failed > 0 then text = text .. "\n" .. T(_("%1 failed: try again later."), failed) end
+        if here > 0 then text = text .. "\n" .. T(_("%1 were already here."), here) end
+        if online > 0 then text = text .. "\n" .. T(_("%1 have no file KOReader can open."), online) end
+        if after then after() end
+        UIManager:show(InfoMessage:new{ text = text, timeout = 6 })
     end)
 end
 
@@ -2467,6 +2518,7 @@ function Trove:showShelf(sh)
             entries = entries,
             resolve = function(e) e.cover = self:coverFor(e.item) end,
             toolbar = toolbar,
+            on_pick = function(chosen) self:downloadPicked(chosen, function() self:showShelf(sh) end) end,
             on_search = function() self:showSearch() end,
             on_menu = function() self:showHomeMenu() end,
             cols = self.settings:readSetting("home_cols"),
@@ -2552,6 +2604,7 @@ function Trove:libEntry(it)
         e.badge = tostring(count)
         if it.media_type == "comic" then e.subtitle = T(_("%1 chapters"), count) end
         e.on_tap = function() self:showSeries(it.series_id, it.series_name) end
+        e.pick_series = it.series_id
     end
     return e
 end
@@ -2627,6 +2680,7 @@ function Trove:showLibraryItems(lib, offset)
             resolve = function(e) e.cover = self:coverFor(e.item) end,
             toolbar = toolbar,
             letters = not only_local and page.letters or nil,
+            on_pick = function(chosen) self:downloadPicked(chosen) end,
             on_list = function()
                 v.covers = false
                 self:saveLibView(lib, v)
@@ -2882,6 +2936,8 @@ function Trove:showSeriesGrid(detail, series_id, name, kind)
         entries = entries,
         resolve = function(e) e.cover = self:coverFor(e.item) end,
         toolbar = toolbar,
+        on_pick = function(chosen) self:downloadPicked(chosen, reopen) end,
+        can_pick = function(e) return e.item and not self:localPath(e.item) end,
         on_list = function()
             self:setSeriesView(kind, false)
             reopen()
@@ -2926,6 +2982,7 @@ function Trove:showAllSeries()
             subtitle = T(_("%1 series"), #entries),
             entries = entries,
             resolve = function(e) e.cover = e.has_cover and self:coverPath("series", e.sid) or nil end,
+            on_pick = function(chosen) self:downloadPicked(chosen) end,
             on_search = function() self:showSearch() end,
             on_menu = function() self:showHomeMenu() end,
             cols = self.settings:readSetting("home_cols"),
@@ -3076,6 +3133,7 @@ function Trove:showSearchResults(q, items)
         toolbar = {
             { icon = "search", text = _("New search"), callback = function() self:closeGrid() self:showSearch() end },
         },
+        on_pick = function(chosen) self:downloadPicked(chosen) end,
         on_list = function()
             self.settings:saveSetting("search_covers", false)
             self.settings:flush()
@@ -3743,6 +3801,7 @@ function Trove:addToMainMenu(menu_items)
                 callback = function() self:redownloadComicsInColour() end,
             },
             with({ text = _("Ask before downloading (show the download sheet)") }, toggle("ask_before_download", true)),
+            with({ text = _("Open books after downloading") }, toggle("open_after_download", false)),
             {
                 text_func = function()
                     local found, bytes = self:readChapters()

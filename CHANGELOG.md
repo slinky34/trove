@@ -18,6 +18,14 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.44
+
+- KOReader plugin 3.20.0: Select in the library, search, shelf and series grids to download many books (or whole series) at once; a single download no longer opens the book unless you turn that on; a timed-out connection is retried instead of showing "Search failed: wantread".
+- Web: tapping a search result in the top search box opens it on iPad and iPhone Safari (the list closed before the tap landed).
+- Downloading a long manhwa series to a Kobo no longer brings the web app down: e-ink copies of chapters are made one at a time, a chapter asked for twice is only converted once, and big JPEG pages are decoded at the size they're shrunk to.
+- Series: chapters titled "bounus" or "bouns" (as some sources spell bonus) go under Side stories & extras instead of the main chapter list.
+- Official order from Lezhin: the episode list is found in more page layouts, and when Lezhin leaves it out (usually an expired or not age-verified sign-in) Trove says that instead of "use the series page link".
+
 ## 0.35.43
 
 - KOReader plugin 3.19.1: a finished chapter that the plugin deletes (moving on to the next chapter, "Clean up read chapters", or making room when storage is full) is marked as read in Trove first. Offline, it's saved on the Kobo and sent as soon as Wi-Fi is back, so chapters never have to be synced one by one.

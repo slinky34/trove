@@ -544,7 +544,14 @@ function GlobalSearch() {
 
   const show = open && q.trim().length >= 2;
   return (
-    <div className="search-box" ref={box} onBlur={(e) => !box.current?.contains(e.relatedTarget as Node) && setOpen(false)}>
+    // Safari (iPad, iPhone) doesn't move focus to a tapped link, so the blur
+    // carries no relatedTarget: closing straight away unmounted the results
+    // before the tap landed, and tapping a result did nothing. Taps on the
+    // results keep focus in the box, and closing waits a moment.
+    <div className="search-box" ref={box} onBlur={(e) => {
+      if (box.current?.contains(e.relatedTarget as Node)) return;
+      window.setTimeout(() => { if (!box.current?.contains(document.activeElement)) setOpen(false); }, 250);
+    }}>
       <Search size={17} />
       <input
         value={q}
@@ -560,7 +567,7 @@ function GlobalSearch() {
         placeholder="Search your library…  ⌘K"
       />
       {show && (
-        <div className="search-results">
+        <div className="search-results" onMouseDown={(e) => e.preventDefault()}>
           {series.length > 0 && <div className="group">Series</div>}
           {series.map((s) => (
             <a key={`s${s.id}`} className="search-hit" href={`#/series/${s.id}`} onClick={(e) => { e.preventDefault(); go(`/series/${s.id}`); }}>

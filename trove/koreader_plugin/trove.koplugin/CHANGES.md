@@ -1,5 +1,11 @@
 # Trove plugin for KOReader
 
+## 3.20.0
+
+- **Select.** Library, search, shelf, series and chapter grids have a Select button beside the list/grid switch. Tap covers to choose them (or Select page), then Download. A chosen series downloads every book or chapter of it that isn't on the Kobo yet.
+- Downloading one book no longer opens it straight away: it stays on the book's page, which now says Read. Settings → Downloads → "Open books after downloading" brings the old way back. "Download and read" and moving on to the next chapter still open it.
+- A slow or dropped connection no longer fails with "Search failed: wantread". Trove tries once more, and if it still can't reach the server it says so in words.
+
 ## 3.19.1
 
 - Deleted chapters count as read. Before Trove deletes a finished chapter (moving on to the next one, Clean up read chapters, or making room), it tells Trove the chapter is read. Without Wi-Fi it's kept on the Kobo and sent when you're back online.

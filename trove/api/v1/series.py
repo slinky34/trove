@@ -47,9 +47,9 @@ router = APIRouter(prefix="/series", tags=["series"])
 
 _VOL = re.compile(r"(?:^|[\s_\-\[(.])(?:v|vol\.?|volume)\s*(\d+(?:\.\d+)?)", re.I)
 _CH = re.compile(r"(?:^|[\s_\-\[(.])(?:c|ch\.?|chap\.?|chapter|#|ep\.?|episode)\s*(\d+(?:\.\d+)?)", re.I)
-_SPECIAL = re.compile(r"\b(special|extra|omake|one[\s\-]?shot|bonus|side[\s\-]?stor(?:y|ies)|side(?=[\s._\-]*\d)|prologue|sp\d*)\b", re.I)
+_SPECIAL = re.compile(r"\b(special|extra|omake|one[\s\-]?shot|bonus|bounus|bouns|side[\s\-]?stor(?:y|ies)|side(?=[\s._\-]*\d)|prologue|sp\d*)\b", re.I)
 # Side stories, extras and specials keep their own number: "Side Story 3", "Extra 2".
-_SIDE_NUM = re.compile(r"\b(?:side[\s\-]?stor(?:y|ies)|side|extra|special|bonus|omake|sp)[\s._\-]*#?\s*(\d+(?:\.\d+)?)", re.I)
+_SIDE_NUM = re.compile(r"\b(?:side[\s\-]?stor(?:y|ies)|side|extra|special|bonus|bounus|bouns|omake|sp)[\s._\-]*#?\s*(\d+(?:\.\d+)?)", re.I)
 
 
 def classify(item: Item) -> dict[str, Any]:

@@ -72,7 +72,37 @@ function Api:query(params)
 end
 
 --- method, path ("/api/v1/..."), optional body table. Returns decoded, err, code.
+--- Socket errors in words. "wantread"/"wantwrite" are what the secure
+--- (https) socket says when Trove doesn't answer in time.
+local NET_WORDS = {
+    wantread = "Trove didn't answer in time",
+    wantwrite = "Trove didn't answer in time",
+    timeout = "Trove didn't answer in time",
+    closed = "the connection to Trove dropped",
+    ["connection refused"] = "Trove isn't reachable",
+}
+
+function Api.netWords(err)
+    local e = tostring(err or "")
+    for k, v in pairs(NET_WORDS) do
+        if e:find(k, 1, true) then return v end
+    end
+    return e
+end
+
 function Api:request(method, path, body, extra_headers)
+    local result, err, code = self:requestOnce(method, path, body, extra_headers)
+    if result == nil and code == nil and method == "GET" and err ~= "not connected" then
+        -- A slow or dropped connection (Wi-Fi waking up, a busy server):
+        -- one more try before giving up.
+        logger.info("Trove: retrying", path, err)
+        result, err, code = self:requestOnce(method, path, body, extra_headers)
+    end
+    if result == nil and code == nil and err then err = Api.netWords(err) end
+    return result, err, code
+end
+
+function Api:requestOnce(method, path, body, extra_headers)
     local server = self:server()
     if not server then return nil, "not connected" end
     local url = path:match("^https?://") and path or (server .. path)
