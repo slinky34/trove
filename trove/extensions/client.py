@@ -240,19 +240,39 @@ async def download(chapter_ids: list[int]) -> None:
 _page_cache: dict[int, list[str]] = {}
 
 
-async def chapter_pages(chapter_id: int) -> list[str]:
-    """Page URLs (engine-relative) for a chapter, fetched from the source if needed."""
-    cid = int(chapter_id)
-    if cid in _page_cache:
-        return _page_cache[cid]
+_page_fetches: dict[int, asyncio.Task] = {}
+
+
+async def _fetch_pages(cid: int) -> list[str]:
     data = await gql(
         "mutation($id: Int!) { fetchChapterPages(input: {chapterId: $id}) { pages } }", {"id": cid}
     )
     pages = (data.get("fetchChapterPages") or {}).get("pages") or []
     if len(_page_cache) > 200:
         _page_cache.clear()
-    _page_cache[cid] = pages
+    if pages:
+        _page_cache[cid] = pages
     return pages
+
+
+async def chapter_pages(chapter_id: int, wait: float | None = None) -> list[str]:
+    """Page URLs (engine-relative) for a chapter, fetched from the source if needed.
+
+    Requests for the same chapter share one fetch. With `wait`, gives up after
+    that many seconds (TimeoutError) but lets the fetch finish in the background,
+    so trying again a little later is instant.
+    """
+    cid = int(chapter_id)
+    if cid in _page_cache:
+        return _page_cache[cid]
+    task = _page_fetches.get(cid)
+    if task is None or task.done():
+        task = asyncio.ensure_future(_fetch_pages(cid))
+        _page_fetches[cid] = task
+        task.add_done_callback(lambda _t, c=cid: _page_fetches.pop(c, None) if _page_fetches.get(c) is _t else None)
+    if wait is None:
+        return await asyncio.shield(task)
+    return await asyncio.wait_for(asyncio.shield(task), wait)
 
 
 async def page_image(chapter_id: int, index: int) -> tuple[bytes, str]:

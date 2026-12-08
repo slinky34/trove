@@ -18,6 +18,12 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.53
+
+- Comic reader: the next chapter gets ready while you read the current one (Trove fetches its page list and the first pages ahead of time), so moving on no longer sits on a blank "Loading…" screen.
+- While a chapter's pages are on their way, the reader shows the chapter name, a spinner and how long it's been, and after a few seconds offers Back and Try again. A source that hasn't answered within 40 seconds gets a clear message instead of an endless wait; it keeps fetching in the background, so Try again is quick.
+- Several requests for the same online chapter now share one fetch from the source.
+
 ## 0.35.52
 
 - Series page buttons tidied: every button has an icon and the same size, and Upload chapters, Find metadata, Edit details and Edit chapters/order now sit in one "More" menu next to Mark all read and Download ZIP.

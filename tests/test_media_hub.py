@@ -2435,3 +2435,32 @@ def test_continue_label_shortens_specials():
     assert _label({"kind": "special", "number": None, "title": long}) == "bounus.1"
     assert _label({"kind": "chapter", "number": 12.0, "title": "x"}) == "Ch. 12"
     assert len(_label({"kind": "special", "number": None, "title": "y" * 80})) == 40
+
+
+async def test_chapter_pages_shared_fetch_and_timeout(monkeypatch):
+    import asyncio
+
+    import pytest
+
+    from trove.extensions import client
+
+    calls = 0
+    gate = asyncio.Event()
+
+    async def fake_gql(query, variables=None):
+        nonlocal calls
+        calls += 1
+        await gate.wait()
+        return {"fetchChapterPages": {"pages": ["/p/1", "/p/2"]}}
+
+    monkeypatch.setattr(client, "gql", fake_gql)
+    client._page_cache.pop(987654, None)
+    with pytest.raises(TimeoutError):
+        await client.chapter_pages(987654, wait=0.05)
+    # The fetch carries on; a second caller joins it instead of starting another.
+    waiter = asyncio.ensure_future(client.chapter_pages(987654))
+    await asyncio.sleep(0)
+    gate.set()
+    assert await waiter == ["/p/1", "/p/2"]
+    assert calls == 1
+    assert await client.chapter_pages(987654, wait=0.01) == ["/p/1", "/p/2"]

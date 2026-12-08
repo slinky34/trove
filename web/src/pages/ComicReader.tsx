@@ -37,6 +37,10 @@ export default function ComicReader() {
   const [marks, setMarks] = useState<BookmarkRow[]>([]);
   const [showMarks, setShowMarks] = useState(false);
   const [item, setItem] = useState<ItemDetail | null>(null);
+  // While the pages are on their way: the chapter's name and how long it's been.
+  const [waiting, setWaiting] = useState<{ title: string; since: number } | null>(null);
+  const [, setTick] = useState(0);
+  const [attempt, setAttempt] = useState(0);
   const [count, setCount] = useState(0);
   const [page, setPage] = useState(0);
   const [mode, setMode] = useState<Mode>("ltr");
@@ -91,6 +95,7 @@ export default function ComicReader() {
     let cancelled = false;
     setError(null);
     setItem(null);
+    setWaiting({ title: "", since: Date.now() });
     api
       .item(id)
       .then(async (detail) => {
@@ -100,8 +105,10 @@ export default function ComicReader() {
           if (!cancelled) navigate(path, { replace: true });
           return;
         }
+        if (!cancelled) setWaiting((w) => ({ title: detail.title, since: w?.since ?? Date.now() }));
         const pages = await api.pageCount(id);
         if (cancelled) return;
+        setWaiting(null);
         setItem(detail);
         setCount(pages.count);
         const saved =
@@ -114,6 +121,17 @@ export default function ComicReader() {
               const order = [...sd.volumes, ...sd.chapters, ...sd.specials];
               const i = order.findIndex((e) => e.id === detail.id);
               const nxt = i >= 0 ? order[i + 1] : undefined;
+              if (nxt && !cancelled) {
+                // Get the next chapter ready while this one is read: the server
+                // fetches its page list (slow for online sources) and the first
+                // pages land in the browser cache.
+                window.setTimeout(() => {
+                  if (cancelled) return;
+                  api.pageCount(nxt.id).then((n) => {
+                    for (let p = 0; p < Math.min(2, n.count); p++) new Image().src = pageUrl(nxt.id, p);
+                  }).catch(() => undefined);
+                }, 1500);
+              }
               setSiblings({
                 prev: i > 0 ? order[i - 1].id : null,
                 next: nxt ? nxt.id : null,
@@ -132,12 +150,23 @@ export default function ComicReader() {
           .then((rows) => !cancelled && setMarks(rows))
           .catch(() => undefined);
       })
-      .catch((err) => setError(String(err?.message ?? err)));
+      .catch((err) => {
+        if (cancelled) return;
+        setWaiting(null);
+        setError(String(err?.message ?? err));
+      });
     return () => {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id, navigate]);
+  }, [id, navigate, attempt]);
+
+  // Count the seconds on the waiting screen.
+  useEffect(() => {
+    if (!waiting) return;
+    const t = window.setInterval(() => setTick((n) => n + 1), 1000);
+    return () => window.clearInterval(t);
+  }, [waiting]);
 
   // Save progress, debounced, whenever the page changes.
   useEffect(() => {
@@ -416,8 +445,35 @@ export default function ComicReader() {
     else (leftSide ? back : forward)();
   }
 
-  if (error) return <div className="centered error">{error}</div>;
-  if (!item) return <div className="centered muted">Loading…</div>;
+  if (error || !item) {
+    const secs = waiting ? Math.floor((Date.now() - waiting.since) / 1000) : 0;
+    return (
+      <div className="centered">
+        <div className="comic-wait">
+          {waiting?.title && <div className="comic-wait-title">{waiting.title}</div>}
+          {error ? (
+            <div className="error">{error}</div>
+          ) : (
+            <>
+              <div className="comic-wait-spinner" aria-hidden />
+              <div className="muted">
+                {secs < 4 ? "Opening…" : `Getting the pages… ${secs}s`}
+              </div>
+              {secs >= 12 && (
+                <div className="muted small">Chapters from online sources can take a while the first time. The next chapter gets ready while you read.</div>
+              )}
+            </>
+          )}
+          {(error || secs >= 12) && (
+            <div className="row" style={{ justifyContent: "center" }}>
+              <button onClick={() => navigate(-1)}>Back</button>
+              <button className="primary" onClick={() => setAttempt((a) => a + 1)}>Try again</button>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="comic">

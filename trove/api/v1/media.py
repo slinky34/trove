@@ -70,34 +70,14 @@ def _ext_chapter(item: Item) -> int | None:
     return None
 
 
-async def _ext_pages(chapter_id: int) -> list[str]:
+async def _ext_pages(chapter_id: int, wait: float | None = None) -> list[str]:
     from trove.extensions import client
     from trove.extensions.runtime import EngineUnavailable
 
     try:
-        return await client.chapter_pages(chapter_id)
-    except EngineUnavailable as exc:
-        raise HTTPException(503, f"{exc}. Turn manga extensions on to read this chapter.") from exc
-    except client.ExtensionError as exc:
-        raise HTTPException(502, f"The source couldn't provide this chapter: {exc}") from exc
-
-
-def _ext_chapter(item: Item) -> int | None:
-    """Chapter id for a library-only (streamed) chapter, if this is one."""
-    if (item.guid or "").startswith("ext:") and not any(not f.missing for f in item.files):
-        try:
-            return int(item.guid.split(":", 1)[1])
-        except ValueError:
-            return None
-    return None
-
-
-async def _ext_pages(chapter_id: int) -> list[str]:
-    from trove.extensions import client
-    from trove.extensions.runtime import EngineUnavailable
-
-    try:
-        return await client.chapter_pages(chapter_id)
+        return await client.chapter_pages(chapter_id, wait)
+    except TimeoutError as exc:
+        raise HTTPException(504, "The source is slow to send this chapter's pages. It keeps trying; try again in a moment.") from exc
     except EngineUnavailable as exc:
         raise HTTPException(503, f"{exc}. Turn manga extensions on to read this chapter.") from exc
     except client.ExtensionError as exc:
@@ -111,7 +91,10 @@ async def page_count(
     item = await _item(session, item_id, user)
     chapter = _ext_chapter(item)
     if chapter is not None:
-        return {"count": len(await _ext_pages(chapter)), "streamed": True}
+        pages = await _ext_pages(chapter, wait=40)
+        if not pages:
+            raise HTTPException(502, "The source sent no pages for this chapter.")
+        return {"count": len(pages), "streamed": True}
     path = _archive(item)
     try:
         names = await asyncio.to_thread(comics.pages, path)

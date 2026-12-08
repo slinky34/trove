@@ -1588,3 +1588,9 @@ html.comic-open, html.comic-open body { background: #000; overscroll-behavior: n
 .reader-panel .page-note .spacer { flex: 1; }
 .bm-row { border-left-color: var(--accent) !important; }
 .reader footer { padding-bottom: calc(8px + env(safe-area-inset-bottom)); }
+
+/* Comic reader: waiting for a chapter's pages */
+.comic-wait { display: flex; flex-direction: column; align-items: center; gap: 12px; max-width: 420px; text-align: center; }
+.comic-wait-title { font-weight: 650; font-size: 17px; }
+.comic-wait-spinner { width: 34px; height: 34px; border-radius: 50%; border: 3px solid var(--surface-3); border-top-color: var(--accent); animation: comic-spin 0.9s linear infinite; }
+@keyframes comic-spin { to { transform: rotate(360deg); } }
