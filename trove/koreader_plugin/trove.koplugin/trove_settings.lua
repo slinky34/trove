@@ -503,6 +503,13 @@ function Trove:showHomeSettings()
                           self.settings:flush()
                           redraw_home()
                       end },
+                    { segments = { "1", "2", "3" }, selected = self.settings:readSetting("home_rows") or 2,
+                      title = _("Rows per section"),
+                      on_pick = function(i)
+                          self.settings:saveSetting("home_rows", i)
+                          self.settings:flush()
+                          redraw_home()
+                      end },
                 } },
                 { kind = "label", text = _("What Home shows") },
                 { kind = "card", items = sections },

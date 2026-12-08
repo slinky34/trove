@@ -1,5 +1,9 @@
 # Trove plugin for KOReader
 
+## 3.28.0
+
+- Home dashboard: each section shows two rows of covers instead of one, so you page through fewer screens. Settings → Home → Rows per section picks 1, 2 or 3.
+
 ## 3.27.0
 
 - Manhwa and comics: reaching the end of a chapter marks it finished (even offline; Trove hears about it next time there's Wi-Fi) and opens the next chapter that's already on the Kobo, with no Wi-Fi needed. If the next one isn't downloaded yet, it says so; online it still downloads it as before.

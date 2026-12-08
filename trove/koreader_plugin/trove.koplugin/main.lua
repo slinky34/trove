@@ -2455,6 +2455,7 @@ function Trove:showDashboard()
         actions = self:sectionOn("actions") and self:homeActions() or nil,
         message = not ok and T(_("Couldn't reach Trove: %1"), tostring(sections)) or self.home_message,
         cols = self.settings:readSetting("home_cols"),
+        rows = self.settings:readSetting("home_rows"),
         on_close = function() self.home = nil end,
         on_back_first = self:dashboardBack(),
     }
@@ -2681,6 +2682,7 @@ function Trove:showShelf(sh)
             on_search = function() self:showSearch() end,
             on_menu = function() self:showHomeMenu() end,
             cols = self.settings:readSetting("home_cols"),
+            rows = self.settings:readSetting("home_rows"),
             on_close = function() self.grid = nil end,
         }
         self.grid = grid
@@ -2849,6 +2851,7 @@ function Trove:showLibraryItems(lib, offset)
             on_search = function() self:showSearch() end,
             on_menu = function() self:showHomeMenu() end,
             cols = self.settings:readSetting("home_cols"),
+            rows = self.settings:readSetting("home_rows"),
             on_close = function() self.grid = nil end,
         }
         self.grid = grid
@@ -3104,6 +3107,7 @@ function Trove:showSeriesGrid(detail, series_id, name, kind)
         on_search = function() self:showSearch() end,
         on_menu = function() self:showHomeMenu() end,
         cols = self.settings:readSetting("home_cols"),
+        rows = self.settings:readSetting("home_rows"),
         on_close = function() self.grid = nil end,
     }
     self.grid = grid
@@ -3145,6 +3149,7 @@ function Trove:showAllSeries()
             on_search = function() self:showSearch() end,
             on_menu = function() self:showHomeMenu() end,
             cols = self.settings:readSetting("home_cols"),
+            rows = self.settings:readSetting("home_rows"),
             on_close = function() self.grid = nil end,
         }
         self.grid = grid
@@ -3302,6 +3307,7 @@ function Trove:showSearchResults(q, items)
         on_search = function() self:closeGrid() self:showSearch() end,
         on_menu = function() self:showHomeMenu() end,
         cols = self.settings:readSetting("home_cols"),
+        rows = self.settings:readSetting("home_rows"),
         on_close = function() self.grid = nil end,
     }
     self.grid = grid

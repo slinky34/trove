@@ -261,6 +261,7 @@ local TroveHome = InputContainer:extend{
     is_always_active = true,
     sections = nil,   -- { { title, entries = {...}, on_more = fn } }
     cols = nil,       -- covers per row (nil = automatic)
+    rows = nil,       -- rows of covers per section (nil = 2)
     message = nil,    -- shown under the greeting (offline, errors)
     tabs = nil,       -- { { text, callback } }
     hero = nil,       -- the book you're reading: a cover entry + progress, authors
@@ -298,15 +299,17 @@ function TroveHome:layout()
     if self.bento then
         status_h, head_h, nav_h = Screen:scaleBySize(10), Screen:scaleBySize(74), Screen:scaleBySize(50)
     end
-    -- A section = its title + one row of real tiles + the gap under it.
+    -- A section = its title + its rows of real tiles (two unless set) + the gap under each.
     local probe = CoverTile:new{ entry = { title = "Ag", subtitle = "Ag", progress = 50 }, width = cover_w, height = cover_h }
-    local section_h = Screen:scaleBySize(40) + probe:getSize().h + Screen:scaleBySize(14)
+    local rows_per = math.max(1, math.min(3, tonumber(self.rows) or 2))
+    local title_h, row_h = Screen:scaleBySize(40), probe:getSize().h + Screen:scaleBySize(14)
+    local section_h = title_h + rows_per * row_h
     local avail = H - status_h - head_h - nav_h
     local per_page = math.max(1, math.floor(avail / section_h))
     local L = {
         W = W, H = H, margin = margin, gap = gap, cols = cols, cover_w = cover_w, cover_h = cover_h,
         status_h = status_h, head_h = head_h, nav_h = nav_h, avail = avail, per_page = per_page,
-        section_h = section_h, tile_h = probe:getSize().h,
+        section_h = section_h, tile_h = probe:getSize().h, rows_per = rows_per, title_h = title_h, row_h = row_h,
     }
     if self.bento then
         -- Page 1 is all tiles; the sections start on page 2.
@@ -322,8 +325,12 @@ function TroveHome:layout()
     -- Room for most of a row under the dashboard: show it with shorter covers
     -- rather than leave the space empty.
     local left = avail - top_h - L.first_page * section_h
-    local short_h = left - (section_h - cover_h)
-    if short_h >= cover_h * 0.6 and short_h < cover_h then
+    local short_h = left - (title_h + row_h - cover_h)
+    if left >= title_h + row_h then
+        -- Room for one full row (not two) under the dashboard.
+        L.first_page = L.first_page + 1
+        L.one_row_last = true
+    elseif short_h >= cover_h * 0.6 and short_h < cover_h then
         L.first_page = L.first_page + 1
         L.short_cover_h = short_h
     end
@@ -472,19 +479,26 @@ function TroveHome:build()
     -- sections as more rows of covers, Recently added first, instead of
     -- leaving the page empty.
     local shown_last = math.min(#(self.sections or {}), last)
+    -- Each section shows up to rows_per rows (fewer if it hasn't that many).
     local rows_of = {}
+    local used = 0
+    for i = first, shown_last do
+        local n = #self.sections[i].entries
+        rows_of[i] = math.max(1, math.min(L.rows_per, math.ceil(n / L.cols)))
+        if self.page == 1 and i == L.first_page and (L.short_cover_h or L.one_row_last) then rows_of[i] = 1 end
+        used = used + L.title_h + rows_of[i] * L.row_h
+    end
     if self.page > 1 and shown_last >= first then
-        local spare = L.avail - (shown_last - first + 1) * L.section_h
-        local extra = math.max(0, math.floor(spare / (L.tile_h + Screen:scaleBySize(14))))
+        local extra = math.max(0, math.floor((L.avail - used) / L.row_h))
         local order = {}
         for i = first, shown_last do
             if self.sections[i].kind == "recent" and self.sections[i].title == _("Recently added") then table.insert(order, 1, i)
             else table.insert(order, i) end
         end
         for _k, i in ipairs(order) do
-            local want = math.max(1, math.ceil(#self.sections[i].entries / L.cols)) - 1
-            local give = math.min(want, extra)
-            rows_of[i] = 1 + give
+            local want = math.max(1, math.ceil(#self.sections[i].entries / L.cols)) - rows_of[i]
+            local give = math.max(0, math.min(want, extra))
+            rows_of[i] = rows_of[i] + give
             extra = extra - give
         end
     end

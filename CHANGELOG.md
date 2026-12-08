@@ -18,6 +18,10 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.62
+
+- KOReader plugin 3.28.0: Kobo Home dashboard sections show two rows of covers (Settings → Home → Rows per section: 1, 2 or 3).
+
 ## 0.35.61
 
 - KOReader plugin 3.27.0: the end of a downloaded chapter marks it finished and goes straight to the next downloaded chapter, offline too.
