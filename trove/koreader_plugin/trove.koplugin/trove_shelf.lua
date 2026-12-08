@@ -135,7 +135,7 @@ function Shelf:coverFor(path)
     if self.covers[path] ~= nil then return self.covers[path] or nil end
     local found = false
     local trove = self.trove
-    local dir = require("datastorage"):getDataDir() .. "/cache/trove-covers"
+    local dir = trove:coverDir()
     local meta = (trove.settings:readSetting("comic_files") or {})[path]
     if meta and meta.series_id then
         local p = string.format("%s/series-%s.jpg", dir, meta.series_id)
@@ -725,6 +725,8 @@ function Shelf:build()
         VerticalSpan:new{ width = math.max(0, grid_h - grid:getSize().h) },
         VerticalSpan:new{ width = px(8) },
         self:buildFooter(W, pad, footer_h) }
+    -- Let go of the old screen's images now (their memory is outside Lua's view).
+    if self[1] and self[1].free then self[1]:free() end
     self[1] = FrameContainer:new{ width = W, height = H, padding = 0, margin = 0, bordersize = 0, background = WHITE, body }
 end
 

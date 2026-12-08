@@ -691,6 +691,8 @@ function TroveGrid:build()
         table.insert(middle, self:rail(L, L.avail, first))
     end
 
+    -- Let go of the old screen's images now (their memory is outside Lua's view).
+    if self[1] and self[1].free then self[1]:free() end
     self[1] = FrameContainer:new{
         background = WHITE, bordersize = 0, padding = 0, margin = 0,
         width = L.W, height = L.H,

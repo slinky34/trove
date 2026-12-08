@@ -18,6 +18,11 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.57
+
+- Cover endpoints (`/items/{id}/cover`, `/series/{id}/cover`) take `?w=` for a smaller copy, made once and kept in the cache. The KOReader plugin uses it.
+- KOReader plugin 3.24.0: fixes the "cannot allocate memory" crash (bomb screen) while browsing Trove's cover grids on a Kobo.
+
 ## 0.35.56
 
 - KOReader plugin 3.23.2: lighter on memory and never freezes the screen for background work (see the plugin's changes).

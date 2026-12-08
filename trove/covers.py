@@ -82,3 +82,34 @@ def delete_cover(rel: str | None) -> None:
     path = cover_path(rel)
     if path:
         path.unlink(missing_ok=True)
+
+
+def resized(path: Path, width: int) -> Path:
+    """A copy of a cover at most `width` pixels wide, made once and kept in the
+    cache. E-readers ask for these: decoding full-size covers for a whole grid
+    can run a Kobo out of memory."""
+    import hashlib
+
+    from PIL import Image
+
+    width = max(64, min(int(width), MAX_WIDTH))
+    st = path.stat()
+    key = hashlib.sha1(f"{path}|{st.st_mtime_ns}|{st.st_size}".encode()).hexdigest()
+    out_dir = get_settings().cache_dir / f"covers-w{width}"
+    out = out_dir / f"{key[:2]}/{key}.jpg"
+    if out.is_file():
+        return out
+    try:
+        with Image.open(path) as im:
+            if im.width <= width:
+                return path
+            im = im.convert("RGB")
+            im.thumbnail((width, width * 3), Image.LANCZOS)
+            out.parent.mkdir(parents=True, exist_ok=True)
+            tmp = out.with_suffix(".part")
+            im.save(tmp, "JPEG", quality=82, optimize=True)
+            tmp.replace(out)
+    except Exception as exc:  # noqa: BLE001
+        log.warning("couldn't resize cover %s: %s", path, exc)
+        return path
+    return out

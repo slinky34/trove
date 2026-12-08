@@ -432,7 +432,8 @@ def _label(e: dict) -> str:
 
 
 @router.get("/{series_id}/cover")
-async def series_cover(series_id: int, session: AsyncSession = Depends(get_session),
+async def series_cover(series_id: int, w: int | None = Query(default=None, ge=64, le=2000),
+                       session: AsyncSession = Depends(get_session),
                        user: User = Depends(current_user_or_query_token)) -> FileResponse:
     s = await session.get(Series, series_id)
     if s is None:
@@ -444,6 +445,12 @@ async def series_cover(series_id: int, session: AsyncSession = Depends(get_sessi
         path = cover_path(item.cover_path) if item else None
     if path is None:
         raise HTTPException(404, "No cover")
+    if w:
+        import asyncio
+
+        from trove.covers import resized
+
+        path = await asyncio.to_thread(resized, path, w)
     return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=3600"})
 
 

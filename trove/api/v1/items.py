@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from pathlib import Path
 
@@ -466,6 +467,7 @@ async def set_cover(
 @router.get("/items/{item_id}/cover")
 async def get_cover(
     item_id: int,
+    w: int | None = Query(default=None, ge=64, le=2000, description="Largest width wanted (e-readers)"),
     session: AsyncSession = Depends(get_session),
     user: User = Depends(current_user_or_query_token),
 ) -> Response:
@@ -476,6 +478,10 @@ async def get_cover(
     path = cover_path(item.cover_path)
     if path is None:
         raise HTTPException(status_code=404, detail="No cover for this item")
+    if w:
+        from trove.covers import resized
+
+        path = await asyncio.to_thread(resized, path, w)
     return FileResponse(
         path,
         media_type="image/jpeg",

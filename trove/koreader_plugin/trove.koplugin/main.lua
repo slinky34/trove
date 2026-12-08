@@ -1811,9 +1811,32 @@ end
 
 -- Home ----------------------------------------------------------------------------
 
+--- Covers are saved small (about 40% of the screen's width): full-size
+--- covers, decoded for a whole grid at once, ran the Kobo out of memory.
+--- The first time, the old full-size ones are cleared out.
+function Trove:coverDir()
+    local dir = DataStorage:getDataDir() .. "/cache/trove-covers-small"
+    if lfs.attributes(dir, "mode") ~= "directory" then
+        util.makePath(dir)
+        local old = DataStorage:getDataDir() .. "/cache/trove-covers"
+        if lfs.attributes(old, "mode") == "directory" then
+            pcall(function()
+                for name in lfs.dir(old) do
+                    if name:match("%.jpg$") then os.remove(old .. "/" .. name) end
+                end
+            end)
+        end
+    end
+    return dir
+end
+
+function Trove:coverWidth()
+    local Screen = require("device").screen
+    return math.max(240, math.min(600, math.floor(Screen:getWidth() * 0.4)))
+end
+
 function Trove:coverPath(kind, id)
-    local dir = DataStorage:getDataDir() .. "/cache/trove-covers"
-    if lfs.attributes(dir, "mode") ~= "directory" then util.makePath(dir) end
+    local dir = self:coverDir()
     local path = string.format("%s/%s-%d.jpg", dir, kind, id)
     if lfs.attributes(path, "mode") == "file" then return path end
     if self.covers_offline then
@@ -1825,7 +1848,7 @@ function Trove:coverPath(kind, id)
     -- network that has no route to the wider internet, even though Trove is right there.
     if NetworkMgr.isWifiOn and not NetworkMgr:isWifiOn() and not NetworkMgr:isConnected() then return nil end
     if self.cover_failures and self.cover_failures > 3 then return nil end
-    local ok = self.api:download(string.format("/api/v1/%s/%d/cover", kind == "series" and "series" or "items", id), path)
+    local ok = self.api:download(string.format("/api/v1/%s/%d/cover?w=%d", kind == "series" and "series" or "items", id, self:coverWidth()), path)
     if not ok then self.cover_failures = (self.cover_failures or 0) + 1 end
     return ok and path or nil
 end

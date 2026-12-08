@@ -346,6 +346,8 @@ function TroveBook:build()
         table.insert(body, self:shelf(w, shelf_h))
     end
 
+    -- Let go of the old screen's images now (their memory is outside Lua's view).
+    if self[1] and self[1].free then self[1]:free() end
     self[1] = FrameContainer:new{ background = WHITE, bordersize = 0, padding = 0, margin = 0, width = W, height = H,
         VerticalGroup:new{ align = "center",
             CenterContainer:new{ dimen = Geom:new{ w = W, h = head_h }, self:header(w, head_h) },

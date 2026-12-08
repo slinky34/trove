@@ -2464,3 +2464,22 @@ async def test_chapter_pages_shared_fetch_and_timeout(monkeypatch):
     assert await waiter == ["/p/1", "/p/2"]
     assert calls == 1
     assert await client.chapter_pages(987654, wait=0.01) == ["/p/1", "/p/2"]
+
+
+def test_resized_cover(tmp_path, monkeypatch):
+    from PIL import Image
+
+    from trove import covers
+
+    class S:
+        cache_dir = tmp_path / "cache"
+
+    monkeypatch.setattr(covers, "get_settings", lambda: S)
+    src = tmp_path / "c.jpg"
+    Image.new("RGB", (800, 1200), "red").save(src)
+    small = covers.resized(src, 300)
+    assert small != src and Image.open(small).size == (300, 450)
+    assert covers.resized(src, 300) == small  # made once
+    tiny = tmp_path / "t.jpg"
+    Image.new("RGB", (200, 300)).save(tiny)
+    assert covers.resized(tiny, 300) == tiny

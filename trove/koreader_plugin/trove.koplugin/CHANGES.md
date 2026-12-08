@@ -1,5 +1,10 @@
 # Trove plugin for KOReader
 
+## 3.24.0
+
+- Fixes the crash with the bomb screen ("cannot allocate memory for new bb") while browsing covers. Covers are now saved at about 40% of the screen's width instead of full size, which uses roughly a quarter of the memory per cover. The old full-size covers are cleared out the first time, and the small ones come down as you browse.
+- When a Trove screen redraws (next page, refresh, switching layouts), the old screen's images are released right away instead of waiting for Lua's garbage collector, which doesn't see image memory and let it pile up.
+
 ## 3.23.2
 
 - Only one background job runs at a time; the rest wait their turn. Each is a full copy of KOReader in memory, and several at once next to an open book and other plugins could run the Kobo out of memory and force a restart.
