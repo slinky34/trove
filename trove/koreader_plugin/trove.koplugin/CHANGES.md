@@ -1,5 +1,9 @@
 # Trove plugin for KOReader
 
+## 3.10.4
+
+- **Downloads land on the Kobo's storage again.** After a fresh KOReader install (no home folder set yet), books and chapters were saved inside KOReader's own folder, `.adds/koreader/Trove`. They now go to `/mnt/onboard/Trove`, and anything already saved in the old place is moved there once, with your progress and Trove's record of each file kept. A folder you picked yourself under Settings → Downloads is left as it is.
+
 ## 3.10.3
 
 - **Resume and book pages open straight away.** Home used to bring itself up to date on the main screen right after it opened, so a tap on Resume or a book waited until every list and cover had come back from Trove. That now happens in a separate process and Home redraws when it's done. A book's page opens at once from what's saved on the Kobo and fills in missing details, covers and similar books a moment later. Checking followed series and topping up chapters ahead also ask Trove in the background.

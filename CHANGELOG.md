@@ -18,6 +18,12 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.25
+
+- KOReader plugin 3.10.4: downloads go to the e-reader's storage
+  (/mnt/onboard/Trove on a Kobo) when KOReader has no home folder set, instead
+  of .adds/koreader/Trove; anything already saved there is moved once.
+
 ## 0.35.24
 
 - KOReader plugin 3.10.3: taps answer straight away. Home, a book's page and

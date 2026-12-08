@@ -251,11 +251,50 @@ end
 function Trove:downloadDir()
     local dir = self.settings:readSetting("download_dir")
     if not dir then
-        local home = G_reader_settings:readSetting("home_dir") or DataStorage:getFullDataDir()
+        -- KOReader's home folder, else the device's own storage (/mnt/onboard
+        -- on a Kobo). Never KOReader's data folder (.adds/koreader): a fresh
+        -- install has no home folder set yet, and books hidden there don't show up.
+        local Device = require("device")
+        local home = G_reader_settings:readSetting("home_dir") or Device.home_dir
+        if not home or home == "" or home == "." then home = DataStorage:getFullDataDir() end
         dir = home .. "/Trove"
+        self:moveOldTroveFolder(DataStorage:getFullDataDir() .. "/Trove", dir)
     end
     if lfs.attributes(dir, "mode") ~= "directory" then util.makePath(dir) end
     return dir
+end
+
+--- Plugin 3.10.3 and older saved into .adds/koreader/Trove when KOReader had
+--- no home folder set (a fresh install). Move that folder to the right place
+--- once, and point what Trove remembers about those files at the new paths.
+function Trove:moveOldTroveFolder(old, new)
+    if old == new or self.settings:isTrue("moved_old_trove_dir") then return end
+    if lfs.attributes(old, "mode") ~= "directory" then return end
+    local ok = lfs.attributes(new, "mode") == nil and os.rename(old, new)
+    if not ok then
+        -- Both exist: leave them be (and don't try again on every download).
+        logger.warn("Trove: couldn't move", old, "to", new)
+        self.settings:saveSetting("moved_old_trove_dir", true)
+        return
+    end
+    local function fix(key)
+        local map = self.settings:readSetting(key) or {}
+        local out = {}
+        for k, v in pairs(map) do
+            if key == "downloads" and type(v) == "string" and v:sub(1, #old + 1) == old .. "/" then
+                v = new .. v:sub(#old + 1)
+            elseif key == "comic_files" and type(k) == "string" and k:sub(1, #old + 1) == old .. "/" then
+                k = new .. k:sub(#old + 1)
+            end
+            out[k] = v
+        end
+        self.settings:saveSetting(key, out)
+    end
+    fix("downloads")
+    fix("comic_files")
+    self.settings:saveSetting("moved_old_trove_dir", true)
+    self.settings:flush()
+    logger.info("Trove: moved", old, "to", new)
 end
 
 function Trove:localPath(item)
