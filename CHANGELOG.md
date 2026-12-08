@@ -18,6 +18,10 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.54
+
+- KOReader plugin 3.23.1: Trove only steps aside when SimpleUI's "Start with Home Screen" is actually switched on, not just because SimpleUI is installed.
+
 ## 0.35.53
 
 - Comic reader: the next chapter gets ready while you read the current one (Trove fetches its page list and the first pages ahead of time), so moving on no longer sits on a blank "Loading…" screen.

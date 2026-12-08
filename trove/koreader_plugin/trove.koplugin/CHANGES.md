@@ -1,5 +1,9 @@
 # Trove plugin for KOReader
 
+## 3.23.1
+
+- Trove Home only steps aside when another plugin's start screen is actually on (SimpleUI's "Start with Home Screen", which it keeps in KOReader's own Start with setting). Having SimpleUI installed with its start screen off no longer stops Trove Home from opening.
+
 ## 3.23.0
 
 - Works alongside SimpleUI and other plugins that draw their own start page. When one is installed, Trove Home no longer opens by itself or after every book (that fought SimpleUI's own home screen). Trove says so once; you can still turn “Open Trove Home when KOReader starts” back on in Trove settings.

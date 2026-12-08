@@ -86,18 +86,16 @@ local live
 -- One settings file object for every copy, so none overwrites another's changes.
 local shared_settings
 
---- Another plugin that draws its own start page (SimpleUI, Project: Title…).
-local OTHER_HOMES = { "simpleui", "projecttitle", "homescreen", "startpage", "coverbrowserhome" }
-local function other_home_plugin(ui)
-    local disabled = G_reader_settings:readSetting("plugins_disabled") or {}
-    for _i, name in ipairs(OTHER_HOMES) do
-        if ui and ui[name] then return name end
-        if not disabled[name] then
-            for _j, dir in ipairs{ DataStorage:getDataDir() .. "/plugins", "plugins" } do
-                if lfs.attributes(dir .. "/" .. name .. ".koplugin", "mode") == "directory" then return name end
-            end
-        end
-    end
+--- Another plugin set to show its own start page when KOReader starts.
+--- Only counts when that start page is actually switched on: SimpleUI (and
+--- plugins like it) put their screen in KOReader's own "Start with" setting,
+--- e.g. start_with = "homescreen_simpleui". Just being installed doesn't count.
+local KOREADER_STARTS = { filemanager = true, history = true, favorites = true, folder_shortcuts = true, last = true }
+local function other_home_plugin(_ui)
+    local sw = G_reader_settings:readSetting("start_with")
+    if type(sw) ~= "string" or sw == "" or KOREADER_STARTS[sw] then return nil end
+    if sw:find("simpleui") then return "SimpleUI" end
+    return (sw:gsub("^homescreen_", ""))
 end
 
 local Trove = WidgetContainer:extend{
