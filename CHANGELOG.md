@@ -18,6 +18,10 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.35
+
+- KOReader plugin 3.15.0: Recently added on Home shows the last week's additions and fills the page with more rows of covers.
+
 ## 0.35.34
 
 - Settings now have Save buttons where changes used to save silently: KOReader plugin settings (folder layout, file names, each library's folder), Backups (schedule, how many to keep, copy-to folder), Tracking (Sync and Libraries per tracker) and library names. Each one shows "Unsaved changes" until you save.

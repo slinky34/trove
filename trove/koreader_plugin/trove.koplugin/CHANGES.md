@@ -1,5 +1,9 @@
 # Trove plugin for KOReader
 
+## 3.15.0
+
+- **Recently added fills its page.** On Home, Recently added now holds what was added in the last week (always at least a few), and a page with room left over shows more rows of covers instead of empty space. Recently added gets the extra rows first. Tap the title for the whole list.
+
 ## 3.14.0
 
 - **Books in a series go under Series/.** A book in a series downloads to `Series/<series title>/`, and one that isn't in a series goes to `Standalone/`. Manhwa chapters still go to `Manhwa/<series>/`. With a library folder set, the same layout sits inside it.

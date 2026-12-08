@@ -1721,8 +1721,17 @@ function Trove:loadSections()
     end
     fetch("continue", "/api/v1/dashboard/continue", { limit = 12 })
     fetch("new", "/api/v1/dashboard/new-chapters", { days = 30, limit = 12 })
-    fetch("recent", "/api/v1/items", { sort = "added", order = "desc", collapse_series = "true", limit = 12 },
+    fetch("recent", "/api/v1/items", { sort = "added", order = "desc", collapse_series = "true", limit = 60 },
         function(page) data.library_total = page.total return page.items end)
+    -- Recently added = the last week (at least a few, so it's never empty).
+    if data.recent and #data.recent > 0 then
+        local week_ago = os.date("!%Y-%m-%dT%H:%M:%S", os.time() - 7 * 86400)
+        local kept = {}
+        for i, it in ipairs(data.recent) do
+            if i <= 6 or (type(it.added_at) == "string" and it.added_at >= week_ago) then table.insert(kept, it) end
+        end
+        data.recent = kept
+    end
     fetch("want", "/api/v1/want-to-read", nil)
     if self:sectionOn("stats") then
         local got = self.api:getCached("/api/v1/stats", { days = 7 })

@@ -300,7 +300,7 @@ function TroveHome:layout()
     local L = {
         W = W, H = H, margin = margin, gap = gap, cols = cols, cover_w = cover_w, cover_h = cover_h,
         status_h = status_h, head_h = head_h, nav_h = nav_h, avail = avail, per_page = per_page,
-        section_h = section_h,
+        section_h = section_h, tile_h = probe:getSize().h,
     }
     if self.bento then
         -- Page 1 is all tiles; the sections start on page 2.
@@ -462,9 +462,39 @@ function TroveHome:build()
         first = L.first_page + (self.page - 2) * L.per_page + 1
         last = first + L.per_page - 1
     end
-    for i = first, math.min(#(self.sections or {}), last) do
+    -- A page with room left over (usually the last one) gives it to its
+    -- sections as more rows of covers, Recently added first, instead of
+    -- leaving the page empty.
+    local shown_last = math.min(#(self.sections or {}), last)
+    local rows_of = {}
+    if self.page > 1 and shown_last >= first then
+        local spare = L.avail - (shown_last - first + 1) * L.section_h
+        local extra = math.max(0, math.floor(spare / (L.tile_h + Screen:scaleBySize(14))))
+        local order = {}
+        for i = first, shown_last do
+            if self.sections[i].kind == "recent" and self.sections[i].title == _("Recently added") then table.insert(order, 1, i)
+            else table.insert(order, i) end
+        end
+        for _k, i in ipairs(order) do
+            local want = math.max(1, math.ceil(#self.sections[i].entries / L.cols)) - 1
+            local give = math.min(want, extra)
+            rows_of[i] = 1 + give
+            extra = extra - give
+        end
+    end
+    for i = first, shown_last do
         local section = self.sections[i]
         table.insert(body, SectionTitle:new{ text = section.title, width = inner_w, on_tap = section.on_more })
+        local rows = rows_of[i] or 1
+        for r = 2, rows do
+            local more = HorizontalGroup:new{ align = "top" }
+            for j = (r - 1) * L.cols + 1, math.min(r * L.cols, #section.entries) do
+                if j > (r - 1) * L.cols + 1 then table.insert(more, HorizontalSpan:new{ width = L.gap }) end
+                table.insert(more, CoverTile:new{ entry = section.entries[j], height = L.cover_h, width = L.cover_w })
+            end
+            section.more_rows = section.more_rows or {}
+            section.more_rows[r] = more
+        end
         local row = HorizontalGroup:new{ align = "top" }
         if #section.entries == 0 then
             table.insert(row, LeftContainer:new{
@@ -481,6 +511,11 @@ function TroveHome:build()
         end
         table.insert(body, row)
         table.insert(body, VerticalSpan:new{ width = Screen:scaleBySize(14) })
+        for r = 2, rows do
+            table.insert(body, section.more_rows[r])
+            table.insert(body, VerticalSpan:new{ width = Screen:scaleBySize(14) })
+        end
+        section.more_rows = nil
     end
     if (not self.sections or #self.sections == 0) and not self.top then
         table.insert(body, CenterContainer:new{
