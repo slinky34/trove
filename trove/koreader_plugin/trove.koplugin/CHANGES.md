@@ -1,5 +1,13 @@
 # Trove plugin for KOReader
 
+## 3.25.0
+
+- Cover grids show straight away with the covers already on the Kobo. Missing covers download in the background (this page's and the next page's, in one go) and fill in when they arrive. Before, each missing cover was downloaded while the screen waited, which froze page turns on a slow connection.
+- If you've moved on to another page before they arrive, the old page isn't redrawn.
+- Memory is handed back as you browse: a little after every redraw, and a full pass every few redraws in short slices that wait until you stop tapping. Image memory is invisible to Lua's collector, so before this it could pile up until the Kobo ran out.
+- A closed cover grid lets go of its images right away.
+- Saved covers are capped: past 800, the least recently used are deleted until 600 remain (checked in the background a minute after start).
+
 ## 3.24.0
 
 - Fixes the crash with the bomb screen ("cannot allocate memory for new bb") while browsing covers. Covers are now saved at about 40% of the screen's width instead of full size, which uses roughly a quarter of the memory per cover. The old full-size covers are cleared out the first time, and the small ones come down as you browse.

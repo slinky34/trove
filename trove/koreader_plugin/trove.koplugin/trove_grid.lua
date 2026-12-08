@@ -652,6 +652,7 @@ function TroveGrid:build()
     while self.load_more and #self.entries < first + L.per_page - 1
         and #self.entries < (self.total or 0) and self.load_more() do end
 
+    local missing = {}
     local body = VerticalGroup:new{ align = "left" }
     if #(self.entries or {}) == 0 then
         table.insert(body, CenterContainer:new{
@@ -667,7 +668,12 @@ function TroveGrid:build()
             local e = self.entries[first + r * L.cols + c - 1]
             if e then
                 if self.resolve and not e.resolved then
-                    self.resolve(e)
+                    if TroveGrid.quietly then
+                        -- Only covers already on the Kobo; missing ones come in the background.
+                        if TroveGrid.quietly(function() self.resolve(e) end) then table.insert(missing, e) end
+                    else
+                        self.resolve(e)
+                    end
                     e.resolved = true
                 end
                 if c > 1 then table.insert(row, HorizontalSpan:new{ width = L.gap }) end
@@ -693,6 +699,7 @@ function TroveGrid:build()
 
     -- Let go of the old screen's images now (their memory is outside Lua's view).
     if self[1] and self[1].free then self[1]:free() end
+    require("trove_memory").afterRebuild()
     self[1] = FrameContainer:new{
         background = WHITE, bordersize = 0, padding = 0, margin = 0,
         width = L.W, height = L.H,
@@ -709,6 +716,52 @@ function TroveGrid:build()
             CenterContainer:new{ dimen = Geom:new{ w = L.W, h = L.foot_h }, self:footer(L, pages, first) },
         },
     }
+    self:fetchCovers(missing, first + L.per_page, L.per_page)
+end
+
+--- Fetch this page's missing covers away from the screen, plus the next
+--- page's, then redraw if the same page is still showing. One batch at a time;
+--- a page left behind never repaints.
+function TroveGrid:fetchCovers(missing, next_first, per_page)
+    self.gen = (self.gen or 0) + 1
+    if not (TroveGrid.background and TroveGrid.quietly and self.resolve) then return end
+    local ahead = {}
+    for i = next_first, math.min(#(self.entries or {}), next_first + per_page - 1) do
+        local e = self.entries[i]
+        if not e.resolved and not e.cover_tried then
+            if TroveGrid.quietly(function() self.resolve(e) end) then
+                table.insert(ahead, e)
+            else
+                e.resolved = true
+            end
+        end
+    end
+    local batch = {}
+    for _, e in ipairs(missing) do
+        if not e.cover_tried then table.insert(batch, e) end
+    end
+    local redraw = #batch > 0
+    for _, e in ipairs(ahead) do table.insert(batch, e) end
+    if #batch == 0 then return end
+    for _, e in ipairs(batch) do e.cover_tried = true end
+    local gen, resolve = self.gen, self.resolve
+    TroveGrid.background(function()
+        for _, e in ipairs(batch) do pcall(resolve, e) end
+    end, function(dropped)
+        if dropped then
+            -- Never ran (too much else waiting): try again next time it's shown.
+            for _, e in ipairs(batch) do e.cover_tried, e.resolved = nil, false end
+            return
+        end
+        for _, e in ipairs(batch) do
+            TroveGrid.quietly(function() resolve(e) end)
+            e.resolved = true
+        end
+        if redraw and self.gen == gen and not self.closed then
+            self:build()
+            UIManager:setDirty(self, "ui")
+        end
+    end)
 end
 
 --- New entries (after a sort or filter change): back to page 1.
@@ -760,6 +813,14 @@ function TroveGrid:onTapAnywhere() return true end
 function TroveGrid:onHoldAnywhere() return true end
 function TroveGrid:onNextPage() return self:goPage(1) end
 function TroveGrid:onPrevPage() return self:goPage(-1) end
+
+function TroveGrid:onCloseWidget()
+    self.closed = true
+    -- This screen is never shown again: let go of its images now.
+    if self[1] and self[1].free then self[1]:free() end
+    self[1] = nil
+    require("trove_memory").afterRebuild()
+end
 
 function TroveGrid:onClose()
     UIManager:close(self, "full")

@@ -727,6 +727,7 @@ function Shelf:build()
         self:buildFooter(W, pad, footer_h) }
     -- Let go of the old screen's images now (their memory is outside Lua's view).
     if self[1] and self[1].free then self[1]:free() end
+    require("trove_memory").afterRebuild()
     self[1] = FrameContainer:new{ width = W, height = H, padding = 0, margin = 0, bordersize = 0, background = WHITE, body }
 end
 

@@ -176,6 +176,7 @@ function CoverTile:init()
     end
     -- Let go of the old screen's images now (their memory is outside Lua's view).
     if self[1] and self[1].free then self[1]:free() end
+    require("trove_memory").afterRebuild()
     self[1] = VerticalGroup:new{
         align = "left",
         stack[1],
@@ -234,6 +235,7 @@ local SectionTitle = InputContainer:extend{ text = nil, width = nil, on_tap = ni
 function SectionTitle:init()
     -- Let go of the old screen's images now (their memory is outside Lua's view).
     if self[1] and self[1].free then self[1]:free() end
+    require("trove_memory").afterRebuild()
     self[1] = LeftContainer:new{
         dimen = Geom:new{ w = self.width, h = Screen:scaleBySize(40) },
         HorizontalGroup:new{
@@ -533,6 +535,7 @@ function TroveHome:build()
         local label = self.page == 1 and (self.on_back_first and _("Dashboard") or _("Home")) or ((self.sections[first] or {}).title or "")
         -- Let go of the old screen's images now (their memory is outside Lua's view).
         if self[1] and self[1].free then self[1]:free() end
+        require("trove_memory").afterRebuild()
         self[1] = FrameContainer:new{
             background = Blitbuffer.COLOR_WHITE, bordersize = 0, padding = 0, margin = 0,
             width = L.W, height = L.H,
@@ -563,6 +566,7 @@ function TroveHome:build()
 
     -- Let go of the old screen's images now (their memory is outside Lua's view).
     if self[1] and self[1].free then self[1]:free() end
+    require("trove_memory").afterRebuild()
     self[1] = FrameContainer:new{
         background = Blitbuffer.COLOR_WHITE, bordersize = 0, padding = 0, margin = 0,
         width = L.W, height = L.H,

@@ -182,6 +182,13 @@ function Trove:init()
                 end)
             end
         end
+        if not session.pruned then
+            session.pruned = true
+            UIManager:scheduleIn(45, function()
+                local me = live or self
+                me:inBackground(function() me:pruneCovers() end)
+            end)
+        end
         if not session.update_checked and self.api:isConnected() and self.updater:dueForCheck() and NetworkMgr:isOnline() then
             session.update_checked = true
             UIManager:scheduleIn(5, function() pcall(self.checkForUpdate, self, true) end)
@@ -960,7 +967,11 @@ end
 local forks = { busy = false, queue = {} }
 function Trove:inBackground(work, done, timeout)
     if forks.busy then
-        if #forks.queue >= 8 then table.remove(forks.queue, 1) end
+        if #forks.queue >= 8 then
+            -- Too much waiting: the oldest is dropped, and told so (done(true)).
+            local dropped = table.remove(forks.queue, 1)
+            if dropped.done then pcall(dropped.done, true) end
+        end
         table.insert(forks.queue, { self = self, work = work, done = done, timeout = timeout })
         return
     end
@@ -1828,6 +1839,41 @@ function Trove:coverDir()
         end
     end
     return dir
+end
+
+-- The cover grid draws only covers already on the Kobo and hands the missing
+-- ones to these: a check that never touches the network, and a background job.
+TroveGrid.quietly = function(fn)
+    local me = live
+    if not me then fn() return false end
+    local was_off, was_missed = me.covers_offline, me.cover_missed
+    me.covers_offline, me.cover_missed = true, false
+    local ok, err = pcall(fn)
+    local missed = me.cover_missed
+    me.covers_offline, me.cover_missed = was_off, was_missed
+    if not ok then logger.warn("Trove: cover check failed", err) end
+    return missed
+end
+TroveGrid.background = function(work, done)
+    local me = live
+    if not me then return end
+    me:inBackground(work, done, 90)
+end
+
+--- Keep the saved covers from growing forever: past 800, the ones least
+--- recently used go until 600 are left. Runs in the background.
+function Trove:pruneCovers()
+    local dir = self:coverDir()
+    local files = {}
+    for name in lfs.dir(dir) do
+        if name:match("%.jpg$") then
+            local path = dir .. "/" .. name
+            table.insert(files, { path = path, at = lfs.attributes(path, "access") or 0 })
+        end
+    end
+    if #files <= 800 then return end
+    table.sort(files, function(a, b) return a.at < b.at end)
+    for i = 1, #files - 600 do os.remove(files[i].path) end
 end
 
 function Trove:coverWidth()
