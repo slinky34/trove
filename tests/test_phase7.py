@@ -322,6 +322,15 @@ async def test_koreader_overview_devices_and_settings(client, session, tmp_path)
     assert p["library_folders"] == {"1": "Manhwa", "3": "etc"} and p["folder"] == "series"
     r = await client.post("/api/v1/koreader/hello", headers=h, json={"device_id": "abc123", "version": "2.5.0"})
     assert r.json()["settings"]["folder"] == "series"
+    # Only what was picked is stored, so defaults can change later.
+    import json
+
+    from trove.models import User
+
+    u = await session.get(User, 1)
+    await session.refresh(u)
+    stored = json.loads(u.preferences)["koreader"]
+    assert "hide_audiobooks" not in stored and stored["file"] == "index_title"
 
 
 def test_series_key_matches_name_variants():

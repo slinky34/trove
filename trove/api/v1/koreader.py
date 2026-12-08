@@ -257,6 +257,8 @@ async def save_plugin_settings(body: PluginPrefsIn, session: AsyncSession = Depe
     except ValueError:
         data = {}
     mine = kodevices.prefs(user)
+    stored = data.get("koreader") if isinstance(data.get("koreader"), dict) else {}
+    saved = {k: v for k, v in stored.items() if k in kodevices.DEFAULT_PREFS}
     for k, v in body.model_dump(exclude_none=True).items():
         if k == "library_folders":  # merge: one library at a time, "" clears it
             merged = dict(mine.get("library_folders") or {})
@@ -267,7 +269,9 @@ async def save_plugin_settings(body: PluginPrefsIn, session: AsyncSession = Depe
                     merged.pop(str(lib_id), None)
             v = kodevices.clean_library_folders(merged)
         mine[k] = v
-    data["koreader"] = mine
+        saved[k] = v
+    # Keep only what was chosen, so a later change to a default reaches everyone who never picked.
+    data["koreader"] = saved
     u = await session.get(User, user.id)
     u.preferences = json.dumps(data)
     await session.commit()

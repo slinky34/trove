@@ -461,9 +461,9 @@ function Trove:folderFor(item)
     elseif prefs.folder == "author" and item.authors and item.authors[1] then
         sub = clean(item.authors[1])
     elseif (prefs.folder or "series") == "series" then
-        -- Books: <Series>/<book>, or Standalone/<book> when it isn't in a series.
+        -- Books: Series/<series title>/<book>, or Standalone/<book> when it isn't in a series.
         local series = clean(item.series_name or "")
-        sub = series ~= "" and series or "Standalone"
+        sub = series ~= "" and ("Series/" .. series) or "Standalone"
     end
     if sub and sub ~= "" then dir = dir .. "/" .. sub end
     -- Make the folder (a library folder set in Trove may not exist on the device yet).

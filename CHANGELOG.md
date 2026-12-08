@@ -18,6 +18,11 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.33
+
+- KOReader plugin 3.14.0: books in a series download to `Series/<series title>/`, and books not in a series to `Standalone/`.
+- Accounts that still had the old "flat" folder setting saved (saving any KOReader setting used to save every default along with it) now use the series layout. From now on, Trove stores only the KOReader settings you actually pick.
+
 ## 0.35.32
 
 - KOReader plugin 3.13.0: downloads no longer go in a `Trove/` folder. They go straight into the device storage (/mnt/onboard on a Kobo), and the old Trove folder's contents move up there once.

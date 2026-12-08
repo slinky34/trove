@@ -1,5 +1,9 @@
 # Trove plugin for KOReader
 
+## 3.14.0
+
+- **Books in a series go under Series/.** A book in a series downloads to `Series/<series title>/`, and one that isn't in a series goes to `Standalone/`. Manhwa chapters still go to `Manhwa/<series>/`. With a library folder set, the same layout sits inside it.
+
 ## 3.13.0
 
 - **No more Trove folder.** Downloads go straight into the e-reader's storage (/mnt/onboard on a Kobo): `Manhwa/<series>/`, `<series>/` and `Standalone/` sit at the top level, next to your other books. The first time the plugin runs, everything in the old `Trove/` folder moves up one level (reading history and collections follow). A file that already exists in the new place is left where it was, and the Trove folder is removed once it's empty.

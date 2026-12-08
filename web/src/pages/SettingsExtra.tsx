@@ -425,7 +425,7 @@ export function KoreaderOverviewPanel() {
   if (!o) return null;
   const save = (body: Partial<KoreaderPrefs>) => api.saveKoreaderSettings(body).then((p) => setO({ ...o, settings: p }));
   const example = { title: "Anyone But You", author: "A. N. Boyden", series: "The Disaster Billionaires", index: "01.00" };
-  const folder = o.settings.folder === "author" ? `${example.author}/` : o.settings.folder === "series" ? `${example.series}/` : "";
+  const folder = o.settings.folder === "author" ? `${example.author}/` : o.settings.folder === "series" ? `Series/${example.series}/` : "";
   const file = o.settings.file === "index_title" ? `${example.index} - ${example.title}` : o.settings.file === "author_title" ? `${example.author} - ${example.title}` : example.title;
   const devices = o.devices.filter((d) => showRetired || !d.retired);
   return (
@@ -480,7 +480,7 @@ export function KoreaderOverviewPanel() {
       <div className="row small" style={{ gap: 10 }}>
         <label>Folder{" "}
           <select value={o.settings.folder} onChange={(e) => void save({ folder: e.target.value as KoreaderPrefs["folder"] })}>
-            <option value="series">Series (Standalone if none)</option>
+            <option value="series">Series/&lt;title&gt; (Standalone if none)</option>
             <option value="author">Author</option>
             <option value="flat">No folders</option>
           </select>
@@ -500,7 +500,7 @@ export function KoreaderOverviewPanel() {
           <h4 style={{ margin: "6px 0 0" }}>Where each library saves</h4>
           <p className="muted small" style={{ margin: 0 }}>
             A folder on your e-reader's storage, for each library. Downloads keep the usual layout
-            inside it: a folder per series (Standalone for books not in a series). Leave it empty for the usual place.
+            inside it: Series/&lt;series title&gt;, or Standalone for books not in a series. Leave it empty for the usual place.
             These are your defaults; you can still change them on the Kobo (Trove → Settings → Downloads).
           </p>
           <div className="stack" style={{ gap: 8 }}>
@@ -523,7 +523,7 @@ function LibraryFolderRow({ lib, value, onSave }: { lib: Library; value: string;
   // Where a download lands: the folder typed here (or the usual one), then the
   // standard layout under it.
   const base = v.trim() ? `/mnt/onboard/${v.trim().replace(/^\/+|\/+$/g, "")}` : comic ? "/mnt/onboard/Manhwa" : "/mnt/onboard";
-  const example = comic ? `${base}/<series>/Chapter 001.cbz` : `${base}/<series>/<book>.epub · ${base}/Standalone/<book>.epub`;
+  const example = comic ? `${base}/<series>/Chapter 001.cbz` : `${base}/Series/<series>/<book>.epub · ${base}/Standalone/<book>.epub`;
   return (
     <div className="stack" style={{ gap: 2 }}>
       <label className="row small" style={{ gap: 10, alignItems: "center" }}>
