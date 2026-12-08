@@ -1023,7 +1023,8 @@ html[data-theme="light"] .tab.active { background: #fff; box-shadow: 0 1px 3px r
 .detail-sub { color: var(--muted); }
 .actions { gap: 10px; margin: 20px 0 8px; }
 .actions button { padding: 9px 18px; }
-.actions .primary.big { min-width: 120px; }
+.actions .primary.big { min-width: 120px; max-width: 100%; display: inline-flex; align-items: center; gap: 6px; }
+.actions .primary.big .continue-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chip, .badge { border-radius: 99px; }
 .chapter-list { border-radius: 12px; }
 .chapter-row { padding: 12px 16px; }

@@ -135,7 +135,8 @@ export default function SeriesPage({ user }: { user: User }) {
                 const c = [...s.volumes, ...s.chapters, ...s.specials].find((e) => e.id === s.continue_item_id);
                 navigate(c ? chapterPath(c) : `/comic/${s.continue_item_id}`);
               }}>
-                <BookOpen size={18} /> {s.read_count || s.in_progress ? "Continue" : "Start"} {s.continue_label}
+                <BookOpen size={18} style={{ flex: "none" }} />
+                <span className="continue-label">{s.read_count || s.in_progress ? "Continue" : "Start"} {s.continue_label}</span>
               </button>
             )}
             <button onClick={() => act(() => api.markSeriesRead(s.id, !allRead), allRead ? "Marked unread." : "Marked read.")}>

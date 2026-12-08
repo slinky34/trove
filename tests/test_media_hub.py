@@ -2426,3 +2426,12 @@ async def test_sideloaded_file_can_be_matched_and_linked(client, session, make_e
     gone = (await client.post("/api/v1/koreader/match", json={"files": [{"hash": "a" * 32}], "guesses": 0},
                               headers=_auth(token))).json()["results"][0]
     assert gone["item"] is None
+
+
+def test_continue_label_shortens_specials():
+    from trove.api.v1.series import _label
+
+    long = "bounus.1 : Jaeyoon sees off his father who is going to study, with tears in his eyes"
+    assert _label({"kind": "special", "number": None, "title": long}) == "bounus.1"
+    assert _label({"kind": "chapter", "number": 12.0, "title": "x"}) == "Ch. 12"
+    assert len(_label({"kind": "special", "number": None, "title": "y" * 80})) == 40

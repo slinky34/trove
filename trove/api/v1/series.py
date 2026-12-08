@@ -323,7 +323,11 @@ async def series_detail(series_id: int, session: AsyncSession = Depends(get_sess
     # Continue: the in-progress file read most recently, else the first unread.
     reading = [e for e in entries if e["progress"] and e["progress"]["status"] == "reading"]
     reading.sort(key=lambda e: e["progress"]["last_read_at"] or "", reverse=True)
-    nxt = reading[0] if reading else next((e for e in entries if not e["read"]), None)
+    # Main-story volumes and chapters come before side stories and extras.
+    nxt = reading[0] if reading else (
+        next((e for e in entries if not e["read"] and e["kind"] != "special" and not e.get("side")), None)
+        or next((e for e in entries if not e["read"]), None)
+    )
 
     writers = list(dict.fromkeys(a for e in entries for a in e["authors"]))
     artists = list(dict.fromkeys(
@@ -422,7 +426,9 @@ def _label(e: dict) -> str:
         return f"Vol. {num}"
     if e["kind"] == "chapter":
         return f"Ch. {num}"
-    return e["title"]
+    # Specials: just the short name ("bonus.1"), not the whole episode title.
+    title = (e["title"] or "").split(" : ")[0].split(": ")[0].strip()
+    return title if len(title) <= 40 else title[:39].rstrip() + "…"
 
 
 @router.get("/{series_id}/cover")

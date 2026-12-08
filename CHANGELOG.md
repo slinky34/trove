@@ -18,6 +18,11 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.51
+
+- Series page: the Continue button's text no longer spills out of the button. Side stories and extras show by their short name ("Continue bonus.1"), and anything still too long is cut off with "…".
+- Continue now points to the next unread main-story chapter, and only offers side stories and extras once the main story is read.
+
 ## 0.35.50
 
 - Settings → Account & metadata no longer crashes the web app. The Tracking section broke a React rule (some of its state was set up only after it had loaded), which took the whole page down as soon as the tracker list arrived.
