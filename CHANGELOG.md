@@ -18,6 +18,17 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.18
+
+Security review.
+
+- KOReader file links now belong to the account that made them. Another
+  account (unless it's an admin) can no longer re-point or remove them.
+- The image picks up Debian security updates (OpenSSL, zstd) on every release.
+- kepubify 4.0.4 → 5.1.0 (built with a current Go; the old binary used Go 1.17).
+  Books already converted keep their cached KEPUB.
+- Reading-list (.cbl) imports use the hardened XML parser.
+
 ## 0.35.17
 
 - KOReader plugin 3.9: Edit Home. Menu → Customize (or Home settings →

@@ -108,15 +108,15 @@ RUN case "${TARGETARCH:-$(dpkg --print-architecture)}" in \
     else echo "no 7-Zip build for this platform; CBR files won't open"; fi
 
 # kepubify converts EPUB -> KEPUB so Kobo devices report per-chapter progress.
-ARG KEPUBIFY_VERSION=v4.0.4
+ARG KEPUBIFY_VERSION=v5.1.0
 # Set by BuildKit for the platform being built (no default: a default would
 # override it and fetch the wrong binary on ARM).
 ARG TARGETARCH
 RUN case "${TARGETARCH:-$(dpkg --print-architecture)}" in \
-        amd64) asset=kepubify-linux-64bit; sum=37d7628d26c5c906f607f24b36f781f306075e7073a6fe7820a751bb60431fc5 ;; \
-        arm64) asset=kepubify-linux-arm64; sum=5a15b8f6f6a96216c69330601bca29638cfee50f7bf48712795cff88ae2d03a3 ;; \
-        arm*)  asset=kepubify-linux-arm;   sum=07f23275c4e674093443f01a591aa0980b0b87dbb0a10986d5001e9d56b0e1e7 ;; \
-        386)   asset=kepubify-linux-32bit; sum=3365a848ce06d43fca8f1999eb69c6c8e0e20a56b6b8658a8466b9726adef0f5 ;; \
+        amd64) asset=kepubify-linux-64bit; sum=d66472624f07902b06cbf5ea6d92f23901171010586574ff11a58ba0436a0337 ;; \
+        arm64) asset=kepubify-linux-arm64; sum=00d160e8601864c61bf8a951529790ad67adcc60fecf3cb3953fd004f33eafd2 ;; \
+        arm*)  asset=kepubify-linux-arm;   sum=24df632adb0bfc5dffc674f5e0dc9987ee9d22d80db7f5ab68a01ac1d443b261 ;; \
+        386)   asset=kepubify-linux-32bit; sum=30e0674a9fce2e3c6f96a4693b7c6f430be68e3e65eeb8675c084d9b8dc55722 ;; \
         *)     asset="" ;; \
     esac; \
     if [ -n "$asset" ]; then \
@@ -151,6 +151,11 @@ COPY trove/ ./trove/
 COPY CHANGELOG.md ./CHANGELOG.md
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 COPY --from=web /web/dist ./trove/static
+# Debian security fixes released since the base image was built. This runs on
+# every release (after the app code), so it stays current while the big layers
+# above stay cached; it only adds the few packages that changed.
+RUN apt-get update && apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/*
 # App code stays root-owned (read-only to the app user), so nothing running as
 # the app can rewrite Trove itself; only /data is writable.
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh && chmod -R a+rX,go-w /app \

@@ -2340,6 +2340,15 @@ async def test_sideloaded_file_can_be_matched_and_linked(client, session, make_e
     again = (await client.post("/api/v1/koreader/match", json={"files": [{"hash": "a" * 32}]},
                                headers=_auth(token))).json()["results"][0]
     assert again["linked"] == "link" and again["item"]["id"] == items["The Lantern Keeper"]["id"]
+    # Another (non-admin) account can't repoint or remove her link.
+    await client.post("/api/v1/users", headers=_auth(token),
+                      json={"username": "bob", "password": "correct-horse-battery"})
+    bob = (await client.post("/api/v1/auth/login",
+                             json={"username": "bob", "password": "correct-horse-battery"})).json()["access_token"]
+    r = await client.post("/api/v1/koreader/link", json={"hash": "a" * 32, "item_id": items["Who’s Your Daddy"]["id"]},
+                          headers=_auth(bob))
+    assert r.status_code == 403, r.text
+    assert (await client.delete(f"/api/v1/koreader/link/{'a' * 32}", headers=_auth(bob))).status_code == 403
     assert (await client.delete(f"/api/v1/koreader/link/{'a' * 32}", headers=_auth(token))).status_code == 200
     gone = (await client.post("/api/v1/koreader/match", json={"files": [{"hash": "a" * 32}], "guesses": 0},
                               headers=_auth(token))).json()["results"][0]

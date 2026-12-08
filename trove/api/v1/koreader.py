@@ -431,6 +431,14 @@ async def match_files(body: MatchIn, session: AsyncSession = Depends(get_session
     return {"results": results}
 
 
+def _may_change(alias, user: User) -> None:
+    """A link belongs to whoever made it. Trove's own e-reader copies, and links
+    another account made, only an admin can repoint or remove."""
+    if user.is_admin or (alias.user_id is not None and alias.user_id == user.id):
+        return
+    raise HTTPException(403, "Another account linked this file. Ask an admin to change it.")
+
+
 class LinkIn(BaseModel):
     hash: str = Field(min_length=1, max_length=64)
     item_id: int
@@ -455,9 +463,11 @@ async def link_file(body: LinkIn, session: AsyncSession = Depends(get_session),
         raise HTTPException(409, "That file is already one of Trove's own files")
     alias = await session.get(KoreaderAlias, body.hash)
     if alias is None:
-        session.add(KoreaderAlias(hash=body.hash, item_id=item.id))
-    else:
+        session.add(KoreaderAlias(hash=body.hash, item_id=item.id, user_id=user.id))
+    elif alias.item_id != item.id:
+        _may_change(alias, user)
         alias.item_id = item.id
+        alias.user_id = user.id
     await session.flush()
     doc = await session.scalar(select(KosyncDocument).where(
         KosyncDocument.user_id == user.id, KosyncDocument.document == body.hash))
@@ -479,6 +489,7 @@ async def unlink_file(doc_hash: str, session: AsyncSession = Depends(get_session
     if alias is None:
         return {"ok": True}
     await check_item_async(session, user, await session.get(Item, alias.item_id))
+    _may_change(alias, user)
     await session.delete(alias)
     await session.commit()
     return {"ok": True}
