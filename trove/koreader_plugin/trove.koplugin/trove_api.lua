@@ -91,10 +91,12 @@ function Api.netWords(err)
 end
 
 function Api:request(method, path, body, extra_headers)
+    local started = os.time()
     local result, err, code = self:requestOnce(method, path, body, extra_headers)
-    if result == nil and code == nil and method == "GET" and err ~= "not connected" and not self.quick then
-        -- A slow or dropped connection (Wi-Fi waking up, a busy server):
-        -- one more try before giving up.
+    if result == nil and code == nil and method == "GET" and err ~= "not connected" and not self.quick
+            and os.time() - started < 4 then
+        -- A dropped connection (Wi-Fi waking up): one more try. Not after a
+        -- timeout, though: waiting all over again only makes the freeze longer.
         logger.info("Trove: retrying", path, err)
         result, err, code = self:requestOnce(method, path, body, extra_headers)
     end

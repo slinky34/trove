@@ -951,16 +951,34 @@ end
 --- of KOReader that only talks to Trove and fills the saved answers and covers
 --- on disk), and `done` runs here once it has finished, so taps keep working
 --- meanwhile. Without fork, `work` just runs here.
+---
+--- Only one of these runs at a time (the rest wait their turn): every one is a
+--- full copy of KOReader in memory, and several at once, next to a book and
+--- other plugins, can run a Kobo out of memory. If the copy can't be made
+--- (usually memory is short), the work is skipped instead of run here, where
+--- it would freeze the screen.
+local forks = { busy = false, queue = {} }
 function Trove:inBackground(work, done, timeout)
+    if forks.busy then
+        if #forks.queue >= 8 then table.remove(forks.queue, 1) end
+        table.insert(forks.queue, { self = self, work = work, done = done, timeout = timeout })
+        return
+    end
+    forks.busy = true
+    local function next_job()
+        forks.busy = false
+        local job = table.remove(forks.queue, 1)
+        if job then job.self:inBackground(job.work, job.done, job.timeout) end
+    end
     local ffiutil = require("ffi/util")
     local pid = ffiutil.runInSubProcess(function()
         self.in_child = true
         pcall(work)
     end)
     if not pid then
-        pcall(work)
-        if done then done() end
-        return
+        logger.warn("Trove: couldn't start a background process; skipping that work")
+        if done then pcall(done) end
+        return next_job()
     end
     local started = os.time()
     local function poll()
@@ -971,7 +989,8 @@ function Trove:inBackground(work, done, timeout)
                 return UIManager:scheduleIn(0.3, poll)
             end
         end
-        if done then done() end
+        if done then pcall(done) end
+        next_job()
     end
     UIManager:scheduleIn(0.3, poll)
 end
@@ -1029,12 +1048,12 @@ function Trove:backgroundDownload(items, label)
         local api = self.api
         local pid = ffiutil.runInSubProcess(function() api:download(url, dest) end)
         if not pid then
-            -- No fork on this device: fall back to downloading here.
-            if self:fetchItem(item) then
-                bg.got = bg.got + 1
-                bg.names[item.series_name or label or item.title or "?"] = true
-            end
-            return UIManager:scheduleIn(0.2, step)
+            -- Couldn't start a separate process (memory is short): stop here
+            -- rather than download on the main screen and freeze it. What's
+            -- left is picked up by the next check.
+            logger.warn("Trove: couldn't start a background download; stopping the queue")
+            bg.queue = {}
+            return finish()
         end
         local started = os.time()
         local function poll()

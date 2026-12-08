@@ -1,5 +1,11 @@
 # Trove plugin for KOReader
 
+## 3.23.2
+
+- Only one background job runs at a time; the rest wait their turn. Each is a full copy of KOReader in memory, and several at once next to an open book and other plugins could run the Kobo out of memory and force a restart.
+- If the Kobo can't start a background job (usually memory is short), Trove now skips it. Before, it did the work on the main screen instead, which froze KOReader until the downloads or server calls finished.
+- A server call that timed out is no longer tried a second time, which had doubled the wait whenever the server was slow.
+
 ## 3.23.1
 
 - Trove Home only steps aside when another plugin's start screen is actually on (SimpleUI's "Start with Home Screen", which it keeps in KOReader's own Start with setting). Having SimpleUI installed with its start screen off no longer stops Trove Home from opening.

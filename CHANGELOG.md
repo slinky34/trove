@@ -18,6 +18,10 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.56
+
+- KOReader plugin 3.23.2: lighter on memory and never freezes the screen for background work (see the plugin's changes).
+
 ## 0.35.55
 
 - Comic reader: moving to another chapter no longer briefly asks for the old chapter's pages under the new chapter's id (wasted requests, and 404s when the new chapter is shorter).
