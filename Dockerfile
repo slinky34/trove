@@ -63,6 +63,27 @@ RUN mkdir -p /opt/suwayomi && if [ "$WITH_EXTENSIONS" = "true" ]; then \
       python -c "import urllib.request; urllib.request.urlretrieve('https://github.com/Suwayomi/Suwayomi-Server/releases/download/${SUWAYOMI_VERSION}/Suwayomi-Server-${SUWAYOMI_VERSION}.jar', '/opt/suwayomi/Suwayomi-Server.jar')" \
       && echo "${SUWAYOMI_SHA256}  /opt/suwayomi/Suwayomi-Server.jar" | sha256sum -c -; \
     else rm -rf /opt/java/openjdk; mkdir -p /opt/java; fi
+# Security fixes Suwayomi hasn't shipped yet: swap the Jackson and Guava copies
+# bundled inside its jar for patched releases from Maven Central (same minor
+# versions, so nothing else changes). Drop a line once Suwayomi ships the fix.
+COPY docker/patch_jar.py /tmp/patch_jar.py
+RUN if [ -f /opt/suwayomi/Suwayomi-Server.jar ]; then set -e; cd /tmp; \
+      M=https://repo1.maven.org/maven2; \
+      get() { python -c "import urllib.request,sys; urllib.request.urlretrieve(sys.argv[1], sys.argv[2])" "$M/$1" "$(basename $1)" \
+              && echo "$2  $(basename $1)" | sha256sum -c -; }; \
+      get com/fasterxml/jackson/core/jackson-core/2.22.4/jackson-core-2.22.4.jar 2d30c375cddea9657a1e1ef97547a2694b663b355facb4de53a097782b312d1a; \
+      get com/fasterxml/jackson/core/jackson-databind/2.22.4/jackson-databind-2.22.4.jar d4cbf8947087f305869826801913abdc50735a1fab2074a1993e7bc67ca974a3; \
+      get tools/jackson/core/jackson-core/3.2.4/jackson-core-3.2.4.jar 494b9f5fccf008042d5a72c5bf00629b144c0ba7362a9864cbb02234c9772651; \
+      get tools/jackson/core/jackson-databind/3.2.4/jackson-databind-3.2.4.jar c4af37223d5024f1294a5450598b01b65f30c53d9e906f02c3955ba1fb14a67d; \
+      get com/google/guava/guava/33.7.2-jre/guava-33.7.2-jre.jar b530942257fb935f8b2cfaa5f8eb5bd59c555fd8e8d01b8ce98912e077ea606c; \
+      python /tmp/patch_jar.py /opt/suwayomi/Suwayomi-Server.jar \
+        jackson-core-2.22.4.jar:com/fasterxml/jackson/core/ \
+        jackson-databind-2.22.4.jar:com/fasterxml/jackson/databind/ \
+        jackson-core-3.2.4.jar:tools/jackson/core/ \
+        jackson-databind-3.2.4.jar:tools/jackson/databind/ \
+        guava-33.7.2-jre.jar:com/google/common/,com/google/thirdparty/; \
+      rm -f /tmp/*.jar; \
+    fi
 
 # ---- runtime -------------------------------------------------------------
 FROM python:3.12-slim AS runtime

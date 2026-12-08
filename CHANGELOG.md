@@ -18,6 +18,13 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.19
+
+- Fixed the last security findings from the image scan: the Jackson and Guava
+  libraries bundled inside Suwayomi (the extension engine) are swapped for
+  patched releases (Jackson 2.22.4 / 3.2.4, Guava 33.7.2) at build time,
+  until Suwayomi ships them itself.
+
 ## 0.35.18
 
 Security review.
