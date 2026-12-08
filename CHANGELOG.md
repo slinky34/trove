@@ -18,6 +18,10 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.48
+
+- KOReader plugin 3.22.1: Select → Download runs in the background (one book at a time) instead of freezing the Kobo until the whole selection is done.
+
 ## 0.35.47
 
 - KOReader plugin 3.22.0: downloaded books are marked in Trove's cover grids (outline, star or badge, in the Bookshelf colour; Settings → Downloads → Mark books on this Kobo).

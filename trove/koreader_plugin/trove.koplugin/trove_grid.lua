@@ -556,7 +556,11 @@ function TroveGrid:finishPicking()
     end
     self.picking, self.picked = false, nil
     self:redraw()
-    self.on_pick(chosen)
+    local ok, err = pcall(self.on_pick, chosen)
+    if not ok then
+        require("logger").warn("Trove: select download failed", err)
+        UIManager:show(require("ui/widget/infomessage"):new{ text = _("Couldn't start those downloads: ") .. tostring(err) })
+    end
 end
 
 function TroveGrid:redraw()

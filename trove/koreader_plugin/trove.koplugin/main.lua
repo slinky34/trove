@@ -960,6 +960,10 @@ function Trove:backgroundDownload(items, label)
     local function finish()
         self.bg_running = false
         self.bg_ids = {}
+        if self.grid then pcall(self.grid.redraw, self.grid) end
+        local after = self.bg_after
+        self.bg_after = nil
+        if after then pcall(after) end
         if self.bg_got > 0 then
             local names = {}
             for n in pairs(self.bg_names) do table.insert(names, n) end
@@ -1002,6 +1006,7 @@ function Trove:backgroundDownload(items, label)
                 self:recordDownload(item, dest)
                 self.bg_got = self.bg_got + 1
                 self.bg_names[item.series_name or label or item.title or "?"] = true
+                if self.grid and UIManager:isWidgetShown(self.grid) then pcall(self.grid.redraw, self.grid) end
             end
             UIManager:scheduleIn(0.2, step)
         end
@@ -1068,14 +1073,14 @@ function Trove:downloadPicked(entries, after)
                 or _("Everything you chose is already on this device.") })
             return
         end
-        local done, failed = self:downloadMany(todo, _("your selection"))
-        local text = T(_("Downloaded %1 of %2."), done, #todo)
-        if failed > 0 then text = text .. "\n" .. T(_("%1 failed: try again later."), failed) end
+        -- In the background, one at a time, so the Kobo stays usable (and
+        -- doesn't freeze) while a big selection comes down.
+        self.bg_after = after
+        self:backgroundDownload(todo, _("your selection"))
+        local text = T(_("Downloading %1 in the background. Covers get their mark as each one arrives."), #todo)
         if here > 0 then text = text .. "\n" .. T(_("%1 were already here."), here) end
         if online > 0 then text = text .. "\n" .. T(_("%1 have no file KOReader can open."), online) end
-        if self.grid then self.grid:redraw() end
-        if after then after() end
-        UIManager:show(InfoMessage:new{ text = text, timeout = 6 })
+        UIManager:show(InfoMessage:new{ text = text, timeout = 5 })
     end)
 end
 

@@ -1,5 +1,9 @@
 # Trove plugin for KOReader
 
+## 3.22.1
+
+- Select → Download no longer locks up the Kobo. The chosen books download in the background one at a time, so you can keep browsing, and each cover gets its downloaded mark as it arrives. If starting the downloads fails, Trove says why instead of crashing.
+
 ## 3.22.0
 
 - Books already on the Kobo stand out in the library, search, shelf and series grids. Settings → Downloads → "Mark books on this Kobo" picks a coloured outline (the default), a small star, a download badge, or nothing. The mark uses the Bookshelf colour (Plum for purple), and appears as soon as a download finishes.
