@@ -204,6 +204,10 @@ function Trove:showSyncSheet()
                 or _("Auto-sync is off.")
             redraw()
         end,
+        on_home = function()
+            sheet:onClose()
+            self:showHome()
+        end,
         on_unlink = function()
             self.api:request("DELETE", "/api/v1/koreader/link/" .. doc.hash)
             state.item, state.linked, state.server = nil, nil, nil

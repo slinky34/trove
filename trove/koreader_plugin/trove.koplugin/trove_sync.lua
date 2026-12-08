@@ -139,9 +139,22 @@ function SyncSheet:build()
         card, VerticalSpan:new{ width = px(22) },
         buttons, VerticalSpan:new{ width = px(26) },
         auto }
-    if info.linked and self.on_unlink and info.link_kind == "link" then
+    -- Footer: "Wrong book? Unlink it" on the left, "Trove Home ›" on the right.
+    local unlink = info.linked and self.on_unlink and info.link_kind == "link"
+    if unlink or self.on_home then
+        local fh = text(_("Trove Home"), 16, { bold = true }):getSize().h + px(12)
+        local foot = OverlapGroup:new{ dimen = Geom:new{ w = iw, h = fh } }
+        if unlink then
+            table.insert(foot, LeftContainer:new{ dimen = Geom:new{ w = iw, h = fh },
+                tappable(text(_("Wrong book? Unlink it"), 14, { color = GREY }), self.on_unlink) })
+        end
+        if self.on_home then
+            table.insert(foot, RightContainer:new{ dimen = Geom:new{ w = iw, h = fh },
+                tappable(HorizontalGroup:new{ align = "center", icon("trove", px(24)), HorizontalSpan:new{ width = px(8) },
+                    text(_("Trove Home") .. "  ›", 16, { bold = true }) }, self.on_home) })
+        end
         table.insert(body, VerticalSpan:new{ width = px(18) })
-        table.insert(body, tappable(text(_("Wrong book? Unlink it"), 14, { color = GREY }), self.on_unlink))
+        table.insert(body, foot)
     end
     if info.note then
         table.insert(body, VerticalSpan:new{ width = px(14) })

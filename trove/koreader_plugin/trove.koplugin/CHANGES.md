@@ -1,5 +1,9 @@
 # Trove plugin for KOReader
 
+## 3.9.1
+
+- **Trove icon in a book opens the sync sheet.** In a book, tapping the Trove icon in the top menu now shows this book's sync sheet straight away. The sheet has a new “Trove Home ›” link at the bottom. In the file browser the Trove tab is unchanged.
+
 ## 3.9.0
 
 - **Edit Home.** Menu → Customize (or Home settings → Customize Home) shows your Home tiles with a ✕ on each. Tap a tile to select it, then move it earlier or later (‹ ›), make it S, M or L, or remove it. “+ Add a widget” opens a sheet with every widget, by kind: Not on Home, Reading, Stats, Library, Device and Decor, four to a page with a preview of each. New widgets: Today (time read today), New chapters, Want to read, Go to (libraries, series, shelves, highlights), Clock (time, date, battery), Calendar page and Empty space. Done saves it; Reset goes back to the usual layout.

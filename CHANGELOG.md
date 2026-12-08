@@ -18,6 +18,11 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.20
+
+- KOReader plugin 3.9.1: in a book, the Trove icon in the top menu opens the
+  book's sync sheet, which now also links to Trove Home.
+
 ## 0.35.19
 
 - Fixed the last security findings from the image scan: the Jackson and Guava

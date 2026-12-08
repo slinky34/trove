@@ -2976,7 +2976,16 @@ function Trove:addToMainMenu(menu_items)
         }
     end
     local function with(t, extra) for k, v in pairs(extra) do t[k] = v end return t end
-    menu_items.trove_tab = { icon = "trove" }
+    if self.ui.document then
+        -- In a book, the Trove icon opens this book's sync sheet straight away
+        -- (Trove Home and the rest are a tap away from the sheet).
+        menu_items.trove_tab = { icon = "trove", remember = false, callback = function()
+            if self.ui.menu and self.ui.menu.onTapCloseMenu then self.ui.menu:onTapCloseMenu() end
+            UIManager:nextTick(function() self:showSyncSheet() end)
+        end }
+    else
+        menu_items.trove_tab = { icon = "trove" }
+    end
     menu_items.trove_home = { text = _("Trove Home"), callback = function() self:showHome() end }
     menu_items.trove_library = { text = _("Browse Trove library"), callback = function() self:showLibrary() end }
     menu_items.trove_search = { text = _("Search Trove"), callback = function() self:showSearch() end }
