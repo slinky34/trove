@@ -18,6 +18,10 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.39
+
+- KOReader plugin 3.18.0: series downloads on book libraries talk about books. The book sheet says "Download all books in <series>", and the result says how many books came down, or that this is the only book of the series in your library, instead of "every chapter is already on this device".
+
 ## 0.35.38
 
 - Reader fonts: admins add font files (TTF, OTF, WOFF, WOFF2) in Settings → Email, backups & tools → Reader fonts. Each family shows up for everyone in the EPUB reader's Text and theme panel. Family, weight and style are read from the file name and can be changed. Files are kept in the data volume under `fonts/`.

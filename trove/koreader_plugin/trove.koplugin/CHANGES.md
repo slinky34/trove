@@ -1,5 +1,9 @@
 # Trove plugin for KOReader
 
+## 3.18.0
+
+- **Book series say books.** "Download the whole series" on a book is now "Download all books in <series>", and the note afterwards counts books. When the series has only that one book in your Trove library, it says so instead of talking about chapters. The series menu and keep-up-to-date wording also say books for book series.
+
 ## 3.17.0
 
 - **Sync means sync.** The cloud button on Home (and Sync in the menu) now syncs reading progress both ways for every Trove book on your Kobo, then checks for new chapters and refreshes Home. Whichever side you read last wins: what you read on the Kobo goes to Trove, and a book you read further or marked finished on the web is updated on the Kobo (it opens at the web spot next time). The book that's open is only sent, never moved. A short note says how many went each way.

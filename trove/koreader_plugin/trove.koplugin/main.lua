@@ -760,7 +760,7 @@ function Trove:showItemActions(item)
         })
     elseif item.series_id then
         table.insert(buttons, {
-            { text = _("Download the whole series"), callback = function()
+            { text = item.series_name and T(_("Download all books in %1"), item.series_name) or _("Download all books in this series"), callback = function()
                 UIManager:close(dialog)
                 self:downloadSeries(item.series_id, item.series_name, false)
             end },
@@ -953,7 +953,7 @@ function Trove:backgroundDownload(items, label)
             local names = {}
             for n in pairs(self.bg_names) do table.insert(names, n) end
             UIManager:show(Notification:new{
-                text = T(_("Trove: downloaded %1 chapter(s) of %2"), self.bg_got, table.concat(names, ", ")) })
+                text = T(_("Trove: downloaded %1 new item(s) of %2"), self.bg_got, table.concat(names, ", ")) })
             if self.home then pcall(self.refreshHome, self) end
         end
     end
@@ -1320,6 +1320,7 @@ function Trove:setFollowSeries(series_id, name, on, unread_only, ahead)
 end
 
 --- Download a series (all of it, or what's unread), then keep it up to date.
+--- Book series talk about books, comic series about chapters.
 function Trove:downloadSeries(series_id, name, unread_only)
     NetworkMgr:runWhenOnline(function()
         local detail, err = self.api:get(string.format("/api/v1/series/%d", series_id))
@@ -1327,20 +1328,38 @@ function Trove:downloadSeries(series_id, name, unread_only)
             UIManager:show(InfoMessage:new{ text = T(_("Couldn't load the series: %1"), err) })
             return
         end
-        local todo, online = self:missing(self:seriesEntries(detail, series_id), unread_only)
-        self:setFollowSeries(series_id, detail.name or name, true, unread_only)
+        local sname = detail.name or name or ""
+        local books = detail.media_type and detail.media_type ~= "comic"
+        local entries = self:seriesEntries(detail, series_id)
+        local todo, online = self:missing(entries, unread_only)
+        self:setFollowSeries(series_id, sname, true, unread_only)
+        local later = books and _("New books in this series will download when the Kobo checks in.")
+            or _("New chapters will download when the Kobo checks in.")
         if #todo == 0 then
-            UIManager:show(InfoMessage:new{ text = online > 0
-                and T(_("Everything downloadable is already here. %1 chapter(s) are online-only on Trove: download them there first."), online)
-                or _("Every chapter is already on this device. New ones will download when the Kobo checks in."), timeout = 5 })
+            local text
+            if online > 0 then
+                text = books
+                    and T(_("%1 book(s) in “%2” have no e-book file in Trove (only audiobook or online), so they can't be downloaded."), online, sname)
+                    or T(_("Everything downloadable is already here. %1 chapter(s) are online-only on Trove: download them there first."), online)
+            elseif books and #entries <= 1 then
+                text = T(_("This is the only book of “%1” in your Trove library, and it's already on this device."), sname)
+            elseif books then
+                text = T(_("All %1 books of “%2” are already on this device."), #entries, sname)
+            else
+                text = _("Every chapter is already on this device.")
+            end
+            UIManager:show(InfoMessage:new{ text = text .. "\n" .. later, timeout = 6 })
             return
         end
-        local done, failed = self:downloadMany(todo, detail.name or name)
-        local text = T(_("Downloaded %1 of %2 from “%3”."), done, #todo, detail.name or name or "")
+        local done, failed = self:downloadMany(todo, sname)
+        local text = books and T(_("Downloaded %1 of %2 books from “%3”."), done, #todo, sname)
+            or T(_("Downloaded %1 of %2 from “%3”."), done, #todo, sname)
         if failed > 0 then text = text .. "\n" .. T(_("%1 failed: try again later."), failed) end
-        if online > 0 then text = text .. "\n" .. T(_("%1 are online-only on Trove."), online) end
-        text = text .. "\n" .. _("New chapters will download when the Kobo checks in.")
-        UIManager:show(InfoMessage:new{ text = text, timeout = 6 })
+        if online > 0 then
+            text = text .. "\n" .. (books and T(_("%1 have no e-book file in Trove."), online)
+                or T(_("%1 are online-only on Trove."), online))
+        end
+        UIManager:show(InfoMessage:new{ text = text .. "\n" .. later, timeout = 6 })
     end)
 end
 
@@ -1509,7 +1528,7 @@ function Trove:syncFollowedSeries(manual)
     local got, names, budget = 0, {}, 25
     local msg
     if manual then
-        msg = InfoMessage:new{ text = _("Checking for new chapters…"), dismissable = false }
+        msg = InfoMessage:new{ text = _("Checking for new chapters and books…"), dismissable = false }
         UIManager:show(msg)
         UIManager:forceRePaint()
     end
@@ -1554,10 +1573,10 @@ function Trove:syncFollowedSeries(manual)
     self.settings:flush()
     self.syncing = false
     if got > 0 then
-        UIManager:show(InfoMessage:new{ text = T(_("Trove: %1 new chapter(s) downloaded\n%2"), got, table.concat(names, "\n")), timeout = 6 })
+        UIManager:show(InfoMessage:new{ text = T(_("Trove: %1 new chapter(s) or book(s) downloaded\n%2"), got, table.concat(names, "\n")), timeout = 6 })
         if self.home then self:refreshHome() end
     elseif manual then
-        UIManager:show(InfoMessage:new{ text = _("No new chapters."), timeout = 3 })
+        UIManager:show(InfoMessage:new{ text = _("Nothing new in the series you keep up to date."), timeout = 3 })
     end
 end
 
@@ -2719,11 +2738,11 @@ function Trove:showSeriesGrid(detail, series_id, name, kind)
             self:chooseDownload(series_id, sname) end })
     elseif #todo > 0 then
         table.insert(toolbar, { icon = "download", text = T(_("All (%1)"), #todo),
-            menu_text = T(_("Download all (%1)"), #todo), callback = function()
+            menu_text = T(_("Download all books (%1)"), #todo), callback = function()
             self:closeGrid() self:downloadSeries(series_id, sname, false) end })
         if #unread > 0 and #unread < #todo then
             table.insert(toolbar, { icon = "download", text = T(_("Unread (%1)"), #unread),
-                menu_text = T(_("Download unread (%1)"), #unread), callback = function()
+                menu_text = T(_("Download unread books (%1)"), #unread), callback = function()
                 self:closeGrid() self:downloadSeries(series_id, sname, true) end })
         end
     end
@@ -2852,10 +2871,10 @@ function Trove:showSeries(series_id, name)
             table.insert(entries, { text = T(_("⇩ Download chapters… (%1 not on this device)"), #todo),
                 callback = function() self:chooseDownload(series_id, sname) end })
         elseif #todo > 0 then
-            table.insert(entries, { text = T(_("⇩ Download all (%1)"), #todo),
+            table.insert(entries, { text = T(_("⇩ Download all books (%1)"), #todo),
                 callback = function() self:closeMenus() self:downloadSeries(series_id, sname, false) end })
             if #unread > 0 and #unread < #todo then
-                table.insert(entries, { text = T(_("⇩ Download unread (%1)"), #unread),
+                table.insert(entries, { text = T(_("⇩ Download unread books (%1)"), #unread),
                     callback = function() self:closeMenus() self:downloadSeries(series_id, sname, true) end })
             end
         end
@@ -2863,8 +2882,10 @@ function Trove:showSeries(series_id, name)
         table.insert(entries, {
             text = (follow and type(follow.ahead) == "number")
                 and T(_("★ Kept up to date: the next %1 chapters stay on the Kobo (tap to stop)"), follow.ahead)
-                or followed and _("★ Kept up to date: new chapters download on their own (tap to stop)")
-                or _("☆ Keep up to date: download new chapters when the Kobo checks in"),
+                or followed and (is_comic and _("★ Kept up to date: new chapters download on their own (tap to stop)")
+                    or _("★ Kept up to date: new books in this series download on their own (tap to stop)"))
+                or (is_comic and _("☆ Keep up to date: download new chapters when the Kobo checks in")
+                    or _("☆ Keep up to date: download new books in this series when the Kobo checks in")),
             separator = true,
             callback = function()
                 self:setFollowSeries(series_id, sname, not followed, false)
