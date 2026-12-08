@@ -3759,9 +3759,111 @@ function Trove:nextChapter(meta)
     return nil
 end
 
+--- The open chapter is done: mark it finished here (KOReader's own status, so it
+--- counts offline) and queue "read" for Trove, sent whenever there's Wi-Fi.
+function Trove:markOpenFinished()
+    local ui = self.ui
+    local doc = ui and ui.document
+    if not doc or not doc.file or not ui.doc_settings then return end
+    if ui.status and ui.status.markBook then
+        pcall(ui.status.markBook, ui.status, true)
+    else
+        local summary = ui.doc_settings:readSetting("summary") or {}
+        summary.status = "complete"
+        summary.modified = os.date("%Y-%m-%d", os.time())
+        ui.doc_settings:saveSetting("summary", summary)
+    end
+    pcall(function() ui.doc_settings:flush() end)
+    pcall(self.reportFinished, self, doc.file, true)
+    self.settings:flush()
+    self:flushReportsSoon()
+end
+
+--- The next chapter of this series that is already on the device, without
+--- asking Trove: in the order of the series as last saved from Trove, else by
+--- chapter number. Returns path, meta or nil.
+function Trove:nextLocalChapter(meta, file)
+    local files = self.settings:readSetting("comic_files") or {}
+    local here = {}
+    for path, m in pairs(files) do
+        if m.series_id == meta.series_id and path ~= file and m.id ~= meta.id
+                and lfs.attributes(path, "mode") == "file" then
+            here[m.id] = { path = path, meta = m }
+        end
+    end
+    if next(here) == nil then return nil end
+    -- The saved copy of the series page knows the real order (extras included).
+    local ok, detail = self:fromSaved(function()
+        return self.api:getCached(string.format("/api/v1/series/%d", meta.series_id))
+    end)
+    if ok and type(detail) == "table" then
+        local found = false
+        for _, e in ipairs(self:seriesEntries(detail, meta.series_id)) do
+            if found and here[e.id] then return here[e.id].path, here[e.id].meta end
+            if e.id == meta.id then found = true end
+        end
+        if found then return nil end
+    end
+    -- No saved order: the next chapter number up (main story before extras).
+    local cur = tonumber(meta.number)
+    if not cur then return nil end
+    local best
+    for _, h in pairs(here) do
+        local n = tonumber(h.meta.number)
+        if n and n > cur and (not best or n < best.n
+                or (n == best.n and best.meta.side and not h.meta.side)) then
+            best = { n = n, path = h.path, meta = h.meta }
+        end
+    end
+    if best then return best.path, best.meta end
+    return nil
+end
+
+--- Once the next chapter is open, delete the one just read (if that's on).
+function Trove:dropFinishedSoon(finished)
+    if not finished or not self.settings:nilOrTrue("delete_read_chapters") then return end
+    UIManager:scheduleIn(2, function()
+        local ReaderUI = require("apps/reader/readerui")
+        local open = ReaderUI.instance and ReaderUI.instance.document and ReaderUI.instance.document.file
+        if open ~= finished and lfs.attributes(finished, "mode") == "file" then
+            self:forgetFile(finished, true)
+            self.settings:flush()
+            self:flushReportsSoon()
+        end
+    end)
+end
+
+local function close_end_dialog()
+    local top = UIManager:getTopmostVisibleWidget()
+    if top and top.name == "end_document" then UIManager:close(top) end
+end
+
 function Trove:openNextChapter(quiet)
     local meta = self:comicMeta()
     if not meta or not meta.series_id then return false end
+    local finished = self.ui.document and self.ui.document.file
+    -- Already on the device: open it straight away, no Wi-Fi needed.
+    local path, nmeta = self:nextLocalChapter(meta, finished)
+    if path then
+        logger.info("Trove: next chapter on device", path)
+        close_end_dialog()
+        UIManager:show(InfoMessage:new{ text = T(_("Next: %1"), (nmeta and nmeta.title) or ""), timeout = 1 })
+        UIManager:scheduleIn(0.3, function()
+            local ReaderUI = require("apps/reader/readerui")
+            if ReaderUI.instance and ReaderUI.instance.switchDocument then
+                ReaderUI.instance:switchDocument(path)
+            else
+                self:openFile(path)
+            end
+            self:dropFinishedSoon(finished)
+        end)
+        return true
+    end
+    if not NetworkMgr:isOnline() then
+        UIManager:show(InfoMessage:new{
+            text = _("The next chapter isn't on this Kobo yet. Turn on Wi-Fi to get it."), timeout = 4 })
+        return false
+    end
     NetworkMgr:runWhenOnline(function()
         local nxt = self:nextChapter(meta)
         logger.info("Trove: next chapter after", meta.id, "is", nxt and nxt.id)
@@ -3772,26 +3874,13 @@ function Trove:openNextChapter(quiet)
             return
         end
         -- Close KOReader's own end-of-book dialog: we're moving on.
-        local top = UIManager:getTopmostVisibleWidget()
-        if top and top.name == "end_document" then UIManager:close(top) end
+        close_end_dialog()
         UIManager:show(InfoMessage:new{
             text = T(_("Next: %1"), nxt.title or ""), timeout = 1,
         })
-        local finished = self.ui.document and self.ui.document.file
         UIManager:scheduleIn(0.5, function()
             self:downloadItem(nxt, true)
-            if finished and self.settings:nilOrTrue("delete_read_chapters") then
-                -- The next chapter is open now; the one just read can go.
-                UIManager:scheduleIn(2, function()
-                    local ReaderUI = require("apps/reader/readerui")
-                    local open = ReaderUI.instance and ReaderUI.instance.document and ReaderUI.instance.document.file
-                    if open ~= finished and lfs.attributes(finished, "mode") == "file" then
-                        self:forgetFile(finished, true)
-                        self.settings:flush()
-                        self:flushReportsSoon()
-                    end
-                end)
-            end
+            self:dropFinishedSoon(finished)
         end)
     end)
     return true
@@ -3861,6 +3950,8 @@ end
 
 function Trove:onEndOfBook()
     if self:comicMeta() and self.settings:nilOrTrue("comic_auto_next") then
+        -- Reaching the end counts as read, online or not.
+        pcall(self.markOpenFinished, self)
         self:openNextChapter(true)
     end
 end

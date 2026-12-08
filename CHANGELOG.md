@@ -18,6 +18,11 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.61
+
+- KOReader plugin 3.27.0: the end of a downloaded chapter marks it finished and goes straight to the next downloaded chapter, offline too.
+- Home shelves wrap onto two rows (with Show more) instead of one long sideways row. The 1 / 2 / 3 rows choice in Customize still works per shelf.
+
 ## 0.35.60
 
 - Everything that folds now starts folded: sidebar Libraries, Shelves and Activity sections, Library health groups, and an audiobook's chapter list. Your open/closed choice is still remembered.

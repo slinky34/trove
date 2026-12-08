@@ -1,5 +1,9 @@
 # Trove plugin for KOReader
 
+## 3.27.0
+
+- Manhwa and comics: reaching the end of a chapter marks it finished (even offline; Trove hears about it next time there's Wi-Fi) and opens the next chapter that's already on the Kobo, with no Wi-Fi needed. If the next one isn't downloaded yet, it says so; online it still downloads it as before.
+
 ## 3.26.0
 
 - After each update, the plugin clears out anything that could keep it failing (once, about 20 seconds after start):

@@ -1594,3 +1594,9 @@ html.comic-open, html.comic-open body { background: #000; overscroll-behavior: n
 .comic-wait-title { font-weight: 650; font-size: 17px; }
 .comic-wait-spinner { width: 34px; height: 34px; border-radius: 50%; border: 3px solid var(--surface-3); border-top-color: var(--accent); animation: comic-spin 0.9s linear infinite; }
 @keyframes comic-spin { to { transform: rotate(360deg); } }
+
+/* Home shelves wrap onto rows (two by default) instead of one endless sideways row. */
+.shelf.shelf-grid { --shelf-col: 150px; grid-auto-flow: row; grid-auto-columns: auto; grid-template-rows: none; overflow: visible; scroll-snap-type: none; row-gap: 26px; }
+@media (max-width: 900px) { .shelf.shelf-grid { --shelf-col: 132px; } }
+@media (max-width: 760px) { .shelf.shelf-grid { --shelf-col: 116px; row-gap: 18px; } }
+.shelf-showmore { display: flex; align-items: center; gap: 6px; margin: 2px auto 0; font-size: 13px; padding: 6px 14px; border-radius: 999px; }
