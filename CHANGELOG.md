@@ -18,6 +18,10 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.50
+
+- Settings → Account & metadata no longer crashes the web app. The Tracking section broke a React rule (some of its state was set up only after it had loaded), which took the whole page down as soon as the tracker list arrived.
+
 ## 0.35.49
 
 - KOReader plugin 3.23.0: plays nicely with SimpleUI and other start-page plugins, and stops the freezes they made worse (see the plugin's changes).

@@ -754,6 +754,11 @@ function TrackingSection() {
     void load();
     api.libraries().then(setLibs).catch(() => undefined);
   }, []);
+  // Sync and library choices are edited per tracker and sent with that tracker's Save.
+  // (Every hook sits above the early return: React needs the same hooks on every render.)
+  type Edit = { sync: boolean; library_ids: number[] | null };
+  const [edits, setEdits] = useState<Record<string, Edit>>({});
+  const [savedFor, setSavedFor] = useState<string | null>(null);
   if (!rows) return null;
   const connected = rows.filter((r) => r.connected).length;
 
@@ -768,10 +773,6 @@ function TrackingSection() {
       setErr(msg(e, "Couldn't connect"));
     }
   }
-  // Sync and library choices are edited per tracker and sent with that tracker's Save.
-  type Edit = { sync: boolean; library_ids: number[] | null };
-  const [edits, setEdits] = useState<Record<string, Edit>>({});
-  const [savedFor, setSavedFor] = useState<string | null>(null);
   const patch = (t: Tracker, body: Partial<Edit>) => {
     setEdits((x) => ({ ...x, [t.provider]: { ...(x[t.provider] ?? { sync: t.sync, library_ids: t.library_ids }), ...body } }));
     setSavedFor(null);
