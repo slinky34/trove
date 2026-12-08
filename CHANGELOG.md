@@ -18,6 +18,12 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.27
+
+- KOReader plugin 3.11.1: a library folder set in Trove is created on the
+  e-reader before the first download into it (downloads failed with "No such
+  file or directory").
+
 ## 0.35.26
 
 - KOReader plugin 3.11.0: Trove's own look. Square corners, hairline frames,

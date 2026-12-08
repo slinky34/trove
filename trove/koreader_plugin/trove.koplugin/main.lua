@@ -428,10 +428,9 @@ function Trove:folderFor(item)
     elseif prefs.folder == "series" and item.series_name then
         sub = clean(item.series_name)
     end
-    if sub and sub ~= "" then
-        dir = dir .. "/" .. sub
-        if lfs.attributes(dir, "mode") ~= "directory" then util.makePath(dir) end
-    end
+    if sub and sub ~= "" then dir = dir .. "/" .. sub end
+    -- Make the folder (a library folder set in Trove may not exist on the device yet).
+    if lfs.attributes(dir, "mode") ~= "directory" then util.makePath(dir) end
     return dir
 end
 

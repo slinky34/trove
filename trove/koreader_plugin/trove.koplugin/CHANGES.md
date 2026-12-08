@@ -1,5 +1,9 @@
 # Trove plugin for KOReader
 
+## 3.11.1
+
+- **Downloads into a new library folder work.** When a library's folder (set in Trove or on the Kobo) didn't exist yet, downloads failed with "No such file or directory". The folder is now made first.
+
 ## 3.11.0
 
 - **Trove's own look.** A new default style, "Trove (square, serif)": square corners and thin black frames, titles and big numbers in serif, section headings in small capitals with a rule underneath, a black Resume bar with a ribbon bookmark, book pages with the cover standing off the page on a solid shadow, tags as a catalogue line and the description in serif. Library grids, the Trove menu, settings and the sync sheet follow it. The rounded styles (Outline, Soft, Ink) are still under Settings → Home → Tile style.
