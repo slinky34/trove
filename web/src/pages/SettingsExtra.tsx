@@ -418,9 +418,11 @@ function ago(when: string | number | null | undefined): string {
 export function KoreaderOverviewPanel() {
   const [o, setO] = useState<KoreaderOverview | null>(null);
   const [showRetired, setShowRetired] = useState(false);
+  const [libs, setLibs] = useState<Library[]>([]);
   const load = () => api.koreaderOverview().then(setO).catch(() => undefined);
   useEffect(() => {
     void load();
+    api.libraries().then((l) => setLibs(l.filter((x) => x.media_type !== "audiobook" && x.media_type !== "podcast"))).catch(() => undefined);
   }, []);
   if (!o) return null;
   const save = (body: Partial<KoreaderPrefs>) => api.saveKoreaderSettings(body).then((p) => setO({ ...o, settings: p }));
@@ -496,7 +498,39 @@ export function KoreaderOverviewPanel() {
         </label>
       </div>
       <div className="muted small">Example: <code>{folder}{file}.epub</code> · Devices pick this up the next time the plugin opens.</div>
+
+      {libs.length > 0 && (
+        <>
+          <h4 style={{ margin: "6px 0 0" }}>Where each library saves</h4>
+          <p className="muted small" style={{ margin: 0 }}>
+            A folder inside the Trove folder on your e-reader, for each library. Leave it empty for the usual place.
+            These are your defaults; you can still change them on the Kobo (Trove → Settings → Downloads).
+          </p>
+          <div className="stack" style={{ gap: 8 }}>
+            {libs.map((l) => (
+              <LibraryFolderRow key={l.id} lib={l} value={o.settings.library_folders?.[String(l.id)] ?? ""}
+                onSave={(v) => save({ library_folders: { [String(l.id)]: v } } as Partial<KoreaderPrefs>)} />
+            ))}
+          </div>
+        </>
+      )}
     </div>
+  );
+}
+
+function LibraryFolderRow({ lib, value, onSave }: { lib: Library; value: string; onSave: (v: string) => Promise<unknown> }) {
+  const [v, setV] = useState(value);
+  useEffect(() => setV(value), [value]);
+  const usual = lib.media_type === "comic" ? "Manhwa/<series>" : "the Trove folder";
+  const commit = () => { if (v.trim() !== value) void onSave(v.trim()); };
+  return (
+    <label className="row small" style={{ gap: 10, alignItems: "center" }}>
+      <span style={{ minWidth: 140 }}>{lib.name}</span>
+      <span className="muted">Trove/</span>
+      <input value={v} placeholder={usual} style={{ flex: 1, maxWidth: 320 }}
+        onChange={(e) => setV(e.target.value)} onBlur={commit}
+        onKeyDown={(e) => { if (e.key === "Enter") commit(); }} />
+    </label>
   );
 }
 

@@ -1,5 +1,9 @@
 # Trove plugin for KOReader
 
+## 3.10.0
+
+- **A folder for each library.** Trove's web settings (Settings → KOReader → Where each library saves) set a folder inside the Trove folder for each of your libraries, for example Books or Webtoons. On the Kobo, Settings → Downloads → Folder for each library shows where each library saves, and lets you pick any folder on the device instead ("Use Trove's setting" goes back to the web default). Comics still get a folder per series inside it. "Tidy chapter files into series folders" moves chapters already on the device to the new place.
+
 ## 3.9.1
 
 - **Trove icon in a book opens the sync sheet.** In a book, tapping the Trove icon in the top menu now shows this book's sync sheet straight away. The sheet has a new “Trove Home ›” link at the bottom. In the file browser the Trove tab is unchanged.

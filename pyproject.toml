@@ -1,6 +1,6 @@
 [project]
 name = "trove"
-version = "0.35.20"
+version = "0.35.21"
 description = "Self-hosted server for ebooks, audiobooks and comics/manga, with Kobo sync."
 requires-python = ">=3.11"
 dependencies = [

@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import re
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from trove.models import KoreaderDevice, User
 
-DEFAULT_PREFS = {"hide_audiobooks": True, "folder": "flat", "file": "title"}
+DEFAULT_PREFS = {"hide_audiobooks": True, "folder": "flat", "file": "title", "library_folders": {}}
 FOLDERS = ("flat", "author", "series")
 FILES = ("title", "index_title", "author_title")
 
@@ -49,6 +50,29 @@ def prefs(user: User) -> dict:
     if out["file"] not in FILES:
         out["file"] = "title"
     out["hide_audiobooks"] = bool(out["hide_audiobooks"])
+    out["library_folders"] = clean_library_folders(out.get("library_folders"))
+    return out
+
+
+def clean_folder(path: str | None) -> str:
+    """A folder under the device's Trove download folder, as typed in Trove:
+    "Manhwa" or "Books/Fiction". No absolute paths and no "..", so a setting
+    made on the web can never point a download outside that folder."""
+    parts = []
+    for part in re.split(r"[\\/]+", (path or "").strip()):
+        part = re.sub(r'[\x00-\x1f<>:"|?*]', "", part).strip().strip(".").strip()
+        if part:
+            parts.append(part[:80])
+    return "/".join(parts[:4])
+
+
+def clean_library_folders(value) -> dict[str, str]:
+    """{library id: folder}; empty folders mean "the usual place"."""
+    out: dict[str, str] = {}
+    if isinstance(value, dict):
+        for k, v in list(value.items())[:200]:
+            if str(k).isdigit() and isinstance(v, str) and (folder := clean_folder(v)):
+                out[str(int(k))] = folder
     return out
 
 

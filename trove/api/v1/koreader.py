@@ -241,6 +241,8 @@ class PluginPrefsIn(BaseModel):
     hide_audiobooks: bool | None = None
     folder: str | None = None
     file: str | None = None
+    # {library id: folder under the device's Trove folder}; "" goes back to the usual place.
+    library_folders: dict[str, str] | None = Field(default=None, max_length=200)
 
 
 @router.put("/koreader/settings")
@@ -256,6 +258,14 @@ async def save_plugin_settings(body: PluginPrefsIn, session: AsyncSession = Depe
         data = {}
     mine = kodevices.prefs(user)
     for k, v in body.model_dump(exclude_none=True).items():
+        if k == "library_folders":  # merge: one library at a time, "" clears it
+            merged = dict(mine.get("library_folders") or {})
+            for lib_id, folder in v.items():
+                if kodevices.clean_folder(folder):
+                    merged[str(lib_id)] = folder
+                else:
+                    merged.pop(str(lib_id), None)
+            v = kodevices.clean_library_folders(merged)
         mine[k] = v
     data["koreader"] = mine
     u = await session.get(User, user.id)

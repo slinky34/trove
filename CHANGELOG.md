@@ -18,6 +18,13 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.21
+
+- KOReader: choose where each library's downloads go. Settings → KOReader →
+  "Where each library saves" sets a folder (inside the e-reader's Trove folder)
+  per library, for each user. Plugin 3.10 uses it as the default and can
+  override it per device (Settings → Downloads → Folder for each library).
+
 ## 0.35.20
 
 - KOReader plugin 3.9.1: in a book, the Trove icon in the top menu opens the

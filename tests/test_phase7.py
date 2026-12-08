@@ -313,7 +313,13 @@ async def test_koreader_overview_devices_and_settings(client, session, tmp_path)
     o = (await client.get("/api/v1/koreader/overview", headers=h)).json()
     assert o["devices"][0]["name"] == "Kobo Clara Colour" and o["devices"][0]["retired"] is True
     p = (await client.put("/api/v1/koreader/settings", headers=h, json={"folder": "series", "file": "index_title"})).json()
-    assert p == {"hide_audiobooks": True, "folder": "series", "file": "index_title"}
+    assert p == {"hide_audiobooks": True, "folder": "series", "file": "index_title", "library_folders": {}}
+    # Per-library folders: relative to the device's Trove folder, merged one at a time.
+    p = (await client.put("/api/v1/koreader/settings", headers=h,
+                          json={"library_folders": {"1": " Manhwa ", "2": "/Books//Fiction/", "3": "../../etc"}})).json()
+    assert p["library_folders"] == {"1": "Manhwa", "2": "Books/Fiction", "3": "etc"}
+    p = (await client.put("/api/v1/koreader/settings", headers=h, json={"library_folders": {"2": ""}})).json()
+    assert p["library_folders"] == {"1": "Manhwa", "3": "etc"} and p["folder"] == "series"
     r = await client.post("/api/v1/koreader/hello", headers=h, json={"device_id": "abc123", "version": "2.5.0"})
     assert r.json()["settings"]["folder"] == "series"
 

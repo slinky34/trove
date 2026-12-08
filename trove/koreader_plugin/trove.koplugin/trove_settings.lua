@@ -469,7 +469,9 @@ function Trove:showDownloadSettings()
             return {
                 { kind = "card", items = {
                     { icon = "folder", title = _("Download folder"), sub = self:downloadDir(),
-                      on_tap = function() self:chooseDownloadDir() end },
+                      on_tap = function() self:chooseDownloadDir() UIManager:scheduleIn(1, function() page:refresh() end) end },
+                    { icon = "shelves", title = _("Folder for each library"), sub = _("Where each Trove library saves"),
+                      on_tap = function() self:showLibraryFolders() end },
                     { icon = "download", title = _("Ask before downloading"), sub = _("Show the book's page first"),
                       toggle = self:flag("ask_before_download", true),
                       on_tap = function() self:flipFlag("ask_before_download", true) end },
@@ -495,6 +497,69 @@ function Trove:showDownloadSettings()
             }
         end,
     }
+end
+
+--- One row per library: where its downloads go. Tap to pick a folder on
+--- this device; "Use Trove's setting" goes back to the web default.
+function Trove:showLibraryFolders()
+    local page
+    page = self:openPage{
+        title = _("Folder for each library"), subtitle = _("Downloads"),
+        make = function()
+            local libs = self.api:getCached("/api/v1/libraries") or {}
+            local hide_audio = (self.settings:readSetting("server_prefs") or {}).hide_audiobooks ~= false
+            local home = self:downloadDir()
+            local items = {}
+            for _i, lib in ipairs(libs) do
+                if lib.media_type ~= "podcast" and not (hide_audio and lib.media_type == "audiobook") then
+                    local dir, from = self:libraryDir(lib.id)
+                    local shown = dir or (lib.media_type == "comic" and (home .. "/Manhwa/<series>") or home)
+                    if shown:sub(1, #home + 1) == home .. "/" then shown = "Trove/" .. shown:sub(#home + 2)
+                    elseif shown == home then shown = "Trove" end
+                    local where = from == "device" and _("set on this device") or from == "trove" and _("from Trove") or _("usual place")
+                    table.insert(items, { icon = lib.media_type == "comic" and "layers" or "book", title = lib.name,
+                        sub = shown .. " · " .. where,
+                        on_tap = function() self:pickLibraryFolder(lib, function() page:refresh() end) end })
+                end
+            end
+            if #items == 0 then
+                return { { kind = "info", title = _("No libraries yet"), text = _("Sign in to Trove and open Home once, then come back here.") } }
+            end
+            return {
+                { kind = "note", text = _("Trove's web settings (KOReader → Where each library saves) set the defaults. A folder you pick here wins on this device.") },
+                { kind = "card", items = items },
+            }
+        end,
+    }
+end
+
+function Trove:pickLibraryFolder(lib, done)
+    local ButtonDialog = require("ui/widget/buttondialog")
+    local dialog
+    dialog = ButtonDialog:new{
+        title = lib.name,
+        buttons = {
+            { { text = _("Choose a folder on this device…"), callback = function()
+                UIManager:close(dialog)
+                local PathChooser = require("ui/widget/pathchooser")
+                UIManager:show(PathChooser:new{
+                    select_file = false,
+                    path = self:libraryDir(lib.id) or self:downloadDir(),
+                    onConfirm = function(dir)
+                        self:setLibraryDir(lib.id, dir)
+                        if done then done() end
+                    end,
+                })
+            end } },
+            { { text = _("Use Trove's setting"), callback = function()
+                UIManager:close(dialog)
+                self:setLibraryDir(lib.id, nil)
+                if done then done() end
+            end } },
+            { { text = _("Cancel"), callback = function() UIManager:close(dialog) end } },
+        },
+    }
+    UIManager:show(dialog)
 end
 
 function Trove:showComicSettings()

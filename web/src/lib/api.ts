@@ -1309,7 +1309,7 @@ export interface YearReview {
   achievements: { id: string; title: string; how: string; earned: boolean }[];
 }
 
-export interface KoreaderPrefs { hide_audiobooks: boolean; folder: "flat" | "author" | "series"; file: "title" | "index_title" | "author_title" }
+export interface KoreaderPrefs { hide_audiobooks: boolean; folder: "flat" | "author" | "series"; file: "title" | "index_title" | "author_title"; library_folders: Record<string, string> }
 export interface KoreaderOverview {
   username: string;
   login_set: boolean;

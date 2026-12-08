@@ -348,15 +348,41 @@ local function file_name(item, fmt, prefs)
     return clean(base) .. "." .. (fmt == "kepub" and "epub" or fmt)
 end
 
---- Where a download goes: the Trove folder, or a sub-folder per author or series.
+--- The folder a library's downloads go to on this device, and where that
+--- choice came from: "device" (picked on this Kobo), "trove" (the default
+--- set in Trove's web settings) or nil (the usual place).
+function Trove:libraryDir(lib_id)
+    if not lib_id then return nil end
+    local key = tostring(lib_id)
+    local mine = (self.settings:readSetting("library_dirs") or {})[key]
+    if mine and mine ~= "" then return mine, "device" end
+    local prefs = self.settings:readSetting("server_prefs") or {}
+    local rel = type(prefs.library_folders) == "table" and prefs.library_folders[key] or nil
+    if type(rel) == "string" and rel ~= "" and not rel:find("%.%.") then
+        return self:downloadDir() .. "/" .. rel:gsub("^/+", ""), "trove"
+    end
+    return nil
+end
+
+function Trove:setLibraryDir(lib_id, dir)
+    local dirs = self.settings:readSetting("library_dirs") or {}
+    dirs[tostring(lib_id)] = dir
+    self.settings:saveSetting("library_dirs", dirs)
+    self.settings:flush()
+end
+
+--- Where a download goes: the library's own folder if one is set, else the
+--- Trove folder; then a sub-folder per series (comics) or per author or series.
 function Trove:folderFor(item)
-    local dir = self:downloadDir()
+    local lib_dir = self:libraryDir(item.library_id)
+    local dir = lib_dir or self:downloadDir()
     local prefs = self.settings:readSetting("server_prefs") or {}
     local sub
     if item.media_type == "comic" then
-        -- Comics: Trove/Manhwa/<series>/Chapter 001 - Name.cbz
+        -- Comics: Trove/Manhwa/<series>/Chapter 001 - Name.cbz (or <library folder>/<series>/…)
         local series = clean(item.series_name or "")
-        sub = "Manhwa/" .. (series ~= "" and series or "Other")
+        series = series ~= "" and series or "Other"
+        sub = lib_dir and series or ("Manhwa/" .. series)
     elseif prefs.folder == "author" and item.authors and item.authors[1] then
         sub = clean(item.authors[1])
     elseif prefs.folder == "series" and item.series_name then
@@ -924,7 +950,7 @@ function Trove:tidyComicFilesNow()
         UIManager:close(msg)
         UIManager:show(InfoMessage:new{ text = (moved == 0 and failed == 0)
             and _("Every chapter is already in its series folder.")
-            or T(_("Moved %1 chapter(s) into Trove/Manhwa/<series>/ with their chapter names."), moved)
+            or T(_("Moved %1 chapter(s) into their series folders, with their chapter names."), moved)
                 .. (failed > 0 and ("\n" .. T(_("%1 couldn't be moved."), failed)) or ""), timeout = 5 })
     end)
 end
