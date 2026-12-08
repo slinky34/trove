@@ -18,6 +18,12 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.55
+
+- Comic reader: moving to another chapter no longer briefly asks for the old chapter's pages under the new chapter's id (wasted requests, and 404s when the new chapter is shorter).
+- The waiting screen says which step it's on ("Opening the chapter" or "Getting the pages") with a timer.
+- The server logs any API call that takes over 3 seconds ("slow request: GET /api/v1/items/… took 12.3s") in the container log, to track down slowness on a particular setup.
+
 ## 0.35.54
 
 - KOReader plugin 3.23.1: Trove only steps aside when SimpleUI's "Start with Home Screen" is actually switched on, not just because SimpleUI is installed.

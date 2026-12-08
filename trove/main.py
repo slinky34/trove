@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -270,6 +271,17 @@ def create_app() -> FastAPI:
         h.setdefault("Referrer-Policy", "no-referrer")
         h.setdefault("X-Frame-Options", "DENY")
         h.setdefault("Content-Security-Policy", CSP)
+        return response
+
+    @app.middleware("http")
+    async def log_slow_requests(request: Request, call_next):
+        """Note any API call that takes over 3 seconds, so a slow reader or page
+        can be traced in `docker logs` (path only: no query, which may hold a token)."""
+        started = time.monotonic()
+        response = await call_next(request)
+        took = time.monotonic() - started
+        if took > 3 and request.url.path.startswith(("/api/", "/kosync", "/opds")):
+            log.warning("slow request: %s %s took %.1fs", request.method, request.url.path, took)
         return response
 
     @app.middleware("http")

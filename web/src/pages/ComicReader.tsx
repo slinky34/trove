@@ -445,7 +445,7 @@ export default function ComicReader() {
     else (leftSide ? back : forward)();
   }
 
-  if (error || !item) {
+  if (error || !item || item.id !== id) {
     const secs = waiting ? Math.floor((Date.now() - waiting.since) / 1000) : 0;
     return (
       <div className="centered">
@@ -457,7 +457,7 @@ export default function ComicReader() {
             <>
               <div className="comic-wait-spinner" aria-hidden />
               <div className="muted">
-                {secs < 4 ? "Opening…" : `Getting the pages… ${secs}s`}
+                {waiting?.title ? "Getting the pages" : "Opening the chapter"}{secs >= 3 ? `… ${secs}s` : "…"}
               </div>
               {secs >= 12 && (
                 <div className="muted small">Chapters from online sources can take a while the first time. The next chapter gets ready while you read.</div>
