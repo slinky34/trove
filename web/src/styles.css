@@ -1022,7 +1022,15 @@ html[data-theme="light"] .tab.active { background: #fff; box-shadow: 0 1px 3px r
 .people a { color: var(--accent); font-weight: 500; }
 .detail-sub { color: var(--muted); }
 .actions { gap: 10px; margin: 20px 0 8px; }
-.actions button { padding: 9px 18px; }
+.actions button, .actions a.button { padding: 9px 18px; }
+.more-menu { position: relative; }
+.more-menu-list {
+  position: fixed; z-index: 60; min-width: 210px;
+  display: flex; flex-direction: column; gap: 2px; padding: 6px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow);
+}
+.actions .more-menu-list button { justify-content: flex-start; background: transparent; padding: 10px 12px; border-radius: var(--radius-sm); width: 100%; }
+.actions .more-menu-list button:hover:not(:disabled) { background: var(--surface-2); }
 .actions .primary.big { min-width: 120px; max-width: 100%; display: inline-flex; align-items: center; gap: 6px; }
 .actions .primary.big .continue-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chip, .badge { border-radius: 99px; }

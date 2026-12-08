@@ -7,18 +7,20 @@ import {
   ArrowDownNarrowWide,
   ArrowUpNarrowWide,
   BookOpen,
+  CheckCheck,
   CheckCircle2,
   Circle,
   Download,
   LayoutGrid,
   List,
   ListOrdered,
+  MoreHorizontal,
   Pencil,
   Search,
   Trash2,
   Upload,
 } from "lucide-react";
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 
 import { chapterPath } from "../components/ItemCard";
@@ -140,17 +142,25 @@ export default function SeriesPage({ user }: { user: User }) {
               </button>
             )}
             <button onClick={() => act(() => api.markSeriesRead(s.id, !allRead), allRead ? "Marked unread." : "Marked read.")}>
-              {allRead ? "Mark all unread" : "Mark all read"}
+              <CheckCheck size={16} /> {allRead ? "Mark all unread" : "Mark all read"}
             </button>
             {s.item_count > streamedCount && (
               <a className="button" href={api.seriesZipUrl(s.id)} download title="Every downloaded volume/chapter in one ZIP">
                 <Download size={16} /> Download ZIP
               </a>
             )}
-            {s.can_upload && <button onClick={() => setDialog("upload")}><Upload size={16} /> Upload chapters</button>}
-            {user.is_admin && <button onClick={() => setDialog("find")}><Search size={16} /> Find metadata</button>}
-            {user.is_admin && <button onClick={() => setDialog("edit")}><Pencil size={16} /> Edit</button>}
-            {user.is_admin && <button onClick={() => setEditing(true)}><ListOrdered size={16} /> {books ? "Edit order" : "Edit chapters"}</button>}
+            {(s.can_upload || user.is_admin) && (
+              <MoreMenu>
+                {(close) => (
+                  <>
+                    {s.can_upload && <button onClick={() => { close(); setDialog("upload"); }}><Upload size={16} /> Upload chapters</button>}
+                    {user.is_admin && <button onClick={() => { close(); setDialog("find"); }}><Search size={16} /> Find metadata</button>}
+                    {user.is_admin && <button onClick={() => { close(); setDialog("edit"); }}><Pencil size={16} /> Edit details</button>}
+                    {user.is_admin && <button onClick={() => { close(); setEditing(true); }}><ListOrdered size={16} /> {books ? "Edit order" : "Edit chapters"}</button>}
+                  </>
+                )}
+              </MoreMenu>
+            )}
           </div>
           <TrackingToggle seriesId={s.id} media={books ? s.media_type! : "comic"} libraryId={s.library_id} />
 
@@ -766,6 +776,46 @@ function MergeSeries({ s, onDone }: { s: SeriesDetail; onDone: (msg: string) => 
           }}>{h.name} <span className="muted">· {h.item_count} items</span></button>
         ))}
       </div>
+    </div>
+  );
+}
+
+/** A "More" button that opens a small menu of less-used actions. */
+function MoreMenu({ children }: { children: (close: () => void) => ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    // Fixed to the screen so the hero's overflow can't cut the menu off.
+    const place = () => {
+      const r = ref.current?.getBoundingClientRect();
+      if (r) setPos({ top: r.bottom + 6, left: Math.max(8, Math.min(r.left, window.innerWidth - 226)) });
+    };
+    place();
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
+    const away = (e: PointerEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("pointerdown", away);
+    document.addEventListener("keydown", esc);
+    return () => {
+      document.removeEventListener("pointerdown", away);
+      document.removeEventListener("keydown", esc);
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place, true);
+    };
+  }, [open]);
+  return (
+    <div className="more-menu" ref={ref}>
+      <button aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+        <MoreHorizontal size={16} /> More
+      </button>
+      {open && pos && (
+        <div className="more-menu-list" role="menu" style={{ top: pos.top, left: pos.left }}>{children(() => setOpen(false))}</div>
+      )}
     </div>
   );
 }

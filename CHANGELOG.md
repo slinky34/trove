@@ -18,6 +18,10 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.52
+
+- Series page buttons tidied: every button has an icon and the same size, and Upload chapters, Find metadata, Edit details and Edit chapters/order now sit in one "More" menu next to Mark all read and Download ZIP.
+
 ## 0.35.51
 
 - Series page: the Continue button's text no longer spills out of the button. Side stories and extras show by their short name ("Continue bonus.1"), and anything still too long is cut off with "…".
