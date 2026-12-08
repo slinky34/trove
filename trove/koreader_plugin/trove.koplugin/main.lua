@@ -309,7 +309,8 @@ end
 --- Move Trove's old download folder into `new` once (flag remembers it), and
 --- point what Trove and KOReader remember about those files at the new paths.
 function Trove:moveTroveFolder(old, new, flag)
-    if old == new or self.settings:isTrue(flag) then return end
+    -- Only the main process moves files and writes settings (never a background fork).
+    if self.in_child or old == new or self.settings:isTrue(flag) then return end
     if lfs.attributes(old, "mode") ~= "directory" then return end
     local ok, err = pcall(merge_dir, old, new)
     if not ok then logger.warn("Trove: couldn't move", old, "to", new, err) end
@@ -1721,7 +1722,7 @@ function Trove:loadSections()
     end
     fetch("continue", "/api/v1/dashboard/continue", { limit = 12 })
     fetch("new", "/api/v1/dashboard/new-chapters", { days = 30, limit = 12 })
-    fetch("recent", "/api/v1/items", { sort = "added", order = "desc", collapse_series = "true", limit = 60 },
+    fetch("recent", "/api/v1/items", { sort = "added", order = "desc", collapse_series = "true", limit = 24 },
         function(page) data.library_total = page.total return page.items end)
     -- Recently added = the last week (at least a few, so it's never empty).
     if data.recent and #data.recent > 0 then
@@ -3305,7 +3306,46 @@ function Trove:onReaderReady()
     if self:comicMeta() then
         -- After the document has laid itself out.
         UIManager:nextTick(function() self:applyComicMode() end)
+    else
+        UIManager:nextTick(function() pcall(self.resumeFromWeb, self) end)
     end
+end
+
+--- A Trove book opened here for the first time: if it was started elsewhere
+--- (the web reader), jump to that spot instead of page 1. Asked once per book,
+--- in the background, and only while the reader is still at the very start.
+function Trove:resumeFromWeb()
+    local ui = self.ui
+    local doc = ui and ui.document
+    local ds = ui and ui.doc_settings
+    if not doc or not doc.file or not ds then return end
+    if ds:readSetting("percent_finished") or ds:isTrue("trove_web_resume_checked") then return end
+    local id
+    for k, v in pairs(self.settings:readSetting("downloads") or {}) do
+        if v == doc.file then id = tonumber(k) break end
+    end
+    if not id or not self.api:isConnected() then return end
+    ds:saveSetting("trove_web_resume_checked", true)
+    local path = string.format("/api/v1/items/%d", id)
+    local function at_start()
+        local cur, total
+        if doc.info and doc.info.has_pages then
+            cur, total = ui.paging and ui.paging.current_page, doc:getPageCount()
+        else
+            cur, total = doc:getCurrentPage(), doc:getPageCount()
+        end
+        return cur and total and total > 0 and (cur - 1) / total < 0.02
+    end
+    self:inBackground(function() self.api:getCached(path) end, function()
+        if self.ui ~= ui or ui.document ~= doc then return end
+        local ok, item = self:fromSaved(function() return self.api:getCached(path) end)
+        local pct = ok and type(item) == "table" and item.progress and tonumber(item.progress.percent)
+        if not pct or pct < 1 or pct > 99 or not at_start() then return end
+        local Event = require("ui/event")
+        ui:handleEvent(Event:new("GotoPercent", pct))
+        UIManager:show(InfoMessage:new{
+            text = T(_("Picked up where you left off in Trove (%1%)."), math.floor(pct + 0.5)), timeout = 3 })
+    end, 30)
 end
 
 function Trove:onEndOfBook()

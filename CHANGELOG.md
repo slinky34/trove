@@ -18,6 +18,10 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.36
+
+- KOReader plugin 3.16.0: a book you started in the web reader opens on the Kobo at the same spot the first time you open it there.
+
 ## 0.35.35
 
 - KOReader plugin 3.15.0: Recently added on Home shows the last week's additions and fills the page with more rows of covers.

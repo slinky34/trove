@@ -1,5 +1,10 @@
 # Trove plugin for KOReader
 
+## 3.16.0
+
+- **Pick up where you left off on the web.** The first time you open a Trove book on the Kobo, the plugin asks Trove how far you got in the web reader and jumps there, with a short "Picked up where you left off" note. This only happens while you're still on the first page, so it never moves you once you've started reading on the Kobo. It's checked in the background.
+- Safer: the one-time folder move never runs from a background task, and Recently added asks for fewer books at once.
+
 ## 3.15.0
 
 - **Recently added fills its page.** On Home, Recently added now holds what was added in the last week (always at least a few), and a page with room left over shows more rows of covers instead of empty space. Recently added gets the extra rows first. Tap the title for the whole list.
