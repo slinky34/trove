@@ -18,6 +18,10 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.46
+
+- KOReader plugin 3.21.1: the dashboard is the page after the Bookshelf start page (swipe or › to go to it, ‹ to come back).
+
 ## 0.35.45
 
 - KOReader plugin 3.21.0: the Bookshelf start page is redesigned: a coloured "Now reading" panel, serif type, pill tabs, stacked folder cards, made-up covers for books without one, and a choice of accent colour (Settings → Home → Bookshelf colour).

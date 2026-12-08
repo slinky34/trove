@@ -1,5 +1,9 @@
 # Trove plugin for KOReader
 
+## 3.21.1
+
+- The dashboard (now reading, recently added, discover, stats) is the Bookshelf's next page: swipe or tap › past the last Bookshelf page to open it, and swipe back or tap ‹ on its first page to return. The Bookshelf stays the start page and only shows what's on the Kobo, so it works offline.
+
 ## 3.21.0
 
 - **A prettier Bookshelf start page.** The book you're reading sits in a soft coloured panel with a shadowed cover, serif title, italic author, a series pill and a rounded progress bar with time left. Tabs are a rounded pill, the grid has a heading with a count, folders look like little stacks with "12 books" under them, and the footer has round buttons. Books without a cover get a made-up one: the title in serif on a deep colour picked from the title.

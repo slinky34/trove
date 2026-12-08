@@ -626,14 +626,16 @@ function Shelf:buildFooter(W, pad, h)
         if dim then return CenterContainer:new{ dimen = Geom:new{ w = px(64), h = h }, VerticalSpan:new{ width = 0 } } end
         return tappable(w, on_tap)
     end
-    local first, last = self.page <= 1, self.page >= self.pages
+    -- The pages of this Kobo's books, then Trove's dashboard (recently
+    -- added, stats, everything from the server) as the last page.
+    local first = self.page <= 1
     local mid = HorizontalGroup:new{ align = "center",
-        chev("chevron-left", function() self.page = self.page - 1 self:rebuild() end, first),
+        chev("chevron-left", function() self:onPrevPage() end, first),
         CenterContainer:new{ dimen = Geom:new{ w = px(120), h = h },
             HorizontalGroup:new{ align = "center",
                 text(tostring(self.page), 16, { font = SANS_B }),
-                text("  /  " .. tostring(self.pages), 16, { color = pal.soft }) } },
-        chev("chevron", function() self.page = self.page + 1 self:rebuild() end, last),
+                text("  /  " .. tostring(self.pages + 1), 16, { color = pal.soft }) } },
+        chev("chevron", function() self:onNextPage() end, false),
     }
     return OverlapGroup:new{ dimen = Geom:new{ w = W, h = h },
         LeftContainer:new{ dimen = Geom:new{ w = W, h = h }, HorizontalGroup:new{ HorizontalSpan:new{ width = pad },
@@ -734,12 +736,21 @@ end
 
 function Shelf:onSwipe(_arg, ges)
     local dir = ges and ges.direction
-    if dir == "west" and self.page < self.pages then self.page = self.page + 1 self:rebuild() return true end
+    if dir == "west" then return self:onNextPage() end
     if dir == "east" and self.page > 1 then self.page = self.page - 1 self:rebuild() return true end
     return false
 end
 
-function Shelf:onNextPage() if self.page < self.pages then self.page = self.page + 1 self:rebuild() end return true end
+function Shelf:onNextPage()
+    if self.page < self.pages then
+        self.page = self.page + 1
+        self:rebuild()
+    else
+        -- Past the last page: the dashboard.
+        self.trove:showDashboard()
+    end
+    return true
+end
 function Shelf:onPrevPage() if self.page > 1 then self.page = self.page - 1 self:rebuild() end return true end
 
 function Shelf:onClose()

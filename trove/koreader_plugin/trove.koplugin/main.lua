@@ -2278,7 +2278,8 @@ function Trove:showDashboard()
     self:applyLook()
     if self.home then return self:refreshHome() end
     if not self.api:isConnected() then
-        self.home = TroveHome:new{ sections = {}, tabs = self:tabs("home"), on_close = function() self.home = nil end }
+        self.home = TroveHome:new{ sections = {}, tabs = self:tabs("home"), on_close = function() self.home = nil end,
+            on_back_first = self:dashboardBack() }
         UIManager:show(self.home)
         return
     end
@@ -2308,6 +2309,7 @@ function Trove:showDashboard()
         message = not ok and T(_("Couldn't reach Trove: %1"), tostring(sections)) or self.home_message,
         cols = self.settings:readSetting("home_cols"),
         on_close = function() self.home = nil end,
+        on_back_first = self:dashboardBack(),
     }
     UIManager:show(self.home)
     if refresh_after then
@@ -2349,6 +2351,16 @@ function Trove:refreshHome()
             if self.home then self:refreshHome() end
         end
     end)
+end
+
+--- With the Bookshelf as the start page, the dashboard is its next page:
+--- going back from the dashboard's first page closes it, showing the Bookshelf.
+function Trove:dashboardBack()
+    if (self.settings:readSetting("home_layout") or "shelf") ~= "shelf" then return nil end
+    return function()
+        self:closeHome()
+        if not self.shelf then self:showBookshelf() end
+    end
 end
 
 function Trove:closeHome()

@@ -526,7 +526,7 @@ function TroveHome:build()
     end
 
     if self.bento then
-        local label = self.page == 1 and _("Home") or ((self.sections[first] or {}).title or "")
+        local label = self.page == 1 and (self.on_back_first and _("Dashboard") or _("Home")) or ((self.sections[first] or {}).title or "")
         self[1] = FrameContainer:new{
             background = Blitbuffer.COLOR_WHITE, bordersize = 0, padding = 0, margin = 0,
             width = L.W, height = L.H,
@@ -584,6 +584,12 @@ function TroveHome:refresh(sections)
 end
 
 function TroveHome:goPage(delta)
+    if delta < 0 and self.page == 1 and self.on_back_first then
+        -- The dashboard is the Bookshelf's next page: back from its first page
+        -- returns to the Bookshelf.
+        self.on_back_first()
+        return true
+    end
     local pages = self:pageCount()
     local p = math.max(1, math.min(pages, self.page + delta))
     if p ~= self.page then
