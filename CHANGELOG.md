@@ -18,6 +18,11 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.34
+
+- Settings now have Save buttons where changes used to save silently: KOReader plugin settings (folder layout, file names, each library's folder), Backups (schedule, how many to keep, copy-to folder), Tracking (Sync and Libraries per tracker) and library names. Each one shows "Unsaved changes" until you save.
+- A "Saved" note pops up at the bottom of Settings whenever a change is saved, including the switches that still apply right away (Enabled, Auto metadata, user permissions).
+
 ## 0.35.33
 
 - KOReader plugin 3.14.0: books in a series download to `Series/<series title>/`, and books not in a series to `Standalone/`.

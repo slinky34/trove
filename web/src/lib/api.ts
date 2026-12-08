@@ -684,9 +684,14 @@ export async function request<T>(
     }
     throw new ApiError(response.status, detail);
   }
+  const method = (init.method ?? "GET").toUpperCase();
+  if (method === "PUT" || method === "PATCH") window.dispatchEvent(new Event(SAVED_EVENT));
   if (response.status === 204) return undefined as T;
   return (await response.json()) as T;
 }
+
+/** Fired after any setting is changed on the server (PUT/PATCH), so pages can say "Saved". */
+export const SAVED_EVENT = "trove:saved";
 
 function qs(params: Record<string, string | number | boolean | undefined | null>): string {
   const query = new URLSearchParams();

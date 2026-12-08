@@ -417,16 +417,35 @@ export function KoreaderOverviewPanel() {
   const [o, setO] = useState<KoreaderOverview | null>(null);
   const [showRetired, setShowRetired] = useState(false);
   const [libs, setLibs] = useState<Library[]>([]);
-  const load = () => api.koreaderOverview().then(setO).catch(() => undefined);
+  // Plugin settings are edited here and sent with Save.
+  const [draft, setDraft] = useState<KoreaderPrefs | null>(null);
+  const [saved, setSaved] = useState<string | null>(null);
+  const load = () => api.koreaderOverview().then((x) => { setO(x); setDraft(x.settings); }).catch(() => undefined);
   useEffect(() => {
     void load();
     api.libraries().then((l) => setLibs(l.filter((x) => x.media_type !== "audiobook" && x.media_type !== "podcast"))).catch(() => undefined);
   }, []);
-  if (!o) return null;
-  const save = (body: Partial<KoreaderPrefs>) => api.saveKoreaderSettings(body).then((p) => setO({ ...o, settings: p }));
+  if (!o || !draft) return null;
+  const edit = (body: Partial<KoreaderPrefs>) => { setDraft({ ...draft, ...body }); setSaved(null); };
+  const norm = (p: KoreaderPrefs) => JSON.stringify({ ...p, library_folders: Object.fromEntries(
+    Object.entries(p.library_folders ?? {}).map(([k, x]) => [k, x.trim()]).filter(([, x]) => x).sort()) });
+  const dirty = norm(draft) !== norm(o.settings);
+  const save = async () => {
+    try {
+      // Library folders merge server-side one at a time; "" clears one, so send every library.
+      const folders: Record<string, string> = {};
+      for (const l of libs) folders[String(l.id)] = (draft.library_folders?.[String(l.id)] ?? "").trim();
+      const p = await api.saveKoreaderSettings({ ...draft, library_folders: folders });
+      setO({ ...o, settings: p });
+      setDraft(p);
+      setSaved("Saved. Your Kobo picks this up the next time Trove opens there.");
+    } catch (err) {
+      setSaved(msg(err, "Couldn't save"));
+    }
+  };
   const example = { title: "Anyone But You", author: "A. N. Boyden", series: "The Disaster Billionaires", index: "01.00" };
-  const folder = o.settings.folder === "author" ? `${example.author}/` : o.settings.folder === "series" ? `Series/${example.series}/` : "";
-  const file = o.settings.file === "index_title" ? `${example.index} - ${example.title}` : o.settings.file === "author_title" ? `${example.author} - ${example.title}` : example.title;
+  const folder = draft.folder === "author" ? `${example.author}/` : draft.folder === "series" ? `Series/${example.series}/` : "";
+  const file = draft.file === "index_title" ? `${example.index} - ${example.title}` : draft.file === "author_title" ? `${example.author} - ${example.title}` : example.title;
   const devices = o.devices.filter((d) => showRetired || !d.retired);
   return (
     <PanelFold id="koreader-status" title="KOReader status" meta={`last sync ${ago(o.last_sync)}`}
@@ -472,28 +491,28 @@ export function KoreaderOverviewPanel() {
 
       <h4 style={{ margin: "6px 0 0" }}>Plugin library</h4>
       <label className="row small">
-        <input type="checkbox" checked={o.settings.hide_audiobooks} onChange={(e) => void save({ hide_audiobooks: e.target.checked })} />
+        <input type="checkbox" checked={draft.hide_audiobooks} onChange={(e) => edit({ hide_audiobooks: e.target.checked })} />
         Hide audiobook-only books (KOReader can't play audio)
       </label>
 
       <h4 style={{ margin: "6px 0 0" }}>File naming</h4>
       <div className="row small" style={{ gap: 10 }}>
         <label>Folder{" "}
-          <select value={o.settings.folder} onChange={(e) => void save({ folder: e.target.value as KoreaderPrefs["folder"] })}>
+          <select value={draft.folder} onChange={(e) => edit({ folder: e.target.value as KoreaderPrefs["folder"] })}>
             <option value="series">Series/&lt;title&gt; (Standalone if none)</option>
             <option value="author">Author</option>
             <option value="flat">No folders</option>
           </select>
         </label>
         <label>File name{" "}
-          <select value={o.settings.file} onChange={(e) => void save({ file: e.target.value as KoreaderPrefs["file"] })}>
+          <select value={draft.file} onChange={(e) => edit({ file: e.target.value as KoreaderPrefs["file"] })}>
             <option value="title">Title</option>
             <option value="index_title">01.00 - Title (series number)</option>
             <option value="author_title">Author - Title</option>
           </select>
         </label>
       </div>
-      <div className="muted small">Example: <code>/mnt/onboard/{folder}{file}.epub</code> · Devices pick this up the next time the plugin opens.</div>
+      <div className="muted small">Example: <code>/mnt/onboard/{folder}{file}.epub</code> </div>
 
       {libs.length > 0 && (
         <>
@@ -505,21 +524,22 @@ export function KoreaderOverviewPanel() {
           </p>
           <div className="stack" style={{ gap: 8 }}>
             {libs.map((l) => (
-              <LibraryFolderRow key={l.id} lib={l} value={o.settings.library_folders?.[String(l.id)] ?? ""}
-                onSave={(v) => save({ library_folders: { [String(l.id)]: v } } as Partial<KoreaderPrefs>)} />
+              <LibraryFolderRow key={l.id} lib={l} value={draft.library_folders?.[String(l.id)] ?? ""}
+                onChange={(v) => edit({ library_folders: { ...(draft.library_folders ?? {}), [String(l.id)]: v } })} />
             ))}
           </div>
         </>
       )}
+      <div className="sticky-save">
+        <button type="button" className="primary" disabled={!dirty} onClick={() => void save()}>Save</button>
+        {dirty ? <span className="muted small">Unsaved changes</span> : saved && <span className="muted small">{saved}</span>}
+      </div>
     </div></PanelFold>
   );
 }
 
-function LibraryFolderRow({ lib, value, onSave }: { lib: Library; value: string; onSave: (v: string) => Promise<unknown> }) {
-  const [v, setV] = useState(value);
-  useEffect(() => setV(value), [value]);
+function LibraryFolderRow({ lib, value: v, onChange }: { lib: Library; value: string; onChange: (v: string) => void }) {
   const comic = lib.media_type === "comic";
-  const commit = () => { if (v.trim() !== value) void onSave(v.trim()); };
   // Where a download lands: the folder typed here (or the usual one), then the
   // standard layout under it.
   const base = v.trim() ? `/mnt/onboard/${v.trim().replace(/^\/+|\/+$/g, "")}` : comic ? "/mnt/onboard/Manhwa" : "/mnt/onboard";
@@ -530,8 +550,7 @@ function LibraryFolderRow({ lib, value, onSave }: { lib: Library; value: string;
         <span style={{ minWidth: 140 }}>{lib.name}</span>
         <span className="muted" title="The e-reader's own storage (on a Kobo, /mnt/onboard)">/mnt/onboard/</span>
         <input value={v} placeholder={comic ? "Manhwa" : "(none)"} style={{ flex: 1, maxWidth: 320 }}
-          onChange={(e) => setV(e.target.value)} onBlur={commit}
-          onKeyDown={(e) => { if (e.key === "Enter") commit(); }} />
+          onChange={(e) => onChange(e.target.value)} />
       </label>
       <div className="muted small" style={{ marginLeft: 150 }}><code>{example}</code></div>
     </div>
@@ -747,8 +766,26 @@ function TrackingSection() {
       setErr(msg(e, "Couldn't connect"));
     }
   }
-  const patch = (t: Tracker, body: { sync?: boolean; library_ids?: number[] | null }) =>
-    api.updateTracker(t.provider, body).then(load).catch((e) => setErr(msg(e, "Couldn't save")));
+  // Sync and library choices are edited per tracker and sent with that tracker's Save.
+  type Edit = { sync: boolean; library_ids: number[] | null };
+  const [edits, setEdits] = useState<Record<string, Edit>>({});
+  const [savedFor, setSavedFor] = useState<string | null>(null);
+  const patch = (t: Tracker, body: Partial<Edit>) => {
+    setEdits((x) => ({ ...x, [t.provider]: { ...(x[t.provider] ?? { sync: t.sync, library_ids: t.library_ids }), ...body } }));
+    setSavedFor(null);
+  };
+  const saveTracker = async (t: Tracker) => {
+    const e = edits[t.provider];
+    if (!e) return;
+    try {
+      await api.updateTracker(t.provider, e);
+      await load();
+      setEdits((x) => { const n = { ...x }; delete n[t.provider]; return n; });
+      setSavedFor(t.provider);
+    } catch (ex) {
+      setErr(msg(ex, "Couldn't save"));
+    }
+  };
 
   return (
     <Fold id="account.tracking" title="Tracking" meta={`${connected} of ${rows.length} connected`}>
@@ -758,7 +795,11 @@ function TrackingSection() {
       </p>
       {err && <div className="error">{err}</div>}
       <div className="tracker-list">
-        {rows.map((t) => {
+        {rows.map((saved) => {
+          const e = edits[saved.provider];
+          const t = e ? { ...saved, ...e } : saved;
+          const dirty = Boolean(e) && JSON.stringify({ sync: e!.sync, library_ids: e!.library_ids })
+            !== JSON.stringify({ sync: saved.sync, library_ids: saved.library_ids });
           const kinds = libs.filter((l) => t.media.includes(l.media_type));
           const all = !t.library_ids;
           return (
@@ -775,7 +816,7 @@ function TrackingSection() {
                 </div>
                 {t.connected ? (
                   <div className="row" style={{ flexWrap: "nowrap" }}>
-                    <label className="row small"><input type="checkbox" checked={t.sync} onChange={(e) => void patch(t, { sync: e.target.checked })} /> Sync</label>
+                    <label className="row small"><input type="checkbox" checked={t.sync} onChange={(ev) => patch(saved, { sync: ev.target.checked })} /> Sync</label>
                     <button className="danger" onClick={() => confirm(`Disconnect ${t.label}?`) && api.disconnectTracker(t.provider).then(load)}>Disconnect</button>
                   </div>
                 ) : (
@@ -797,17 +838,23 @@ function TrackingSection() {
               {t.connected && t.sync && kinds.length > 1 && (
                 <div className="tracker-libs small">
                   <span className="muted">Libraries:</span>
-                  <label className="row"><input type="radio" checked={all} onChange={() => void patch(t, { library_ids: null })} /> All</label>
-                  <label className="row"><input type="radio" checked={!all} onChange={() => void patch(t, { library_ids: kinds.map((l) => l.id) })} /> Only:</label>
+                  <label className="row"><input type="radio" checked={all} onChange={() => patch(saved, { library_ids: null })} /> All</label>
+                  <label className="row"><input type="radio" checked={!all} onChange={() => patch(saved, { library_ids: kinds.map((l) => l.id) })} /> Only:</label>
                   {!all && kinds.map((l) => (
                     <label key={l.id} className="row">
-                      <input type="checkbox" checked={t.library_ids!.includes(l.id)} onChange={(e) => {
-                        const next = e.target.checked ? [...t.library_ids!, l.id] : t.library_ids!.filter((i) => i !== l.id);
-                        if (next.length) void patch(t, { library_ids: next });
+                      <input type="checkbox" checked={t.library_ids!.includes(l.id)} onChange={(ev) => {
+                        const next = ev.target.checked ? [...t.library_ids!, l.id] : t.library_ids!.filter((i) => i !== l.id);
+                        if (next.length) patch(saved, { library_ids: next });
                       }} />
                       {l.name}
                     </label>
                   ))}
+                </div>
+              )}
+              {t.connected && (dirty || savedFor === t.provider) && (
+                <div className="row small" style={{ marginTop: 8 }}>
+                  {dirty && <button type="button" className="primary" onClick={() => void saveTracker(saved)}>Save</button>}
+                  <span className="muted">{dirty ? "Unsaved changes" : "Saved."}</span>
                 </div>
               )}
             </div>
@@ -1562,54 +1609,60 @@ export function BackupsPanel() {
   const [list, setList] = useState<{ name: string; size: number; created: string }[]>([]);
   const [cfg, setCfg] = useState<Record<string, string | number | boolean | null> | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  // The schedule is edited here and sent with Save.
+  const [draft, setDraft] = useState<{ enabled: boolean; every: number; keep: number; copy: string } | null>(null);
+  const [saved, setSaved] = useState<string | null>(null);
   const load = () => api.backups().then(setList).catch(() => undefined);
+  const fromCfg = (c: Record<string, string | number | boolean | null>) => ({
+    enabled: Boolean(c.backup_enabled), every: Number(c.backup_every_hours ?? 24), keep: Number(c.backup_keep ?? 7),
+    copy: String(c.backup_copy_to ?? ""),
+  });
   useEffect(() => {
     void load();
-    api.sourceSettings().then(setCfg).catch(() => undefined);
+    api.sourceSettings().then((c) => { setCfg(c); setDraft(fromCfg(c)); }).catch(() => undefined);
   }, []);
+  const dirty = cfg && draft ? JSON.stringify(fromCfg(cfg)) !== JSON.stringify({ ...draft, copy: draft.copy.trim() }) : false;
+  const saveSchedule = async () => {
+    if (!draft) return;
+    try {
+      const c = await api.saveSourceSettings({ backup_enabled: draft.enabled, backup_every_hours: draft.every,
+        backup_keep: draft.keep, backup_copy_to: draft.copy.trim() });
+      setCfg(c);
+      setDraft(fromCfg(c));
+      setSaved("Saved.");
+    } catch (err) {
+      setSaved(msg(err, "Couldn't save"));
+    }
+  };
+  const edit = (d: Partial<NonNullable<typeof draft>>) => { if (draft) { setDraft({ ...draft, ...d }); setSaved(null); } };
   return (
     <PanelFold id="backups" title="Backups">
       <p className="muted small">
         A backup holds the database (libraries, progress, shelves, ratings, settings) and its encryption key. Your
         media files aren't included. Backups are kept in the data volume under <code>backups/</code>.
       </p>
-      {cfg && (
+      {draft && (
         <div className="row small" style={{ marginBottom: 12 }}>
           <label className="row">
-            <input
-              type="checkbox"
-              checked={Boolean(cfg.backup_enabled)}
-              onChange={async (e) => setCfg(await api.saveSourceSettings({ backup_enabled: e.target.checked }))}
-            />
+            <input type="checkbox" checked={draft.enabled} onChange={(e) => edit({ enabled: e.target.checked })} />
             Automatic backups every
           </label>
-          <select value={String(cfg.backup_every_hours ?? 24)} onChange={async (e) => setCfg(await api.saveSourceSettings({ backup_every_hours: Number(e.target.value) }))}>
+          <select value={String(draft.every)} onChange={(e) => edit({ every: Number(e.target.value) })}>
             <option value="6">6 hours</option>
             <option value="12">12 hours</option>
             <option value="24">day</option>
             <option value="168">week</option>
           </select>
           keep
-          <select value={String(cfg.backup_keep ?? 7)} onChange={async (e) => setCfg(await api.saveSourceSettings({ backup_keep: Number(e.target.value) }))}>
+          <select value={String(draft.keep)} onChange={(e) => edit({ keep: Number(e.target.value) })}>
             {[3, 7, 14, 30].map((n) => <option key={n} value={n}>{n}</option>)}
           </select>
         </div>
       )}
-      {cfg && (
+      {draft && (
         <label className="stack" style={{ gap: 4, marginBottom: 12 }}>
           <span className="small">Also copy each automatic backup to (optional)</span>
-          <input
-            defaultValue={String(cfg.backup_copy_to ?? "")}
-            placeholder="/backups"
-            onBlur={async (e) => {
-              try {
-                setCfg(await api.saveSourceSettings({ backup_copy_to: e.target.value.trim() }));
-                setNote(e.target.value.trim() ? "Automatic backups will also be copied there." : null);
-              } catch (err) {
-                setNote(msg(err, "Couldn't save"));
-              }
-            }}
-          />
+          <input value={draft.copy} placeholder="/backups" onChange={(e) => edit({ copy: e.target.value })} />
           <span className="muted small">
             A folder inside the container on a different disk, so losing the data volume doesn't lose the backups too.
             Mount it in your compose file, for example <code>- /mnt/nas/trove-backups:/backups</code>, then enter{" "}
@@ -1617,8 +1670,13 @@ export function BackupsPanel() {
           </span>
         </label>
       )}
+      {draft && (
+        <div className="row small" style={{ marginBottom: 12 }}>
+          <button type="button" className="primary" disabled={!dirty} onClick={() => void saveSchedule()}>Save</button>
+          {dirty ? <span className="muted">Unsaved changes</span> : saved && <span className="muted">{saved}</span>}
+        </div>
+      )}
       <button
-        className="primary"
         onClick={async () => {
           try {
             const b = await api.createBackup();

@@ -3,6 +3,7 @@ import { type FormEvent, useEffect, useState } from "react";
 
 import { PanelFold } from "../components/Fold";
 import FolderPicker from "../components/FolderPicker";
+import SavedToast from "../components/SavedToast";
 import { ApiError, api, type Library, type MediaType, type Provider, type User } from "../lib/api";
 import {
   AccountPanel,
@@ -100,6 +101,7 @@ export default function SettingsPage({
           )}
         </div>
       </div>
+      <SavedToast />
     </>
   );
 }
@@ -239,6 +241,8 @@ function Libraries({ onChanged }: { onChanged: () => void }) {
   const [path, setPath] = useState("/library/books");
   const [picking, setPicking] = useState<null | "new" | number>(null);
   const [sourcesFor, setSourcesFor] = useState<Library | null>(null);
+  // Library names being edited (saved with the Save button beside the name).
+  const [names, setNames] = useState<Record<number, string>>({});
   useEffect(() => {
     if (window.location.hash.includes("add=1")) {
       setTimeout(() => document.getElementById("add-library")?.scrollIntoView({ behavior: "smooth", block: "center" }), 300);
@@ -333,13 +337,19 @@ function Libraries({ onChanged }: { onChanged: () => void }) {
             <EmojiPicker value={library.icon ?? null}
               onPick={(icon) => change(() => api.updateLibrary(library.id, { icon }), "Update failed")} />
             <input
-              defaultValue={library.name}
-              onBlur={(e) =>
-                e.target.value !== library.name &&
-                change(() => api.updateLibrary(library.id, { name: e.target.value }), "Rename failed")
-              }
+              value={names[library.id] ?? library.name}
+              onChange={(e) => setNames((n) => ({ ...n, [library.id]: e.target.value }))}
+              onKeyDown={(e) => { if (e.key === "Enter") (e.currentTarget.nextElementSibling as HTMLButtonElement | null)?.click(); }}
               style={{ fontWeight: 600, width: 180 }}
             />
+            {names[library.id] !== undefined && names[library.id].trim() !== library.name && names[library.id].trim() !== "" && (
+              <button type="button" className="primary"
+                onClick={() => change(async () => {
+                  await api.updateLibrary(library.id, { name: names[library.id].trim() });
+                  setNames((n) => { const x = { ...n }; delete x[library.id]; return x; });
+                  setNotice(`Renamed to ${names[library.id].trim()}.`);
+                }, "Rename failed")}>Save</button>
+            )}
             <span className="badge">{TYPE_LABEL[library.media_type]}</span>
             <code>{library.path}</code>
             <span className="muted small">
