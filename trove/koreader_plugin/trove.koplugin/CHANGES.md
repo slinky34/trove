@@ -1,5 +1,9 @@
 # Trove plugin for KOReader
 
+## 3.10.3
+
+- **Resume and book pages open straight away.** Home used to bring itself up to date on the main screen right after it opened, so a tap on Resume or a book waited until every list and cover had come back from Trove. That now happens in a separate process and Home redraws when it's done. A book's page opens at once from what's saved on the Kobo and fills in missing details, covers and similar books a moment later. Checking followed series and topping up chapters ahead also ask Trove in the background.
+
 ## 3.10.2
 
 - **Never fills the Kobo.** Before every download Trove checks free space and keeps at least 1 GB free (a Kobo that runs out of space crashes and can reset itself). When space runs short it deletes finished chapters first (they stay in Trove, with your progress); if that's not enough it stops and says how much is free. Switch: Settings → Downloads → “Make room when storage is nearly full”. The Download folder row shows the free space.

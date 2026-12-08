@@ -18,6 +18,12 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.24
+
+- KOReader plugin 3.10.3: taps answer straight away. Home, a book's page and
+  the series checks now ask Trove in a separate process, so Resume and book
+  details no longer wait behind a refresh.
+
 ## 0.35.23
 
 - KOReader plugin 3.10.2: downloads keep at least 1 GB free on the e-reader,

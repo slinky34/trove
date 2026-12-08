@@ -399,7 +399,7 @@ end
 --- Once per session: tell Trove which device and plugin version this is, and
 --- pick up the plugin settings made in Trove.
 function Trove:hello()
-    if self.said_hello or not self.api:isConnected() then return end
+    if self.in_child or self.api.cache_only or self.said_hello or not self.api:isConnected() then return end
     local device_id = G_reader_settings:readSetting("device_id")
     if not device_id then
         device_id = string.format("trove-%x%x", os.time(), math.random(0, 0xffffff))
@@ -446,6 +446,30 @@ function Trove:showItemSheet(item) return self:showBook(item) end
 --- The book's page: cover, details, your rating and status, the description,
 --- and similar books, more by the author and more in the series.
 function Trove:showBook(item)
+    -- Straight away from what's saved on the Kobo; anything missing (details,
+    -- covers, similar books) is fetched in the background and the page redrawn.
+    local ok, page, _x, missed = self:fromSaved(function() return self:bookPage(item) end)
+    if not ok or not page then
+        page = self:bookPage(item)
+        missed = false
+    end
+    self.book_page = page
+    UIManager:show(page)
+    self:inBackground(function()
+        self:bookPage(item)
+    end, function()
+        if not missed or self.book_page ~= page or not UIManager:isWidgetShown(page) then return end
+        local ok2, fresh = self:fromSaved(function() return self:bookPage(item) end)
+        logger.info("Trove: book page redrawn with fetched details", ok2)
+        if ok2 and fresh then
+            self.book_page = fresh
+            UIManager:close(page)
+            UIManager:show(fresh)
+        end
+    end)
+end
+
+function Trove:bookPage(item)
     local TroveBook = require("trove_book")
     local detail = self.api:getCached(string.format("/api/v1/items/%d", item.id)) or {}
     local function fresh() return self.api:getCached(string.format("/api/v1/items/%d/review", item.id)) or {} end
@@ -569,7 +593,7 @@ function Trove:showBook(item)
             self:showHome()
         end,
     }
-    UIManager:show(page)
+    return page
 end
 
 --- Everything you can do with an item, as a list of buttons (the ⋯ on a book's page).
@@ -793,6 +817,47 @@ end
 --- Download in a separate process, one item at a time, so KOReader stays
 --- usable: used for chapters kept ahead and for series kept up to date.
 --- Items already here or already queued are skipped.
+--- Network work off the main screen: `work` runs in a separate process (a copy
+--- of KOReader that only talks to Trove and fills the saved answers and covers
+--- on disk), and `done` runs here once it has finished, so taps keep working
+--- meanwhile. Without fork, `work` just runs here.
+function Trove:inBackground(work, done, timeout)
+    local ffiutil = require("ffi/util")
+    local pid = ffiutil.runInSubProcess(function()
+        self.in_child = true
+        pcall(work)
+    end)
+    if not pid then
+        pcall(work)
+        if done then done() end
+        return
+    end
+    local started = os.time()
+    local function poll()
+        if not ffiutil.isSubProcessDone(pid) then
+            if os.time() - started > (timeout or 120) then
+                ffiutil.terminateSubProcess(pid)
+            else
+                return UIManager:scheduleIn(0.3, poll)
+            end
+        end
+        if done then done() end
+    end
+    UIManager:scheduleIn(0.3, poll)
+end
+
+--- Build a screen from what's already on the Kobo only: saved answers and
+--- covers, no network. Returns what `build` returned and whether anything was missing.
+function Trove:fromSaved(build)
+    self.api.cache_only, self.covers_offline = true, true
+    self.api.cache_missed, self.cover_missed = false, false
+    local ok, a, b = pcall(build)
+    self.api.cache_only, self.covers_offline = false, false
+    local missed = self.api.cache_missed or self.cover_missed
+    if not ok then logger.warn("Trove: building from saved failed", a) end
+    return ok, a, b, missed
+end
+
 function Trove:backgroundDownload(items, label)
     self.bg_queue = self.bg_queue or {}
     self.bg_ids = self.bg_ids or {}
@@ -1309,11 +1374,16 @@ end
 function Trove:topUpAhead(series_id)
     local f = self:followedSeries()[tostring(series_id)]
     if not f or type(f.ahead) ~= "number" or not self.api:isConnected() or not NetworkMgr:isOnline() then return end
-    local detail = self.api:get(string.format("/api/v1/series/%d", series_id))
-    if not detail then return end
-    -- In the background: closing a chapter mustn't freeze the Kobo while the
-    -- next ones download.
-    self:backgroundDownload(self:aheadTodo(detail, series_id, f.ahead), detail.name or f.name)
+    -- All in the background: closing a chapter mustn't freeze the Kobo while
+    -- Trove is asked about the series or the next chapters download.
+    local path = string.format("/api/v1/series/%d", series_id)
+    self:inBackground(function() self.api:getCached(path) end, function()
+        self.api.cache_only = true
+        local ok, detail = pcall(self.api.getCached, self.api, path)
+        self.api.cache_only = false
+        if not ok or not detail then return end
+        self:backgroundDownload(self:aheadTodo(detail, series_id, f.ahead), detail.name or f.name)
+    end, 60)
 end
 
 --- Check every series kept up to date and download what's new. Quiet unless
@@ -1330,6 +1400,20 @@ function Trove:syncFollowedSeries(manual)
         local last = self.settings:readSetting("last_series_sync") or 0
         if os.time() - last < 30 * 60 then return end
     end
+    if not manual and not self.series_warm then
+        -- Ask Trove about every followed series in the background first, then
+        -- work out what's missing from the saved answers here.
+        self.syncing = true
+        self:inBackground(function()
+            for sid in pairs(follows) do self.api:getCached(string.format("/api/v1/series/%s", sid)) end
+        end, function()
+            self.syncing = false
+            self.series_warm = true
+            pcall(self.syncFollowedSeries, self, false)
+            self.series_warm = false
+        end, 180)
+        return
+    end
     self.syncing = true
     local got, names, budget = 0, {}, 25
     local msg
@@ -1340,7 +1424,14 @@ function Trove:syncFollowedSeries(manual)
     end
     for sid, f in pairs(follows) do
         if budget <= 0 then break end
-        local detail = self.api:get(string.format("/api/v1/series/%s", sid))
+        local detail
+        if self.series_warm then
+            self.api.cache_only = true
+            detail = self.api:getCached(string.format("/api/v1/series/%s", sid))
+            self.api.cache_only = false
+        else
+            detail = self.api:get(string.format("/api/v1/series/%s", sid))
+        end
         if detail then
             local done
             local todo
@@ -1443,6 +1534,11 @@ function Trove:coverPath(kind, id)
     if lfs.attributes(dir, "mode") ~= "directory" then util.makePath(dir) end
     local path = string.format("%s/%s-%d.jpg", dir, kind, id)
     if lfs.attributes(path, "mode") == "file" then return path end
+    if self.covers_offline then
+        -- Drawing a screen right away: fetch the missing cover in the background instead.
+        self.cover_missed = true
+        return nil
+    end
     -- Only skip when Wi-Fi is plainly off: isOnline() can say no on a home
     -- network that has no route to the wider internet, even though Trove is right there.
     if NetworkMgr.isWifiOn and not NetworkMgr:isWifiOn() and not NetworkMgr:isConnected() then return nil end
@@ -1968,17 +2064,35 @@ function Trove:showHome()
     end
 end
 
+--- Bring Home up to date. Trove is asked in the background (lists and covers
+--- land on disk), then Home is redrawn from those in a blink, so a tap on
+--- Resume or a book never waits behind the refresh.
 function Trove:refreshHome()
     if not self.home then return self:showHome() end
-    UIManager:nextTick(function()
-        local ok, sections = pcall(self.loadSections, self)
-        if ok then
-            self.home.message = self.home_message
-            self.home.hero = self.home_hero
-            self.home.stats = self.home_stats
-            self.home.bento = self.home_bento
-            self.home.actions = self:sectionOn("actions") and self:homeActions() or nil
-            self.home:refresh(sections)
+    if self.home_refreshing then
+        self.home_refresh_again = true
+        return
+    end
+    self.home_refreshing = true
+    self:inBackground(function()
+        self.api.cache_first = false
+        self:loadSections()
+    end, function()
+        self.home_refreshing = false
+        if self.home then
+            local ok, sections = self:fromSaved(function() return self:loadSections() end)
+            if ok and self.home then
+                self.home.message = self.home_message
+                self.home.hero = self.home_hero
+                self.home.stats = self.home_stats
+                self.home.bento = self.home_bento
+                self.home.actions = self:sectionOn("actions") and self:homeActions() or nil
+                self.home:refresh(sections)
+            end
+        end
+        if self.home_refresh_again then
+            self.home_refresh_again = false
+            if self.home then self:refreshHome() end
         end
     end)
 end

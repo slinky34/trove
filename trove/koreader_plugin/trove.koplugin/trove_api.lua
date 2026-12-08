@@ -124,6 +124,18 @@ function Api:getCached(path, params)
     local DataStorage = require("datastorage")
     local dir = DataStorage:getDataDir() .. "/cache/trove-api"
     local file = dir .. "/" .. require("ffi/sha2").md5((self:server() or "") .. full) .. ".json"
+    if self.cache_only then
+        -- Building a screen right away: only what's saved, never the network.
+        local fh = io.open(file, "r")
+        if fh then
+            local text = fh:read("*a")
+            fh:close()
+            local ok, saved = pcall(json.decode, text)
+            if ok and type(saved) == "table" then return denull(saved), nil, true end
+        end
+        self.cache_missed = true
+        return nil, "not saved yet", false
+    end
     if self.cache_first then
         local fh = io.open(file, "r")
         if fh then
