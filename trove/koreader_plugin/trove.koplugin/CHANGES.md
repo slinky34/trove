@@ -1,5 +1,10 @@
 # Trove plugin for KOReader
 
+## 3.10.2
+
+- **Never fills the Kobo.** Before every download Trove checks free space and keeps at least 1 GB free (a Kobo that runs out of space crashes and can reset itself). When space runs short it deletes finished chapters first (they stay in Trove, with your progress); if that's not enough it stops and says how much is free. Switch: Settings → Downloads → “Make room when storage is nearly full”. The Download folder row shows the free space.
+- “Delete a chapter once I move on to the next” is now on by default.
+
 ## 3.10.1
 
 - **No more freezing after a chapter.** Chapters kept ahead (Next 5 / Next 10) and series kept up to date now download in a separate process, one at a time, while you keep reading. Before, closing a chapter downloaded the next ones on the main screen, which froze KOReader until they were all done. A small note says when they've arrived.

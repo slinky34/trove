@@ -468,7 +468,8 @@ function Trove:showDownloadSettings()
             local found, bytes = self:readChapters()
             return {
                 { kind = "card", items = {
-                    { icon = "folder", title = _("Download folder"), sub = self:downloadDir(),
+                    { icon = "folder", title = _("Download folder"),
+                      sub = self:downloadDir() .. (self:freeSpace() and ("  ·  " .. T(_("%1 free"), env.human_size(self:freeSpace()))) or ""),
                       on_tap = function() self:chooseDownloadDir() UIManager:scheduleIn(1, function() page:refresh() end) end },
                     { icon = "shelves", title = _("Folder for each library"), sub = _("Where each Trove library saves"),
                       on_tap = function() self:showLibraryFolders() end },
@@ -483,8 +484,11 @@ function Trove:showDownloadSettings()
                     { title = _("Keep colour on colour screens"),
                       toggle = self:flag("comic_color", true), on_tap = function() self:flipFlag("comic_color", true) end },
                     { title = _("Delete a chapter once I move on to the next"),
-                      toggle = self:flag("delete_read_chapters", false),
-                      on_tap = function() self:flipFlag("delete_read_chapters", false) end },
+                      toggle = self:flag("delete_read_chapters", true),
+                      on_tap = function() self:flipFlag("delete_read_chapters", true) end },
+                    { title = _("Make room when storage is nearly full"),
+                      sub = T(_("Deletes finished chapters first; keeps %1 free"), env.human_size((tonumber(self.settings:readSetting("min_free_mb")) or 1024) * 1048576)),
+                      toggle = self:flag("clean_when_full", true), on_tap = function() self:flipFlag("clean_when_full", true) end },
                     { title = _("Redownload my comics in colour"), on_tap = function() self:redownloadComicsInColour() end },
                 } },
                 { kind = "card", items = {

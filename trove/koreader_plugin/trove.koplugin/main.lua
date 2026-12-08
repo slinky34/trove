@@ -820,7 +820,7 @@ function Trove:backgroundDownload(items, label)
     step = function()
         local item = table.remove(self.bg_queue, 1)
         if not item then return finish() end
-        if not NetworkMgr:isOnline() then
+        if not NetworkMgr:isOnline() or not self:roomToDownload() then
             self.bg_queue = {}
             return finish()
         end
@@ -912,6 +912,39 @@ end
 
 --- Download several items one after another. With a label, a "3 of 12" note
 --- shows as it goes. Returns how many came down and how many failed.
+--- Free space where downloads go, in bytes (nil if the device can't say).
+function Trove:freeSpace()
+    local disk = util.diskUsage and util.diskUsage(self:downloadDir()) or nil
+    return disk and disk.available or nil
+end
+
+--- Is there room for another download? Keeps at least "min_free_mb" (1 GB by
+--- default) free: a Kobo that runs out of space crashes and can reset itself.
+--- When space is short, finished chapters are deleted first (they stay in
+--- Trove), unless that's switched off.
+function Trove:roomToDownload()
+    local free = self:freeSpace()
+    if not free then return true end
+    local need = (tonumber(self.settings:readSetting("min_free_mb")) or 1024) * 1048576
+    if free >= need then self.warned_full = false return true end
+    if self.settings:nilOrTrue("clean_when_full") then
+        local found = self:readChapters()
+        for _i, file in ipairs(found) do
+            self:forgetFile(file)
+            if (self:freeSpace() or 0) >= need then break end
+        end
+        self.settings:flush()
+        free = self:freeSpace() or 0
+        if free >= need then return true end
+    end
+    if not self.warned_full then
+        self.warned_full = true
+        UIManager:show(InfoMessage:new{ text = T(_("Trove stopped downloading: only %1 is free on this device.\n\nDelete some books or finished chapters to make room. Trove keeps at least %2 free so KOReader doesn't crash."),
+            human_size(free), human_size(need)) })
+    end
+    return false
+end
+
 function Trove:downloadMany(items, label, limit)
     local done, failed, msg = 0, 0, nil
     local total = limit and math.min(limit, #items) or #items
@@ -922,6 +955,7 @@ function Trove:downloadMany(items, label, limit)
             UIManager:show(msg)
             UIManager:forceRePaint()
         end
+        if not self:roomToDownload() then break end
         if self:fetchItem(items[i]) then done = done + 1 else failed = failed + 1 end
     end
     if msg then UIManager:close(msg) end
@@ -3037,7 +3071,7 @@ function Trove:openNextChapter(quiet)
         local finished = self.ui.document and self.ui.document.file
         UIManager:scheduleIn(0.5, function()
             self:downloadItem(nxt, true)
-            if finished and self.settings:isTrue("delete_read_chapters") then
+            if finished and self.settings:nilOrTrue("delete_read_chapters") then
                 -- The next chapter is open now; the one just read can go.
                 UIManager:scheduleIn(2, function()
                     local ReaderUI = require("apps/reader/readerui")
@@ -3233,7 +3267,7 @@ function Trove:addToMainMenu(menu_items)
                 text = _("Tidy chapter files into series folders"),
                 callback = function() self:tidyComicFilesNow() end,
             },
-            with({ text = _("Comics: delete a chapter once I move on to the next") }, toggle("delete_read_chapters", false)),
+            with({ text = _("Comics: delete a chapter once I move on to the next") }, toggle("delete_read_chapters", true)),
             {
                 text_func = function()
                     local n = self.api:pending()

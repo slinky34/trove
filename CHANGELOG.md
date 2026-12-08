@@ -18,6 +18,12 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.23
+
+- KOReader plugin 3.10.2: downloads keep at least 1 GB free on the e-reader,
+  clearing finished chapters first when space runs short; finished chapters are
+  deleted on moving to the next one by default.
+
 ## 0.35.22
 
 - KOReader plugin 3.10.1: chapters kept ahead and series kept up to date
