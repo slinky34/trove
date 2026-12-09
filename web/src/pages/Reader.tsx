@@ -5,6 +5,9 @@ import { Link, useParams } from "react-router-dom";
 
 import { api, auth, type BookmarkRow, fontFaceCss, type Highlight, type ReaderFont } from "../lib/api";
 
+/** The part of epub.js's Contents this page uses (one loaded part of the book). */
+type EpubContents = { document: Document; cfiFromRange: (range: Range) => string };
+
 /** Reading look, kept per browser (like a Kindle's Aa menu). */
 interface ReaderPrefs {
   theme: "light" | "sepia" | "dark" | "black";
@@ -29,6 +32,17 @@ const FONTS: Record<string, { css: string | null; label: string }> = {
   publisher: { css: null, label: "Publisher" },
   serif: { css: "Georgia, 'Iowan Old Style', 'Palatino Linotype', serif", label: "Serif" },
   sans: { css: "-apple-system, 'Segoe UI', Inter, Roboto, sans-serif", label: "Sans" },
+  // Book faces that come with iPad, iPhone and Mac (other devices fall back
+  // to a close match).
+  iowan: { css: "'Iowan Old Style', 'Palatino Linotype', Georgia, serif", label: "Iowan" },
+  georgia: { css: "Georgia, 'Times New Roman', serif", label: "Georgia" },
+  palatino: { css: "Palatino, 'Palatino Linotype', 'Book Antiqua', serif", label: "Palatino" },
+  baskerville: { css: "Baskerville, 'Baskerville Old Face', 'Libre Baskerville', Georgia, serif", label: "Baskerville" },
+  charter: { css: "Charter, 'Bitstream Charter', 'Sitka Text', Georgia, serif", label: "Charter" },
+  athelas: { css: "Athelas, 'Iowan Old Style', Georgia, serif", label: "Athelas" },
+  avenir: { css: "'Avenir Next', Avenir, 'Segoe UI', Roboto, sans-serif", label: "Avenir" },
+  optima: { css: "Optima, Candara, 'Segoe UI', sans-serif", label: "Optima" },
+  helvetica: { css: "'Helvetica Neue', Helvetica, Arial, sans-serif", label: "Helvetica" },
   dyslexic: { css: "'OpenDyslexic', 'Comic Sans MS', 'Atkinson Hyperlegible', sans-serif", label: "Readable" },
 };
 const HL_COLORS: Record<string, string> = {
@@ -56,6 +70,42 @@ function addFontFaces(doc: Document | undefined, fonts: ReaderFont[]) {
   const el = doc.getElementById("trove-reader-fonts") ?? Object.assign(doc.createElement("style"), { id: "trove-reader-fonts" });
   el.textContent = fontFaceCss(fonts, window.location.origin);
   doc.head.appendChild(el);
+}
+
+/** Where `text` appears in a page of the book, ignoring differences in
+ * spacing and line breaks. Highlights made on a Kobo or in KOReader carry
+ * the quoted text but no epub position, so this is how they are placed. */
+function findTextRange(doc: Document | undefined, text: string): Range | null {
+  if (!doc?.body) return null;
+  const want = text.replace(/\s+/g, " ").trim();
+  if (want.length < 3) return null;
+  const nodes: Text[] = [];
+  const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) nodes.push(n as Text);
+  // The page's text with runs of spaces squeezed to one, and for each kept
+  // character the node and offset it came from.
+  let flat = "";
+  const from: [number, number][] = [];
+  let lastSpace = true;
+  nodes.forEach((node, ni) => {
+    const v = node.data;
+    for (let i = 0; i < v.length; i++) {
+      const space = /\s/.test(v[i]);
+      if (space && lastSpace) continue;
+      flat += space ? " " : v[i];
+      from.push([ni, i]);
+      lastSpace = space;
+    }
+  });
+  let at = flat.indexOf(want);
+  if (at < 0) at = flat.toLowerCase().indexOf(want.toLowerCase());
+  if (at < 0) return null;
+  const [sn, so] = from[at];
+  const [en, eo] = from[at + want.length - 1];
+  const range = doc.createRange();
+  range.setStart(nodes[sn], so);
+  range.setEnd(nodes[en], eo + 1);
+  return range;
 }
 
 function applyPrefs(rendition: Rendition, prefs: ReaderPrefs) {
@@ -141,6 +191,10 @@ export default function ReaderPage() {
   prefsRef.current = prefs;
   const [serverFonts, setServerFonts] = useState<ReaderFont[]>([]);
   const fontsRef = useRef<ReaderFont[]>([]);
+  const highlightsRef = useRef<Highlight[]>([]);
+  highlightsRef.current = highlights;
+  /** Positions found for highlights from KOReader/Kobo, by highlight id. */
+  const placedRef = useRef(new Map<number, string>());
   fontsRef.current = serverFonts;
   const customFamilies = [...new Set(serverFonts.map((f) => f.family))];
 
@@ -170,6 +224,35 @@ export default function ReaderPage() {
     } catch { /* not drawn yet */ }
     r.annotations.highlight(h.locator, { id: h.id }, () => setPanel("notes"), "trove-hl",
       { fill: HL_COLORS[h.color ?? "yellow"] ?? HL_COLORS.yellow, "fill-opacity": "0.35", "mix-blend-mode": "multiply" });
+  }, []);
+
+  const placeHighlights = useCallback((contents: EpubContents, list: Highlight[]) => {
+    for (const h of list) {
+      if (h.locator?.startsWith("epubcfi") || !h.text || placedRef.current.has(h.id)) continue;
+      const range = findTextRange(contents.document, h.text);
+      if (!range) continue;
+      try {
+        const cfi = contents.cfiFromRange(range);
+        placedRef.current.set(h.id, cfi);
+        paint({ ...h, locator: cfi });
+      } catch { /* not a range epub.js can describe */ }
+    }
+  }, [paint]);
+
+  /** Where a highlight is in the book: its own position, or one found from its text. */
+  const whereIs = useCallback((h: Highlight): string | null => {
+    if (h.locator?.startsWith("epubcfi")) return h.locator;
+    const found = placedRef.current.get(h.id);
+    if (found) return found;
+    const book = bookRef.current;
+    if (h.percent != null && book && book.locations.length() > 0) {
+      try { return book.locations.cfiFromPercentage(h.percent > 1 ? h.percent / 100 : h.percent); } catch { /* no locations yet */ }
+    }
+    if (h.chapter) {
+      const t = tocRef.current.find((e) => e.label.trim() === h.chapter?.trim());
+      if (t) return t.href;
+    }
+    return null;
   }, []);
 
   /** Write a position immediately, bypassing the debounce. */
@@ -261,6 +344,8 @@ export default function ReaderPage() {
         localRendition = rendition;
         renditionRef.current = rendition;
         rendition.hooks.content.register((contents: { document: Document }) => addFontFaces(contents.document, fontsRef.current));
+        // Highlights from KOReader/Kobo: found by their text as each part of the book loads.
+        rendition.hooks.content.register((contents: EpubContents) => placeHighlights(contents, highlightsRef.current));
         applyPrefs(rendition, prefsRef.current);
 
         rendition.on("selected", (cfiRange: string, contents: { window: Window }) => {
@@ -330,7 +415,10 @@ export default function ReaderPage() {
           if (cancelled) return;
           const mine = rows.filter((h) => h.text);
           setHighlights(mine);
+          highlightsRef.current = mine;
           mine.forEach(paint);
+          const loaded = (rendition as unknown as { getContents: () => EpubContents[] }).getContents?.() ?? [];
+          loaded.forEach((c) => placeHighlights(c, mine));
         }).catch(() => undefined);
         void api.bookmarks(id).then((rows) => { if (!cancelled) setBookmarks(rows); }).catch(() => undefined);
 
@@ -411,7 +499,7 @@ export default function ReaderPage() {
       // reader on top of the first.
       if (viewportRef.current) viewportRef.current.innerHTML = "";
     };
-  }, [id, save, flush, chapterFor, paint]);
+  }, [id, save, flush, chapterFor, paint, placeHighlights]);
 
   useEffect(() => {
     try {
@@ -584,7 +672,7 @@ export default function ReaderPage() {
               ))}
             </div>
             <label>Font</label>
-            <div className="seg">
+            <div className="seg font-list">
               {Object.keys(FONTS).map((k) => (
                 <button key={k} className={prefs.font === k ? "on" : ""} style={{ fontFamily: FONTS[k].css ?? undefined }}
                   onClick={() => setPrefs({ ...prefs, font: k })}>{FONTS[k].label}</button>
@@ -669,8 +757,8 @@ export default function ReaderPage() {
             <ul className="hl-list">
               {highlights.map((h) => (
                 <li key={h.id} style={{ borderColor: HL_COLORS[h.color ?? "yellow"] }}>
-                  <button className="hl-text" disabled={!h.locator?.startsWith("epubcfi")}
-                    onClick={() => { if (h.locator) void renditionRef.current?.display(h.locator); }}>
+                  <button className="hl-text" disabled={!whereIs(h)}
+                    onClick={() => { const at = whereIs(h); if (at) void renditionRef.current?.display(at); }}>
                     “{h.text}”
                   </button>
                   {h.note && <p className="hl-note">{h.note}</p>}

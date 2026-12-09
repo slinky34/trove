@@ -18,6 +18,11 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.68
+
+- EPUB reader: highlights made on the Kobo (KOReader or Kobo) now show on the page, found by their text, and tapping one in Notes jumps to it. Before, they only appeared in the list and couldn't be tapped.
+- EPUB reader: nine more built-in fonts (Iowan, Georgia, Palatino, Baskerville, Charter, Athelas, Avenir, Optima, Helvetica), on top of Publisher, Serif, Sans, Readable and any fonts an admin adds.
+
 ## 0.35.67
 
 - KOReader plugin 3.31.1: plugin updates only download the files that changed, and retry a file a few times when the Kobo's Wi-Fi drops, instead of failing with "HTTP wantread".
