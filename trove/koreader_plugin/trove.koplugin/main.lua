@@ -645,6 +645,12 @@ function Trove:bookPage(item)
                 end)
             end }
         end
+        if detail.streamed or item.streamed or #(detail.formats or item.formats or {}) == 0 then
+            return { text = _("Online only: no file on Trove yet"), callback = function()
+                UIManager:show(InfoMessage:new{ timeout = 5, text = _(
+                    "This chapter is only on its source site, so there's no file to put on the Kobo. On the web, open the series and tap \"Download all online chapters\" (admins), then it can come here.") })
+            end }
+        end
         return { text = _("Can't open this format"), callback = function() end }
     end
     local p = detail.progress or item.progress
@@ -3877,8 +3883,8 @@ end
 --- The next chapter (or volume) after the open one, from Trove. Skips chapters
 --- that are only streamed from a source and have no file to download.
 function Trove:nextChapter(meta)
-    local detail = self.api:get(string.format("/api/v1/series/%d", meta.series_id))
-    if not detail then return nil end
+    local detail = self.api:getCached(string.format("/api/v1/series/%d", meta.series_id))
+    if type(detail) ~= "table" then return nil end
     local list = {}
     for _, kind in ipairs({ "volumes", "chapters", "specials" }) do
         for _, e in ipairs(detail[kind] or {}) do table.insert(list, e) end
@@ -3996,8 +4002,16 @@ function Trove:openNextChapter(quiet)
             text = _("The next chapter isn't on this Kobo yet. Turn on Wi-Fi to get it."), timeout = 4 })
         return false
     end
-    NetworkMgr:runWhenOnline(function()
-        local nxt = self:nextChapter(meta)
+    -- Ask Trove in the background (a slow server can't freeze the reader),
+    -- then work from the saved answer.
+    local ui = self.ui
+    UIManager:show(InfoMessage:new{ text = _("Looking for the next chapter…"), timeout = 2 })
+    self:inBackground(function()
+        self.api:getCached(string.format("/api/v1/series/%d", meta.series_id))
+    end, function()
+        if self.ui ~= ui or not ui.document or ui.document.file ~= finished then return end
+        local _ok, nxt = self:fromSaved(function() return self:nextChapter(meta) end)
+        nxt = type(nxt) == "table" and nxt or nil
         logger.info("Trove: next chapter after", meta.id, "is", nxt and nxt.id)
         if not nxt then
             if not quiet then
@@ -4014,7 +4028,7 @@ function Trove:openNextChapter(quiet)
             self:downloadItem(nxt, true)
             self:dropFinishedSoon(finished)
         end)
-    end)
+    end, 30)
     return true
 end
 

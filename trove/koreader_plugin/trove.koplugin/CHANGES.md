@@ -1,5 +1,10 @@
 # Trove plugin for KOReader
 
+## 3.30.1
+
+- End of a manhwa chapter, online: looking up the next chapter now happens in the background (with a "Looking for the next chapter…" note) instead of on the screen thread, the same way the rest of the plugin talks to the server. A slow or dropped Wi-Fi connection can no longer freeze KOReader there.
+- A chapter that only exists on its source site now shows "Online only: no file on Trove yet" and explains how to get it, instead of "Can't open this format".
+
 ## 3.30.0
 
 - The interface font you pick (Settings → Fonts) now shows on Trove's own screens too: the Bookshelf, the dashboard tiles, book and series pages. They asked for Noto Serif / Noto Sans by name, so the font change never reached them. It applies right away; KOReader's own menus still switch after a restart.

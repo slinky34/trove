@@ -18,6 +18,10 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.65
+
+- KOReader plugin 3.30.1: finding the next chapter online at the end of a manhwa chapter now runs in the background, so the Kobo no longer locks up while it asks the server. Online-only chapters say so on their page instead of "Can't open this format".
+
 ## 0.35.64
 
 - KOReader plugin 3.30.0: the chosen interface font now shows on Trove's Home screens (Bookshelf and dashboard), right away.
