@@ -18,6 +18,10 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.64
+
+- KOReader plugin 3.30.0: the chosen interface font now shows on Trove's Home screens (Bookshelf and dashboard), right away.
+
 ## 0.35.63
 
 - KOReader plugin 3.29.0: remove downloaded manhwa (or any book) from the Kobo by long-pressing it or its folder on the Bookshelf, or from the series page.

@@ -1,5 +1,9 @@
 # Trove plugin for KOReader
 
+## 3.30.0
+
+- The interface font you pick (Settings → Fonts) now shows on Trove's own screens too: the Bookshelf, the dashboard tiles, book and series pages. They asked for Noto Serif / Noto Sans by name, so the font change never reached them. It applies right away; KOReader's own menus still switch after a restart.
+
 ## 3.29.0
 
 - Remove downloads from the Kobo: long-press any book or folder on the Bookshelf (a manhwa series folder, or Manhwa itself) for Read / Remove from this Kobo. A Trove series page also has "Remove downloaded chapters". Asks first, says how much space it frees, marks read chapters read in Trove before deleting, and tidies empty folders, history and collections. Everything stays in Trove.

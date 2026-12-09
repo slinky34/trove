@@ -49,11 +49,31 @@ end
 --- every screen.
 function Trove:applyUiFont()
     local pick = self.settings:readSetting("ui_font")
-    if type(pick) ~= "table" or not pick.regular then return end
     local Font = require("ui/font")
     if not Font.trove_original then
         Font.trove_original = {}
         for k, v in pairs(Font.fontmap) do Font.trove_original[k] = v end
+    end
+    -- Trove's own screens (Home, Bookshelf, book pages) ask for Noto Serif and
+    -- Noto Sans by file name; send those to the chosen font too.
+    if not Font.trove_getFace then
+        Font.trove_getFace = Font.getFace
+        Font.getFace = function(font_self, font, size, faceindex)
+            local swap = type(font) == "string" and Font.trove_swap and Font.trove_swap[font]
+            if swap then
+                local ok, face = pcall(Font.trove_getFace, font_self, swap, size, faceindex)
+                if ok and face then return face end
+            end
+            return Font.trove_getFace(font_self, font, size, faceindex)
+        end
+    end
+    if type(pick) ~= "table" or not pick.regular then
+        if Font.trove_applied then
+            for k, v in pairs(Font.trove_original) do Font.fontmap[k] = v end
+            Font.trove_applied, Font.trove_swap = nil, nil
+            Font.faces = {}
+        end
+        return
     end
     local regular = pick.regular:match("([^/]+)$")
     local bold = (pick.bold or pick.regular):match("([^/]+)$")
@@ -62,10 +82,24 @@ function Trove:applyUiFont()
     for k, v in pairs(Font.trove_original) do
         if type(v) == "string" then
             if v:find(BOLD) then Font.fontmap[k] = bold
-            elseif v:find(REGULAR) then Font.fontmap[k] = regular end
+            elseif v:find(REGULAR) then Font.fontmap[k] = regular
+            else Font.fontmap[k] = v end
         end
     end
+    Font.trove_swap = {
+        ["NotoSans-Regular.ttf"] = regular, ["NotoSerif-Regular.ttf"] = regular, ["NotoSerif-Italic.ttf"] = regular,
+        ["NotoSans-Bold.ttf"] = bold, ["NotoSerif-Bold.ttf"] = bold, ["NotoSerif-BoldItalic.ttf"] = bold,
+    }
     Font.faces = {}
+end
+
+--- After a pick: use it now on Trove's screens and redraw them.
+function Trove:uiFontChanged()
+    pcall(self.applyUiFont, self)
+    pcall(function() self:applyLook() end)
+    if self.shelf and self.shelf.rebuild then pcall(self.shelf.rebuild, self.shelf, true) end
+    if self.home then pcall(self.refreshHome, self) end
+    UIManager:setDirty(nil, "full")
 end
 
 local function restart_prompt(text)
@@ -83,8 +117,9 @@ function Trove:chooseUiFont(after)
             self.settings:delSetting("ui_font")
             self.settings:flush()
             self:closeTopMenu()
+            self:uiFontChanged()
             if after then after() end
-            restart_prompt(_("The interface goes back to KOReader's own font after a restart."))
+            restart_prompt(_("Trove's screens are back to KOReader's own font now; the rest of KOReader after a restart."))
         end },
     }
     local current = self.settings:readSetting("ui_font")
@@ -95,8 +130,9 @@ function Trove:chooseUiFont(after)
                 self.settings:saveSetting("ui_font", { name = fam.name, regular = fam.regular, bold = fam.bold })
                 self.settings:flush()
                 self:closeTopMenu()
+                self:uiFontChanged()
                 if after then after() end
-                restart_prompt(T(_("Menus, the file browser and Trove will use %1."), fam.name))
+                restart_prompt(T(_("Trove's Home and pages use %1 now. KOReader's menus and file browser switch after a restart."), fam.name))
             end,
         })
     end
