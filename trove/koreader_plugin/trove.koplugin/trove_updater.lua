@@ -8,6 +8,7 @@ leave a half-updated plugin behind. Needs no unzip tool on the device.
 local lfs = require("libs/libkoreader-lfs")
 local logger = require("logger")
 local sha2 = require("ffi/sha2")
+local ffiutil = require("ffi/util")
 
 local Updater = {}
 Updater.__index = Updater
@@ -98,9 +99,26 @@ function Updater:install(latest)
         if f.path:find("%.%.") or f.path:sub(1, 1) == "/" then return nil, "bad file name " .. f.path end
         local dest = staging .. "/" .. f.path
         mkdirs(dirname(dest))
-        local ok, err = self.api:download("/api/v1/koreader/plugin/file?path=" .. self.api.urlencode(f.path), dest)
-        if not ok then rmtree(staging) return nil, f.path .. ": " .. tostring(err) end
-        local data = read_all(dest)
+        -- Unchanged files are copied from this install instead of downloaded,
+        -- so an update only fetches what changed.
+        local data
+        local have = read_all(self.dir .. "/" .. f.path)
+        if have and sha2.sha256(have) == f.sha256 then
+            local out = io.open(dest, "wb")
+            if out then out:write(have) out:close() data = have end
+        end
+        if not data then
+            -- Kobo Wi-Fi drops now and then: try each file a few times.
+            local ok, err
+            for try = 1, 4 do
+                ok, err = self.api:download("/api/v1/koreader/plugin/file?path=" .. self.api.urlencode(f.path), dest)
+                if ok then break end
+                logger.warn("Trove updater: retrying", f.path, err)
+                if try < 4 then ffiutil.sleep(try) end
+            end
+            if not ok then rmtree(staging) return nil, f.path .. ": " .. tostring(err) end
+            data = read_all(dest)
+        end
         if not data or sha2.sha256(data) ~= f.sha256 then
             rmtree(staging)
             return nil, f.path .. ": checksum mismatch"

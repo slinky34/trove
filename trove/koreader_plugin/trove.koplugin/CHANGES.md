@@ -1,5 +1,9 @@
 # Trove plugin for KOReader
 
+## 3.31.1
+
+- Updating the plugin is sturdier: files that haven't changed are copied from the installed plugin instead of downloaded again, and each download is tried up to 4 times before the update gives up. A short Wi-Fi drop used to stop the whole update with "HTTP wantread".
+
 ## 3.31.0
 
 - Uninstalling SimpleUI, Bookshelf or another start-page plugin no longer leaves Trove thinking it is still there. If KOReader's "Start with" setting points at a plugin that is gone, Trove sets it back to the file browser and opens Trove Home as usual.
