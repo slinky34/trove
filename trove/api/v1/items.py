@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import FileResponse, Response
 from sqlalchemy import case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import aliased, selectinload
 
 from trove.api.deps import (
     Pagination,
@@ -51,6 +51,8 @@ _DETAIL_LOADERS = (
 SORT_COLUMNS = {
     "title": Item.sort_title,
     "added": Item.added_at,
+    # Recently updated: a comic series by its newest chapter, anything else by when it was added.
+    "updated": Item.added_at,
     "published": Item.published_at,
     "series": Item.series_index,
     "random": func.random(),
@@ -98,7 +100,7 @@ async def list_items(
     media_type: MediaType | None = None,
     media_types: str | None = Query(default=None, description="Comma-separated, e.g. book,comic"),
     q: str | None = Query(default=None, description="Free-text title/author search"),
-    sort: str = Query(default="title", pattern="^(title|added|published|series|random)$"),
+    sort: str = Query(default="title", pattern="^(title|added|updated|published|series|random)$"),
     order: str = Query(default="asc", pattern="^(asc|desc)$"),
     unread_only: bool = False,
     collapse_series: bool = Query(
@@ -173,6 +175,12 @@ async def list_items(
             (is_comic_in_series, func.coalesce(Series.sort_name, Series.name)),
             else_=Item.sort_title,
         )
+    if sort == "updated":
+        chapter = aliased(Item)
+        newest = (
+            select(func.max(chapter.added_at)).where(chapter.series_id == Item.series_id).scalar_subquery()
+        )
+        column = case((is_comic_in_series, newest), else_=Item.added_at)
     stmt = stmt.order_by(column.desc() if order == "desc" else column.asc(), Item.id)
 
     total = await session.scalar(count_stmt) or 0

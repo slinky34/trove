@@ -2850,6 +2850,8 @@ local SORTS = {
     { key = "published", order = "asc", label = _("Oldest published") },
     { key = "series", order = "asc", label = _("Series") },
     { key = "random", order = "asc", label = _("Random") },
+    -- A series moves to the top when it gets a new chapter.
+    { key = "updated", order = "desc", label = _("Recently updated"), comics = true },
 }
 local FILTERS = {
     { key = nil, label = _("All books") },
@@ -3023,6 +3025,7 @@ function Trove:pickSort(lib, v, done)
     local dialog
     local buttons = {}
     for i, s in ipairs(SORTS) do
+        if s.comics and lib.id and lib.media_type ~= "comic" then goto skip end
         table.insert(buttons, { {
             text = (v.sort == i and "● " or "") .. s.label,
             callback = function()
@@ -3032,6 +3035,7 @@ function Trove:pickSort(lib, v, done)
                 done()
             end,
         } })
+        ::skip::
     end
     dialog = ButtonDialog:new{ title = _("Sort by"), buttons = buttons }
     UIManager:show(dialog)

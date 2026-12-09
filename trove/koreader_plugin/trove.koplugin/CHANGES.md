@@ -1,5 +1,9 @@
 # Trove plugin for KOReader
 
+## 3.32.0
+
+- **Recently updated** sort for manga and comic libraries: the series that got a new chapter most recently comes first. Pick it from the sort menu at the top of the library (needs Trove 0.35.70).
+
 ## 3.31.1
 
 - Updating the plugin is sturdier: files that haven't changed are copied from the installed plugin instead of downloaded again, and each download is tried up to 4 times before the update gives up. A short Wi-Fi drop used to stop the whole update with "HTTP wantread".

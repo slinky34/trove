@@ -2483,3 +2483,35 @@ def test_resized_cover(tmp_path, monkeypatch):
     tiny = tmp_path / "t.jpg"
     Image.new("RGB", (200, 300)).save(tiny)
     assert covers.resized(tiny, 300) == tiny
+
+
+async def test_recently_updated_sorts_series_by_newest_chapter(client, session, make_cbz, tmp_path):
+    import datetime as dt
+
+    from sqlalchemy import select as sa_select
+    from sqlalchemy.orm import selectinload
+
+    token = await _register(client)
+    root = tmp_path / "manga"
+    for name in ("Old Tower", "Fresh Garden"):
+        folder = root / name
+        folder.mkdir(parents=True)
+        for n in (1, 2):
+            cbz = make_cbz(f"{name} Ch. {n:03d}.cbz", pages=1)
+            cbz.rename(folder / cbz.name)
+    lib = Library(name="M", path=str(root), media_type=MediaType.COMIC)
+    session.add(lib)
+    await session.commit()
+    await LibraryScanner(session).scan(lib)
+    items = list((await session.execute(sa_select(Item).options(selectinload(Item.series)))).scalars())
+    base = dt.datetime(2026, 1, 1, tzinfo=dt.UTC)
+    for it in items:
+        # Old Tower was added later overall, but Fresh Garden got a new chapter last.
+        it.added_at = base + dt.timedelta(days=5 if it.series.name == "Old Tower" else 1)
+    fresh = max((i for i in items if i.series.name == "Fresh Garden"), key=lambda i: i.id)
+    fresh.added_at = base + dt.timedelta(days=9)
+    await session.commit()
+    page = (await client.get(f"/api/v1/items?library_id={lib.id}&sort=updated&order=desc&collapse_series=true",
+                             headers=_auth(token))).json()
+    names = [i["series_name"] for i in page["items"]]
+    assert names[0] == "Fresh Garden" and len(names) == 2

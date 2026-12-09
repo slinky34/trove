@@ -18,6 +18,10 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.70
+
+- KOReader plugin 3.32.0: manga/comic libraries can be sorted by **Recently updated**, so a series with a new chapter moves to the top. API: `/items?sort=updated` orders a comic series by its newest chapter.
+
 ## 0.35.69
 
 - Home → Customize → Home style: pick **Dashboard** (shelves and cards you arrange) or **Bookshelf** (the book you're reading up top, then Reading / Recently added / Series / Want to read tabs of covers, like the Kobo start page). Remembered per account.
