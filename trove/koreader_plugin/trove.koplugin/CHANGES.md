@@ -1,5 +1,9 @@
 # Trove plugin for KOReader
 
+## 3.31.0
+
+- Uninstalling SimpleUI, Bookshelf or another start-page plugin no longer leaves Trove thinking it is still there. If KOReader's "Start with" setting points at a plugin that is gone, Trove sets it back to the file browser and opens Trove Home as usual.
+
 ## 3.30.1
 
 - End of a manhwa chapter, online: looking up the next chapter now happens in the background (with a "Looking for the next chapter…" note) instead of on the screen thread, the same way the rest of the plugin talks to the server. A slow or dropped Wi-Fi connection can no longer freeze KOReader there.

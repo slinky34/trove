@@ -91,11 +91,33 @@ local shared_settings
 --- plugins like it) put their screen in KOReader's own "Start with" setting,
 --- e.g. start_with = "homescreen_simpleui". Just being installed doesn't count.
 local KOREADER_STARTS = { filemanager = true, history = true, favorites = true, folder_shortcuts = true, last = true }
+--- Is a plugin whose folder name contains `key` still installed?
+local function plugin_installed(key)
+    local lfs = require("libs/libkoreader-lfs")
+    key = key:lower()
+    for _, dir in ipairs({ DataStorage:getDataDir() .. "/plugins", "plugins" }) do
+        if lfs.attributes(dir, "mode") == "directory" then
+            for name in lfs.dir(dir) do
+                if name:lower():find(key, 1, true) and name:match("%.koplugin$") then return true end
+            end
+        end
+    end
+    return false
+end
+
 local function other_home_plugin(_ui)
     local sw = G_reader_settings:readSetting("start_with")
     if type(sw) ~= "string" or sw == "" or KOREADER_STARTS[sw] then return nil end
-    if sw:find("simpleui") then return "SimpleUI" end
-    return (sw:gsub("^homescreen_", ""))
+    local key = sw:find("simpleui") and "simpleui" or (sw:gsub("^homescreen_", ""))
+    local ok, there = pcall(plugin_installed, key)
+    if ok and not there then
+        -- That plugin was uninstalled but left its start page behind:
+        -- put KOReader back on the file browser (Trove Home opens over it).
+        G_reader_settings:saveSetting("start_with", "filemanager")
+        return nil
+    end
+    if key == "simpleui" then return "SimpleUI" end
+    return key
 end
 
 local Trove = WidgetContainer:extend{
