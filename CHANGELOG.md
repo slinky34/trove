@@ -18,6 +18,10 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.71
+
+- Web: the top bar's text and icons are sharp again on iPad. The frosted glass now sits on its own layer behind the bar; Safari was blurring the bar's contents along with what scrolls under it.
+
 ## 0.35.70
 
 - KOReader plugin 3.32.0: manga/comic libraries can be sorted by **Recently updated**, so a series with a new chapter moves to the top. API: `/items?sort=updated` orders a comic series by its newest chapter.

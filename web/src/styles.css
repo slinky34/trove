@@ -220,9 +220,16 @@ html[data-theme="light"] .sidebar nav a.active svg { color: var(--accent); }
 .topbar {
   position: sticky; top: 0; z-index: 30; height: var(--topbar-h);
   display: flex; align-items: center; gap: 12px; padding: 0 28px;
-  background: color-mix(in srgb, var(--bg) 80%, transparent);
-  backdrop-filter: blur(14px) saturate(140%);
   border-bottom: 1px solid var(--border);
+}
+/* The glass sits on a layer behind the bar, not on the bar itself: Safari on
+   iPad draws a sticky bar's own text blurry when the bar carries the
+   backdrop-filter. */
+.topbar::before {
+  content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background: var(--topbar-glass, color-mix(in srgb, var(--bg) 80%, transparent));
+  -webkit-backdrop-filter: var(--topbar-blur, blur(14px) saturate(140%));
+  backdrop-filter: var(--topbar-blur, blur(14px) saturate(140%));
 }
 .search-box { position: relative; flex: 1; max-width: 560px; }
 .search-box svg { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--muted); }
@@ -966,7 +973,7 @@ a.button, label.button { border-radius: 9px; border-color: transparent; backgrou
 html[data-theme="light"] .sidebar nav a.active svg, .sidebar nav a.active svg { color: var(--accent); }
 
 /* Top bar: glass, hairline only */
-.topbar { background: color-mix(in srgb, var(--bg) 72%, transparent); backdrop-filter: blur(24px) saturate(180%); padding: 0 32px; }
+.topbar { --topbar-glass: color-mix(in srgb, var(--bg) 72%, transparent); --topbar-blur: blur(24px) saturate(180%); padding: 0 32px; }
 .search-box input { border-radius: 9px; background: var(--surface-2); }
 
 /* Page titles: large and bold, Apple style */
