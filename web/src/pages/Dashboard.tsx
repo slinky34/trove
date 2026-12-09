@@ -5,12 +5,13 @@
  * follows them between browsers. A widget is a small config object; each kind
  * knows how to fetch its own rows.
  */
-import { ArrowDown, ArrowUp, Check, GripVertical, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Columns2, Flame, Highlighter, Rows3, Shuffle, SlidersHorizontal, Target, X } from "lucide-react";
-import { Children, createContext, type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { ArrowDown, ArrowUp, Check, GripVertical, ChevronLeft, ChevronRight, Columns2, Flame, LayoutDashboard, Library as LibraryIcon, Highlighter, Rows3, Shuffle, SlidersHorizontal, Target, X } from "lucide-react";
+import { createContext, type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 
 import ItemCard, { chapterPath } from "../components/ItemCard";
 import QuickEdit from "../components/QuickEdit";
+import HomeShelf from "./HomeShelf";
 import {
   api,
   formatDuration,
@@ -34,7 +35,7 @@ type WidgetType = "stats" | "continue" | "new_chapters" | "recent" | "library" |
 
 /** Small widgets drawn as cards side by side (BookOrbit-style), not full-width shelves. */
 const CARD_TYPES: WidgetType[] = ["streak", "reading_now", "goal", "highlight", "rhythm", "monthly", "dna", "diversity"];
-const ROWS = createContext(2);
+const ROWS = createContext(1);
 
 interface Widget {
   id: string;
@@ -146,45 +147,16 @@ function greeting(): string {
   return h < 5 ? "Good night" : h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
 }
 
-/** A shelf of covers that wraps onto a fixed number of rows (two unless the
- * shelf says otherwise) instead of scrolling sideways forever; "Show more"
- * adds the same number of rows again. */
+/** A horizontally scrolling row with arrow buttons (BookOrbit-style). */
 function ShelfRow({ children }: { children: ReactNode }) {
   const rows = useContext(ROWS);
   const ref = useRef<HTMLDivElement | null>(null);
-  const [cols, setCols] = useState(6);
-  const [pages, setPages] = useState(1);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const measure = () => {
-      const css = getComputedStyle(el);
-      const min = parseFloat(css.getPropertyValue("--shelf-col")) || 152;
-      const gap = parseFloat(css.columnGap) || 20;
-      setCols(Math.max(2, Math.floor((el.clientWidth + gap) / (min + gap))));
-    };
-    measure();
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-  const all = Children.toArray(children);
-  const shown = cols * rows * pages;
+  const scroll = (dir: number) => ref.current?.scrollBy({ left: dir * (ref.current.clientWidth * 0.85), behavior: "smooth" });
   return (
     <div className="shelf-wrap">
-      <div className="shelf shelf-grid" ref={ref} style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
-        {all.slice(0, shown)}
-      </div>
-      {all.length > shown && (
-        <button type="button" className="ghost shelf-showmore" onClick={() => setPages((n) => n + 1)}>
-          Show more <ChevronDown size={16} />
-        </button>
-      )}
-      {pages > 1 && all.length <= shown && (
-        <button type="button" className="ghost shelf-showmore" onClick={() => setPages(1)}>
-          Show less <ChevronUp size={16} />
-        </button>
-      )}
+      <button className="shelf-arrow left" onClick={() => scroll(-1)} aria-label="Scroll left"><ChevronLeft size={20} /></button>
+      <div className={`shelf${rows > 1 ? ` rows-${rows}` : ""}`} ref={ref}>{children}</div>
+      <button className="shelf-arrow right" onClick={() => scroll(1)} aria-label="Scroll right"><ChevronRight size={20} /></button>
     </div>
   );
 }
@@ -193,6 +165,9 @@ export default function Dashboard({ libraries, user }: { libraries: Library[]; u
   const [layout, setLayout] = useState<Widget[] | null>(null);
   const [editing, setEditing] = useState(false);
   const [columns, setColumns] = useState<"wide" | "two">("wide");
+  // Home style: this dashboard, or a bookshelf like the Kobo start page.
+  const [homeStyle, setHomeStyle] = useState<"dashboard" | "bookshelf">(
+    () => (localStorage.getItem("trove.home.style") === "bookshelf" ? "bookshelf" : "dashboard"));
   const [dragging, setDragging] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState<string | null>(null);
   // Continue shelves that came back empty. Outside of Customize they fold away,
@@ -212,6 +187,10 @@ export default function Dashboard({ libraries, user }: { libraries: Library[]; u
       .preferences()
       .then((prefs) => {
         if (prefs.dashboard_columns === "two") setColumns("two");
+        if (prefs.home_style === "bookshelf" || prefs.home_style === "dashboard") {
+          setHomeStyle(prefs.home_style);
+          localStorage.setItem("trove.home.style", prefs.home_style);
+        }
         const saved = prefs.dashboard as Widget[] | undefined;
         if (!(Array.isArray(saved) && saved.length)) {
           setLayout(defaultLayout(libraries));
@@ -265,12 +244,44 @@ export default function Dashboard({ libraries, user }: { libraries: Library[]; u
     await api.savePreferences({ ...prefs, dashboard_columns: next }).catch(() => undefined);
   }
 
+  async function pickHomeStyle(next: "dashboard" | "bookshelf") {
+    setHomeStyle(next);
+    localStorage.setItem("trove.home.style", next);
+    const prefs = await api.preferences().catch(() => ({}));
+    await api.savePreferences({ ...prefs, home_style: next }).catch(() => undefined);
+  }
+
   async function persist(next: Widget[]) {
     setLayout(next);
     const prefs = await api.preferences().catch(() => ({}));
     await api.savePreferences({ ...prefs, dashboard: next }).catch(() => undefined);
   }
 
+  const head = (
+    <>
+      <div className="page-head hero-greeting">
+        <div style={{ flex: 1 }}>
+          <h2>{greeting()}, {user.display_name ?? user.username}</h2>
+          <p>Pick up where you left off, or find something new.</p>
+        </div>
+        <button onClick={() => setEditing((e) => !e)}>
+          {editing ? <Check size={16} /> : <SlidersHorizontal size={16} />} {editing ? "Done" : "Customize"}
+        </button>
+      </div>
+      {editing && (
+        <div className="panel row small">
+          <strong>Home style</strong>
+          <div className="seg-toggle">
+            <button className={homeStyle === "dashboard" ? "on" : ""} onClick={() => void pickHomeStyle("dashboard")}><LayoutDashboard size={15} /> Dashboard</button>
+            <button className={homeStyle === "bookshelf" ? "on" : ""} onClick={() => void pickHomeStyle("bookshelf")}><LibraryIcon size={15} /> Bookshelf</button>
+          </div>
+          <span className="muted">{homeStyle === "bookshelf" ? "The book you're reading, then tabs of covers." : "Shelves and cards you arrange yourself."}</span>
+        </div>
+      )}
+    </>
+  );
+
+  if (homeStyle === "bookshelf") return <HomeShelf head={head} />;
   if (!layout) return <p className="muted">Loading…</p>;
 
   function move(index: number, delta: number) {
@@ -282,15 +293,7 @@ export default function Dashboard({ libraries, user }: { libraries: Library[]; u
 
   return (
     <>
-      <div className="page-head hero-greeting">
-        <div style={{ flex: 1 }}>
-          <h2>{greeting()}, {user.display_name ?? user.username}</h2>
-          <p>Pick up where you left off, or find something new.</p>
-        </div>
-        <button onClick={() => setEditing((e) => !e)}>
-          {editing ? <Check size={16} /> : <SlidersHorizontal size={16} />} {editing ? "Done" : "Customize"}
-        </button>
-      </div>
+      {head}
 
       {editing && (
         <>
@@ -379,7 +382,7 @@ export default function Dashboard({ libraries, user }: { libraries: Library[]; u
                 {!CARD_TYPES.includes(w.type) && w.type !== "stats" && w.type !== "requests" && (
                   <div className="seg-toggle" title="Rows of covers">
                     {[1, 2, 3].map((n) => (
-                      <button key={n} className={(w.rows ?? 2) === n ? "on" : ""} onClick={() => {
+                      <button key={n} className={(w.rows ?? 1) === n ? "on" : ""} onClick={() => {
                         const next = [...layout];
                         next[i] = { ...w, rows: n };
                         void persist(next);
@@ -402,7 +405,7 @@ export default function Dashboard({ libraries, user }: { libraries: Library[]; u
               </div>
             )}
           </div>
-          <ROWS.Provider value={w.rows ?? 2}>
+          <ROWS.Provider value={w.rows ?? 1}>
             <WidgetBody widget={w} libraries={libraries} onEmpty={(e) => markEmpty(w.id, e)} />
           </ROWS.Provider>
         </section>

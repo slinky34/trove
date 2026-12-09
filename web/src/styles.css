@@ -1600,3 +1600,34 @@ html.comic-open, html.comic-open body { background: #000; overscroll-behavior: n
 @media (max-width: 900px) { .shelf.shelf-grid { --shelf-col: 132px; } }
 @media (max-width: 760px) { .shelf.shelf-grid { --shelf-col: 116px; row-gap: 18px; } }
 .shelf-showmore { display: flex; align-items: center; gap: 6px; margin: 2px auto 0; font-size: 13px; padding: 6px 14px; border-radius: 999px; }
+
+/* Home → Bookshelf style: the book you're reading, then tabs of covers. */
+.bookshelf { display: flex; flex-direction: column; gap: 18px; }
+.bs-hero { display: grid; grid-template-columns: 150px 1fr; gap: 26px; align-items: center; padding: 22px 26px; border-radius: 22px;
+  background: color-mix(in srgb, var(--accent) 9%, var(--surface)); border: 1px solid color-mix(in srgb, var(--accent) 16%, var(--border)); }
+.bs-hero-cover img, .bs-hero-cover .cover { width: 150px; aspect-ratio: 2 / 3; object-fit: cover; border-radius: 10px; display: block;
+  box-shadow: 0 10px 24px rgba(0,0,0,.22); }
+.bs-hero-body { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.bs-kicker { font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); }
+.bs-hero-body h2 { margin: 0; font-family: Georgia, "Iowan Old Style", serif; font-size: 30px; line-height: 1.15; }
+.bs-author { font-family: Georgia, "Iowan Old Style", serif; font-style: italic; color: var(--muted); font-size: 17px; }
+.bs-pill { align-self: flex-start; padding: 4px 12px; border-radius: 999px; background: var(--surface); border: 1px solid var(--border); font-size: 13px; font-weight: 600; color: var(--accent); }
+.bs-progress { height: 8px; border-radius: 999px; background: var(--surface-3); overflow: hidden; margin-top: 8px; }
+.bs-progress > div { height: 100%; background: var(--accent); border-radius: 999px; }
+.bs-hero-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.bs-hero-foot .button { border-radius: 999px; padding: 8px 20px; }
+.bs-tabs { display: flex; gap: 6px; padding: 5px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); overflow-x: auto; scrollbar-width: none; }
+.bs-tabs::-webkit-scrollbar { display: none; }
+.bs-tabs button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px; border: 0; border-radius: 999px; padding: 9px 14px; background: transparent; white-space: nowrap; font-weight: 600; }
+.bs-tabs button.on { background: var(--accent); color: var(--accent-ink, #fff); }
+.bs-count { display: flex; align-items: center; justify-content: space-between; font-size: 14px; }
+.bs-all { display: inline-flex; align-items: center; gap: 5px; }
+.bs-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 26px 22px; }
+@media (max-width: 900px) { .bs-grid { grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); } }
+@media (max-width: 600px) {
+  .bs-hero { grid-template-columns: 96px 1fr; gap: 16px; padding: 16px; }
+  .bs-hero-cover img, .bs-hero-cover .cover { width: 96px; }
+  .bs-hero-body h2 { font-size: 21px; }
+  .bs-grid { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 18px 14px; }
+}
+.bs-hero-cover .cover { display: flex; align-items: center; justify-content: center; text-align: center; padding: 14px; font-family: Georgia, serif; font-size: 17px; color: var(--text); background: var(--surface-3); }

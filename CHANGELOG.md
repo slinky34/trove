@@ -18,6 +18,11 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.69
+
+- Home → Customize → Home style: pick **Dashboard** (shelves and cards you arrange) or **Bookshelf** (the book you're reading up top, then Reading / Recently added / Series / Want to read tabs of covers, like the Kobo start page). Remembered per account.
+- The dashboard's shelves are back to one sideways-scrolling row (Customize still sets 1, 2 or 3 rows per shelf).
+
 ## 0.35.68
 
 - EPUB reader: highlights made on the Kobo (KOReader or Kobo) now show on the page, found by their text, and tapping one in Notes jumps to it. Before, they only appeared in the list and couldn't be tapped.
