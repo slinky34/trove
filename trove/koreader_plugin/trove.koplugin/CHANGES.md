@@ -1,5 +1,9 @@
 # Trove plugin for KOReader
 
+## 3.29.0
+
+- Remove downloads from the Kobo: long-press any book or folder on the Bookshelf (a manhwa series folder, or Manhwa itself) for Read / Remove from this Kobo. A Trove series page also has "Remove downloaded chapters". Asks first, says how much space it frees, marks read chapters read in Trove before deleting, and tidies empty folders, history and collections. Everything stays in Trove.
+
 ## 3.28.0
 
 - Home dashboard: each section shows two rows of covers instead of one, so you page through fewer screens. Settings → Home → Rows per section picks 1, 2 or 3.

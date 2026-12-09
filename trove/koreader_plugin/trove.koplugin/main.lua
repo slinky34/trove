@@ -1424,6 +1424,111 @@ function Trove:forgetFile(file, finished)
     return size
 end
 
+--- Delete these files from the Kobo (with their reading notes and Trove's
+--- records), then any folders the deletion left empty. Read ones are reported
+--- to Trove first. Returns how many were removed and the bytes freed.
+function Trove:removeFiles(files)
+    local n, freed, dirs = 0, 0, {}
+    for _i, file in ipairs(files) do
+        if lfs.attributes(file, "mode") == "file" then
+            freed = freed + (self:forgetFile(file) or 0)
+            pcall(function() require("readhistory"):removeItemByPath(file) end)
+            pcall(function() require("readcollection"):removeItem(file) end)
+            n = n + 1
+            dirs[file:match("^(.*)/[^/]+$") or ""] = true
+        end
+    end
+    self.settings:flush()
+    self:flushReportsSoon()
+    -- Empty folders go too (a series folder, then Manhwa/ stays).
+    local keep = { [self:storageDir()] = true, [self:downloadDir()] = true,
+                   [self:downloadDir() .. "/Manhwa"] = true, [self:downloadDir() .. "/Series"] = true,
+                   [self:downloadDir() .. "/Standalone"] = true }
+    for dir in pairs(dirs) do
+        local d = dir
+        while d and d ~= "" and not keep[d] do
+            local empty = true
+            for name in lfs.dir(d) do
+                if name ~= "." and name ~= ".." then
+                    local p = d .. "/" .. name
+                    if name:match("%.sdr$") or name == "cover.jpg" or name == ".cover.jpg" then
+                        pcall(function()
+                            if lfs.attributes(p, "mode") == "directory" then
+                                for f in lfs.dir(p) do if f ~= "." and f ~= ".." then os.remove(p .. "/" .. f) end end
+                                lfs.rmdir(p)
+                            else os.remove(p) end
+                        end)
+                    else
+                        empty = false
+                    end
+                end
+            end
+            if not empty or not lfs.rmdir(d) then break end
+            d = d:match("^(.*)/[^/]+$")
+        end
+    end
+    return n, freed
+end
+
+--- Every book file under a folder (a few levels down).
+function Trove:filesIn(dir, out, depth)
+    out, depth = out or {}, depth or 0
+    if depth > 4 then return out end
+    local ok, iter, state = pcall(lfs.dir, dir)
+    if not ok then return out end
+    for name in iter, state do
+        if name:sub(1, 1) ~= "." and not name:match("%.sdr$") then
+            local p = dir .. "/" .. name
+            local mode = lfs.attributes(p, "mode")
+            if mode == "directory" then self:filesIn(p, out, depth + 1)
+            elseif mode == "file" and name ~= "cover.jpg" and (name:match("%.[%w]+$") or "") ~= ".jpg" then
+                table.insert(out, p)
+            end
+        end
+    end
+    return out
+end
+
+--- The files of a Trove series that are on the Kobo.
+function Trove:seriesFiles(series_id)
+    local out, seen = {}, {}
+    for path, m in pairs(self.settings:readSetting("comic_files") or {}) do
+        if m.series_id == series_id and lfs.attributes(path, "mode") == "file" then
+            table.insert(out, path) seen[path] = true
+        end
+    end
+    local detail = self.api:getCached(string.format("/api/v1/series/%d", series_id))
+    if type(detail) == "table" then
+        for _i, e in ipairs(self:seriesEntries(detail, series_id)) do
+            local p = self:localPath(e)
+            if p and not seen[p] then table.insert(out, p) seen[p] = true end
+        end
+    end
+    table.sort(out)
+    return out
+end
+
+--- Ask, then delete these files. `what` names them ("Heat Stroke").
+function Trove:confirmRemove(files, what, after)
+    if #files == 0 then
+        UIManager:show(InfoMessage:new{ text = _("Nothing of this is on the Kobo."), timeout = 3 })
+        return
+    end
+    local size = 0
+    for _i, f in ipairs(files) do size = size + (lfs.attributes(f, "size") or 0) end
+    local ConfirmBox = require("ui/widget/confirmbox")
+    UIManager:show(ConfirmBox:new{
+        text = T(_("Remove %1 from this Kobo?\n\n%2 file(s), %3. It all stays in Trove; read chapters are marked read there first."),
+            what, #files, human_size(size)),
+        ok_text = _("Remove"),
+        ok_callback = function()
+            local n, freed = self:removeFiles(files)
+            UIManager:show(InfoMessage:new{ text = T(_("Removed %1 file(s), freed %2."), n, human_size(freed)), timeout = 3 })
+            if after then after() end
+        end,
+    })
+end
+
 --- Finished comic chapters: the ones Trove downloaded, plus any comic file in
 --- the folders Trove downloads chapters to (Manhwa/ and each library's own
 --- folder), in case the plugin's notes were reset. Never the rest of storage.
@@ -3052,6 +3157,14 @@ function Trove:showSeriesGrid(detail, series_id, name, kind)
         self:setFollowSeries(series_id, sname, not followed, false)
         reopen()
     end })
+    do
+        local on_kobo = self:seriesFiles(series_id)
+        if #on_kobo > 0 then
+            table.insert(toolbar, { icon = "trash", text = T(_("Remove (%1)"), #on_kobo),
+                menu_text = T(_("Remove from this Kobo (%1)"), #on_kobo), callback = function()
+                    self:confirmRemove(on_kobo, sname or _("this series"), reopen) end })
+        end
+    end
     local here = #all - #todo - online
     -- The panel at the top: covers, how much is read, and what's next.
     local states, read, reading, current, covers = {}, 0, 0, nil, {}
@@ -3200,6 +3313,19 @@ function Trove:showSeries(series_id, name)
                 self:showSeries(series_id, sname)
             end,
         })
+        local on_kobo = self:seriesFiles(series_id)
+        if #on_kobo > 0 then
+            table.insert(entries, {
+                text = is_comic and T(_("🗑 Remove downloaded chapters (%1 on this Kobo)"), #on_kobo)
+                    or T(_("🗑 Remove downloaded books (%1 on this Kobo)"), #on_kobo),
+                callback = function()
+                    self:confirmRemove(on_kobo, sname or _("this series"), function()
+                        self:closeMenus()
+                        self:showSeries(series_id, sname)
+                    end)
+                end,
+            })
+        end
         table.insert(entries, {
             text = _("▦ Show as covers"),
             separator = true,

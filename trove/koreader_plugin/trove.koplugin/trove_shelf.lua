@@ -611,12 +611,49 @@ function Shelf:card(e, w, cover_h)
         else
             self:openBook(e.path)
         end
-    end, function()
-        if e.kind == "book" then
+    end, function() self:holdMenu(e) end)
+end
+
+--- Long-press on a card: open, details, or remove it from the Kobo (a folder
+--- removes everything in it, e.g. a whole manhwa series).
+function Shelf:holdMenu(e)
+    local ButtonDialog = require("ui/widget/buttondialog")
+    local dialog
+    local name = e.label or file_title(e.path)
+    local function refresh()
+        if e.kind == "folder" and self.path_stack[#self.path_stack] == e.path then table.remove(self.path_stack) end
+        self.folder_info = {}
+        self:rebuild(true)
+    end
+    local buttons = {}
+    if e.kind == "folder" then
+        table.insert(buttons, { { text = _("Open"), callback = function()
+            UIManager:close(dialog)
+            table.insert(self.path_stack, e.path)
+            self.page = 1
+            self:rebuild()
+        end } })
+        table.insert(buttons, { { text = T(_("Remove \"%1\" from this Kobo"), name), callback = function()
+            UIManager:close(dialog)
+            self.trove:confirmRemove(self.trove:filesIn(e.path), name, refresh)
+        end } })
+    else
+        table.insert(buttons, { { text = _("Read"), callback = function()
+            UIManager:close(dialog)
+            self:openBook(e.path)
+        end } })
+        table.insert(buttons, { { text = _("Book details"), callback = function()
+            UIManager:close(dialog)
             local ok, BookInfo = pcall(require, "apps/filemanager/filemanagerbookinfo")
             if ok and BookInfo then pcall(BookInfo.show, BookInfo, e.path) end
-        end
-    end)
+        end } })
+        table.insert(buttons, { { text = _("Remove from this Kobo"), callback = function()
+            UIManager:close(dialog)
+            self.trove:confirmRemove({ e.path }, name, refresh)
+        end } })
+    end
+    dialog = ButtonDialog:new{ title = name, buttons = buttons }
+    UIManager:show(dialog)
 end
 
 function Shelf:buildFooter(W, pad, h)

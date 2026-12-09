@@ -18,6 +18,10 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.63
+
+- KOReader plugin 3.29.0: remove downloaded manhwa (or any book) from the Kobo by long-pressing it or its folder on the Bookshelf, or from the series page.
+
 ## 0.35.62
 
 - KOReader plugin 3.28.0: Kobo Home dashboard sections show two rows of covers (Settings → Home → Rows per section: 1, 2 or 3).
