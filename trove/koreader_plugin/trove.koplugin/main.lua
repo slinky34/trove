@@ -4114,8 +4114,19 @@ local function looks_like_webtoon(doc)
     return seen > 0 and tall * 2 >= seen
 end
 
+--- A comic file Trove has no record of (its records were lost, say after a
+--- reset of the e-reader): still a chapter in Trove's download folder, so it
+--- gets the same reading mode, keyed by its series folder.
+function Trove:guessComic()
+    local file = self.ui.document and self.ui.document.file
+    if not file or not file:lower():match("%.cb[zr7]$") then return nil end
+    local base = self:downloadDir():gsub("/+$", "")
+    if file:sub(1, #base + 1) ~= base .. "/" then return nil end
+    return { series_id = "dir:" .. (file:match("^(.*)/[^/]+$") or file) }
+end
+
 function Trove:applyComicMode()
-    local meta = self:comicMeta()
+    local meta = self:comicMeta() or self:guessComic()
     if not meta or not self.ui.paging then return end
     local Event = require("ui/event")
     local mode = self:seriesMode(meta.series_id)
@@ -4362,7 +4373,7 @@ function Trove:onReaderReady()
     if self.ui and self.ui.paging then
         UIManager:nextTick(function() pcall(self.fixZoomMenu, self) end)
     end
-    if self:comicMeta() then
+    if self:comicMeta() or self:guessComic() then
         -- After the document has laid itself out.
         UIManager:nextTick(function() self:applyComicMode() end)
         pcall(self.addComicZoom, self)

@@ -1,5 +1,9 @@
 # Trove plugin for KOReader
 
+## 3.35.2
+
+- **Webtoon panels line up again after a reset:** a reset of the e-reader can lose the plugin's record of which files are Trove comic chapters, and those chapters then opened with KOReader's own zoom (cropping each page's margins separately, which shifts panels sideways where a panel spans two pages). Comic files in Trove's download folder now get the Trove reading mode (fit to width, continuous scroll for webtoons) even without that record.
+
 ## 3.35.1
 
 - **Libraries open at once:** the library list, a library's covers and shelves now open straight from what Trove saved last time, with no wait on the server, and a fresh copy is fetched in the background for next time. Only the first visit to a library waits (and says "Loading…").

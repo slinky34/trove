@@ -18,6 +18,10 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.87
+
+- **KOReader plugin 3.35.2:** comic chapters in Trove's download folder get Trove's reading mode (fit to width, continuous scroll for webtoons) even when the plugin lost its record of them, for example after an e-reader reset. Fixes webtoon panels shifted sideways.
+
 ## 0.35.86
 
 - **KOReader plugin 3.35.1:** Home → Libraries → a library opens from saved data right away instead of waiting on the server each time; fresh data is fetched in the background.
