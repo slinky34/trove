@@ -133,6 +133,23 @@ async def page_image(
     return Response(data, media_type=image_type(mime, data), headers={"Cache-Control": "private, max-age=86400", **UNTRUSTED_MEDIA_HEADERS})
 
 
+_PROBED: set[int] = set()
+
+
+async def _probe_files(files) -> list[dict]:
+    from trove.audiotools import probe_chapters
+
+    found, offset = [], 0.0
+    for f in files:
+        part = await asyncio.to_thread(probe_chapters, Path(f.path))
+        if part:
+            found += [{"title": c["title"], "start": offset + c["start"]} for c in part]
+        elif len(files) > 1:
+            found.append({"title": Path(f.path).stem, "start": offset})
+        offset += f.duration_seconds or 0.0
+    return found
+
+
 @router.get("/items/{item_id}/audio")
 async def audio(
     item_id: int, session: AsyncSession = Depends(get_session), user: User = Depends(current_user)
@@ -151,6 +168,14 @@ async def audio(
             chapters = json.loads(item.chapters)
         except json.JSONDecodeError:
             chapters = []
+    if len(chapters) <= 1 and files and not item.metadata_locked and item.id not in _PROBED:
+        # Scanned before Trove could read chapter tracks: look once, and keep them.
+        _PROBED.add(item.id)
+        found = await _probe_files(files)
+        if len(found) > 1:
+            chapters = found
+            item.chapters = json.dumps(found)
+            await session.commit()
     return {
         "item_id": item.id,
         "duration": item.duration_seconds or offset,

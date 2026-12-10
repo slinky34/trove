@@ -147,6 +147,34 @@ def ffmpeg_available() -> bool:
     return shutil.which("ffmpeg") is not None
 
 
+def probe_chapters(path: Path, timeout: float = 30) -> list[dict]:
+    """Chapters as ffprobe sees them. Many M4Bs (Audible, Libation, OpenAudible)
+    keep chapters in a QuickTime text track that mutagen doesn't read; ffprobe
+    reads both kinds. [] when there are none or ffprobe isn't installed."""
+    import json as _json
+    import subprocess
+
+    if not shutil.which("ffprobe"):
+        return []
+    try:
+        out = subprocess.run(
+            ["ffprobe", "-v", "error", "-print_format", "json", "-show_chapters", str(path)],
+            capture_output=True, timeout=timeout, check=False,
+        ).stdout
+        data = _json.loads(out or b"{}")
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return []
+    found = []
+    for i, ch in enumerate(data.get("chapters") or []):
+        try:
+            start = float(ch.get("start_time") or 0)
+        except (TypeError, ValueError):
+            continue
+        title = ((ch.get("tags") or {}).get("title") or "").strip() or f"Chapter {i + 1}"
+        found.append({"title": title, "start": start})
+    return found
+
+
 def _ffmetadata(meta: dict, chapters: list[dict], duration: float) -> str:
     def esc(v: str) -> str:
         return str(v).replace("\\", "\\\\").replace("=", "\\=").replace(";", "\\;").replace("#", "\\#").replace("\n", " ")

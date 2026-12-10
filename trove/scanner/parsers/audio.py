@@ -218,6 +218,11 @@ class AudioParser:
             length = float(getattr(getattr(file_audio, "info", None), "length", 0.0) or 0.0)
             durations.append(length)
             embedded = _mp4_chapters(file_audio)
+            if not embedded and path.suffix.lower() in (".m4b", ".m4a", ".mp4", ".mp3", ".ogg", ".opus", ".flac"):
+                # Chapter tracks mutagen can't read (most Audible-style M4Bs).
+                from trove.audiotools import probe_chapters
+
+                embedded = probe_chapters(path)
             if embedded:
                 chapters.extend(
                     {"title": c["title"], "start": offset + c["start"]} for c in embedded

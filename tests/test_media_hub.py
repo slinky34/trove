@@ -2534,3 +2534,19 @@ async def test_send_to_kobo_queue(client, session, make_epub, tmp_path):
     assert (await client.get("/api/v1/koreader/queue", headers=_auth(token))).json()["item_ids"] == ids
     left = (await client.post("/api/v1/koreader/queue/done", headers=_auth(token), json={"item_ids": [ids[0]]})).json()
     assert left["item_ids"] == [ids[1]]
+
+
+def test_probe_chapters_reads_ffprobe(monkeypatch, tmp_path):
+    import json as _json
+    import subprocess
+
+    from trove import audiotools
+
+    out = {"chapters": [{"start_time": "0.000", "tags": {"title": "Opening"}},
+                        {"start_time": "612.5", "tags": {}}]}
+    monkeypatch.setattr(audiotools.shutil, "which", lambda name: "/usr/bin/" + name)
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, _json.dumps(out).encode(), b""))
+    assert audiotools.probe_chapters(tmp_path / "b.m4b") == [
+        {"title": "Opening", "start": 0.0}, {"title": "Chapter 2", "start": 612.5}]
+    monkeypatch.setattr(audiotools.shutil, "which", lambda name: None)
+    assert audiotools.probe_chapters(tmp_path / "b.m4b") == []

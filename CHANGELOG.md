@@ -18,6 +18,12 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.73
+
+- **Audiobook chapters:** many M4Bs (Audible-style) keep their chapters in a chapter track Trove couldn't read, so the player showed none. Trove now reads those too: at the next scan, and for books already in your library the first time you play them. The player has a **Chapters** button at all times; for a file with no chapters it says so and points to "Find chapters from Audible" on the book's page.
+- **Player bar spacing:** the title and author stay in their own column (cut with … instead of running under the progress bar), each author once, and credits like "- producer" are left out.
+- **Smaller buttons** on book, audiobook and series pages, so they fit on one row.
+
 ## 0.35.72
 
 Easier to get around, on the web and on the Kobo.

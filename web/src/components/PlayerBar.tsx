@@ -1,4 +1,4 @@
-import { Bookmark, ChevronDown, ListMusic, Moon, Pause, Play, RotateCcw, RotateCw, SkipBack, SkipForward, Trash2, X } from "lucide-react";
+import { Bookmark, ChevronDown, ListMusic, ListOrdered, Moon, Pause, Play, RotateCcw, RotateCw, SkipBack, SkipForward, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 
@@ -103,6 +103,40 @@ function QueueMenu() {
 }
 
 /** Bookmarks at audio positions. */
+/** Chapters: always there, so a book without any says so (and where to get them). */
+function ChaptersMenu() {
+  const p = usePlayer();
+  const [open, setOpen] = useState(false);
+  if (!p.item) return null;
+  const chapters = p.info?.chapters ?? [];
+  const current = p.chapter ? chapters.indexOf(p.chapter) : -1;
+  return (
+    <div className="sleep-menu">
+      <button className="icon" title="Chapters" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+        <ListOrdered size={18} />
+      </button>
+      {open && (
+        <div className="pop chapters-pop">
+          {chapters.length > 1 ? (
+            chapters.map((c, i) => (
+              <button key={i} className={i === current ? "on" : ""} onClick={() => { p.seek(c.start); setOpen(false); }}>
+                <span className="ch-title">{c.title}</span>
+                <span className="muted small">{formatDuration(c.start)}</span>
+              </button>
+            ))
+          ) : (
+            <div className="muted small" style={{ padding: "8px 10px", maxWidth: 260 }}>
+              This audiobook's file has no chapters.{" "}
+              <Link to={`/item/${p.item.id}`} onClick={() => setOpen(false)}>Find them from Audible</Link> on its page
+              (Audiobook tools → Chapters).
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function BookmarkMenu() {
   const p = usePlayer();
   const [open, setOpen] = useState(false);
@@ -155,6 +189,19 @@ function BookmarkMenu() {
   );
 }
 
+/** "Elizabeth Stephens", not "Elizabeth Stephens, Elizabeth Stephens, Vitruvian Sound NYC - producer":
+ * each name once, credits like "- producer" or "(narrator)" left off, at most two names. */
+function byline(authors: string[]): string {
+  const seen = new Set<string>();
+  const names: string[] = [];
+  for (const raw of authors) {
+    if (/\s[-–]\s*(producer|publisher|editor|translator)\b|\((producer|publisher)\)/i.test(raw)) continue;
+    const name = raw.replace(/\s*[-–(].*$/, "").trim();
+    if (name && !seen.has(name.toLowerCase())) { seen.add(name.toLowerCase()); names.push(name); }
+  }
+  return names.length > 2 ? `${names.slice(0, 2).join(", ")} +${names.length - 2}` : names.join(", ");
+}
+
 export default function PlayerBar() {
   const p = usePlayer();
   const phone = usePhone();
@@ -201,7 +248,7 @@ export default function PlayerBar() {
           {cover ? <img src={cover} alt="" /> : <div className="pb-nocover" />}
           <div className="mini-text">
             <div className="pb-title">{p.item.title}</div>
-            <div className="pb-sub">{p.chapter?.title ?? (p.item.authors.join(", ") || p.item.series_name)}</div>
+            <div className="pb-sub">{p.chapter?.title ?? (byline(p.item.authors) || p.item.series_name)}</div>
           </div>
           <button className="icon" title="Back 15s" onClick={(e) => { e.stopPropagation(); p.skip(-15); }}><RotateCcw size={20} /></button>
           <button className="icon play" title={p.playing ? "Pause" : "Play"} onClick={(e) => { e.stopPropagation(); p.toggle(); }}>
@@ -218,7 +265,7 @@ export default function PlayerBar() {
             </header>
             <div className="np-cover">{cover ? <img src={cover} alt="" /> : <div className="pb-nocover" />}</div>
             <Link to={`/item/${p.item.id}`} className="np-title" onClick={() => setSheet(false)}>{p.item.title}</Link>
-            <div className="np-sub">{p.chapter?.title ?? (p.item.authors.join(", ") || p.item.series_name)}</div>
+            <div className="np-sub">{p.chapter?.title ?? (byline(p.item.authors) || p.item.series_name)}</div>
             {seek}
             <div className="np-controls">
               <button className="icon" title="Previous chapter" disabled={chapters.length < 2} onClick={prevChapter}><SkipBack size={26} /></button>
@@ -261,7 +308,7 @@ export default function PlayerBar() {
         {cover ? <img src={cover} alt="" /> : <div className="pb-nocover" />}
         <div>
           <div className="pb-title">{p.item.title}</div>
-          <div className="pb-sub">{p.chapter?.title ?? (p.item.authors.join(", ") || p.item.series_name)}</div>
+          <div className="pb-sub">{p.chapter?.title ?? (byline(p.item.authors) || p.item.series_name)}</div>
         </div>
       </Link>
       <div className="pb-controls">
@@ -282,18 +329,7 @@ export default function PlayerBar() {
             <option key={r} value={r}>{r}×</option>
           ))}
         </select>
-        {chapters.length > 1 && (
-          <select
-            value={p.chapter ? chapters.indexOf(p.chapter) : 0}
-            onChange={(e) => p.seek(chapters[Number(e.target.value)].start)}
-            title="Chapters"
-            style={{ maxWidth: 160 }}
-          >
-            {chapters.map((c, i) => (
-              <option key={i} value={i}>{c.title}</option>
-            ))}
-          </select>
-        )}
+        <ChaptersMenu />
         <BookmarkMenu />
         <QueueMenu />
         <SleepTimer />
