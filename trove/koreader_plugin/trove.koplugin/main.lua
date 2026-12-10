@@ -4182,7 +4182,17 @@ function Trove:addComicZoom()
     local full = { ratio_x = 0, ratio_y = 0, ratio_w = 1, ratio_h = 1 }
     local function zoom(dir)
         if not self:comicMeta() then return false end
+        local cfg = self.ui.document and self.ui.document.configurable
+        local genus, ztype = cfg and cfg.zoom_mode_genus, cfg and cfg.zoom_mode_type
         self.ui:handleEvent(Event:new("Zoom", dir))
+        -- KOReader's free zoom leaves the bottom menu's zoom settings empty,
+        -- and opening that menu then crashes (koptoptions show_func): put
+        -- back what was there. The zoom itself stays.
+        if cfg then
+            cfg.zoom_mode_genus = cfg.zoom_mode_genus or genus
+            cfg.zoom_mode_type = cfg.zoom_mode_type or ztype
+        end
+        self:fixZoomMenu()
         return true
     end
     self.ui:registerTouchZones({
@@ -4193,6 +4203,22 @@ function Trove:addComicZoom()
     })
 end
 
+--- The bottom menu's zoom settings must never be empty (a book left in free
+--- zoom by a pinch has none, and the menu crashes): fill in fit-to-width.
+function Trove:fixZoomMenu()
+    local doc = self.ui and self.ui.document
+    local cfg = doc and doc.configurable
+    if not cfg or (cfg.zoom_mode_genus ~= nil and cfg.zoom_mode_type ~= nil) then return end
+    local genus, ztype
+    local z = self.ui.zooming
+    if z and z.mode_to_combo then
+        local ok, g, t = pcall(z.mode_to_combo, z, "pagewidth")
+        if ok then genus, ztype = g, t end
+    end
+    cfg.zoom_mode_genus = cfg.zoom_mode_genus or genus or 4
+    cfg.zoom_mode_type = cfg.zoom_mode_type or ztype or 1
+end
+
 --- Back to fitting the page width (after zooming in or out).
 function Trove:fitComicWidth()
     local Event = require("ui/event")
@@ -4200,6 +4226,9 @@ function Trove:fitComicWidth()
 end
 
 function Trove:onReaderReady()
+    if self.ui and self.ui.paging then
+        UIManager:nextTick(function() pcall(self.fixZoomMenu, self) end)
+    end
     if self:comicMeta() then
         -- After the document has laid itself out.
         UIManager:nextTick(function() self:applyComicMode() end)

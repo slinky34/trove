@@ -1,5 +1,9 @@
 # Trove plugin for KOReader
 
+## 3.34.3
+
+- **Fixed a crash after pinch-zooming a comic:** opening the bottom menu's zoom tab after a pinch crashed KOReader ("koptoptions.lua:172: attempt to compare nil with number"). KOReader's free zoom left that tab's settings empty; Trove now fills them back in after a pinch, and when a book opens that was left that way.
+
 ## 3.34.2
 
 - **Steadier while reading:** when Wi-Fi comes back in the middle of a book, only waiting status changes are sent; the full progress sync from 3.33.1 now waits until you close the book.

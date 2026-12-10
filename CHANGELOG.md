@@ -18,6 +18,10 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.82
+
+- **KOReader plugin 3.34.3:** fixes a crash when opening the bottom menu's zoom tab after pinch-zooming a comic.
+
 ## 0.35.81
 
 - **KOReader plugin 3.34.2:** the reconnect progress sync no longer runs in the middle of a book; it waits until the book is closed.
