@@ -1,5 +1,9 @@
 # Trove plugin for KOReader
 
+## 3.33.1
+
+- **Back online, everything syncs by itself:** when the Kobo reconnects to Wi-Fi, everything you did offline goes to Trove in one go: reading status and ratings, plus where you are in every downloaded book, without opening each book or tapping Sync now. A short note says what was sent. Changes still waiting go up even if the Wi-Fi blinked a minute ago.
+
 ## 3.33.0
 
 - **Faster browsing:** covers you've just seen stay in memory, already shrunk to their tile, so paging back and forth and reopening a library no longer decodes every picture again. The next batch of a big library is fetched in the background before you reach it.

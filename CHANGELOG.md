@@ -18,6 +18,10 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.74
+
+- **KOReader plugin 3.33.1:** when the Kobo gets Wi-Fi back, everything done offline syncs by itself in one go (reading status, ratings, and your place in every downloaded book). No more syncing book by book.
+
 ## 0.35.73
 
 - **Audiobook chapters:** many M4Bs (Audible-style) keep their chapters in a chapter track Trove couldn't read, so the player showed none. Trove now reads those too: at the next scan, and for books already in your library the first time you play them. The player has a **Chapters** button at all times; for a file with no chapters it says so and points to "Find chapters from Audible" on the book's page.

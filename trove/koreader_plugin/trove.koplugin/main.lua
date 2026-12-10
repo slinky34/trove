@@ -1909,15 +1909,47 @@ function Trove:scheduleSeriesSync(delay)
 end
 
 function Trove:onNetworkConnected()
-    -- Wi-Fi can come and go a lot on a Kobo; do this at most every 2 minutes.
-    if os.time() - session.net_at < 120 then return end
-    if self.api and self.api:isConnected() then
-        session.net_at = os.time()
-        pcall(self.flushOutbox, self)
-        pcall(self.hello, self)
-        self:scheduleSeriesSync(5)
-        UIManager:scheduleIn(12, function() pcall(self.pullKoboQueue, self) end)
-    end
+    if not (self.api and self.api:isConnected()) then return end
+    -- Everything done offline goes up together as soon as Wi-Fi is back:
+    -- reading status and ratings (the outbox) and where you are in every
+    -- downloaded book (one batch), with no "Sync now" per book. Even when
+    -- Wi-Fi blinks, changes still waiting are sent; the rest runs at most
+    -- every 2 minutes.
+    local waiting = self.api:pending() > 0
+    if not waiting and os.time() - session.net_at < 120 then return end
+    session.net_at = os.time()
+    UIManager:scheduleIn(2, function() self:syncAfterReconnect() end)
+    pcall(self.hello, self)
+    self:scheduleSeriesSync(8)
+    UIManager:scheduleIn(15, function() pcall(self.pullKoboQueue, self) end)
+end
+
+function Trove:syncAfterReconnect()
+    if self.reconnect_syncing or self.sync_now_running then return end
+    self.reconnect_syncing = true
+    local sent_changes = 0
+    local ok_flush, sent = pcall(function()
+        local n = self.api:pending()
+        if n == 0 then return 0 end
+        local got = self.api:flush()
+        return got
+    end)
+    if ok_flush and type(sent) == "number" then sent_changes = sent end
+    local ok = pcall(self.syncProgress, self, function(pushed, pulled, err)
+        self.reconnect_syncing = false
+        self.last_sync = os.time()
+        self.sync_failed = err and true or false
+        local bits = {}
+        if sent_changes > 0 then table.insert(bits, T(_("%1 change(s) made offline sent"), sent_changes)) end
+        if not err and pushed > 0 then table.insert(bits, T(_("%1 book(s) synced"), pushed)) end
+        if not err and pulled > 0 then table.insert(bits, T(_("%1 updated from Trove"), pulled)) end
+        if #bits > 0 then
+            UIManager:show(Notification:new{ text = _("Trove: back online. ") .. table.concat(bits, ", ") .. "." })
+        end
+        if self.home then pcall(self.refreshHome, self) end
+        if self.shelf then pcall(self.shelf.refresh, self.shelf) end
+    end)
+    if not ok then self.reconnect_syncing = false end
 end
 
 --- Chapters show the series cover in the file browser, SimpleUI and history
