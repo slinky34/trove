@@ -1709,3 +1709,7 @@ html.comic-open, html.comic-open body { background: #000; overscroll-behavior: n
 .chapters-pop button { width: 100%; display: flex; justify-content: space-between; gap: 12px; text-align: left; }
 .chapters-pop button.on { color: var(--accent); font-weight: 650; }
 .chapters-pop .ch-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Chapters button on the audiobook page: list opens downward (0.35.76). */
+.actions .sleep-menu .pop.item-chapters-pop { bottom: auto; top: calc(100% + 6px); left: 0; right: auto; }
+.actions .sleep-menu .pop.item-chapters-pop button { padding: 7px 10px; font-size: 13.5px; border-radius: 7px; justify-content: space-between; }

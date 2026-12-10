@@ -1,7 +1,7 @@
 {
   "name": "trove-web",
   "private": true,
-  "version": "0.35.75",
+  "version": "0.35.76",
   "type": "module",
   "scripts": {
     "dev": "vite",

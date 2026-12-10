@@ -18,6 +18,10 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.76
+
+- **Chapters button on the audiobook page**, next to Play and the download button: a list of the book's chapters; tap one to start playing there. For books scanned before 0.35.73 it reads the chapters from the file the first time you open it.
+
 ## 0.35.75
 
 - **KOReader plugin 3.33.2:** pinch to zoom out and spread to zoom in on manhwa, manga and comics.

@@ -1,4 +1,4 @@
-import { BookOpen, Clock, Headphones, Download, Lock, Pencil, Play, RefreshCw, Search, Send, FileOutput, Tablet, ListPlus, Rss } from "lucide-react";
+import { BookOpen, Clock, Headphones, Download, Lock, Pencil, Play, RefreshCw, Search, Send, FileOutput, Tablet, ListPlus, Rss, ListOrdered } from "lucide-react";
 import { Fragment, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
@@ -12,6 +12,7 @@ import {
   coverUrl,
   fileUrl,
   formatDuration,
+  type Chapter,
   type Highlight,
   type ItemDetail,
   type ReviewInfo,
@@ -203,6 +204,9 @@ export default function ItemDetailPage({ user }: { user: User }) {
               <button onClick={() => api.downloadEpisode(item.id).then(() => setNote("Downloading in the background."))}>
                 <Download size={16} /> Download episode
               </button>
+            )}
+            {item.media_type === "audiobook" && item.formats.length > 0 && (
+              <ItemChapters itemId={item.id} initial={item.chapters} onPlay={(t) => void player.play(item.id, t)} />
             )}
             {item.formats.map((fmt) => (
               <a key={fmt} href={fileUrl(item.id, fmt)} download>
@@ -431,4 +435,53 @@ function AuthorLink({ name }: { name: string }) {
     api.authors({ q: name, limit: 5 }).then((r) => setId(r.items.find((a) => a.name === name)?.id ?? null)).catch(() => undefined);
   }, [name]);
   return id ? <Link to={`/author/${id}`}><strong>{name}</strong></Link> : <strong>{name}</strong>;
+}
+
+/** Chapters button in the action row: a list to jump to, read from the file
+ *  (asking the server fills them in for M4Bs scanned before 0.35.73). */
+function ItemChapters({ itemId, initial, onPlay }: { itemId: number; initial: Chapter[]; onPlay: (t: number) => void }) {
+  const [open, setOpen] = useState(false);
+  const [chapters, setChapters] = useState<Chapter[]>(initial);
+  const [loading, setLoading] = useState(false);
+  useEffect(() => setChapters(initial), [itemId, initial]);
+  async function toggle() {
+    const next = !open;
+    setOpen(next);
+    if (next && chapters.length <= 1) {
+      setLoading(true);
+      try {
+        const info = await api.audio(itemId);
+        if (info.chapters?.length) setChapters(info.chapters);
+      } catch {
+        /* ignore */
+      } finally {
+        setLoading(false);
+      }
+    }
+  }
+  return (
+    <div className="sleep-menu">
+      <button onClick={() => void toggle()} aria-expanded={open} title="Jump to a chapter">
+        <ListOrdered size={16} /> Chapters{chapters.length > 1 ? ` (${chapters.length})` : ""}
+      </button>
+      {open && (
+        <div className="pop chapters-pop item-chapters-pop">
+          {loading ? (
+            <div className="muted small" style={{ padding: "8px 10px" }}>Reading chapters…</div>
+          ) : chapters.length > 1 ? (
+            chapters.map((c, i) => (
+              <button key={i} onClick={() => { onPlay(c.start); setOpen(false); }}>
+                <span className="ch-title">{c.title}</span>
+                <span className="muted small">{formatDuration(c.start)}</span>
+              </button>
+            ))
+          ) : (
+            <div className="muted small" style={{ padding: "8px 10px", maxWidth: 260 }}>
+              This audiobook's file has no chapters. Use Audiobook tools → Chapters below to find them from Audible.
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
 }
