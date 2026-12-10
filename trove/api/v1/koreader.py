@@ -576,3 +576,53 @@ async def queue_done(body: QueueIn, session: AsyncSession = Depends(get_session)
     done = set(body.item_ids)
     queue = await _save_queue(session, u, data, [i for i in queue if i not in done])
     return {"item_ids": queue}
+
+
+# ---- Series kept up to date: one small answer for all of them ----------------------------
+
+class _FollowedIn(BaseModel):
+    id: int
+    # True for a series downloaded whole (read chapters too); False sends only unread ones.
+    all: bool = False
+
+
+class _FollowedBody(BaseModel):
+    series: list[_FollowedIn] = Field(default_factory=list, max_length=500)
+
+
+_ENTRY_KEYS = ("id", "library_id", "media_type", "title", "series_id", "series_name", "series_index",
+               "authors", "page_count", "formats", "kind", "volume", "number", "side", "streamed",
+               "official_title", "year")
+
+
+def _slim(entry: dict) -> dict:
+    out = {k: entry.get(k) for k in _ENTRY_KEYS}
+    out["authors"] = (out.get("authors") or [])[:3]
+    pr = entry.get("progress")
+    out["progress"] = {"status": pr["status"]} if pr and pr.get("status") else None
+    return out
+
+
+@router.post("/koreader/followed")
+async def followed_series(body: _FollowedBody, session: AsyncSession = Depends(get_session),
+                          user: User = Depends(current_user)) -> dict:
+    """What the Kobo needs to top up every series it keeps up to date, in one
+    request: each series' entries in reading order with only the fields the
+    plugin uses, and finished ones left out unless the whole series is kept.
+    Replaces one full series page per series (slow to fetch and to read on a
+    Kobo)."""
+    from trove.api.v1.series import series_detail
+
+    out: dict[str, dict] = {}
+    for f in body.series:
+        try:
+            d = await series_detail(f.id, session, user)
+        except HTTPException:
+            continue
+        slim = {"id": d["id"], "name": d["name"], "media_type": d["media_type"],
+                "continue_item_id": d["continue_item_id"]}
+        for kind in ("volumes", "chapters", "specials"):
+            slim[kind] = [_slim(e) for e in d[kind]
+                          if f.all or not (e.get("progress") and e["progress"].get("status") == "finished")]
+        out[str(f.id)] = slim
+    return {"series": out}

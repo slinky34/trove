@@ -18,6 +18,10 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.77
+
+- **KOReader plugin 3.34.0: faster "Check for new chapters".** The Kobo now asks Trove about every series it keeps up to date in one small request (new `POST /api/v1/koreader/followed`, only the fields the plugin uses and no read chapters unless the whole series is kept), and the downloads run in the background instead of holding the screen.
+
 ## 0.35.76
 
 - **Chapters button on the audiobook page**, next to Play and the download button: a list of the book's chapters; tap one to start playing there. For books scanned before 0.35.73 it reads the chapters from the file the first time you open it.

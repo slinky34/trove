@@ -2550,3 +2550,31 @@ def test_probe_chapters_reads_ffprobe(monkeypatch, tmp_path):
         {"title": "Opening", "start": 0.0}, {"title": "Chapter 2", "start": 612.5}]
     monkeypatch.setattr(audiotools.shutil, "which", lambda name: None)
     assert audiotools.probe_chapters(tmp_path / "b.m4b") == []
+
+
+async def test_koreader_followed_series_is_small_and_skips_read(client, session, make_cbz, tmp_path):
+    from sqlalchemy import select as sa_select
+
+    token = await _register(client)
+    folder = tmp_path / "manga" / "Tower"
+    folder.mkdir(parents=True)
+    for n in (1, 2, 3):
+        cbz = make_cbz(f"Tower Ch. {n:03d}.cbz", pages=1)
+        cbz.rename(folder / cbz.name)
+    lib = Library(name="M", path=str(tmp_path / "manga"), media_type=MediaType.COMIC)
+    session.add(lib)
+    await session.commit()
+    await LibraryScanner(session).scan(lib)
+    items = sorted((await session.execute(sa_select(Item))).scalars(), key=lambda i: i.title)
+    sid = items[0].series_id
+    await client.post("/api/v1/items/status", headers=_auth(token), json={"item_ids": [items[0].id], "status": "finished"})
+    r = (await client.post("/api/v1/koreader/followed", headers=_auth(token),
+                           json={"series": [{"id": sid}, {"id": 99999}]})).json()["series"]
+    s = r[str(sid)]
+    assert [e["id"] for e in s["chapters"]] == [items[1].id, items[2].id]
+    assert s["continue_item_id"] == items[1].id and "description" not in s
+    assert set(s["chapters"][0]) >= {"id", "formats", "title", "series_name", "progress"}
+    assert "uuid" not in s["chapters"][0] and "99999" not in r
+    whole = (await client.post("/api/v1/koreader/followed", headers=_auth(token),
+                               json={"series": [{"id": sid, "all": True}]})).json()["series"][str(sid)]
+    assert len(whole["chapters"]) == 3 and whole["chapters"][0]["progress"] == {"status": "finished"}

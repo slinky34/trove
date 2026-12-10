@@ -1812,8 +1812,49 @@ function Trove:topUpAhead(series_id)
     end, 60)
 end
 
---- Check every series kept up to date and download what's new. Quiet unless
---- something came down (or asked from the menu).
+--- One small request for every series kept up to date: each one's entries in
+--- reading order, only the fields used here, and read chapters left out
+--- unless the whole series is kept. { [series id] = detail } or nil, err.
+function Trove:followedDetails(follows)
+    local list = {}
+    for sid, f in pairs(follows) do
+        local whole = type(f.ahead) ~= "number" and not f.unread_only
+        table.insert(list, { id = tonumber(sid), all = whole and true or false })
+    end
+    local r, err = self.api:request("POST", "/api/v1/koreader/followed", { series = list })
+    if type(r) == "table" and type(r.series) == "table" then return r.series end
+    return nil, err
+end
+
+--- What to download for each followed series, at most `budget` in all.
+--- Returns { { items = {...}, name = "..." }, ... } and the count.
+function Trove:followedTodo(follows, details, budget)
+    local plan, total = {}, 0
+    for sid, f in pairs(follows) do
+        if budget <= 0 then break end
+        local detail = details[tostring(sid)]
+        if type(detail) == "table" then
+            local todo
+            if type(f.ahead) == "number" then
+                todo = self:aheadTodo(detail, tonumber(sid), math.min(f.ahead, budget))
+            else
+                todo = self:missing(self:seriesEntries(detail, tonumber(sid)), f.unread_only)
+            end
+            local some = {}
+            for i = 1, math.min(#todo, budget) do some[i] = todo[i] end
+            if #some > 0 then
+                table.insert(plan, { items = some, name = detail.name or f.name or "?" })
+                total = total + #some
+                budget = budget - #some
+            end
+        end
+    end
+    return plan, total
+end
+
+--- Check every series kept up to date and download what's new. One request
+--- to Trove for all of them, then the downloads run in the background so the
+--- Kobo stays usable. Quiet unless asked from the menu.
 function Trove:syncFollowedSeries(manual)
     if session.syncing or not self.api:isConnected() then return end
     self.last_sync = os.time()
@@ -1826,74 +1867,64 @@ function Trove:syncFollowedSeries(manual)
         local last = self.settings:readSetting("last_series_sync") or 0
         if os.time() - last < 30 * 60 then return end
     end
-    if not manual and not self.series_warm then
-        -- Ask Trove about every followed series in the background first, then
-        -- work out what's missing from the saved answers here.
-        session.syncing = true
-        self:inBackground(function()
-            for sid in pairs(follows) do self.api:getCached(string.format("/api/v1/series/%s", sid)) end
-        end, function()
-            session.syncing = false
-            self.series_warm = true
-            pcall(self.syncFollowedSeries, self, false)
-            self.series_warm = false
-        end, 180)
-        return
+    local function finish(details, err)
+        session.syncing = false
+        if not details then
+            if manual then UIManager:show(InfoMessage:new{ text = T(_("Couldn't check for new chapters: %1"), err or "?"), timeout = 5 }) end
+            return
+        end
+        self.settings:saveSetting("last_series_sync", os.time())
+        self.settings:flush()
+        local plan, total = self:followedTodo(follows, details, 60)
+        for _i, p in ipairs(plan) do self:backgroundDownload(p.items, p.name) end
+        if manual then
+            if total == 0 then
+                UIManager:show(InfoMessage:new{ text = _("Nothing new in the series you keep up to date."), timeout = 3 })
+            else
+                local names = {}
+                for _i, p in ipairs(plan) do table.insert(names, T(_("%1 (%2)"), p.name, #p.items)) end
+                UIManager:show(InfoMessage:new{
+                    text = T(_("Found %1 new chapter(s) or book(s). Downloading in the background, so you can keep reading:\n%2"),
+                        total, table.concat(names, "\n")),
+                    timeout = 6 })
+            end
+        end
     end
     session.syncing = true
-    local got, names, budget = 0, {}, 25
-    local msg
     if manual then
-        msg = InfoMessage:new{ text = _("Checking for new chapters and books…"), dismissable = false }
+        local msg = InfoMessage:new{ text = _("Checking for new chapters and books…"), dismissable = false }
         UIManager:show(msg)
         UIManager:forceRePaint()
+        local ok, details, err = pcall(self.followedDetails, self, follows)
+        UIManager:close(msg)
+        return finish(ok and details or nil, ok and err or details)
     end
-    for sid, f in pairs(follows) do
-        if budget <= 0 then break end
-        local detail
-        if self.series_warm then
-            self.api.cache_only = true
-            detail = self.api:getCached(string.format("/api/v1/series/%s", sid))
-            self.api.cache_only = false
-        else
-            detail = self.api:get(string.format("/api/v1/series/%s", sid))
-        end
-        if detail then
-            local done
-            local todo
-            if type(f.ahead) == "number" then
-                -- Kept N chapters ahead: only top that window up.
-                todo = self:aheadTodo(detail, tonumber(sid), math.min(f.ahead, budget))
-            else
-                todo = self:missing(self:seriesEntries(detail, tonumber(sid)), f.unread_only)
-            end
-            if manual then
-                done = self:downloadMany(todo, nil, budget)
-            else
-                -- Automatic checks download in the background so the Kobo stays usable.
-                local some = {}
-                for i = 1, math.min(#todo, budget) do some[i] = todo[i] end
-                self:backgroundDownload(some, detail.name or f.name)
-                done = 0
-                budget = budget - #some
-            end
-            budget = budget - done
-            if done > 0 then
-                got = got + done
-                table.insert(names, T(_("%1 (%2)"), detail.name or f.name or "?", done))
+    -- Automatic: ask in a background process, so even a slow answer never
+    -- freezes the Kobo; the answer comes back through a file.
+    local file = DataStorage:getDataDir() .. "/cache/trove-followed.json"
+    os.remove(file)
+    self:inBackground(function()
+        local details = self:followedDetails(follows)
+        if details then
+            local fh = io.open(file .. ".part", "w")
+            if fh then
+                fh:write(require("json").encode(details))
+                fh:close()
+                os.rename(file .. ".part", file)
             end
         end
-    end
-    if msg then UIManager:close(msg) end
-    self.settings:saveSetting("last_series_sync", os.time())
-    self.settings:flush()
-    session.syncing = false
-    if got > 0 then
-        UIManager:show(InfoMessage:new{ text = T(_("Trove: %1 new chapter(s) or book(s) downloaded\n%2"), got, table.concat(names, "\n")), timeout = 6 })
-        if self.home then self:refreshHome() end
-    elseif manual then
-        UIManager:show(InfoMessage:new{ text = _("Nothing new in the series you keep up to date."), timeout = 3 })
-    end
+    end, function()
+        local details
+        local fh = io.open(file, "r")
+        if fh then
+            local text = fh:read("*a")
+            fh:close()
+            os.remove(file)
+            local ok, decoded = pcall(require("json").decode, text)
+            if ok and type(decoded) == "table" then details = Api.denull(decoded) end
+        end
+        finish(details)
+    end, 180)
 end
 
 --- Run the check soon, but never in the middle of a book (downloads block the screen).

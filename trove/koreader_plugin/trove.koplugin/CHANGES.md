@@ -1,5 +1,9 @@
 # Trove plugin for KOReader
 
+## 3.34.0
+
+- **Checking for new chapters and books is much faster:** one small request to Trove for every series you keep up to date, instead of the whole page of every series one by one (slow to fetch and slow for the Kobo to read). The new chapters then download in the background, so you can keep reading while they come in; a note says when they're done.
+
 ## 3.33.2
 
 - **Pinch to zoom on manhwa, manga and comics:** pinch to zoom out, spread to zoom in. KOReader's own pinch only changes the font size, which does nothing on a CBZ (one of the plugins you removed probably handled pinching before). To get back to fitting the width, reopen the chapter or use Trove → "Comics: fit to width again".
