@@ -18,6 +18,10 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.83
+
+- **KOReader plugin 3.34.4:** lighter on the Kobo's memory: one background job at a time, none started when memory is low, and comic pinch zoom limited to twice the fitted size.
+
 ## 0.35.82
 
 - **KOReader plugin 3.34.3:** fixes a crash when opening the bottom menu's zoom tab after pinch-zooming a comic.

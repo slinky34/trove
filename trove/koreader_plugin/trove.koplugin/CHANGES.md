@@ -1,5 +1,9 @@
 # Trove plugin for KOReader
 
+## 3.34.4
+
+- **Easier on the Kobo's memory** (after a whole-device freeze): Trove runs only one background job at a time (sync, new-chapter check, a download), never starts one when the Kobo has less than 80 MB free, and pinch zoom on comics stays between half and twice the fitted size, since a webtoon strip rendered much larger can use up all the memory.
+
 ## 3.34.3
 
 - **Fixed a crash after pinch-zooming a comic:** opening the bottom menu's zoom tab after a pinch crashed KOReader ("koptoptions.lua:172: attempt to compare nil with number"). KOReader's free zoom left that tab's settings empty; Trove now fills them back in after a pinch, and when a book opens that was left that way.

@@ -997,6 +997,34 @@ end
 --- (usually memory is short), the work is skipped instead of run here, where
 --- it would freeze the screen.
 local forks = { busy = false, queue = {} }
+--- Free memory in MB (MemAvailable), or nil where it can't be read.
+local function free_mb()
+    local fh = io.open("/proc/meminfo", "r")
+    if not fh then return nil end
+    local text = fh:read("*a")
+    fh:close()
+    local kb = text:match("MemAvailable:%s*(%d+)") or text:match("MemFree:%s*(%d+)")
+    return kb and math.floor(tonumber(kb) / 1024) or nil
+end
+
+--- A background process copies KOReader's memory as it starts: never start
+--- one when the Kobo is short (a big webtoon page or a cover grid open),
+--- since running out can freeze the whole device rather than only KOReader.
+local function room_for_child()
+    local mb = free_mb()
+    if mb and mb < 80 then
+        logger.warn("Trove: only", mb, "MB free; not starting background work now")
+        return false
+    end
+    return true
+end
+
+function forks.drain()
+    if forks.busy then return end
+    local job = table.remove(forks.queue, 1)
+    if job then job.self:inBackground(job.work, job.done, job.timeout) end
+end
+
 function Trove:inBackground(work, done, timeout)
     if forks.busy then
         if #forks.queue >= 8 then
@@ -1007,11 +1035,14 @@ function Trove:inBackground(work, done, timeout)
         table.insert(forks.queue, { self = self, work = work, done = done, timeout = timeout })
         return
     end
+    if not room_for_child() then
+        if done then pcall(done, true) end
+        return
+    end
     forks.busy = true
     local function next_job()
         forks.busy = false
-        local job = table.remove(forks.queue, 1)
-        if job then job.self:inBackground(job.work, job.done, job.timeout) end
+        forks.drain()
     end
     local ffiutil = require("ffi/util")
     local pid = ffiutil.runInSubProcess(function()
@@ -1088,8 +1119,19 @@ function Trove:backgroundDownload(items, label)
         end
         local dest, url = self:downloadTarget(item)
         if not dest or lfs.attributes(dest, "mode") == "file" then return step() end
+        if forks.busy then
+            -- Another background job is running: only one at a time.
+            table.insert(bg.queue, 1, item)
+            return UIManager:scheduleIn(2, step)
+        end
+        if not room_for_child() then
+            bg.queue = {}
+            return finish()
+        end
         local api = self.api
+        forks.busy = true
         local pid = ffiutil.runInSubProcess(function() api:download(url, dest) end)
+        if not pid then forks.busy = false end
         if not pid then
             -- Couldn't start a separate process (memory is short): stop here
             -- rather than download on the main screen and freeze it. What's
@@ -1103,11 +1145,14 @@ function Trove:backgroundDownload(items, label)
             if not ffiutil.isSubProcessDone(pid) then
                 if os.time() - started > 600 then
                     ffiutil.terminateSubProcess(pid)
+                    forks.busy = false
                     os.remove(dest .. ".part")
                     return UIManager:scheduleIn(0.2, step)
                 end
                 return UIManager:scheduleIn(0.5, poll)
             end
+            forks.busy = false
+            forks.drain()
             if lfs.attributes(dest, "mode") == "file" then
                 self:recordDownload(item, dest)
                 bg.got = bg.got + 1
@@ -4184,6 +4229,15 @@ function Trove:addComicZoom()
         if not self:comicMeta() then return false end
         local cfg = self.ui.document and self.ui.document.configurable
         local genus, ztype = cfg and cfg.zoom_mode_genus, cfg and cfg.zoom_mode_type
+        -- Keep zoom between half and twice the fitted size: a webtoon strip
+        -- is very tall, and rendering it much larger runs the Kobo out of memory.
+        local z = self.ui.zooming
+        if z and z.zoom then
+            if z.zoom_mode ~= "free" or not self.ui.trove_zoom_base then self.ui.trove_zoom_base = z.zoom end
+            local base = self.ui.trove_zoom_base
+            if dir == "in" and z.zoom * 1.333333 > base * 2 then return true end
+            if dir == "out" and z.zoom * 0.75 < base * 0.5 then return true end
+        end
         self.ui:handleEvent(Event:new("Zoom", dir))
         -- KOReader's free zoom leaves the bottom menu's zoom settings empty,
         -- and opening that menu then crashes (koptoptions show_func): put
