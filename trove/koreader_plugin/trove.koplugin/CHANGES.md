@@ -1,5 +1,9 @@
 # Trove plugin for KOReader
 
+## 3.34.1
+
+- **No more re-downloading chapters you've read:** for a series kept up to date as a whole, the check downloaded again every read chapter that had been removed from the Kobo after reading (25 at a time), and called them new. It now only fetches chapters you haven't read.
+
 ## 3.34.0
 
 - **Checking for new chapters and books is much faster:** one small request to Trove for every series you keep up to date, instead of the whole page of every series one by one (slow to fetch and slow for the Kobo to read). The new chapters then download in the background, so you can keep reading while they come in; a note says when they're done.

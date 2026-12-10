@@ -18,6 +18,10 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.78
+
+- **KOReader plugin 3.34.1:** checking for new chapters no longer re-downloads chapters you've already read (and that were removed from the Kobo after reading), which showed up as "25 chapters downloaded" with nothing new.
+
 ## 0.35.77
 
 - **KOReader plugin 3.34.0: faster "Check for new chapters".** The Kobo now asks Trove about every series it keeps up to date in one small request (new `POST /api/v1/koreader/followed`, only the fields the plugin uses and no read chapters unless the whole series is kept), and the downloads run in the background instead of holding the screen.

@@ -1818,8 +1818,9 @@ end
 function Trove:followedDetails(follows)
     local list = {}
     for sid, f in pairs(follows) do
-        local whole = type(f.ahead) ~= "number" and not f.unread_only
-        table.insert(list, { id = tonumber(sid), all = whole and true or false })
+        -- Read chapters are never fetched again: they were removed from the
+        -- Kobo after reading on purpose (or are read already).
+        table.insert(list, { id = tonumber(sid), all = false })
     end
     local r, err = self.api:request("POST", "/api/v1/koreader/followed", { series = list })
     if type(r) == "table" and type(r.series) == "table" then return r.series end
@@ -1838,7 +1839,7 @@ function Trove:followedTodo(follows, details, budget)
             if type(f.ahead) == "number" then
                 todo = self:aheadTodo(detail, tonumber(sid), math.min(f.ahead, budget))
             else
-                todo = self:missing(self:seriesEntries(detail, tonumber(sid)), f.unread_only)
+                todo = self:missing(self:seriesEntries(detail, tonumber(sid)), true)
             end
             local some = {}
             for i = 1, math.min(#todo, budget) do some[i] = todo[i] end
