@@ -1958,6 +1958,15 @@ end
 
 function Trove:syncAfterReconnect()
     if self.reconnect_syncing or self.sync_now_running then return end
+    local ReaderUI = require("apps/reader/readerui")
+    if ReaderUI.instance then
+        -- In the middle of a book: only send what's waiting (as before 3.33.1)
+        -- and leave the progress batch, which works on files in the
+        -- background, for when the book is closed.
+        pcall(self.flushOutbox, self)
+        self.reconnect_after_close = true
+        return
+    end
     self.reconnect_syncing = true
     local sent_changes = 0
     local ok_flush, sent = pcall(function()
@@ -4286,6 +4295,12 @@ function Trove:onCloseDocument()
     if self.sync_after_close then
         self.sync_after_close = false
         self:scheduleSeriesSync(3)
+    end
+    if self.reconnect_after_close then
+        self.reconnect_after_close = false
+        UIManager:scheduleIn(6, function()
+            if NetworkMgr:isOnline() then pcall(self.syncAfterReconnect, self) end
+        end)
     end
 end
 

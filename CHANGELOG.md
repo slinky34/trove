@@ -18,6 +18,10 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.81
+
+- **KOReader plugin 3.34.2:** the reconnect progress sync no longer runs in the middle of a book; it waits until the book is closed.
+
 ## 0.35.80
 
 - **Cleaner author names** on library cards and book pages: each author once, and audiobook credits like "Vitruvian Sound NYC - producer" left out (as in the player since 0.35.73).

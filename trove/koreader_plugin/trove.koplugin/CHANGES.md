@@ -1,5 +1,9 @@
 # Trove plugin for KOReader
 
+## 3.34.2
+
+- **Steadier while reading:** when Wi-Fi comes back in the middle of a book, only waiting status changes are sent; the full progress sync from 3.33.1 now waits until you close the book.
+
 ## 3.34.1
 
 - **No more re-downloading chapters you've read:** for a series kept up to date as a whole, the check downloaded again every read chapter that had been removed from the Kobo after reading (25 at a time), and called them new. It now only fetches chapters you haven't read.
