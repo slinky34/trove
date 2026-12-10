@@ -28,6 +28,7 @@ import {
   type User,
   coverUrl,
 } from "../lib/api";
+import GenCover from "../components/GenCover";
 
 type WidgetType = "stats" | "continue" | "new_chapters" | "recent" | "library" | "requests" | "series" | "shelf"
   | "discover" | "neglected" | "streak" | "reading_now" | "goal" | "highlight" | "rhythm" | "monthly"
@@ -685,7 +686,7 @@ function SeriesShelf({ libraryId }: { libraryId?: number }) {
       {rows.map((s) => (
         <Link key={s.id} to={`/series/${s.id}`} className="card series-card">
           <div className="cover-wrap">
-            {s.has_cover ? <img className="cover" src={seriesCoverUrl(s.id)} alt="" loading="lazy" /> : <div className="cover">{s.name}</div>}
+            {s.has_cover ? <img className="cover" src={seriesCoverUrl(s.id)} alt="" loading="lazy" /> : <GenCover title={s.name} />}
             <QuickEdit seriesId={s.id} />
             {s.unread_count > 0 && <span className="unread-badge">{s.unread_count}</span>}
           </div>
@@ -736,7 +737,7 @@ function NewChaptersShelf({ libraryId }: { libraryId?: number }) {
               {it.series_id ? (
                 <img className="cover" src={seriesCoverUrl(it.series_id)} alt="" loading="lazy" />
               ) : (
-                <div className="cover">{it.title}</div>
+                <GenCover title={it.title} />
               )}
               <span className="release-chip">{releasedAgo(it.released_at ?? null)}</span>
               {unread && <span className="new-dot" title="Not read yet" />}

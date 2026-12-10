@@ -510,3 +510,69 @@ async def unlink_file(doc_hash: str, session: AsyncSession = Depends(get_session
     await session.delete(alias)
     await session.commit()
     return {"ok": True}
+
+
+# -- Send to Kobo -------------------------------------------------------------
+# Books picked on the web ("Send to Kobo") wait in the user's queue until the
+# plugin next syncs, downloads them and says they're done.
+
+QUEUE_MAX = 500
+
+
+class QueueIn(BaseModel):
+    item_ids: list[int] = Field(default_factory=list, max_length=QUEUE_MAX)
+
+
+def _queue_of(user: User) -> tuple[dict, list[int]]:
+    import json
+
+    try:
+        data = json.loads(user.preferences or "{}") or {}
+    except ValueError:
+        data = {}
+    raw = data.get("kobo_queue")
+    queue = [int(i) for i in raw if isinstance(i, int)] if isinstance(raw, list) else []
+    return data, queue
+
+
+async def _save_queue(session: AsyncSession, user: User, data: dict, queue: list[int]) -> list[int]:
+    import json
+
+    data["kobo_queue"] = queue[-QUEUE_MAX:]
+    u = await session.get(User, user.id)
+    u.preferences = json.dumps(data)
+    await session.commit()
+    return data["kobo_queue"]
+
+
+@router.get("/koreader/queue")
+async def get_queue(session: AsyncSession = Depends(get_session), user: User = Depends(current_user)) -> dict:
+    u = await session.get(User, user.id)
+    return {"item_ids": _queue_of(u)[1]}
+
+
+@router.post("/koreader/queue")
+async def add_to_queue(body: QueueIn, session: AsyncSession = Depends(get_session),
+                       user: User = Depends(current_user)) -> dict:
+    from trove.api.access import library_condition
+    from trove.models import Item
+
+    stmt = select(Item.id).where(Item.id.in_(body.item_ids or [-1]))
+    if (cond := library_condition(user)) is not None:
+        stmt = stmt.where(cond)
+    allowed = set((await session.execute(stmt)).scalars())
+    u = await session.get(User, user.id)
+    data, queue = _queue_of(u)
+    added = list(dict.fromkeys(i for i in body.item_ids if i in allowed and i not in queue))
+    queue = await _save_queue(session, u, data, queue + added)
+    return {"added": len(added), "item_ids": queue}
+
+
+@router.post("/koreader/queue/done")
+async def queue_done(body: QueueIn, session: AsyncSession = Depends(get_session),
+                     user: User = Depends(current_user)) -> dict:
+    u = await session.get(User, user.id)
+    data, queue = _queue_of(u)
+    done = set(body.item_ids)
+    queue = await _save_queue(session, u, data, [i for i in queue if i not in done])
+    return {"item_ids": queue}

@@ -265,7 +265,7 @@ end
 
 local function cover_image(path, w, h, title)
     if path then
-        local ok, img = pcall(ImageWidget.new, ImageWidget, { file = path, width = w, height = h, scale_factor = 0 })
+        local ok, img = pcall(require("trove_covercache").image, path, w, h)
         if ok and img then return FrameContainer:new{ padding = 0, bordersize = 1, color = folio() and BLACK or GREY, img } end
     end
     -- No cover: a plain cloth binding with the title in serif.
@@ -900,9 +900,16 @@ function Battery:paintTo(bb, x, y)
 end
 
 --- Wi-Fi, battery, time, then search and menu buttons (the top right of Trove's screens).
-function Bento.status(on_search, on_menu, on_files)
+function Bento.status(on_search, on_menu, on_files, sync)
     local ok_net, NetworkMgr = pcall(require, "ui/network/manager")
     local right = HorizontalGroup:new{ align = "center" }
+    if sync then
+        -- Synced / 3 waiting / Offline: tap to sync now.
+        local g = HorizontalGroup:new{ align = "center", icon(sync.icon or "sync", px(18)), HorizontalSpan:new{ width = px(5) },
+            text(sync.label or "", 14, { color = GREY }) }
+        table.insert(right, tappable(FrameContainer:new{ bordersize = 0, padding = px(4), g }, sync.on_tap))
+        table.insert(right, HorizontalSpan:new{ width = px(12) })
+    end
     if ok_net and NetworkMgr.isWifiOn and NetworkMgr:isWifiOn() then
         table.insert(right, icon("wifi", px(18)))
         table.insert(right, HorizontalSpan:new{ width = px(10) })
@@ -936,11 +943,13 @@ end
 
 function Bento.header(b, inner_w, h)
     Bento.setScale(inner_w)
-    local right = Bento.status(b.on_search, b.on_menu, b.on_files)
+    local right = Bento.status(b.on_search, b.on_menu, b.on_files, b.sync)
     local left_w = inner_w - right:getSize().w - px(12)
+    local line = b.message or os.date("%A, %d %B"):gsub(" 0", " ")
+    if b.storage then line = line .. "  ·  " .. b.storage end
     local left = VerticalGroup:new{ align = "left",
         text(b.greeting or "", folio() and 26 or 24, { font = "tfont", bold = true, max_width = left_w }),
-        text(b.message or os.date("%A, %d %B"):gsub(" 0", " "), 14, { color = GREY, max_width = left_w }),
+        tappable(text(line, 14, { color = GREY, max_width = left_w }), b.on_storage),
     }
     return OverlapGroup:new{ dimen = Geom:new{ w = inner_w, h = h },
         LeftContainer:new{ dimen = Geom:new{ w = inner_w, h = h }, left },

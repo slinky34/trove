@@ -2515,3 +2515,22 @@ async def test_recently_updated_sorts_series_by_newest_chapter(client, session, 
                              headers=_auth(token))).json()
     names = [i["series_name"] for i in page["items"]]
     assert names[0] == "Fresh Garden" and len(names) == 2
+
+
+async def test_send_to_kobo_queue(client, session, make_epub, tmp_path):
+    token = await _register(client)
+    root = tmp_path / "books"
+    for i, title in enumerate(["Alpha", "Beta"]):
+        make_epub(filename=f"{i}.epub", title=title, author="Ann Writer", directory=root)
+    lib = Library(name="B", path=str(root), media_type=MediaType.BOOK)
+    session.add(lib)
+    await session.commit()
+    await LibraryScanner(session).scan(lib)
+    ids = [i["id"] for i in (await client.get("/api/v1/items", headers=_auth(token))).json()["items"]]
+    r = (await client.post("/api/v1/koreader/queue", headers=_auth(token), json={"item_ids": ids + [ids[0], 99999]})).json()
+    assert r["added"] == 2 and r["item_ids"] == ids
+    again = (await client.post("/api/v1/koreader/queue", headers=_auth(token), json={"item_ids": ids})).json()
+    assert again["added"] == 0
+    assert (await client.get("/api/v1/koreader/queue", headers=_auth(token))).json()["item_ids"] == ids
+    left = (await client.post("/api/v1/koreader/queue/done", headers=_auth(token), json={"item_ids": [ids[0]]})).json()
+    assert left["item_ids"] == [ids[1]]

@@ -1,4 +1,4 @@
-import { Check, CheckSquare, Filter, LayoutGrid, RefreshCw, Table2, X } from "lucide-react";
+import { Check, CheckSquare, Filter, LayoutGrid, RefreshCw, Table2, Tablet, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
@@ -6,6 +6,7 @@ import ItemCard from "../components/ItemCard";
 import SeriesLibrary from "../components/SeriesLibrary";
 import { ShelfMenu, STATUS_LABEL } from "../components/Shelves";
 import { ApiError, api, coverUrl, type Facets, type Item, type Library, request } from "../lib/api";
+import GenCover from "../components/GenCover";
 
 const PAGE_SIZE = 60;
 
@@ -284,6 +285,9 @@ export default function LibraryPage({
                 <option value="">Set status…</option>
                 {Object.entries(STATUS_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
               </select>
+              <button onClick={() => bulk(() => api.sendToKobo(ids), `Queued ${ids.length} for your Kobo: they download at its next sync.`)}>
+                <Tablet size={15} /> Send to Kobo
+              </button>
               <button onClick={() => bulk(() => api.refreshMetadata(ids), `Refreshing metadata for ${ids.length} in the background (see Activity, where you can cancel it).`)}>
                 <RefreshCw size={15} /> Refresh metadata
               </button>
@@ -434,7 +438,7 @@ function SeriesCover({ series }: { series: SeriesRow }) {
       .catch(() => undefined);
   }, [series.id]);
   const url = item ? coverUrl(item) : null;
-  return url ? <img className="cover" src={url} alt="" loading="lazy" /> : <div className="cover">{series.name}</div>;
+  return url ? <img className="cover" src={url} alt="" loading="lazy" /> : <GenCover title={series.name} />;
 }
 
 

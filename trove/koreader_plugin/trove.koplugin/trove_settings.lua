@@ -154,6 +154,8 @@ function Trove:syncNow()
             UIManager:close(msg)
             self.sync_now_running = false
             self.last_sync = os.time()
+            self.sync_failed = err and true or false
+            pcall(self.pullKoboQueue, self)
             local text
             if err then
                 text = T(_("Couldn't sync reading progress: %1"), err)

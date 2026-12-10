@@ -1,4 +1,4 @@
-import { BookOpen, Clock, Headphones, Download, Lock, Pencil, Play, RefreshCw, Search, Send, FileOutput, ListPlus, Rss } from "lucide-react";
+import { BookOpen, Clock, Headphones, Download, Lock, Pencil, Play, RefreshCw, Search, Send, FileOutput, Tablet, ListPlus, Rss } from "lucide-react";
 import { Fragment, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
@@ -244,6 +244,18 @@ export default function ItemDetailPage({ user }: { user: User }) {
                 }}
               >
                 <Send size={16} /> Send to device
+              </button>
+            )}
+            {item.media_type !== "audiobook" && item.media_type !== "podcast" && item.formats.length > 0 && (
+              <button title="The Kobo downloads it at its next sync" onClick={async () => {
+                try {
+                  const r = await api.sendToKobo([item.id]);
+                  setNote(r.added ? "Queued for your Kobo: it downloads at the next sync (or tap Sync now on the Kobo)." : "Already waiting for your Kobo.");
+                } catch (err) {
+                  setNote(err instanceof ApiError ? err.message : "Couldn't queue it");
+                }
+              }}>
+                <Tablet size={16} /> Send to Kobo
               </button>
             )}
             {canEdit && <button onClick={() => setDialog("edit")}><Pencil size={16} /> Edit</button>}

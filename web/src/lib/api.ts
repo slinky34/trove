@@ -955,6 +955,9 @@ export const api = {
     request<{ updated: number }>("/items/status", { method: "POST", body: JSON.stringify({ item_ids, ...body }) }),
   review: (id: number) => request<ReviewInfo>(`/items/${id}/review`),
   wantToRead: () => request<Item[]>("/want-to-read"),
+  /** Queue books for the Kobo: the plugin downloads them at its next sync. */
+  sendToKobo: (item_ids: number[]) =>
+    request<{ added: number; item_ids: number[] }>("/koreader/queue", { method: "POST", body: JSON.stringify({ item_ids }) }),
   facets: (library_id?: number) => request<Facets>(`/facets?${qs({ library_id })}`),
   authors: (params: { q?: string; role?: string; limit?: number; offset?: number } = {}) =>
     request<{ total: number; items: AuthorCard[] }>(`/authors?${qs(params)}`),

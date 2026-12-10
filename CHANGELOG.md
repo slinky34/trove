@@ -18,6 +18,17 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.72
+
+Easier to get around, on the web and on the Kobo.
+
+- **"Now reading" bar:** a small bar at the bottom of every page (except Home) with the book you're in the middle of and a Resume button. Close it with × and it stays away until your next visit. It steps aside while audio plays.
+- **Made-up covers:** books without a cover get one with the title in serif on a colour picked from the title (the same look as the Kobo), instead of a blank grey card.
+- **Send to Kobo:** from a book's page, or for many at once with Select on a library page. The Kobo downloads them at its next sync (plugin 3.33.0).
+- **Settings, simpler:** the tabs are grouped (You, Library, Admin) and a search box finds a setting by name ("cookie", "font", "backup") and opens its panel.
+- **Manhwa and manga series page:** a bar that stays at the top while you scroll the chapters, with "Next: Ch. N", a "First unread" jump, and a progress bar while chapters download.
+- **KOReader plugin 3.33.0:** faster cover browsing, sync status and a storage line on Home, a big "Read Ch. N" button on series, and the same hold menu on every cover. See the plugin's changes.
+
 ## 0.35.71
 
 - Web: the top bar's text and icons are sharp again on iPad. The frosted glass now sits on its own layer behind the bar; Safari was blurring the bar's contents along with what scrolls under it.

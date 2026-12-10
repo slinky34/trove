@@ -4,6 +4,7 @@ import { Link, useSearchParams } from "react-router-dom";
 
 import { api, seriesCoverUrl, type SeriesCard } from "../lib/api";
 import QuickEdit from "./QuickEdit";
+import GenCover from "./GenCover";
 
 const PAGE = 60;
 
@@ -92,7 +93,7 @@ export default function SeriesLibrary({ libraryId, query }: { libraryId: number;
               {s.has_cover ? (
                 <img className="cover" src={seriesCoverUrl(s.id)} alt="" loading="lazy" />
               ) : (
-                <div className="cover">{s.name}</div>
+                <GenCover title={s.name} />
               )}
               <QuickEdit seriesId={s.id} />
               {s.unread_count > 0 && <span className="unread-badge" title="Unread">{s.unread_count}</span>}

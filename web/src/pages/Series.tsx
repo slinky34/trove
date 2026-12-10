@@ -8,6 +8,7 @@ import {
   ArrowUpNarrowWide,
   BookOpen,
   CheckCheck,
+  ChevronsDown,
   CheckCircle2,
   Circle,
   Download,
@@ -37,6 +38,7 @@ import {
 } from "../lib/api";
 import SeriesLinks from "../components/SeriesLinks";
 import TrackingToggle from "../components/TrackingToggle";
+import GenCover from "../components/GenCover";
 
 type Tab = "volumes" | "chapters" | "specials";
 const MODE_LABEL = { none: "Library only (read online)", new: "Download new chapters", all: "Download everything" };
@@ -67,6 +69,9 @@ export default function SeriesPage({ user }: { user: User }) {
   const [reverse, setReverse] = useState(false);
   const [editing, setEditing] = useState(false);
   const [allGenres, setAllGenres] = useState(false);
+  // Chapter downloads for this series running on the server (from Activity).
+  const [fetching, setFetching] = useState<{ done: number; total: number; title: string } | null>(null);
+  const wasFetching = useRef(false);
 
   async function load(keepTab = false) {
     try {
@@ -81,6 +86,31 @@ export default function SeriesPage({ user }: { user: User }) {
     void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
+
+  // Watch Activity for downloads of this series; refresh the list when they end.
+  const seriesName = s?.name;
+  useEffect(() => {
+    if (!seriesName) return;
+    let stop = false;
+    const tick = async () => {
+      try {
+        const a = await api.activity();
+        const mine = a.items.find((t) => t.link === `/series/${id}` || (t.kind.includes("download") && t.title.includes(seriesName)));
+        if (stop) return;
+        if (mine) {
+          wasFetching.current = true;
+          setFetching({ done: mine.progress?.[0] ?? 0, total: mine.progress?.[1] ?? 0, title: mine.detail ?? mine.title });
+        } else {
+          setFetching(null);
+          if (wasFetching.current) { wasFetching.current = false; void load(true); }
+        }
+      } catch { /* activity is optional */ }
+    };
+    void tick();
+    const t = setInterval(() => void tick(), 4000);
+    return () => { stop = true; clearInterval(t); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, seriesName]);
 
   if (error) return <div className="error">{error}</div>;
   if (!s) return <p className="muted">Loading…</p>;
@@ -298,12 +328,44 @@ export default function SeriesPage({ user }: { user: User }) {
         </button>
       </div>}
 
+      {!editing && (s.continue_item_id || fetching) && (
+        <div className="series-sticky">
+          {s.continue_item_id && (
+            <button className="primary" onClick={() => {
+              const c = [...s.volumes, ...s.chapters, ...s.specials].find((e) => e.id === s.continue_item_id);
+              navigate(c ? chapterPath(c) : `/comic/${s.continue_item_id}`);
+            }}>
+              <BookOpen size={16} /> {s.read_count || s.in_progress ? "Next:" : "Start:"} {s.continue_label}
+            </button>
+          )}
+          {entries.some((e) => !e.read) && (
+            <button onClick={() => {
+              const first = entries.find((e) => !e.read);
+              const el = first && document.getElementById(`entry-${first.id}`);
+              if (el) {
+                el.scrollIntoView({ behavior: "smooth", block: "center" });
+                el.classList.add("flash");
+                setTimeout(() => el.classList.remove("flash"), 1600);
+              }
+            }}>
+              <ChevronsDown size={16} /> First unread
+            </button>
+          )}
+          {fetching && (
+            <div className="series-fetch" title={fetching.title}>
+              <span className="small">Downloading{fetching.total ? ` ${fetching.done} of ${fetching.total}` : "…"}</span>
+              <div className="progress-bar"><div style={{ width: `${fetching.total ? (fetching.done / fetching.total) * 100 : 8}%` }} /></div>
+            </div>
+          )}
+        </div>
+      )}
+
       {editing ? null : view === "grid" ? (
         <div className="grid">
           {entries.map((e) => (
-            <div key={e.id} className={`card${e.read ? " is-read" : ""}`}>
+            <div key={e.id} id={`entry-${e.id}`} className={`card${e.read ? " is-read" : ""}`}>
               <Link to={chapterPath(e)} className="card-link">
-                {coverUrl(e) ? <img className="cover" src={coverUrl(e)!} alt="" loading="lazy" /> : <div className="cover">{label(e)}</div>}
+                {coverUrl(e) ? <img className="cover" src={coverUrl(e)!} alt="" loading="lazy" /> : <GenCover title={label(e)} />}
                 <div className="title">{label(e)}</div>
                 <div className="byline">{e.read ? "Read" : e.streamed ? "Online" : e.page_count ? `${e.page_count} pages` : ""}</div>
               </Link>
@@ -316,7 +378,7 @@ export default function SeriesPage({ user }: { user: User }) {
       ) : (
         <div className="chapter-list">
           {entries.map((e) => (
-            <div key={e.id} className={`chapter-row${e.read ? " is-read" : ""}`}>
+            <div key={e.id} id={`entry-${e.id}`} className={`chapter-row${e.read ? " is-read" : ""}`}>
               {user.is_admin && e.streamed && (
                 <input
                   type="checkbox"

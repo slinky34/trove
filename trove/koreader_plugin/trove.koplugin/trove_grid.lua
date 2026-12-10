@@ -128,7 +128,7 @@ function GridTile:init()
     local b = math.max(1, px(1))
     local cover
     if e.cover then
-        cover = ImageWidget:new{ file = e.cover, width = w - 2 * b, height = h - 2 * b, scale_factor = 0 }
+        cover = require("trove_covercache").image(e.cover, w - 2 * b, h - 2 * b)
     else
         cover = TextBoxWidget:new{ text = e.title or "", face = ui.face("serif", 16), width = w - px(16),
             alignment = "center", bgcolor = ui.folio() and ui.PALE or LIGHT }
@@ -367,7 +367,7 @@ function TroveGrid:heroPanel(L)
     for i = math.min(3, #covers), 1, -1 do
         local off = (i - 1) * px(16)
         local img = FrameContainer:new{ padding = 0, bordersize = math.max(1, px(1)), color = GREY, background = LIGHT,
-            ImageWidget:new{ file = covers[i], width = cw - 2, height = ch - 2, scale_factor = 0 } }
+            require("trove_covercache").image(covers[i], cw - 2, ch - 2) }
         img.overlap_offset = { off, math.max(0, px(16) - (i - 1) * px(8)) }
         table.insert(stack, img)
     end
@@ -418,6 +418,11 @@ function TroveGrid:heroPanel(L)
             table.insert(line, text(hero.next_info, 16, { color = GREY }))
         end
         table.insert(col, line)
+        if hero.next_ready then
+            -- "3 chapters ready on this Kobo" / "Downloads first"
+            table.insert(col, VerticalSpan:new{ width = px(8) })
+            table.insert(col, text(hero.next_ready, 15, { color = GREY, max_width = rw }))
+        end
     end
     return OverlapGroup:new{ dimen = Geom:new{ w = L.inner_w, h = L.hero_h },
         LeftContainer:new{ dimen = Geom:new{ w = L.inner_w, h = L.hero_h },
@@ -653,6 +658,7 @@ function TroveGrid:build()
         and #self.entries < (self.total or 0) and self.load_more() do end
 
     local missing = {}
+    require("trove_covercache").newScreen()
     local body = VerticalGroup:new{ align = "left" }
     if #(self.entries or {}) == 0 then
         table.insert(body, CenterContainer:new{
@@ -717,6 +723,12 @@ function TroveGrid:build()
         },
     }
     self:fetchCovers(missing, first + L.per_page, L.per_page)
+    -- Getting near the end of what's loaded: fetch the next batch away from
+    -- the screen, so the next page turn doesn't wait on Trove.
+    if self.prefetch and self.total and #self.entries < self.total
+        and #self.entries < first + 3 * L.per_page then
+        pcall(self.prefetch)
+    end
 end
 
 --- Fetch this page's missing covers away from the screen, plus the next

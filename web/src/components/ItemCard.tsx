@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { coverUrl, formatDuration, type Item, seriesCoverUrl } from "../lib/api";
 import { usePlayer } from "../lib/player";
 import QuickEdit from "./QuickEdit";
+import GenCover from "./GenCover";
 
 export const isAudio = (item: { media_type: string }) =>
   item.media_type === "audiobook" || item.media_type === "podcast";
@@ -69,7 +70,7 @@ export default function ItemCard({ item, wide = false }: { item: Item; wide?: bo
           {cover ? (
             <img className={`cover${square ? " square" : ""}`} src={cover} alt="" loading="lazy" />
           ) : (
-            <div className={`cover${square ? " square" : ""}`}>{item.title}</div>
+            <GenCover title={item.title} author={item.authors[0]} square={square} />
           )}
           {fmt && !audio && <span className="format-badge">{fmt}</span>}
           <QuickEdit itemId={item.id} />

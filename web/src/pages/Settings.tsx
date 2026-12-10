@@ -1,7 +1,7 @@
-import { ChevronRight, DownloadCloud, FolderOpen, HardDrive, Music, Tablet, UserCog, Users } from "lucide-react";
+import { ChevronRight, DownloadCloud, FolderOpen, HardDrive, Music, Search, Tablet, UserCog, Users } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 
-import { PanelFold } from "../components/Fold";
+import { OPEN_PANEL, PanelFold } from "../components/Fold";
 import FolderPicker from "../components/FolderPicker";
 import SavedToast from "../components/SavedToast";
 import { ApiError, api, type Library, type MediaType, type Provider, type User } from "../lib/api";
@@ -26,6 +26,38 @@ import {
 
 type Tab = "libraries" | "sources" | "services" | "users" | "devices" | "account" | "system";
 
+/** The settings tabs in groups, so the list reads as Reading / Library / Admin. */
+const GROUPS: { label: string; tabs: Tab[] }[] = [
+  { label: "You", tabs: ["account", "devices"] },
+  { label: "Library", tabs: ["libraries", "sources", "services"] },
+  { label: "Admin", tabs: ["users", "system"] },
+];
+
+/** What Settings search finds: a tab, the panel to open, and words people type. */
+const SETTINGS_INDEX: { tab: Tab; panel?: string; title: string; words: string }[] = [
+  { tab: "account", title: "Account & password", words: "account password name email theme profile" },
+  { tab: "account", title: "Tracking (Hardcover, StoryGraph, AniList)", words: "tracking hardcover storygraph anilist mangaupdates goodreads tracker" },
+  { tab: "account", title: "API keys", words: "api key keys token opds" },
+  { tab: "account", panel: "integrations", title: "Metadata sources & Readwise", words: "metadata google books key amazon goodreads readwise integrations provider" },
+  { tab: "devices", panel: "koreader-status", title: "KOReader status", words: "koreader kobo plugin device sync status" },
+  { tab: "devices", panel: "koreader", title: "KOReader: folders and plugin settings", words: "koreader folders where saves standalone series manhwa audiobooks plugin" },
+  { tab: "devices", panel: "send-to-device", title: "Send to device (email)", words: "send kindle email device" },
+  { tab: "devices", panel: "kobo-devices", title: "Kobo devices (store sync)", words: "kobo store sync nickel device" },
+  { tab: "libraries", panel: "libraries", title: "Libraries", words: "library libraries folder scan bookdrop add rename emoji" },
+  { tab: "sources", panel: "sources", title: "Sources & publisher sign-ins", words: "sources cookie lezhin tappytoon manta mangadex sign-in download folder" },
+  { tab: "sources", panel: "official-chapter-order", title: "Official chapter order", words: "chapter order official side stories bonus" },
+  { tab: "sources", panel: "manga-extensions", title: "Manga extensions", words: "extensions suwayomi manga source repo" },
+  { tab: "services", panel: "music-services", title: "Music services", words: "music lidarr spotify services" },
+  { tab: "users", panel: "users", title: "Users & access", words: "users access invite admin libraries permissions" },
+  { tab: "system", panel: "move-in-from-another-app", title: "Import from another app", words: "import calibre audiobookshelf kavita bookorbit move" },
+  { tab: "system", panel: "email-send-to-device", title: "Email server (SMTP)", words: "email smtp mail server" },
+  { tab: "system", panel: "notifications", title: "Notifications", words: "notifications discord ntfy webhook alerts" },
+  { tab: "system", panel: "reader-fonts", title: "Reader fonts", words: "font fonts upload reader typeface" },
+  { tab: "system", panel: "backups", title: "Backups", words: "backup backups restore database" },
+  { tab: "system", panel: "library-health", title: "Library health", words: "health missing files broken covers" },
+  { tab: "system", panel: "duplicates", title: "Duplicates", words: "duplicates duplicate merge" },
+];
+
 export default function SettingsPage({
   user,
   onLibrariesChanged,
@@ -43,22 +75,63 @@ export default function SettingsPage({
     { id: "system", label: "Email, backups & tools", icon: HardDrive, admin: true },
   ];
   const visible = tabs.filter((t) => !t.admin || user.is_admin);
+  const [query, setQuery] = useState("");
+  const hits = query.trim().length < 2 ? [] : SETTINGS_INDEX.filter((e) => {
+    if (!visible.some((v) => v.id === e.tab)) return false;
+    const q = query.trim().toLowerCase();
+    return e.title.toLowerCase().includes(q) || e.words.includes(q) || e.words.split(" ").some((w) => w.startsWith(q));
+  }).slice(0, 8);
+  function jump(e: (typeof SETTINGS_INDEX)[number]) {
+    setTab(e.tab);
+    setQuery("");
+    if (e.panel) {
+      try { localStorage.setItem(`trove.panel.${e.panel}`, "1"); } catch { /* not remembered */ }
+      setTimeout(() => window.dispatchEvent(new CustomEvent(OPEN_PANEL, { detail: e.panel })), 60);
+    }
+  }
   const [tab, setTab] = useState<Tab>(() => {
     const want = new URLSearchParams(window.location.hash.split("?")[1] ?? "").get("tab") as Tab | null;
     return want && visible.some((v) => v.id === want) ? want : visible[0].id;
   });
   return (
     <>
-      <div className="page-head">
+      <div className="page-head settings-head">
         <h2>Settings</h2>
+        <div className="settings-search">
+          <Search size={16} />
+          <input type="search" placeholder="Search settings: font, cookie, backup…" value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter" && hits[0]) jump(hits[0]); if (e.key === "Escape") setQuery(""); }} />
+          {hits.length > 0 && (
+            <ul className="settings-hits">
+              {hits.map((h) => (
+                <li key={h.tab + h.title}>
+                  <button type="button" onMouseDown={(ev) => ev.preventDefault()} onClick={() => jump(h)}>
+                    <b>{h.title}</b><span className="muted small">{visible.find((v) => v.id === h.tab)?.label}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {query.trim().length >= 2 && hits.length === 0 && <div className="settings-hits muted small" style={{ padding: 10 }}>Nothing matches.</div>}
+        </div>
       </div>
       <div className="settings">
         <nav className="settings-nav">
-          {visible.map((t) => (
-            <button key={t.id} className={tab === t.id ? "active" : ""} onClick={() => setTab(t.id)}>
-              <t.icon size={17} /> {t.label}
-            </button>
-          ))}
+          {GROUPS.map((g) => {
+            const mine = visible.filter((t) => g.tabs.includes(t.id));
+            if (!mine.length) return null;
+            return (
+              <div key={g.label} className="settings-group">
+                <span className="settings-group-label">{g.label}</span>
+                {mine.map((t) => (
+                  <button key={t.id} className={tab === t.id ? "active" : ""} onClick={() => setTab(t.id)}>
+                    <t.icon size={17} /> {t.label}
+                  </button>
+                ))}
+              </div>
+            );
+          })}
         </nav>
         <div className="settings-body">
           {tab === "libraries" && (

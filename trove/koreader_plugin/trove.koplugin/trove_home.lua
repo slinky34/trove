@@ -129,7 +129,7 @@ function CoverTile:init()
     local w, h = self.width, self.height
     local cover
     if self.entry.cover then
-        cover = ImageWidget:new{ file = self.entry.cover, width = w, height = h, scale_factor = 0 }
+        cover = require("trove_covercache").image(self.entry.cover, w, h)
     end
     if not cover then
         cover = CenterContainer:new{

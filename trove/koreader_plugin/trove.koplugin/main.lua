@@ -1916,6 +1916,7 @@ function Trove:onNetworkConnected()
         pcall(self.flushOutbox, self)
         pcall(self.hello, self)
         self:scheduleSeriesSync(5)
+        UIManager:scheduleIn(12, function() pcall(self.pullKoboQueue, self) end)
     end
 end
 
@@ -2069,7 +2070,7 @@ function Trove:entryFor(item, kind, lazy)
         cover = cover,
         downloaded = self:localPath(item) ~= nil,
         on_tap = function() self:openItem(item) end,
-        on_hold = function() self:showItemSheet(item) end,
+        on_hold = function() self:quickMenu(item) end,
         progress = item.progress and item.progress.percent or nil,
         authors = table.concat(item.authors or {}, ", "),
         item = item,
@@ -2236,6 +2237,9 @@ function Trove:buildBento(cont, data)
     b.message = self.home_message
     b.on_search = function() self:showSearch() end
     b.on_files = function() self:showLocalFiles() end
+    b.sync = self:syncState()
+    b.storage = self:storageLine()
+    b.on_storage = function() self:showStorage() end
     b.on_menu = function() self:showHomeMenu() end
     b.on_stats = function() self:showTroveMenu() end
     b.hero = self.home_hero or (cont[1] and self:entryFor(cont[1], "continue")) or nil
@@ -2900,6 +2904,7 @@ function Trove:libEntry(it)
         e.badge = tostring(count)
         if it.media_type == "comic" then e.subtitle = T(_("%1 chapters"), count) end
         e.on_tap = function() self:showSeries(it.series_id, it.series_name) end
+        e.on_hold = function() self:quickMenu(it, true) end
         e.pick_series = it.series_id
     end
     return e
@@ -2937,9 +2942,26 @@ function Trove:showLibraryItems(lib, offset)
         local entries = {}
         add(page.items, entries)
         local total = page.total or #entries
+        -- The next batch, asked for away from the screen when the reader nears
+        -- the end of what's loaded; load_more then reads the saved answer.
+        local prefetched, prefetching = {}, false
+        local function prefetch()
+            if prefetching or only_local or loaded >= total or prefetched[loaded] then return end
+            prefetching = true
+            local at = loaded
+            self:inBackground(function()
+                self.api:getCached("/api/v1/items", self:libQuery(lib, v, at))
+            end, function(dropped)
+                prefetching = false
+                if not dropped then prefetched[at] = true end
+            end, 60)
+        end
         local function load_more()
             if loaded >= total then return false end
+            local was = self.api.cache_first
+            self.api.cache_first = prefetched[loaded] or was
             local more = self.api:getCached("/api/v1/items", self:libQuery(lib, v, loaded))
+            self.api.cache_first = was
             if not more or #(more.items or {}) == 0 then total = loaded return false end
             add(more.items, entries)
             return true
@@ -2973,6 +2995,7 @@ function Trove:showLibraryItems(lib, offset)
             entries = entries,
             total = not only_local and total or nil,
             load_more = load_more,
+            prefetch = prefetch,
             resolve = function(e) e.cover = self:coverFor(e.item) end,
             toolbar = toolbar,
             letters = not only_local and page.letters or nil,
@@ -3222,7 +3245,14 @@ function Trove:showSeriesGrid(detail, series_id, name, kind)
         hero.next_action = pct > 0 and _("Continue") or _("Start")
         hero.next_info = pct > 0 and (string.format("%d%%", math.floor(pct + 0.5))
             .. (TroveGrid.when(p.last_read_at) and (" · " .. TroveGrid.when(p.last_read_at)) or "")) or nil
-        hero.on_continue = function() self:openItem(nxt) end
+        hero.on_continue = function() self:readNext(nxt) end
+        if is_comic then
+            hero.next_action = T(pct > 0 and _("Continue %1") or _("Read %1"), chapter_label(nxt, false))
+            local ready = self:readyAhead(detail, series_id, nxt.id)
+            local status = self:localPath(nxt) and (ready > 1 and T(_("%1 chapters ready on this Kobo"), ready) or _("On this Kobo"))
+                or (pick_format(nxt) and _("Downloads first") or _("Online only"))
+            hero.next_ready = status
+        end
     end
     table.insert(toolbar, 1, { icon = "layers", text = T(is_comic and _("Chapters  %1") or _("Reading order  %1"), #all) })
     local authors = {}
@@ -3319,6 +3349,17 @@ function Trove:showSeries(series_id, name)
         local followed = self:followedSeries()[tostring(series_id)] ~= nil
         self.open_series = series_id
         local is_comic = (detail.media_type or "comic") == "comic"
+        local nxt = self:nextUp(detail, series_id)
+        if nxt and is_comic then
+            local ready = self:readyAhead(detail, series_id, nxt.id)
+            local pct = nxt.progress and nxt.progress.percent or 0
+            table.insert(entries, {
+                text = T(pct > 0 and _("▶ Continue %1") or _("▶ Read %1"), chapter_label(nxt)),
+                mandatory = self:localPath(nxt) and (ready > 1 and T(_("%1 ready"), ready) or _("on Kobo")) or _("downloads first"),
+                bold = true, separator = true,
+                callback = function() self:readNext(nxt) end,
+            })
+        end
         if #todo > 0 and is_comic then
             table.insert(entries, { text = T(_("⇩ Download chapters… (%1 not on this device)"), #todo),
                 callback = function() self:chooseDownload(series_id, sname) end })
@@ -4382,5 +4423,7 @@ end
 require("trove_fonts")(Trove)
 require("trove_settings")(Trove, { HOME_SECTIONS = HOME_SECTIONS, VERSION = VERSION, human_size = human_size })
 require("trove_link")(Trove, { chapter_label = chapter_label })
+require("trove_ux")(Trove, { human_size = human_size, pick_format = pick_format, chapter_label = chapter_label,
+    STATUS_LABEL = STATUS_LABEL, bg = bg })
 
 return Trove

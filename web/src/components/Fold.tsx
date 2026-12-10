@@ -1,6 +1,9 @@
 /** A collapsible settings section; remembers open/closed per browser. */
 import { ChevronRight } from "lucide-react";
-import { type FormEvent, type ReactNode, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
+
+/** Window event (detail = panel id) that opens a PanelFold and scrolls to it. */
+export const OPEN_PANEL = "trove:open-panel";
 
 export default function Fold({
   id,
@@ -77,6 +80,18 @@ export function PanelFold({
 }) {
   const key = `trove.panel.${id}`;
   const [open, setOpen] = useState<boolean>(() => remembered(key, defaultOpen));
+  const boxRef = useRef<HTMLElement | null>(null);
+  // Settings search asks a panel to open and come into view.
+  useEffect(() => {
+    const on = (e: Event) => {
+      if ((e as CustomEvent<string>).detail !== id) return;
+      setOpen(true);
+      try { localStorage.setItem(key, "1"); } catch { /* not remembered */ }
+      requestAnimationFrame(() => boxRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
+    };
+    window.addEventListener(OPEN_PANEL, on);
+    return () => window.removeEventListener(OPEN_PANEL, on);
+  }, [id, key]);
   const toggle = () =>
     setOpen((o) => {
       try {
@@ -99,14 +114,14 @@ export function PanelFold({
   const cls = `panel panel-fold${open ? " open" : ""}`;
   if (as === "form") {
     return (
-      <form className={cls} onSubmit={onSubmit}>
+      <form className={cls} onSubmit={onSubmit} ref={(el) => { boxRef.current = el; }} data-panel={id}>
         {head}
         {open && <div className="panel-fold-body">{children}</div>}
       </form>
     );
   }
   return (
-    <div className={cls}>
+    <div className={cls} ref={(el) => { boxRef.current = el; }} data-panel={id}>
       {head}
       {open && <div className="panel-fold-body">{children}</div>}
     </div>

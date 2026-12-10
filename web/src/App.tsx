@@ -35,6 +35,7 @@ import { NavLink, Navigate, Route, Routes, useLocation, useNavigate, useNavigati
 
 import ActivityMenu from "./components/Activity";
 import PlayerBar from "./components/PlayerBar";
+import ReadingBar from "./components/ReadingBar";
 import { ShelfDialog } from "./components/Shelves";
 import {
   AUTH_LOST_EVENT,
@@ -289,6 +290,7 @@ function Shell({
               </main>
             </div>
             <PlayerBar />
+            <ReadingBar />
             <MobileTabs onMore={() => setMenuOpen((o) => !o)} />
           </div>
         }

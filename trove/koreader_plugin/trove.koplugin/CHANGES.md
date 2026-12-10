@@ -1,5 +1,14 @@
 # Trove plugin for KOReader
 
+## 3.33.0
+
+- **Faster browsing:** covers you've just seen stay in memory, already shrunk to their tile, so paging back and forth and reopening a library no longer decodes every picture again. The next batch of a big library is fetched in the background before you reach it.
+- **Sync status in the header** of Home (both the bookshelf and the dashboard): Synced, "3 waiting", or Offline. Tap it to sync now.
+- **Big Next chapter button** on manhwa and manga series: "Read Ch. 12" downloads the chapter first when it isn't on the Kobo yet, and says how many chapters ahead are ready on the Kobo.
+- **One hold menu on every cover:** Read, Details, Download or Remove, Mark read (and Open series). On a series cover: Read next chapter, Download, Remove, Mark series read. Books on the home bookshelf also get Mark read.
+- **Storage line on Home** ("4.2 GB free · 312 chapters · 18 books"). Tap it for what's using space and the clean-up tools.
+- **Send to Kobo:** books you pick on the web with "Send to Kobo" download at the next sync (needs Trove 0.35.72).
+
 ## 3.32.0
 
 - **Recently updated** sort for manga and comic libraries: the series that got a new chapter most recently comes first. Pick it from the sort menu at the top of the library (needs Trove 0.35.70).

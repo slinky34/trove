@@ -9,6 +9,7 @@ import { Link } from "react-router-dom";
 
 import ItemCard, { openPath } from "../components/ItemCard";
 import { api, coverUrl, hitCover, type Item, seriesCoverUrl, type SeriesCard } from "../lib/api";
+import GenCover from "../components/GenCover";
 
 type Tab = "reading" | "recent" | "series" | "want";
 const TABS: { id: Tab; label: string; icon: ReactNode }[] = [
@@ -43,7 +44,7 @@ function NowReading({ item }: { item: Item }) {
   return (
     <section className="bs-hero">
       <Link to={`/item/${item.id}`} className="bs-hero-cover">
-        {cover ? <img src={cover} alt="" /> : <div className="cover">{title}</div>}
+        {cover ? <img src={cover} alt="" /> : <GenCover title={title} />}
       </Link>
       <div className="bs-hero-body">
         <span className="bs-kicker">Now reading</span>
@@ -135,7 +136,7 @@ export default function HomeShelf({ head }: { head: ReactNode }) {
           {series.slice(0, shown).map((s) => (
             <Link key={s.id} to={`/series/${s.id}`} className="card series-card">
               <div className="cover-wrap">
-                {s.has_cover ? <img className="cover" src={seriesCoverUrl(s.id)} alt="" loading="lazy" /> : <div className="cover">{s.name}</div>}
+                {s.has_cover ? <img className="cover" src={seriesCoverUrl(s.id)} alt="" loading="lazy" /> : <GenCover title={s.name} />}
                 {s.unread_count > 0 && <span className="unread-badge">{s.unread_count}</span>}
               </div>
               <div className="title">{s.name}</div>

@@ -31,6 +31,7 @@ local LeftContainer = require("ui/widget/container/leftcontainer")
 local OverlapGroup = require("ui/widget/overlapgroup")
 local RightContainer = require("ui/widget/container/rightcontainer")
 local TextBoxWidget = require("ui/widget/textboxwidget")
+local InfoMessage = require("ui/widget/infomessage")
 local UIManager = require("ui/uimanager")
 local VerticalGroup = require("ui/widget/verticalgroup")
 local VerticalSpan = require("ui/widget/verticalspan")
@@ -401,15 +402,27 @@ function Shelf:statusLine(w)
     local twelve = G_reader_settings and G_reader_settings:isTrue("twelve_hour_clock")
     local clock = os.date(twelve and "%I:%M %p" or "%H:%M"):gsub("^0", "")
     local bits = {}
-    local disk = util.diskUsage and util.diskUsage(self.trove:storageDir()) or nil
-    if disk and disk.available then table.insert(bits, string.format("%.1f GB free", disk.available / 1073741824)) end
+    local okl, line = pcall(self.trove.storageLine, self.trove)
+    if okl and line then
+        table.insert(bits, line)
+    else
+        local disk = util.diskUsage and util.diskUsage(self.trove:storageDir()) or nil
+        if disk and disk.available then table.insert(bits, string.format("%.1f GB free", disk.available / 1073741824)) end
+    end
     local okp, powerd = pcall(Device.getPowerDevice, Device)
     if okp and powerd then
         local okc, cap = pcall(powerd.getCapacity, powerd)
         if okc and cap then table.insert(bits, cap .. "%") end
     end
-    local left = text(clock, 15, { font = SANS_B })
-    local right = text(table.concat(bits, "  ·  "), 13, { color = pal.soft })
+    local left = HorizontalGroup:new{ align = "center", text(clock, 15, { font = SANS_B }) }
+    local oks, sync = pcall(self.trove.syncState, self.trove)
+    if oks and sync then
+        -- Synced / 3 waiting / Offline, next to the clock: tap to sync now.
+        table.insert(left, HorizontalSpan:new{ width = px(16) })
+        table.insert(left, tappable(HorizontalGroup:new{ align = "center", icon(sync.icon or "sync", px(16)),
+            HorizontalSpan:new{ width = px(4) }, text(sync.label or "", 13, { color = pal.soft }) }, sync.on_tap))
+    end
+    local right = tappable(text(table.concat(bits, "  ·  "), 13, { color = pal.soft }), function() self.trove:showStorage() end)
     local wifi
     local okn, NetworkMgr = pcall(require, "ui/network/manager")
     if okn and NetworkMgr:isWifiOn() then wifi = icon("wifi", px(18)) end
@@ -426,7 +439,7 @@ function Shelf:coverWidget(found, w, h, title)
     local b = math.max(1, px(1))
     local inner
     if found and found.file then
-        local ok, img = pcall(ImageWidget.new, ImageWidget, { file = found.file, width = w - 2 * b, height = h - 2 * b, scale_factor = 0 })
+        local ok, img = pcall(require("trove_covercache").image, found.file, w - 2 * b, h - 2 * b)
         if ok then inner = img end
     elseif found and found.image then
         local ok, img = pcall(ImageWidget.new, ImageWidget, { image = found.image, image_disposable = false,
@@ -646,6 +659,24 @@ function Shelf:holdMenu(e)
             UIManager:close(dialog)
             local ok, BookInfo = pcall(require, "apps/filemanager/filemanagerbookinfo")
             if ok and BookInfo then pcall(BookInfo.show, BookInfo, e.path) end
+        end } })
+        table.insert(buttons, { { text = _("Mark read"), callback = function()
+            UIManager:close(dialog)
+            -- On the Kobo (KOReader's own "finished") and in Trove.
+            local ok, DocSettings = pcall(require, "docsettings")
+            if ok then
+                pcall(function()
+                    local ds = DocSettings:open(e.path)
+                    local summary = ds:readSetting("summary") or {}
+                    summary.status = "complete"
+                    ds:saveSetting("summary", summary)
+                    ds:flush()
+                end)
+            end
+            pcall(self.trove.reportFinished, self.trove, e.path, true)
+            pcall(self.trove.flushReportsSoon, self.trove)
+            UIManager:show(InfoMessage:new{ text = T(_("Marked “%1” read."), name), timeout = 2 })
+            refresh()
         end } })
         table.insert(buttons, { { text = _("Remove from this Kobo"), callback = function()
             UIManager:close(dialog)

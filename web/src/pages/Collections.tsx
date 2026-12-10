@@ -17,6 +17,7 @@ import {
   type Shelf,
   type User,
 } from "../lib/api";
+import GenCover from "../components/GenCover";
 
 export function ShelfPage({ user }: { user: User }) {
   const { shelfId } = useParams();
@@ -399,7 +400,7 @@ export function SeriesBrowsePage() {
         {(rows ?? []).map((s) => (
           <Link key={s.id} to={`/series/${s.id}`} className="card series-card">
             <div className="cover-wrap">
-              {s.has_cover ? <img className="cover" src={seriesCoverUrl(s.id)} alt="" loading="lazy" /> : <div className="cover">{s.name}</div>}
+              {s.has_cover ? <img className="cover" src={seriesCoverUrl(s.id)} alt="" loading="lazy" /> : <GenCover title={s.name} />}
               {s.unread_count > 0 && <span className="unread-badge">{s.unread_count}</span>}
             </div>
             <div className="title">{s.name}</div>
