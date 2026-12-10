@@ -9,6 +9,7 @@ import {
   ApiError,
   api,
   bustCovers,
+  cleanAuthors,
   coverUrl,
   fileUrl,
   formatDuration,
@@ -105,7 +106,7 @@ export default function ItemDetailPage({ user }: { user: User }) {
           <h2>{item.title}</h2>
           {item.subtitle && <div className="detail-sub">{item.subtitle}</div>}
           <div className="people">
-            {item.authors.length ? <>by <AuthorLinks names={item.authors} /></> : <span className="muted">Unknown author</span>}
+            {item.authors.length ? <>by <AuthorLinks names={cleanAuthors(item.authors)} /></> : <span className="muted">Unknown author</span>}
             {item.narrators.length > 0 && <> · narrated by <AuthorLinks names={item.narrators} /></>}
           </div>
           <div className="meta-chips">
@@ -385,7 +386,7 @@ export default function ItemDetailPage({ user }: { user: User }) {
         <div className="panel">
           <h3>Details</h3>
           <dl className="meta-table">
-            {item.authors.length > 0 && <><dt>{item.media_type === "comic" ? "Writers" : "Authors"}</dt><dd>{item.authors.join(", ")}</dd></>}
+            {item.authors.length > 0 && <><dt>{item.media_type === "comic" ? "Writers" : "Authors"}</dt><dd>{cleanAuthors(item.authors).join(", ")}</dd></>}
             {item.narrators.length > 0 && <><dt>Narrators</dt><dd>{item.narrators.join(", ")}</dd></>}
             {item.series_name && <><dt>Series</dt><dd>{item.series_name}{item.series_index != null ? ` #${item.series_index}` : ""}</dd></>}
             {item.publisher && <><dt>Publisher</dt><dd>{item.publisher}</dd></>}

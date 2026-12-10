@@ -2,7 +2,7 @@ import { Bookmark, ChevronDown, ListMusic, ListOrdered, Moon, Pause, Play, Rotat
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 
-import { api, type BookmarkRow, coverUrl, formatDuration } from "../lib/api";
+import { api, type BookmarkRow, coverUrl, formatDuration, byline } from "../lib/api";
 import { usePlayer } from "../lib/player";
 
 const RATES = [0.8, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5];
@@ -191,17 +191,6 @@ function BookmarkMenu() {
 
 /** "Elizabeth Stephens", not "Elizabeth Stephens, Elizabeth Stephens, Vitruvian Sound NYC - producer":
  * each name once, credits like "- producer" or "(narrator)" left off, at most two names. */
-function byline(authors: string[]): string {
-  const seen = new Set<string>();
-  const names: string[] = [];
-  for (const raw of authors) {
-    if (/\s[-–]\s*(producer|publisher|editor|translator)\b|\((producer|publisher)\)/i.test(raw)) continue;
-    const name = raw.replace(/\s*[-–(].*$/, "").trim();
-    if (name && !seen.has(name.toLowerCase())) { seen.add(name.toLowerCase()); names.push(name); }
-  }
-  return names.length > 2 ? `${names.slice(0, 2).join(", ")} +${names.length - 2}` : names.join(", ");
-}
-
 export default function PlayerBar() {
   const p = usePlayer();
   const phone = usePhone();

@@ -1,7 +1,7 @@
 import { Check, Play } from "lucide-react";
 import { Link } from "react-router-dom";
 
-import { coverUrl, formatDuration, type Item, seriesCoverUrl } from "../lib/api";
+import { coverUrl, formatDuration, type Item, seriesCoverUrl, byline } from "../lib/api";
 import { usePlayer } from "../lib/player";
 import QuickEdit from "./QuickEdit";
 import GenCover from "./GenCover";
@@ -92,7 +92,7 @@ export default function ItemCard({ item, wide = false }: { item: Item; wide?: bo
             ? formatDuration(item.duration_seconds)
             : item.media_type === "comic" && item.series_name
               ? item.title
-              : item.authors.join(", ") || item.series_name || "Unknown"}
+              : byline(item.authors) || item.series_name || "Unknown"}
         </div>
       </Link>
     </div>

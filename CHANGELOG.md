@@ -18,6 +18,10 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.80
+
+- **Cleaner author names** on library cards and book pages: each author once, and audiobook credits like "Vitruvian Sound NYC - producer" left out (as in the player since 0.35.73).
+
 ## 0.35.79
 
 - **Ebook and audiobook pair up more often:** a book's page links to its other form (ebook ↔ audiobook) even when the titles differ by "(Unabridged)", ": A Novel", "(Book 1)", a leading "The" or punctuation. Before, the titles had to match exactly.

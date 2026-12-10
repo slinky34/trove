@@ -1287,6 +1287,25 @@ export function hitCover(url: string | null): string | null {
   return url;
 }
 
+/** Author names as people want to see them: each once, without credits like
+ *  "Vitruvian Sound NYC - producer" that audiobook tags mix in. */
+export function cleanAuthors(authors: string[]): string[] {
+  const seen = new Set<string>();
+  const names: string[] = [];
+  for (const raw of authors) {
+    if (/\s[-–]\s*(producer|publisher|editor|translator|narrator)\b|\((producer|publisher|narrator)\)/i.test(raw)) continue;
+    const name = raw.replace(/\s*[-–(].*$/, "").trim();
+    if (name && !seen.has(name.toLowerCase())) { seen.add(name.toLowerCase()); names.push(name); }
+  }
+  return names;
+}
+
+/** At most two names, then "+N". */
+export function byline(authors: string[]): string {
+  const names = cleanAuthors(authors);
+  return names.length > 2 ? `${names.slice(0, 2).join(", ")} +${names.length - 2}` : names.join(", ");
+}
+
 export function formatDuration(seconds: number | null | undefined): string {
   if (!seconds || seconds < 0) return "0:00";
   const h = Math.floor(seconds / 3600);
