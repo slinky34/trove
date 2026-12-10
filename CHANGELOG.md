@@ -18,6 +18,14 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.88
+
+- **Ebook reader on iPad:**
+  - Highlighting: the reader now watches the text selection itself, so selecting with a long press and the handles brings up the highlight bar (iPad Safari often skipped epub.js's own event).
+  - Full screen works in the home-screen app: Safari has no full screen there, so the button hides the reader's bars and lets the page fill the screen; tap the button again or the page to get them back.
+  - The top bar is no longer smeared: the night light is a plain tint now (Safari on iPad drew everything under the old blend layer blurry).
+  - No white strip under the reader: the space behind it takes the page colour.
+
 ## 0.35.87
 
 - **KOReader plugin 3.35.2:** comic chapters in Trove's download folder get Trove's reading mode (fit to width, continuous scroll for webtoons) even when the plugin lost its record of them, for example after an e-reader reset. Fixes webtoon panels shifted sideways.

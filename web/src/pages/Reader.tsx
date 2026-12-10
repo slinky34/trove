@@ -184,6 +184,8 @@ export default function ReaderPage() {
   const [pageNote, setPageNote] = useState<string | null>(null);
   const [bars, setBars] = useState(true);
   const [fullscreen, setFullscreen] = useState(false);
+  /** Full screen done by Trove itself (no browser full screen, as on the iPad PWA). */
+  const [immersive, setImmersive] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const bookRef = useRef<Book | null>(null);
   const tocRef = useRef<TocEntry[]>([]);
@@ -346,14 +348,34 @@ export default function ReaderPage() {
         rendition.hooks.content.register((contents: { document: Document }) => addFontFaces(contents.document, fontsRef.current));
         // Highlights from KOReader/Kobo: found by their text as each part of the book loads.
         rendition.hooks.content.register((contents: EpubContents) => placeHighlights(contents, highlightsRef.current));
+        // iPad Safari selects with a long press and handles, which epub.js's
+        // own "selected" event often misses: watch the selection ourselves and
+        // offer the highlight bar once the handles stop moving.
+        rendition.hooks.content.register((contents: EpubContents) => {
+          const doc = contents.document;
+          let timer: number | undefined;
+          doc.addEventListener("selectionchange", () => {
+            window.clearTimeout(timer);
+            timer = window.setTimeout(() => {
+              const sel = doc.defaultView?.getSelection();
+              if (!sel || sel.isCollapsed || sel.rangeCount === 0 || cancelled) return;
+              const range = sel.getRangeAt(0);
+              const text = range.toString().trim();
+              if (!text) return;
+              try {
+                const cfi = contents.cfiFromRange(range);
+                setSelection((cur) => (cur?.cfi === cfi ? cur : { cfi, text }));
+              } catch { /* a range epub.js can't place: leave it */ }
+            }, 450);
+          });
+        });
         applyPrefs(rendition, prefsRef.current);
 
         rendition.on("selected", (cfiRange: string, contents: { window: Window }) => {
           void book.getRange(cfiRange).then((range) => {
             const text = range?.toString().trim();
             if (!cancelled && text) {
-              setSelection({ cfi: cfiRange, text });
-              setNote("");
+              setSelection((cur) => (cur?.cfi === cfiRange ? cur : { cfi: cfiRange, text }));
             }
           });
           // keep the browser's own selection menu out of the way on touch screens
@@ -586,6 +608,7 @@ export default function ReaderPage() {
     const onChange = () => {
       const on = !!(document.fullscreenElement ?? (document as unknown as { webkitFullscreenElement?: Element }).webkitFullscreenElement);
       setFullscreen(on);
+      setImmersive(false);
       if (on) setBars(false);
     };
     document.addEventListener("fullscreenchange", onChange);
@@ -598,6 +621,18 @@ export default function ReaderPage() {
 
   function toggleFullscreen() {
     const doc = document as unknown as { webkitFullscreenElement?: Element; webkitExitFullscreen?: () => void };
+    // Installed on the home screen (the iPad PWA) there's no browser bar to
+    // hide and Safari has no full screen for pages: hiding Trove's own bars
+    // and the status bar strip is what full screen means there.
+    const standalone = window.matchMedia("(display-mode: standalone)").matches
+      || (navigator as unknown as { standalone?: boolean }).standalone === true;
+    if (standalone || immersive) {
+      const on = !immersive;
+      setImmersive(on);
+      setFullscreen(on);
+      setBars(!on);
+      return;
+    }
     if (document.fullscreenElement || doc.webkitFullscreenElement) {
       if (document.exitFullscreen) void document.exitFullscreen();
       else doc.webkitExitFullscreen?.();
@@ -605,12 +640,27 @@ export default function ReaderPage() {
       return;
     }
     const el = rootRef.current as unknown as { requestFullscreen?: () => Promise<void>; webkitRequestFullscreen?: () => void } | null;
-    if (el?.requestFullscreen) void el.requestFullscreen().catch(() => setBars(false));
+    const fallback = () => { setImmersive(true); setFullscreen(true); setBars(false); };
+    if (el?.requestFullscreen) void el.requestFullscreen().catch(fallback);
     else if (el?.webkitRequestFullscreen) el.webkitRequestFullscreen();
-    else setBars(false);
+    else fallback();
   }
 
   const theme = THEMES[prefs.theme];
+
+  // A new selection starts with an empty note.
+  const selCfi = selection?.cfi;
+  useEffect(() => { setNote(""); }, [selCfi]);
+
+  // Behind the reader (the strip under it on an iPad home-screen app, the
+  // overscroll area): the page's own colour, not the app's.
+  useEffect(() => {
+    const html = document.documentElement;
+    const was = html.style.background;
+    html.style.background = theme.bg;
+    document.body.style.background = theme.bg;
+    return () => { html.style.background = was; document.body.style.background = ""; };
+  }, [theme.bg]);
 
   // Arrow keys and space are what people actually use to turn pages.
   useEffect(() => {
@@ -624,7 +674,7 @@ export default function ReaderPage() {
   }, []);
 
   return (
-    <div ref={rootRef} className={`reader reader-${prefs.theme}${bars ? "" : " bars-hidden"}`} style={{ ["--page-bg" as string]: theme.bg, ["--page-fg" as string]: theme.fg }}>
+    <div ref={rootRef} className={`reader reader-${prefs.theme}${bars ? "" : " bars-hidden"}${immersive ? " immersive" : ""}`} style={{ ["--page-bg" as string]: theme.bg, ["--page-fg" as string]: theme.fg }}>
       {prefs.night && (
         <div className="night-light" aria-hidden style={{
           ["--warm" as string]: String(prefs.warmth / 100), ["--dim" as string]: String(prefs.dim / 100),

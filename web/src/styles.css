@@ -1583,8 +1583,10 @@ html.comic-open, html.comic-open body { background: #000; overscroll-behavior: n
 @media (max-width: 760px) { .saved-toast { bottom: calc(76px + env(safe-area-inset-bottom)); } }
 
 /* Reader: night light, hidden bars, bookmarks */
+/* A plain tint, no blend mode: Safari on iPad draws everything under a
+   mix-blend-mode layer blurry (the reader's top bar looked smeared). */
 .night-light { position: absolute; inset: 0; z-index: 20; pointer-events: none;
-  background: rgba(255, 138, 30, calc(var(--warm) * 0.32)); mix-blend-mode: multiply; }
+  background: rgba(255, 138, 30, calc(var(--warm) * 0.2)); }
 .night-light::after { content: ""; position: absolute; inset: 0; background: rgba(0, 0, 0, var(--dim)); }
 .reader.bars-hidden header, .reader.bars-hidden footer { display: none; }
 .reader.bars-hidden .page-turn { opacity: 0; }
@@ -1595,6 +1597,8 @@ html.comic-open, html.comic-open body { background: #000; overscroll-behavior: n
 .reader-panel .page-note .spacer { flex: 1; }
 .bm-row { border-left-color: var(--accent) !important; }
 .reader footer { padding-bottom: calc(8px + env(safe-area-inset-bottom)); }
+/* Full screen made by Trove: the page also fills the status bar strip. */
+.reader.immersive.bars-hidden .viewport-wrap { padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
 
 /* Comic reader: waiting for a chapter's pages */
 .comic-wait { display: flex; flex-direction: column; align-items: center; gap: 12px; max-width: 420px; text-align: center; }
