@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
@@ -302,29 +303,61 @@ def _custom(item: Item) -> dict[str, str]:
     return {str(k): str(v) for k, v in data.items()} if isinstance(data, dict) else {}
 
 
+_EDITION_NOISE = re.compile(
+    r"\s*[\(\[](?:un)?abridged[^\)\]]*[\)\]]"          # (Unabridged), [Abridged Edition]
+    r"|\s*[\(\[][^\)\]]*(?:book|volume|vol\.?|#|series|novel|edition|audiobook)[^\)\]]*[\)\]]"
+    r"|\s*[:\u2013\u2014-]\s*(?:a novel|a memoir|an? [a-z]+ novel|unabridged|audiobook)\s*$",
+    re.IGNORECASE)
+
+
+def edition_key(title: str | None) -> str:
+    """A title as it compares across ebook and audiobook: "The Bone King and
+    the Starling (Unabridged)", "… : A Novel" and "…, Book 1" all match the
+    plain title. Lower case, no punctuation, no leading "the/a/an"."""
+    t = _EDITION_NOISE.sub("", title or "")
+    t = re.sub(r"[^\w\s]", " ", t.lower())
+    t = re.sub(r"^(the|a|an)\s+", "", re.sub(r"\s+", " ", t).strip())
+    return t
+
+
 async def _editions(session: AsyncSession, user: User, item: Item) -> list[dict]:
-    """The same book in another form (ebook ↔ audiobook): same title, a shared
-    author. Shown on the book's page so one can switch between reading and
+    """The same book in another form (ebook ↔ audiobook): a shared author and
+    the same title once "(Unabridged)", "A Novel", "(Book 1)" and the like are
+    set aside. Shown on the book's page so one can switch between reading and
     listening."""
     if item.media_type not in (MediaType.BOOK, MediaType.AUDIOBOOK):
         return []
     from trove.api.access import library_condition
 
+    key = edition_key(item.title)
+    if not key:
+        return []
+    mine_ids = [a.id for a in item.authors]
+    title_match = or_(func.lower(Item.title) == item.title.lower(),
+                      func.lower(Item.sort_title) == (item.sort_title or "").lower())
+    if mine_ids:
+        # Anything by the same author: titles are compared here, loosely.
+        by_author = select(ItemCredit.item_id).where(ItemCredit.author_id.in_(mine_ids))
+        where = or_(title_match, Item.id.in_(by_author))
+    else:
+        where = title_match
     stmt = (select(Item).options(*_DETAIL_LOADERS)
-            .where(Item.id != item.id, Item.media_type.in_((MediaType.BOOK, MediaType.AUDIOBOOK)),
-                   or_(func.lower(Item.title) == item.title.lower(),
-                       func.lower(Item.sort_title) == (item.sort_title or "").lower())))
+            .where(Item.id != item.id, Item.media_type.in_((MediaType.BOOK, MediaType.AUDIOBOOK)), where))
     if (cond := library_condition(user)) is not None:
         stmt = stmt.where(cond)
     mine = {a.name.lower() for a in item.authors}
     out = []
-    for other in (await session.execute(stmt.limit(10))).scalars():
+    for other in (await session.execute(stmt.limit(400))).scalars():
+        if edition_key(other.title) != key:
+            continue
         theirs = {a.name.lower() for a in other.authors}
         if mine and theirs and not (mine & theirs):
             continue
         out.append({"id": other.id, "media_type": other.media_type.value, "title": other.title,
                     "formats": sorted({f.fmt for f in other.files if not f.missing}),
                     "narrators": [a.name for a in other.narrators]})
+        if len(out) >= 10:
+            break
     return out
 
 

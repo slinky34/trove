@@ -2578,3 +2578,15 @@ async def test_koreader_followed_series_is_small_and_skips_read(client, session,
     whole = (await client.post("/api/v1/koreader/followed", headers=_auth(token),
                                json={"series": [{"id": sid, "all": True}]})).json()["series"][str(sid)]
     assert len(whole["chapters"]) == 3 and whole["chapters"][0]["progress"] == {"status": "finished"}
+
+
+def test_edition_key_matches_ebook_and_audiobook_titles():
+    from trove.api.v1.items import edition_key
+
+    plain = edition_key("The Bone King and the Starling")
+    for t in ("The Bone King and the Starling (Unabridged)", "Bone King and the Starling [Unabridged]",
+              "The Bone King and the Starling: A Novel", "The Bone King and the Starling (Book 1)",
+              "the bone king and the starling"):
+        assert edition_key(t) == plain, t
+    assert edition_key("The Bone King") != plain
+    assert edition_key("Dune Messiah") != edition_key("Dune")

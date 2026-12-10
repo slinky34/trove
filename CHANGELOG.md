@@ -18,6 +18,10 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.79
+
+- **Ebook and audiobook pair up more often:** a book's page links to its other form (ebook ↔ audiobook) even when the titles differ by "(Unabridged)", ": A Novel", "(Book 1)", a leading "The" or punctuation. Before, the titles had to match exactly.
+
 ## 0.35.78
 
 - **KOReader plugin 3.34.1:** checking for new chapters no longer re-downloads chapters you've already read (and that were removed from the Kobo after reading), which showed up as "25 chapters downloaded" with nothing new.
