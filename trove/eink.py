@@ -30,7 +30,9 @@ def cached_path(item_id: int, src: Path, width: int, color: bool = False) -> Pat
     stamp = int(src.stat().st_mtime)
     d = get_settings().cache_dir / "eink"
     d.mkdir(parents=True, exist_ok=True)
-    return d / f"{item_id}-{width}{'c' if color else ''}-{stamp}.cbz"
+    # "w2": pages narrower than the screen are widened too (copies made before
+    # that are rebuilt on the next download).
+    return d / f"{item_id}-{width}{'c' if color else ''}-w2-{stamp}.cbz"
 
 
 _gate = None  # asyncio.Semaphore, made on first use (needs the running loop)
@@ -97,9 +99,13 @@ def build(src: Path, dest: Path, width: int, color: bool = False) -> Path:
                         # memory and CPU on the server.
                         im.draft("RGB" if color else "L", (width, max(1, im.height * width // im.width)))
                     im = im.convert("RGB" if color else "L")
-                    if im.width > width:
+                    if im.width != width:
+                        # Every page exactly the screen width, narrower ones too:
+                        # webtoon strips often mix widths (720 and 800 px), and
+                        # in continuous scroll a panel split across two pages
+                        # of different widths shows up shifted.
                         im = im.resize((width, max(1, round(im.height * width / im.width))), Image.LANCZOS,
-                                       reducing_gap=2.0)
+                                       reducing_gap=2.0 if im.width > width else None)
                     buf = io.BytesIO()
                     im.save(buf, "JPEG", quality=80, optimize=True)
                 zout.writestr(Path(name).with_suffix(".jpg").as_posix(), buf.getvalue())

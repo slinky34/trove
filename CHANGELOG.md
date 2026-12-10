@@ -18,6 +18,10 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.85
+
+- **Webtoon panels line up on the Kobo:** the screen-sized copies of comic chapters now give every page exactly the screen width (narrower pages are widened too). Strips that mix page widths showed a panel split across two pages shifted sideways in continuous scroll. Chapters download as the new copies from now on; "Redownload my comics in colour" redoes the ones already on the Kobo.
+
 ## 0.35.84
 
 - **KOReader plugin 3.35.0:** at start, damaged downloads (cut short when the Kobo was forced off, "No reader engine for this file") are removed and come back with the next check.

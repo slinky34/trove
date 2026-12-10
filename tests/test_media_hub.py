@@ -2590,3 +2590,24 @@ def test_edition_key_matches_ebook_and_audiobook_titles():
         assert edition_key(t) == plain, t
     assert edition_key("The Bone King") != plain
     assert edition_key("Dune Messiah") != edition_key("Dune")
+
+
+def test_eink_copy_gives_every_page_the_screen_width(tmp_path):
+    import io as _io
+    import zipfile as _zip
+
+    from PIL import Image
+
+    from trove import eink
+
+    src = tmp_path / "c.cbz"
+    with _zip.ZipFile(src, "w") as z:
+        for i, w in enumerate((720, 800, 1600)):
+            buf = _io.BytesIO()
+            Image.new("RGB", (w, w * 3), "white").save(buf, "JPEG")
+            z.writestr(f"{i:03d}.jpg", buf.getvalue())
+    dest = tmp_path / "out.cbz"
+    eink.build(src, dest, 758)
+    with _zip.ZipFile(dest) as z:
+        widths = [Image.open(_io.BytesIO(z.read(n))).width for n in sorted(z.namelist())]
+    assert widths == [758, 758, 758]
