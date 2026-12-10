@@ -18,6 +18,10 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.84
+
+- **KOReader plugin 3.35.0:** at start, damaged downloads (cut short when the Kobo was forced off, "No reader engine for this file") are removed and come back with the next check.
+
 ## 0.35.83
 
 - **KOReader plugin 3.34.4:** lighter on the Kobo's memory: one background job at a time, none started when memory is low, and comic pinch zoom limited to twice the fitted size.

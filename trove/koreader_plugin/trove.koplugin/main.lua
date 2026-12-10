@@ -156,6 +156,10 @@ function Trove:init()
     })
 
     live = self
+    if not self.ui.document and not session.checked_files then
+        session.checked_files = true
+        pcall(self.checkDamagedDownloads, self)
+    end
     if not self.ui.document then
         -- In the file manager: maybe open Home, maybe check for updates.
         if skip_home_once then
@@ -1478,6 +1482,55 @@ function Trove:flushReportsSoon()
     if NetworkMgr:isOnline() then
         UIManager:scheduleIn(2, function() pcall(self.flushOutbox, self) end)
     end
+end
+
+--- A zip-based book (CBZ, EPUB) ends with a "PK\5\6" record; a file cut
+--- short (the Kobo forced off mid-write) doesn't, and KOReader then says
+--- "No reader engine for this file". Read only the file's last few KB.
+local function zip_looks_whole(path)
+    local fh = io.open(path, "rb")
+    if not fh then return true end
+    local size = fh:seek("end")
+    if not size or size < 22 then fh:close() return false end
+    fh:seek("set", math.max(0, size - 4096))
+    local tail = fh:read("*a") or ""
+    fh:close()
+    return tail:find("PK\5\6", 1, true) ~= nil
+end
+
+--- Once per start: Trove downloads that are damaged are removed, so they
+--- download again (series kept up to date) or can be fetched from Trove, and
+--- KOReader is kept from reopening one at start.
+function Trove:checkDamagedDownloads()
+    local downloads = self.settings:readSetting("downloads") or {}
+    local bad = {}
+    for id, path in pairs(downloads) do
+        if type(path) == "string" and lfs.attributes(path, "mode") == "file" then
+            local ext = (path:match("%.([%w]+)$") or ""):lower()
+            if (ext == "cbz" or ext == "epub" or ext == "zip") and not zip_looks_whole(path) then
+                table.insert(bad, { id = id, path = path })
+            end
+        end
+    end
+    if #bad == 0 then return end
+    local last = G_reader_settings:readSetting("lastfile")
+    local names = {}
+    for _i, b in ipairs(bad) do
+        logger.warn("Trove: damaged download, removing", b.path)
+        os.remove(b.path)
+        downloads[b.id] = nil
+        if last == b.path then G_reader_settings:delSetting("lastfile") end
+        table.insert(names, (b.path:match("([^/]+)$") or b.path))
+    end
+    self.settings:saveSetting("downloads", downloads)
+    self.settings:flush()
+    G_reader_settings:flush()
+    UIManager:scheduleIn(2, function()
+        UIManager:show(InfoMessage:new{
+            text = T(_("Trove removed %1 damaged download(s), probably cut short when the Kobo was forced off. Download them again from Trove (chapters of series kept up to date come back by themselves):\n%2"),
+                #bad, table.concat(names, "\n")),
+        })
+    end)
 end
 
 function Trove:forgetFile(file, finished)

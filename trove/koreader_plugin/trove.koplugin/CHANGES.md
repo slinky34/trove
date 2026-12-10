@@ -1,5 +1,9 @@
 # Trove plugin for KOReader
 
+## 3.35.0
+
+- **Damaged downloads are cleaned up at start:** a chapter or book cut short when the Kobo was forced off made KOReader say "No reader engine for this file or invalid file" (at every start, if it was the last book). Trove now checks its downloads when KOReader starts, removes damaged ones (and KOReader's "last book" if it was one), and says which; chapters of series kept up to date download again by themselves.
+
 ## 3.34.4
 
 - **Easier on the Kobo's memory** (after a whole-device freeze): Trove runs only one background job at a time (sync, new-chapter check, a download), never starts one when the Kobo has less than 80 MB free, and pinch zoom on comics stays between half and twice the fitted size, since a webtoon strip rendered much larger can use up all the memory.
