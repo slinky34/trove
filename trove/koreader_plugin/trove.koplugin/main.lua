@@ -4363,6 +4363,37 @@ function Trove:fixZoomMenu()
     cfg.zoom_mode_type = cfg.zoom_mode_type or ztype or 1
 end
 
+--- KOReader's bottom menu crashes (koptoptions.lua:172, comparing nil) when a
+--- zoom in "free" mode has cleared the zoom setting it reads, and KOReader's
+--- own pinch zoom does that. Fill the setting in just before the menu opens.
+local config_guarded = false
+function Trove:guardConfigMenu()
+    if config_guarded then return end
+    local ok, ReaderConfig = pcall(require, "apps/reader/modules/readerconfig")
+    if not ok or type(ReaderConfig) ~= "table" then return end
+    config_guarded = true
+    for _, name in ipairs({ "onShowConfigMenu", "onTapShowConfigMenu", "onSwipeShowConfigMenu" }) do
+        local orig = ReaderConfig[name]
+        if type(orig) == "function" then
+            ReaderConfig[name] = function(rc, ...)
+                local doc = rc.ui and rc.ui.document
+                local cfg = doc and doc.configurable
+                if cfg and rc.ui.paging and (cfg.zoom_mode_genus == nil or cfg.zoom_mode_type == nil) then
+                    local genus, ztype
+                    local z = rc.ui.zooming
+                    if z and z.mode_to_combo then
+                        local okc, g, t = pcall(z.mode_to_combo, z, "pagewidth")
+                        if okc then genus, ztype = g, t end
+                    end
+                    cfg.zoom_mode_genus = cfg.zoom_mode_genus or genus or 4
+                    cfg.zoom_mode_type = cfg.zoom_mode_type or ztype or 1
+                end
+                return orig(rc, ...)
+            end
+        end
+    end
+end
+
 --- Back to fitting the page width (after zooming in or out).
 function Trove:fitComicWidth()
     local Event = require("ui/event")
@@ -4373,11 +4404,15 @@ function Trove:onReaderReady()
     if self.ui and self.ui.paging then
         UIManager:nextTick(function() pcall(self.fixZoomMenu, self) end)
     end
-    if self:comicMeta() or self:guessComic() then
-        -- After the document has laid itself out.
-        UIManager:nextTick(function() self:applyComicMode() end)
-        pcall(self.addComicZoom, self)
+    -- Trove no longer changes how comics are read (zoom, scroll, pinch): that
+    -- is all KOReader's own again. Only a reading mode picked by hand for a
+    -- series (Trove menu) is still applied.
+    local meta = self:comicMeta()
+    local picked = meta and (self.settings:readSetting("series_modes") or {})[tostring(meta.series_id)]
+    if picked and picked ~= "auto" then
+        UIManager:nextTick(function() pcall(self.applyComicMode, self) end)
     end
+    pcall(self.guardConfigMenu, self)
     UIManager:nextTick(function()
         if not pcall(self.applyTroveResume, self) and not self:comicMeta() then pcall(self.resumeFromWeb, self) end
     end)
@@ -4598,11 +4633,6 @@ function Trove:addToMainMenu(menu_items)
                     end
                     return items
                 end,
-            },
-            {
-                text = _("Comics: fit to width again (after pinching to zoom)"),
-                enabled_func = function() return self:comicMeta() ~= nil end,
-                callback = function() self:fitComicWidth() end,
             },
             with({ text = _("Comics: go to the next chapter at the end") }, toggle("comic_auto_next", true)),
             with({ text = _("Comics: shrink pages for this screen (faster page turns)") }, toggle("comic_eink", true)),

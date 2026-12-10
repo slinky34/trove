@@ -1,5 +1,10 @@
 # Trove plugin for KOReader
 
+## 3.36.0
+
+- **Comic reading settings rolled back to KOReader's own:** Trove no longer switches comics to fit-to-width or continuous scroll on open, and no longer takes over pinch to zoom. A reading mode picked by hand for a series (Trove menu) still applies. The "fit to width again" menu item is gone.
+- **No more crash opening the bottom menu after zooming:** KOReader's own zoom can clear a setting its bottom menu reads (koptoptions.lua:172, "attempt to compare nil with number"); Trove fills it in just before that menu opens.
+
 ## 3.35.2
 
 - **Webtoon panels line up again after a reset:** a reset of the e-reader can lose the plugin's record of which files are Trove comic chapters, and those chapters then opened with KOReader's own zoom (cropping each page's margins separately, which shifts panels sideways where a panel spans two pages). Comic files in Trove's download folder now get the Trove reading mode (fit to width, continuous scroll for webtoons) even without that record.
