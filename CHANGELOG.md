@@ -18,6 +18,10 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.86
+
+- **KOReader plugin 3.35.1:** Home → Libraries → a library opens from saved data right away instead of waiting on the server each time; fresh data is fetched in the background.
+
 ## 0.35.85
 
 - **Webtoon panels line up on the Kobo:** the screen-sized copies of comic chapters now give every page exactly the screen width (narrower pages are widened too). Strips that mix page widths showed a panel split across two pages shifted sideways in continuous scroll. Chapters download as the new copies from now on; "Redownload my comics in colour" redoes the ones already on the Kobo.

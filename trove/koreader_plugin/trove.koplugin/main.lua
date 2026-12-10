@@ -2882,12 +2882,26 @@ function Trove:closeMenus()
     self.menus = {}
 end
 
+--- A saved answer right away when there is one (no wait on Wi-Fi), with a
+--- fresh copy fetched in the background for next time; else the network.
+function Trove:getFast(path, params)
+    local was = self.api.cache_first
+    self.api.cache_first, self.api.served_from_cache = true, false
+    local data, err = self.api:getCached(path, params)
+    local saved = self.api.served_from_cache
+    self.api.cache_first, self.api.served_from_cache = was, false
+    if saved then
+        self:inBackground(function() self.api:getCached(path, params) end, nil, 60)
+    end
+    return data, err
+end
+
 --- Browse your Trove: libraries → books and series (A–Z) → chapters. Tapping a
 --- book downloads it (if needed) and opens it.
 function Trove:showLibrary()
     if not self.api:isConnected() then return self:showConnectDialog() end
     UIManager:nextTick(function()
-        local libs, err = self.api:getCached("/api/v1/libraries")
+        local libs, err = self:getFast("/api/v1/libraries")
         if not libs then
             UIManager:show(InfoMessage:new{ text = T(_("Couldn't reach Trove: %1"), err) })
             return
@@ -2916,7 +2930,7 @@ end
 --- Your Trove shelves, including imported reading lists (.cbl).
 function Trove:showShelves()
     UIManager:nextTick(function()
-        local shelves, err = self.api:getCached("/api/v1/shelves")
+        local shelves, err = self:getFast("/api/v1/shelves")
         if not shelves then
             UIManager:show(InfoMessage:new{ text = T(_("Couldn't load shelves: %1"), err) })
             return
@@ -3093,11 +3107,23 @@ function Trove:showLibraryItems(lib, offset)
     local v = self:libView(lib)
     if not v.covers then return self:showLibraryList(lib, offset) end
     UIManager:nextTick(function()
-        local msg = InfoMessage:new{ text = _("Loading…"), dismissable = false }
-        UIManager:show(msg)
-        UIManager:forceRePaint()
-        local page, err = self.api:getCached("/api/v1/items", self:libQuery(lib, v, 0))
-        UIManager:close(msg)
+        -- A library seen before opens at once from what was saved; only a
+        -- first visit waits (and says so).
+        local q = self:libQuery(lib, v, 0)
+        local page, err, msg
+        local was = self.api.cache_only
+        self.api.cache_only = true
+        page = self.api:getCached("/api/v1/items", q)
+        self.api.cache_only = was
+        if page then
+            self:inBackground(function() self.api:getCached("/api/v1/items", q) end, nil, 60)
+        else
+            msg = InfoMessage:new{ text = _("Loading…"), dismissable = false }
+            UIManager:show(msg)
+            UIManager:forceRePaint()
+            page, err = self.api:getCached("/api/v1/items", q)
+            UIManager:close(msg)
+        end
         if not page then
             UIManager:show(InfoMessage:new{ text = T(_("Couldn't load the library: %1"), err) })
             return
@@ -3287,7 +3313,7 @@ function Trove:showLibraryList(lib, offset)
     offset = offset or 0
     local v = self:libView(lib)
     UIManager:nextTick(function()
-        local page, err = self.api:getCached("/api/v1/items", self:libQuery(lib, v, offset))
+        local page, err = self:getFast("/api/v1/items", self:libQuery(lib, v, offset))
         if not page then
             UIManager:show(InfoMessage:new{ text = T(_("Couldn't load the library: %1"), err) })
             return

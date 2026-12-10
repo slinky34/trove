@@ -1,5 +1,9 @@
 # Trove plugin for KOReader
 
+## 3.35.1
+
+- **Libraries open at once:** the library list, a library's covers and shelves now open straight from what Trove saved last time, with no wait on the server, and a fresh copy is fetched in the background for next time. Only the first visit to a library waits (and says "Loading…").
+
 ## 3.35.0
 
 - **Damaged downloads are cleaned up at start:** a chapter or book cut short when the Kobo was forced off made KOReader say "No reader engine for this file or invalid file" (at every start, if it was the last book). Trove now checks its downloads when KOReader starts, removes damaged ones (and KOReader's "last book" if it was one), and says which; chapters of series kept up to date download again by themselves.
