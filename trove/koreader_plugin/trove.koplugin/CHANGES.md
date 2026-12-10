@@ -1,5 +1,9 @@
 # Trove plugin for KOReader
 
+## 3.33.2
+
+- **Pinch to zoom on manhwa, manga and comics:** pinch to zoom out, spread to zoom in. KOReader's own pinch only changes the font size, which does nothing on a CBZ (one of the plugins you removed probably handled pinching before). To get back to fitting the width, reopen the chapter or use Trove → "Comics: fit to width again".
+
 ## 3.33.1
 
 - **Back online, everything syncs by itself:** when the Kobo reconnects to Wi-Fi, everything you did offline goes to Trove in one go: reading status and ratings, plus where you are in every downloaded book, without opening each book or tapping Sync now. A short note says what was sent. Changes still waiting go up even if the Wi-Fi blinked a minute ago.

@@ -4131,10 +4131,38 @@ function Trove:openNextChapter(quiet)
     return true
 end
 
+--- Pinch to zoom out and spread to zoom in on comics and manhwa (KOReader's
+--- own pinch only changes the font size, which does nothing on a CBZ), and a
+--- double tap back to fitting the width.
+function Trove:addComicZoom()
+    if not (self.ui and self.ui.paging and self.ui.registerTouchZones) or self.ui.trove_zoom then return end
+    self.ui.trove_zoom = true
+    local Event = require("ui/event")
+    local full = { ratio_x = 0, ratio_y = 0, ratio_w = 1, ratio_h = 1 }
+    local function zoom(dir)
+        if not self:comicMeta() then return false end
+        self.ui:handleEvent(Event:new("Zoom", dir))
+        return true
+    end
+    self.ui:registerTouchZones({
+        { id = "trove_comic_pinch", ges = "pinch", screen_zone = full,
+          overrides = { "pinch_gesture" }, handler = function() return zoom("out") end },
+        { id = "trove_comic_spread", ges = "spread", screen_zone = full,
+          overrides = { "spread_gesture" }, handler = function() return zoom("in") end },
+    })
+end
+
+--- Back to fitting the page width (after zooming in or out).
+function Trove:fitComicWidth()
+    local Event = require("ui/event")
+    self.ui:handleEvent(Event:new("SetZoomMode", "pagewidth"))
+end
+
 function Trove:onReaderReady()
     if self:comicMeta() then
         -- After the document has laid itself out.
         UIManager:nextTick(function() self:applyComicMode() end)
+        pcall(self.addComicZoom, self)
     end
     UIManager:nextTick(function()
         if not pcall(self.applyTroveResume, self) and not self:comicMeta() then pcall(self.resumeFromWeb, self) end
@@ -4350,6 +4378,11 @@ function Trove:addToMainMenu(menu_items)
                     end
                     return items
                 end,
+            },
+            {
+                text = _("Comics: fit to width again (after pinching to zoom)"),
+                enabled_func = function() return self:comicMeta() ~= nil end,
+                callback = function() self:fitComicWidth() end,
             },
             with({ text = _("Comics: go to the next chapter at the end") }, toggle("comic_auto_next", true)),
             with({ text = _("Comics: shrink pages for this screen (faster page turns)") }, toggle("comic_eink", true)),

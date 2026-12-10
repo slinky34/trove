@@ -18,6 +18,10 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.75
+
+- **KOReader plugin 3.33.2:** pinch to zoom out and spread to zoom in on manhwa, manga and comics.
+
 ## 0.35.74
 
 - **KOReader plugin 3.33.1:** when the Kobo gets Wi-Fi back, everything done offline syncs by itself in one go (reading status, ratings, and your place in every downloaded book). No more syncing book by book.
