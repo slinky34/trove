@@ -1717,3 +1717,7 @@ html.comic-open, html.comic-open body { background: #000; overscroll-behavior: n
 /* Chapters button on the audiobook page: list opens downward (0.35.76). */
 .actions .sleep-menu .pop.item-chapters-pop { bottom: auto; top: calc(100% + 6px); left: 0; right: auto; }
 .actions .sleep-menu .pop.item-chapters-pop button { padding: 7px 10px; font-size: 13.5px; border-radius: 7px; justify-content: space-between; }
+
+/* Tag chips on a book page open the library filtered by that tag. */
+a.chip-link { color: inherit; text-decoration: none; cursor: pointer; }
+a.chip-link:hover { border-color: var(--accent); color: var(--accent); }

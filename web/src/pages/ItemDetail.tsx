@@ -272,7 +272,9 @@ export default function ItemDetailPage({ user }: { user: User }) {
 
           {item.tags.length > 0 && (
             <div className="row small" style={{ gap: 6 }}>
-              {item.tags.map((t) => <span key={t} className="chip">{t}</span>)}
+              {item.tags.map((t) => (
+                <Link key={t} to={`/all?tag=${encodeURIComponent(t)}`} className="chip chip-link" title={`Everything tagged ${t}`}>{t}</Link>
+              ))}
             </div>
           )}
         </div>

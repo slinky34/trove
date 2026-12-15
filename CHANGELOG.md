@@ -18,6 +18,10 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.35.90
+
+- **Tag chips on a book page work:** tapping a genre/tag (Romance, Christmas, …) opens Browse all filtered to that tag, with the filter shown so it can be changed or cleared.
+
 ## 0.35.89
 
 - **KOReader plugin 3.36.0:** comic reading settings (zoom, scroll, pinch) are KOReader's own again, and the bottom menu no longer crashes after a zoom (koptoptions.lua:172).

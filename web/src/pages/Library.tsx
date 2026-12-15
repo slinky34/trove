@@ -1,6 +1,6 @@
 import { Check, CheckSquare, Filter, LayoutGrid, RefreshCw, Table2, Tablet, X } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 
 import ItemCard from "../components/ItemCard";
 import SeriesLibrary from "../components/SeriesLibrary";
@@ -20,6 +20,9 @@ export default function LibraryPage({
   isAdmin?: boolean;
 }) {
   const { libraryId } = useParams();
+  // A tag chip on a book page links here as ?tag=Romance.
+  const [params] = useSearchParams();
+  const tagParam = params.get("tag") || undefined;
   const library = libraries.find((l) => String(l.id) === libraryId);
   const [itemView, setView] = useState<"items" | "series" | null>(null);
   // Comic libraries open on series (Kavita-style); everything else on items.
@@ -31,7 +34,7 @@ export default function LibraryPage({
   const [sort, setSort] = useState("title");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [filters, setFilters] = useState<{ statuses?: string; tags?: string; formats?: string; min_rating?: string; authors?: string; publishers?: string; languages?: string }>({});
+  const [filters, setFilters] = useState<{ statuses?: string; tags?: string; formats?: string; min_rating?: string; authors?: string; publishers?: string; languages?: string }>(() => (tagParam ? { tags: tagParam } : {}));
   const [layout, setLayout] = useState<"grid" | "table">(() => {
     try {
       return (localStorage.getItem("trove.librarylayout") as "grid" | "table") || "grid";
@@ -45,7 +48,7 @@ export default function LibraryPage({
       localStorage.setItem("trove.librarylayout", next);
     } catch { /* private mode */ }
   };
-  const [showFilters, setShowFilters] = useState(false);
+  const [showFilters, setShowFilters] = useState(Boolean(tagParam));
   const [facets, setFacets] = useState<Facets | null>(null);
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<Set<number>>(new Set());
@@ -91,10 +94,10 @@ export default function LibraryPage({
   }, [showFilters, facets, library?.id]);
   useEffect(() => {
     setFacets(null);
-    setFilters({});
+    setFilters(tagParam ? { tags: tagParam } : {});
     setSelected(new Set());
     setSelecting(false);
-  }, [libraryId]);
+  }, [libraryId, tagParam]);
 
   // Reset paging when the library or filters change, otherwise page 3 of one
   // library carries over into a library that only has one page.
