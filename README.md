@@ -447,6 +447,17 @@ book — so it runs in the background and never blocks reading or saving.
 - Losing the encryption key made the settings page 500 — the one page needed to
   recover from it.
 
+## Disclaimer
+
+- **No warranty.** This is a personal hobby project, provided **as is**, without warranty of any kind. You use it at your own risk. I'm not liable for lost data, broken setups, account problems or any other damage that comes from using it (see the license for the full terms). Keep backups.
+- **Unofficial.** Trove is an independent project. It is not affiliated with, endorsed by or sponsored by Kobo or Rakuten, KOReader, Hardcover, MangaUpdates, Google, Open Library or the Internet Archive, Audible or Amazon, AniList, Apple, MangaDex, Mihon or Tachiyomi, Keiyoushi, Suwayomi, Library Genesis, Anna's Archive, Prowlarr, qBittorrent, SABnzbd, Lidarr, deemix, Deezer, Calibre, BookOrbit or Shelfmark. Phrases like "Shelfmark-style" only describe a kind of feature. Those names and any related logos and trademarks belong to their owners and are used here only to describe what the app works with.
+- **Third-party services.** You are responsible for following the terms of service of anything you connect it to, and the laws where you live. Outside services can change or shut off their APIs at any time, which can break features without notice.
+- **Downloads and copyright.** Trove doesn't host, upload or supply any books, comics, audiobooks or music, and none come with it. The download features are tools that connect to sources and services **you** choose and set up. Some of those sources may offer material that you don't have the right to download where you live. Only download content that you own, that's in the public domain, or that you're otherwise legally allowed to download. I don't condone piracy, and how you use these features is your responsibility.
+- **Manga extensions.** Mihon/Tachiyomi extension repositories are third-party code. Trove runs them through the bundled Suwayomi engine only after you turn the feature on and add a repository. Only add repositories you trust.
+- **AI-assisted code.** Much of this project was written with the help of AI coding tools (Anthropic's Claude) and then reviewed and tested by me. It can still contain bugs or security problems that a careful human author would have caught, so read the code before you trust it with anything important.
+- **Security.** Please report vulnerabilities privately, as described in [SECURITY.md](SECURITY.md).
+- **Third-party software.** Open-source components this project uses, and their licenses, are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
 ## License
 
-MIT.
+MIT. See [LICENSE](LICENSE).
