@@ -38,7 +38,7 @@ from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from trove.api.deps import current_user
+from trove.api.deps import current_admin, current_user
 from trove.config import get_settings
 from trove.db import get_session
 from trove.models import User
@@ -322,6 +322,64 @@ async def oidc_callback(
     if st.get("link"):
         return RedirectResponse(_app_url("/settings?tab=account&sso=linked"), status_code=302)
     return RedirectResponse(_app_url(f"/login?sso={_one_time_code(user.id)}"), status_code=302)
+
+
+# -- settings (admins) --------------------------------------------------------------
+
+
+@router.get("/settings")
+async def sso_settings(_: User = Depends(current_admin)) -> dict[str, Any]:
+    from trove import ssoconfig
+
+    return {**ssoconfig.view(), "enabled": enabled()}
+
+
+@router.put("/settings")
+async def save_sso_settings(
+    patch: dict[str, Any], session: AsyncSession = Depends(get_session), _: User = Depends(current_admin)
+) -> dict[str, Any]:
+    from trove import ssoconfig
+
+    try:
+        await ssoconfig.save(session, patch)
+    except ssoconfig.SsoConfigError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return {**ssoconfig.view(), "enabled": enabled()}
+
+
+class TestIn(BaseModel):
+    issuer: str
+
+
+@router.post("/test")
+async def test_issuer(body: TestIn, _: User = Depends(current_admin)) -> dict[str, Any]:
+    """Fetch the provider's discovery document so a typo shows before anyone signs in."""
+    from trove import ssoconfig
+
+    try:
+        issuer = ssoconfig._clean("oidc_issuer", body.issuer)
+    except ssoconfig.SsoConfigError as exc:
+        return {"ok": False, "detail": str(exc)}
+    if not issuer:
+        return {"ok": False, "detail": "Enter the issuer address first"}
+    try:
+        async with httpx.AsyncClient(timeout=10, follow_redirects=True) as client:
+            r = await client.get(f"{issuer}/.well-known/openid-configuration")
+        if r.status_code != 200:
+            return {"ok": False, "detail": f"{issuer} answered {r.status_code}. Check the issuer address "
+                                           "(Authentik needs the full /application/o/<slug> path)."}
+        doc = r.json()
+    except (httpx.HTTPError, ValueError) as exc:
+        return {"ok": False, "detail": f"Couldn't reach {issuer} from the Trove server: {exc}"}
+    found = str(doc.get("issuer") or "").rstrip("/")
+    if found != issuer:
+        return {"ok": False, "detail": f"The provider calls itself {found}, not {issuer}. Use {found} as the issuer."}
+    missing = [k for k in ("authorization_endpoint", "token_endpoint") if not doc.get(k)]
+    if missing:
+        return {"ok": False, "detail": "The provider's settings are missing " + ", ".join(missing)}
+    pkce = "S256" in (doc.get("code_challenge_methods_supported") or ["S256"])
+    return {"ok": True, "detail": "Found the provider." + ("" if pkce else " It doesn't list PKCE (S256) support, "
+                                                            "so sign-in may fail.")}
 
 
 class ExchangeIn(BaseModel):

@@ -138,7 +138,14 @@ Migrations run automatically at boot on either backend.
 ### Single sign-on (OIDC)
 
 Trove can sign people in through any OpenID Connect provider (Authentik, Authelia,
-Keycloak, Pocket ID, Zitadel...).
+Keycloak, Pocket ID, Latchkey, Zitadel...).
+
+The easy way: **Settings → Users → Single sign-on**. Pick your provider, paste the issuer,
+client ID and secret, press Test, then Save. No restart. The panel also holds the proxy
+sign-in settings below. Values saved there win over environment variables; anything never
+saved there keeps the environment's value, so both ways work.
+
+Or with environment variables:
 
 1. In the provider, create a confidential OAuth2/OIDC client with redirect URI
    `<TROVE_EXTERNAL_URL>/api/v1/auth/oidc/callback` and scopes `openid profile email`
