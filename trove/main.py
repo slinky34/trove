@@ -137,6 +137,7 @@ async def lifespan(app: FastAPI):
     await _wait_for_database()
     await _run_migrations()
     await _close_interrupted_scans()
+    await _load_sso_settings()
     app.state.eink_aliases = asyncio.create_task(_safe_remember_copies())
 
     if settings.scan_on_startup:
@@ -153,6 +154,18 @@ async def lifespan(app: FastAPI):
     finally:
         await scheduler.stop(app.state)
         await dispose_engine()
+
+
+async def _load_sso_settings() -> None:
+    """Lay single sign-on settings saved from the web over the environment's."""
+    from trove import ssoconfig
+    from trove.db import session_scope
+
+    try:
+        async with session_scope() as session:
+            await ssoconfig.refresh(session)
+    except Exception:  # noqa: BLE001 - a bad row must not stop the server starting
+        log.exception("Couldn't load saved single sign-on settings; using the environment's")
 
 
 # HS256 keys shorter than the 32-byte hash output weaken the signature and make

@@ -1043,6 +1043,11 @@ export const api = {
   ssoConfig: () => request<{ enabled: boolean; name: string; only: boolean }>("/auth/oidc/config"),
   ssoLink: () => request<{ url: string }>("/auth/oidc/link", { method: "POST" }),
   ssoUnlink: () => request<void>("/auth/oidc/link", { method: "DELETE" }),
+  ssoSettings: () => request<SsoSettings>("/auth/oidc/settings"),
+  saveSsoSettings: (body: Record<string, unknown>) =>
+    request<SsoSettings>("/auth/oidc/settings", { method: "PUT", body: JSON.stringify(body) }),
+  ssoTest: (issuer: string) =>
+    request<{ ok: boolean; detail: string }>("/auth/oidc/test", { method: "POST", body: JSON.stringify({ issuer }) }),
   bookmarks: (itemId: number) => request<BookmarkRow[]>(`/items/${itemId}/bookmarks`),
   seriesBookmarks: (seriesId: number) => request<BookmarkRow[]>(`/series/${seriesId}/bookmarks`),
   addBookmark: (itemId: number, body: { locator: string; title?: string; note?: string; percent?: number }) =>
@@ -1378,4 +1383,18 @@ export interface KoreaderOverview {
   settings: KoreaderPrefs;
   devices: { id: number; name: string; model: string | null; plugin_version: string | null; up_to_date: boolean;
     last_seen_at: string | null; last_book: string | null; retired: boolean; synced_books: number }[];
+}
+
+export interface SsoSettings {
+  enabled: boolean;
+  values: {
+    oidc_provider: string; oidc_issuer: string; oidc_client_id: string; oidc_client_secret: boolean;
+    oidc_name: string; oidc_scopes: string; oidc_auto_register: boolean; oidc_admin_group: string; oidc_only: boolean;
+    auth_proxy_header: string; auth_proxy_trusted: string; auth_proxy_name_header: string;
+    auth_proxy_groups_header: string; auth_proxy_admin_group: string; auth_proxy_auto_register: boolean;
+  };
+  source: Record<string, "saved" | "env" | "default">;
+  redirect_uri: string;
+  external_url: string;
+  external_url_is_default: boolean;
 }

@@ -18,6 +18,16 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+
+## 0.36.0
+
+- Single sign-on can now be set up from the web: Settings → Users → Single sign-on. Presets
+  for Authentik, Authelia, Pocket ID and Latchkey fill in the button name, scopes and admin
+  group; the redirect address is shown with a copy button; Test checks the issuer from the
+  server before you save. Proxy sign-in (Remote-User headers) has its own section there.
+- Saved values win over `TROVE_OIDC_*` / `TROVE_AUTH_PROXY_*` environment variables; keys
+  never saved keep the environment's value. Changes apply without a restart.
+- Admins can always still sign in with their password, so a wrong setting can't lock you out.
 ## 0.35.90
 
 - **Tag chips on a book page work:** tapping a genre/tag (Romance, Christmas, …) opens Browse all filtered to that tag, with the filter shown so it can be changed or cleared.
