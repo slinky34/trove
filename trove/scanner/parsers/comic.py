@@ -1,7 +1,7 @@
 """Comic/manga archive parser.
 
-CBZ is implemented (it is just a zip, and covers the large majority of libraries).
-CBR/CB7 are recognised but not yet extracted — see the TODOs below.
+CBZ is read directly (it is just a zip). CBR/CB7 are handled by RarComicParser
+below, which extracts through trove.comics.
 """
 
 from __future__ import annotations
