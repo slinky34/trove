@@ -18,7 +18,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from trove import __version__
-from trove.models import Author, Item, ItemCredit, ReadingProgress, ReadStatus, Series, UserIntegration
+from trove.models import (
+    Author,
+    Item,
+    ItemCredit,
+    ReadingProgress,
+    ReadStatus,
+    Series,
+    UserIntegration,
+)
 
 UA = f"Trove/{__version__} (+https://github.com/slinky34/trove)"
 

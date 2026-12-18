@@ -19,7 +19,7 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
-## 0.36.1
+## 0.36.2
 
 - Fixed Hardcover and StoryGraph syncing failing with "MissingGreenlet ... item_credits". The author lookup no longer lazy-loads an item's credits inside the async sync.
 
