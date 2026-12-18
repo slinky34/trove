@@ -111,6 +111,7 @@ Every setting is an environment variable prefixed `TROVE_`.
 | `TROVE_SECRET_KEY` | random per boot | **Set this.** A random default invalidates all sessions on restart. Minimum 32 bytes |
 | `TROVE_ENCRYPTION_KEYS` | key file in data dir | Encrypts stored provider credentials. Ordered list; first encrypts, all decrypt. See [Credential storage](#how-credentials-are-stored) |
 | `TROVE_EXTERNAL_URL` | `http://localhost:11881` | The URL clients actually reach. **Kobo sync breaks silently if wrong** |
+| `TROVE_CORS_ORIGINS` | empty | Other web apps allowed to call the API from a browser tab, comma separated (`https://app.example.com`). They still need an API key; no cookies are shared |
 | `TROVE_DATABASE_URL` | SQLite in the data dir | Set to `postgresql+asyncpg://…` for Postgres |
 | `TROVE_DATA_DIR` | `/data` | Database, covers, caches |
 | `TROVE_OPEN_REGISTRATION` | `false` | First account is always allowed regardless |

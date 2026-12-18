@@ -35,6 +35,8 @@ services:
       # Must be the URL your devices actually reach. Kobo sync, KOReader sync and
       # OPDS links all use it, so a wrong value breaks them silently.
       TROVE_EXTERNAL_URL: "${TROVE_EXTERNAL_URL:-http://localhost:11881}"
+      # Other web apps allowed to call the API from a browser tab (comma separated)
+      # TROVE_CORS_ORIGINS: "https://app.example.com"
       TROVE_SECRET_KEY: "${TROVE_SECRET_KEY:?set TROVE_SECRET_KEY in .env}"
       # Encrypts stored service credentials. Optional: if unset, Trove manages
       # a key file inside the data volume. Setting it keeps key and database apart.

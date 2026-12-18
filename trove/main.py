@@ -254,6 +254,21 @@ async def _run_migrations() -> None:
     log.info("database schema is up to date")
 
 
+def cors_origins(raw: str) -> list[str]:
+    """Parse TROVE_CORS_ORIGINS into exact origins (scheme://host[:port]).
+    Anything else, including "*", is dropped with a warning."""
+    out: list[str] = []
+    for part in (raw or "").split(","):
+        part = part.strip().rstrip("/")
+        if not part:
+            continue
+        if re.fullmatch(r"https?://[A-Za-z0-9.-]+(:\d{1,5})?", part):
+            out.append(part.lower())
+        else:
+            logging.getLogger("trove").warning("Ignoring TROVE_CORS_ORIGINS entry %r (use https://host[:port])", part)
+    return out
+
+
 def create_app() -> FastAPI:
     settings = get_settings()
     app = FastAPI(
@@ -265,10 +280,13 @@ def create_app() -> FastAPI:
 
     # Same-origin in production (the SPA is served from this app); permissive in
     # dev so the Vite server on :5173 can talk to the API.
+    # TROVE_CORS_ORIGINS adds other web apps (bearer tokens only, so no
+    # credentials are allowed once any are listed).
+    extra = cors_origins(settings.cors_origins)
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
-        allow_credentials=True,
+        allow_origins=["http://localhost:5173", "http://127.0.0.1:5173", *extra],
+        allow_credentials=not extra,
         allow_methods=["*"],
         allow_headers=["*"],
     )

@@ -20,6 +20,10 @@ class Settings(BaseSettings):
     # Public base URL of this server. Required for Kobo sync: the device is told
     # where to fetch book files from, so a wrong value breaks downloads silently.
     external_url: str = "http://localhost:11881"
+    # Other web apps allowed to call the API from a browser tab (CORS), comma
+    # separated, e.g. "https://myapp.example.com". Empty = only Trove itself.
+    # They still need an API key or token; no cookies are shared with them.
+    cors_origins: str = ""
     secret_key: str = Field(default_factory=lambda: secrets.token_urlsafe(48))
     log_level: str = "INFO"
 

@@ -19,6 +19,10 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.36.3
+
+- New `TROVE_CORS_ORIGINS` setting: list other web apps (for example a reading hub running in a browser tab) that may call Trove's API directly. Exact origins only; `*` is refused, and listed apps still need an API key.
+
 ## 0.36.2
 
 - Fixed Hardcover and StoryGraph syncing failing with "MissingGreenlet ... item_credits". The author lookup no longer lazy-loads an item's credits inside the async sync.
