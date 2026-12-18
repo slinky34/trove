@@ -19,6 +19,10 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.36.4
+
+- Trackers: a **Sync now** button beside each connected tracker re-sends your 10 most recently read titles and clears an old error once nothing fails. The Sync checkbox only turns syncing on or off.
+
 ## 0.36.3
 
 - New `TROVE_CORS_ORIGINS` setting: list other web apps (for example a reading hub running in a browser tab) that may call Trove's API directly. Exact origins only; `*` is refused, and listed apps still need an API key.

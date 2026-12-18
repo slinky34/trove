@@ -777,6 +777,24 @@ function TrackingSection() {
     setEdits((x) => ({ ...x, [t.provider]: { ...(x[t.provider] ?? { sync: t.sync, library_ids: t.library_ids }), ...body } }));
     setSavedFor(null);
   };
+  const [syncing, setSyncing] = useState<string | null>(null);
+  const [syncNote, setSyncNote] = useState<Record<string, string>>({});
+  const syncNow = async (t: Tracker) => {
+    setSyncing(t.provider);
+    setErr(null);
+    try {
+      const r = await api.syncTrackerNow(t.provider);
+      const note = r.checked === 0
+        ? "Nothing read yet to send."
+        : `Checked your ${r.checked} most recent titles: ${r.sent} sent, ${r.skipped} skipped${r.failed ? `, ${r.failed} failed` : ""}.`;
+      setSyncNote((x) => ({ ...x, [t.provider]: note }));
+      await load();
+    } catch (ex) {
+      setErr(msg(ex, "Couldn't sync"));
+    } finally {
+      setSyncing(null);
+    }
+  };
   const saveTracker = async (t: Tracker) => {
     const e = edits[t.provider];
     if (!e) return;
@@ -816,10 +834,16 @@ function TrackingSection() {
                       : t.note}
                   </div>
                   {t.last_error && <div className="error small">{t.last_error}</div>}
+                  {syncNote[t.provider] && <div className="muted small">{syncNote[t.provider]}</div>}
                 </div>
                 {t.connected ? (
                   <div className="row" style={{ flexWrap: "nowrap" }}>
                     <label className="row small"><input type="checkbox" checked={t.sync} onChange={(ev) => patch(saved, { sync: ev.target.checked })} /> Sync</label>
+                    {saved.sync && (
+                      <button type="button" disabled={syncing === t.provider} onClick={() => void syncNow(t)}>
+                        {syncing === t.provider ? "Syncing…" : "Sync now"}
+                      </button>
+                    )}
                     <button className="danger" onClick={() => confirm(`Disconnect ${t.label}?`) && api.disconnectTracker(t.provider).then(load)}>Disconnect</button>
                   </div>
                 ) : (

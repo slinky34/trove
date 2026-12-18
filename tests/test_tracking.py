@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import uuid
 
+from sqlalchemy import select
+
 from trove import tracking
 from trove.models import (
     Item,
@@ -138,3 +140,29 @@ async def test_authors_of_an_item_already_in_the_session(session, tmp_path):
     await session.commit()
     # `book` stays in the session with its credits never loaded, as during a sync.
     assert await _authors(session, book) == ["Frank Herbert"]
+
+
+async def test_sync_now_resends_to_one_tracker_and_clears_an_old_error(client, session, tmp_path, monkeypatch):
+    from trove.tracking import providers
+
+    calls: list[tuple[str, int]] = []
+
+    async def ok(session, integration, item):
+        calls.append((integration.provider, item.id))
+        return True
+
+    monkeypatch.setattr(providers, "PUSH", {k: ok for k in providers.PUSH})
+    tracking._sent.clear()
+    auth, _, _, dune, *_ = await _setup(client, session, tmp_path)
+    row = await session.scalar(select(UserIntegration).where(UserIntegration.provider == "hardcover"))
+    row.last_error = "old failure"
+    await session.commit()
+
+    r = await client.post("/api/v1/tracking/hardcover/sync", headers=auth)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["failed"] == 0 and body["sent"] >= 1
+    assert body["tracker"]["last_error"] is None and body["tracker"]["last_sync_at"]
+    assert calls and {p for p, _ in calls} == {"hardcover"}  # only the one asked for
+
+    assert (await client.post("/api/v1/tracking/nope/sync", headers=auth)).status_code == 404

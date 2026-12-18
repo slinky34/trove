@@ -98,6 +98,48 @@ async def update(provider: str, body: SettingsIn, session: AsyncSession = Depend
     return _out(provider, row)
 
 
+# Recent titles a "Sync now" re-sends. Each is a call to the tracker, so keep it small.
+SYNC_NOW_LIMIT = 10
+
+
+@router.post("/tracking/{provider}/sync")
+async def sync_now(provider: str, session: AsyncSession = Depends(get_session),
+                   user: User = Depends(current_user)) -> dict:
+    """Re-send the most recently read titles to one tracker, now."""
+    from trove.api.access import require
+    from trove.models import ReadingProgress
+    from trove.tracking import mark, sync_item
+
+    require(user, "tracking")
+    if provider not in TRACKERS:
+        raise HTTPException(404, "Unknown tracker")
+    row = await _row(session, user.id, provider)
+    if row is None:
+        raise HTTPException(404, "Not connected")
+    if not (row.enabled and row.sync_progress):
+        raise HTTPException(400, "Turn on Sync for this tracker first")
+    item_ids = list(await session.scalars(
+        select(ReadingProgress.item_id)
+        .where(ReadingProgress.user_id == user.id)
+        .order_by(ReadingProgress.last_read_at.desc().nulls_last(), ReadingProgress.id.desc())
+        .limit(SYNC_NOW_LIMIT)
+    ))
+    sent = skipped = failed = 0
+    for item_id in item_ids:
+        result = (await sync_item(session, user.id, item_id, force=True, only=provider)).get(provider, "skipped")
+        if result == "sent":
+            sent += 1
+        elif result == "skipped":
+            skipped += 1
+        else:
+            failed += 1
+    await session.refresh(row)
+    if not failed:
+        mark(row, None)  # nothing failed this time, so an old error no longer applies
+        await session.commit()
+    return {"checked": len(item_ids), "sent": sent, "skipped": skipped, "failed": failed, "tracker": _out(provider, row)}
+
+
 @router.delete("/tracking/{provider}", status_code=204)
 async def disconnect(provider: str, session: AsyncSession = Depends(get_session),
                      user: User = Depends(current_user)) -> None:

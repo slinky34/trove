@@ -1244,6 +1244,8 @@ export const api = {
   updateTracker: (provider: string, body: { sync?: boolean; library_ids?: number[] | null }) =>
     request<Tracker>(`/tracking/${provider}`, { method: "PATCH", body: JSON.stringify(body) }),
   disconnectTracker: (provider: string) => request<void>(`/tracking/${provider}`, { method: "DELETE" }),
+  syncTrackerNow: (provider: string) =>
+    request<{ checked: number; sent: number; skipped: number; failed: number }>(`/tracking/${provider}/sync`, { method: "POST" }),
   itemTracking: (id: number) => request<{ excluded: boolean; by_series: boolean }>(`/items/${id}/tracking`),
   setItemTracking: (id: number, excluded: boolean) =>
     request<{ excluded: boolean }>(`/items/${id}/tracking`, { method: "PUT", body: JSON.stringify({ excluded }) }),

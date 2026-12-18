@@ -116,9 +116,10 @@ def mark(integration: UserIntegration, error: str | None) -> None:
         integration.last_sync_at = dt.datetime.now(dt.UTC)
 
 
-async def sync_item(session: AsyncSession, user_id: int, item_id: int, force: bool = False) -> dict[str, str]:
-    """Send this user's state for one item to every tracker that wants it.
-    Returns {provider: "sent" | "skipped" | error}. Never raises."""
+async def sync_item(session: AsyncSession, user_id: int, item_id: int, force: bool = False,
+                    only: str | None = None) -> dict[str, str]:
+    """Send this user's state for one item to every tracker that wants it
+    (or just `only`). Returns {provider: "sent" | "skipped" | error}. Never raises."""
     from sqlalchemy.orm import selectinload
 
     from trove.tracking import providers
@@ -128,7 +129,8 @@ async def sync_item(session: AsyncSession, user_id: int, item_id: int, force: bo
         return {}
     rows = await session.execute(
         select(UserIntegration).where(
-            UserIntegration.user_id == user_id, UserIntegration.provider.in_(list(TRACKERS))
+            UserIntegration.user_id == user_id,
+            UserIntegration.provider.in_([only] if only else list(TRACKERS)),
         )
     )
     out: dict[str, str] = {}
