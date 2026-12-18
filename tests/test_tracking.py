@@ -119,3 +119,22 @@ def test_storygraph_page_parsing():
     assert _csrf(page) == "abc&123"
     assert _first_book(page) == "9f2c-77"
     assert _first_book("<p>no results</p>") is None
+
+
+async def test_authors_of_an_item_already_in_the_session(session, tmp_path):
+    """Regression: syncing failed with MissingGreenlet when the item was already loaded."""
+    from trove.models import Author, ItemCredit
+    from trove.tracking.providers import _authors
+
+    lib = Library(name="Books", path=str(tmp_path / "b"), media_type=MediaType.BOOK)
+    session.add(lib)
+    await session.flush()
+    book = Item(library_id=lib.id, media_type=MediaType.BOOK, uuid=str(uuid.uuid4()), title="Dune", sort_title="Dune")
+    herbert, artist = Author(name="Frank Herbert"), Author(name="Some Artist")
+    session.add_all([book, herbert, artist])
+    await session.flush()
+    session.add_all([ItemCredit(item_id=book.id, author_id=herbert.id, role="author", position=0),
+                     ItemCredit(item_id=book.id, author_id=artist.id, role="artist", position=1)])
+    await session.commit()
+    # `book` stays in the session with its credits never loaded, as during a sync.
+    assert await _authors(session, book) == ["Frank Herbert"]

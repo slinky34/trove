@@ -19,6 +19,10 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.36.1
+
+- Fixed Hardcover and StoryGraph syncing failing with "MissingGreenlet ... item_credits". The author lookup no longer lazy-loads an item's credits inside the async sync.
+
 ## 0.36.0
 
 - Single sign-on can now be set up from the web: Settings → Users → Single sign-on. Presets

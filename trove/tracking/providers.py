@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from trove import __version__
-from trove.models import Item, ItemCredit, ReadingProgress, ReadStatus, Series, UserIntegration
+from trove.models import Author, Item, ItemCredit, ReadingProgress, ReadStatus, Series, UserIntegration
 
 UA = f"Trove/{__version__} (+https://github.com/slinky34/trove)"
 
@@ -34,8 +34,16 @@ async def _progress(session: AsyncSession, user_id: int, item_id: int) -> Readin
 
 
 async def _authors(session: AsyncSession, item: Item) -> list[str]:
-    item = await session.get(Item, item.id, options=[selectinload(Item.credits).selectinload(ItemCredit.author)])
-    return [c.author.name for c in item.credits if c.role in ("author", "writer") and c.author] if item else []
+    # Query the credits directly. session.get() returns an Item that is already
+    # in the session as-is, without applying the selectinload, so touching
+    # item.credits then lazy-loads inside async code (MissingGreenlet).
+    rows = await session.scalars(
+        select(Author.name)
+        .join(ItemCredit, ItemCredit.author_id == Author.id)
+        .where(ItemCredit.item_id == item.id, ItemCredit.role.in_(("author", "writer")))
+        .order_by(ItemCredit.position)
+    )
+    return [n for n in rows if n]
 
 
 async def _finished_chapter(session: AsyncSession, user_id: int, series_id: int) -> int | None:
