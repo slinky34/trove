@@ -423,7 +423,7 @@ book, so it runs in the background and never blocks reading or saving.
 
 This software is provided "as is", without warranty of any kind, as set out in the [license](LICENSE). Use it at your own risk and keep backups of your data.
 
-Trove is an independent project. It is not affiliated with, endorsed by or sponsored by Kobo or Rakuten, KOReader, Hardcover, MangaUpdates, Google, Open Library or the Internet Archive, Audible or Amazon, AniList, Apple, MangaDex, Mihon or Tachiyomi, Keiyoushi, Suwayomi, Library Genesis, Anna's Archive, Prowlarr, qBittorrent, SABnzbd, Lidarr, deemix, Deezer, Calibre, BookOrbit or Shelfmark. Phrases like "Shelfmark-style" only describe a kind of feature. All product names and trademarks are the property of their respective owners and are used only to identify the services Trove works with.
+Trove is an independent project and is not affiliated with, endorsed by or sponsored by any of the third-party apps or services it works with. All product names and trademarks are the property of their respective owners.
 
 You are responsible for complying with the terms of service of any service you connect, and with the laws that apply to you. Third-party APIs can change or stop working without notice.
 
