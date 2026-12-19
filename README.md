@@ -31,16 +31,6 @@ Trove itself is one container. Install with Docker Compose (`docker-compose.yml`
 (`portainer-stack.yml`, which pulls `ghcr.io/slinky34/trove`, built by `.github/workflows/build.yaml`).
 Everything lives in one host folder, `LIBRARY_PATH`, mounted at `/library`.
 
-## Status
-
-113 automated tests pass offline (audio parsing and chaptering, comic pages, KOReader hash and kosync
-round-trip, OPDS, podcasts, requests, built-in manga and book-source logic, Libgen parsing, download
-import). Checked end-to-end in a running container: library scan of each type, audiobook playback
-across files, the webtoon reader, and a real MangaDex request downloaded to CBZ and scanned.
-
-Not yet tested against real services: Libgen / Anna's Archive downloads, Prowlarr, qBittorrent,
-SABnzbd, Lidarr, deemix, a physical Kobo, and the KOReader plugin on a device.
-
 ## Quick start
 
 ```bash
@@ -48,7 +38,7 @@ git clone <your-repo> trove && cd trove
 cp .env.example .env
 ```
 
-Edit `.env` — at minimum set a secret and your media paths:
+Edit `.env`. At minimum, set a secret and your media paths:
 
 ```bash
 openssl rand -base64 48   # paste into TROVE_SECRET_KEY
@@ -186,7 +176,7 @@ password signs out all other sessions.
 **Nothing is connected out of the box, and nothing connects itself.** A fresh
 install, a library scan, and the container build all run without contacting any
 third party. Providers are plugged into each instance by its own operator, and
-their credentials live in the database — there are no API tokens in
+their credentials live in the database. There are no API tokens in
 `docker-compose.yml`, `.env`, or the image.
 
 Connect one in **Settings → Integrations**, or over the API:
@@ -210,33 +200,32 @@ with a message naming the fix, rather than failing obscurely or silently falling
 back to an anonymous request.
 
 Providers are declared in [`trove/metadata/providers.py`](trove/metadata/providers.py).
-Adding one means writing a client and appending a `ProviderSpec` — the API and
+Adding one means writing a client and appending a `ProviderSpec`. The API and
 the settings UI render from the registry, so neither needs changing.
 
 ### Scanning is offline
 
 A scan reads files and does nothing else. Metadata is only ever fetched by an
-explicit action — the **Fetch metadata** button on a library, or
+explicit action: the **Fetch metadata** button on a library, or
 `POST /api/v1/metadata/libraries/{id}/enrich`. A library's `fetch_metadata` flag
 is opt-in and only scopes those explicit runs; it can never cause a scan to
 reach out.
 
-This is verified, not asserted: the suite runs green under `--network none`, and
-a container started with deliberately broken DNS registers a user and indexes
-404 files without a single outbound attempt.
+The test suite runs with networking disabled (`--network none`), so a scan that tried to reach
+the network would fail in testing.
 
 ### Hardcover
 
 Two scopes, deliberately. The **instance** connection is used for catalog
 lookups. Reading status is personal, so each user additionally links their **own**
-account under Settings, and progress is only ever written with that user's token
-— syncing everyone's reading through one shared account would be wrong.
+account under Settings, and progress is only ever written with that user's token.
+Syncing everyone's reading through one shared account would be wrong.
 
 Hardcover's free plan allows **5,000 requests/day, burst 10, 60/min**. Trove
 takes that seriously:
 
 - a token-bucket limiter with a daily ceiling ([`ratelimit.py`](trove/metadata/ratelimit.py))
-- every lookup cached in the database, **including negative results** — a large
+- every lookup cached in the database, **including negative results**. A large
   library always has a long tail of unmatched files, and re-asking about them is
   the fastest way to burn the quota
 - ISBN lookups preferred over title search, since they identify an exact edition
@@ -244,12 +233,12 @@ takes that seriously:
 
 Only reading *status* is pushed, never page counts. Hardcover tracks progress
 against a specific edition, and we usually cannot know which edition a user's
-file corresponds to — writing pages against the wrong edition puts visibly wrong
+file corresponds to, and writing pages against the wrong edition puts visibly wrong
 numbers on their profile.
 
 ### MangaUpdates
 
-Public API, no account needed — but it still has to be switched on, so an
+Public API, no account needed, but it still has to be switched on, so an
 instance never contacts it unless asked. Two verified quirks are handled and
 documented in [`mangaupdates.py`](trove/metadata/mangaupdates.py): series IDs are
 large integers (legacy short IDs 404), and `/series/search` ignores
@@ -258,14 +247,14 @@ large integers (legacy short IDs 404), and `/series/search` ignores
 ### How credentials are stored
 
 Provider tokens are **encrypted at rest**. The database holds ciphertext, so a
-leaked `trove.db` — a support bundle, a backup of just the database, a snapshot
-pasted into an issue — yields no usable tokens on its own. It does not protect a
+leaked `trove.db` (a support bundle, a backup of just the database, a snapshot
+pasted into an issue) yields no usable tokens on its own. It does not protect a
 fully compromised host: with both the database and the key, an attacker has the
 credentials. That is the realistic threat model here, and worth stating plainly
 rather than implying more.
 
 Kobo sync tokens are **hashed, not encrypted**. That token is only ever checked,
-never read back — the sync URL is shown once at registration — so storing a
+never read back (the sync URL is shown once at registration), so storing a
 SHA-256 is strictly better: it stays indexable for the per-request lookup, and
 the stored form is useless even to someone holding the encryption key.
 
@@ -279,7 +268,7 @@ docker compose run --rm trove trove keygen      # generate one
 
 Put it in `TROVE_ENCRYPTION_KEYS` and the key never enters the data volume, so
 database and key are separated. Leave it unset and Trove generates one on first
-use at `<data_dir>/credentials.key`, mode 0600 — zero-config, still protects the
+use at `<data_dir>/credentials.key`, mode 0600. This needs no setup and still protects the
 database on its own, but a backup of the whole data directory then contains both
 halves. The startup log says which mode is active.
 
@@ -308,7 +297,7 @@ in Settings with an explanation, provider-backed endpoints return 409 rather
 than 500, and `trove rotate-credentials` names the rows it could not read. The
 fix is to add the old key back, or reconnect the integration.
 
-This is deliberate: raising on load would fail every query touching the table —
+This is deliberate: raising on load would fail every query touching the table,
 including the settings page the operator needs in order to fix it.
 
 ## Kobo sync
@@ -318,7 +307,7 @@ device in Settings, copy the sync URL once, and set `api_endpoint` in
 `.kobo/Kobo/Kobo eReader.conf` on the device.
 
 The endpoints are implemented and authenticate correctly, and the sync payloads
-have been exercised over HTTP — but never against a real e-reader. Expect to
+have been exercised over HTTP, but never against a real e-reader. Expect to
 find bugs.
 
 ---
@@ -336,7 +325,7 @@ cd web && npm install && npm run dev
 ```
 
 ```bash
-pytest          # 92 tests
+pytest
 ruff check .
 ```
 
@@ -361,11 +350,11 @@ trove/
   db.py                async engine/session; SQLite WAL pragmas
   security.py          argon2 hashing, JWT
   models/              SQLAlchemy models
-    catalog.py         Item/Series/MediaFile/Author — one Item table for all media
+    catalog.py         Item/Series/MediaFile/Author: one Item table for all media
   scanner/
     walker.py          filesystem traversal; groups audiobook folders
     service.py         reconciles disk against the catalog
-    parsers/           epub (full), comic (CBZ), pdf (minimal), audio (stub)
+    parsers/           EPUB, PDF, comic (CBZ/CBR/CB7) and audio parsers
   metadata/
     ratelimit.py       token bucket + daily ceiling
     cache.py           DB-backed provider cache, negative caching
@@ -394,7 +383,7 @@ web/                   React + Vite SPA (epub.js reader)
   does not helpfully undo the correction.
 - **No provider is contacted implicitly.** Integrations are opt-in per instance
   and every call site checks the connection first, so an un-configured Trove is
-  observably offline — which is also what makes the test suite runnable with no
+  observably offline, which is also what makes the test suite runnable with no
   network at all.
 - **Secrets are protected at the column level.** `EncryptedText` means a new
   credential is covered by declaring its column with that type, rather than by
@@ -419,53 +408,35 @@ correct. Position is also flushed immediately when the reader unmounts.
 Progress is stored twice: `percent` (portable, what providers understand) and
 `locator`, the EPUB CFI, which is what actually restores your exact place.
 Percentages need epub.js to generate locations first, which is slow on a large
-book — so it runs in the background and never blocks reading or saving.
+book, so it runs in the background and never blocks reading or saving.
 
 ## Known issues
 
 - **Kobo sync is unvalidated against hardware** (above).
 - **Percentages lag on first open.** Until epub.js finishes generating locations
   the reader shows 0%, though the exact position is already being saved.
-- **Intermittent 500s seen once, unexplained.** During the first smoke run,
-  DB-backed routes returned occasional 500s. After fixing the logging bug below,
-  this could not be reproduced across single/multi-container, bind-mount/volume,
-  idle and 400-file-scan-under-load configurations (150-request soak: 0 failures).
-  No traceback was ever captured, so the cause remains unconfirmed. The exception
-  middleware in `trove/main.py` will capture it if it recurs — please open an
-  issue with the traceback.
-
-### Fixed during development (each has a regression test or a comment at the site)
-
-- Applying migrations at boot called Alembic's `fileConfig()`, which defaults to
-  `disable_existing_loggers=True`, silently disabling uvicorn's access *and
-  error* loggers for the life of the process — no request logs and, worse, no
-  tracebacks. Guarded in `alembic/env.py`.
-- `index.html` was served cacheable, so browsers kept loading a stale,
-  content-hashed bundle after every upgrade. Now `no-cache`.
-- The scanner lazy-loaded a new item's relationships inside the async session,
-  raising `greenlet_spawn has not been called` and losing the item.
-- `percentageFromCfi` throws before locations exist; thrown inside epub.js's
-  event handler it was swallowed, silently disabling all progress saving.
-- The reader's cleanup used shared refs, so under StrictMode one mount destroyed
-  the other's live rendition.
-- An expired session left the authenticated shell mounted showing an empty
-  library instead of returning to the login screen.
-- The container entrypoint logged its startup banner to stdout, corrupting the
-  output of one-shot commands like `docker run --rm trove trove keygen`.
-- Losing the encryption key made the settings page 500 — the one page needed to
-  recover from it.
+- **Some integrations are untested against real services:** Library Genesis and Anna's
+  Archive downloads, Prowlarr, qBittorrent, SABnzbd, Lidarr, deemix, and the KOReader
+  plugin on a physical device. Please open an issue if one of them misbehaves.
 
 ## Disclaimer
 
-- **No warranty.** This is a personal hobby project, provided **as is**, without warranty of any kind. You use it at your own risk. I'm not liable for lost data, broken setups, account problems or any other damage that comes from using it (see the license for the full terms). Keep backups.
-- **Unofficial.** Trove is an independent project. It is not affiliated with, endorsed by or sponsored by Kobo or Rakuten, KOReader, Hardcover, MangaUpdates, Google, Open Library or the Internet Archive, Audible or Amazon, AniList, Apple, MangaDex, Mihon or Tachiyomi, Keiyoushi, Suwayomi, Library Genesis, Anna's Archive, Prowlarr, qBittorrent, SABnzbd, Lidarr, deemix, Deezer, Calibre, BookOrbit or Shelfmark. Phrases like "Shelfmark-style" only describe a kind of feature. Those names and any related logos and trademarks belong to their owners and are used here only to describe what the app works with.
-- **Third-party services.** You are responsible for following the terms of service of anything you connect it to, and the laws where you live. Outside services can change or shut off their APIs at any time, which can break features without notice.
-- **Downloads and copyright.** Trove doesn't host, upload or supply any books, comics, audiobooks or music, and none come with it. The download features are tools that connect to sources and services **you** choose and set up. Some of those sources may offer material that you don't have the right to download where you live. Only download content that you own, that's in the public domain, or that you're otherwise legally allowed to download. I don't condone piracy, and how you use these features is your responsibility.
-- **Manga extensions.** Mihon/Tachiyomi extension repositories are third-party code. Trove runs them through the bundled Suwayomi engine only after you turn the feature on and add a repository. Only add repositories you trust.
-- **AI-assisted code.** Much of this project was written with the help of AI coding tools (Anthropic's Claude) and then reviewed and tested by me. It can still contain bugs or security problems that a careful human author would have caught, so read the code before you trust it with anything important.
-- **Security.** Please report vulnerabilities privately, as described in [SECURITY.md](SECURITY.md).
-- **Third-party software.** Open-source components this project uses, and their licenses, are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+This software is provided "as is", without warranty of any kind, as set out in the [license](LICENSE). Use it at your own risk and keep backups of your data.
+
+Trove is an independent project. It is not affiliated with, endorsed by or sponsored by Kobo or Rakuten, KOReader, Hardcover, MangaUpdates, Google, Open Library or the Internet Archive, Audible or Amazon, AniList, Apple, MangaDex, Mihon or Tachiyomi, Keiyoushi, Suwayomi, Library Genesis, Anna's Archive, Prowlarr, qBittorrent, SABnzbd, Lidarr, deemix, Deezer, Calibre, BookOrbit or Shelfmark. Phrases like "Shelfmark-style" only describe a kind of feature. All product names and trademarks are the property of their respective owners and are used only to identify the services Trove works with.
+
+You are responsible for complying with the terms of service of any service you connect, and with the laws that apply to you. Third-party APIs can change or stop working without notice.
+
+Trove doesn't host, upload or supply any books, comics, audiobooks or music, and none come with it. The download features are tools that connect to sources and services you choose and set up. Some of those sources may offer material that you don't have the right to download where you live. Only download content that you own, that's in the public domain, or that you're otherwise legally allowed to download. The maintainer does not condone piracy, and how you use these features is your responsibility.
+
+Mihon/Tachiyomi extension repositories are third-party code. Trove runs them through the bundled Suwayomi engine only after you turn the feature on and add a repository. Only add repositories you trust.
+
+Parts of this project were written with the help of AI coding tools and reviewed by the maintainer.
+
+## Security
+
+To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE). Third-party components and their licenses are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
