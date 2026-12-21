@@ -1,0 +1,27 @@
+{
+  "name": "trove-desktop",
+  "productName": "Trove",
+  "version": "1.0.0",
+  "description": "Your books, audiobooks and comics, from your own Trove server.",
+  "author": "OmieGFX",
+  "homepage": "https://github.com/slinky34/trove",
+  "private": true,
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/address.test.js",
+    "smoke": "node test/smoke.js",
+    "dist": "electron-builder --win --linux --publish never"
+  },
+  "devDependencies": { "electron": "45.8.2", "electron-builder": "26.18.0" },
+  "build": {
+    "appId": "com.omiegfx.trove",
+    "files": ["src/**/*", "package.json"],
+    "directories": { "output": "dist", "buildResources": "build" },
+    "electronFuses": { "runAsNode": false, "enableNodeOptionsEnvironmentVariable": false, "enableNodeCliInspectArguments": false, "onlyLoadAppFromAsar": true },
+    "win": { "icon": "build/icon.png", "target": [{ "target": "nsis", "arch": ["x64", "arm64"] }, { "target": "portable", "arch": ["x64"] }] },
+    "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true, "artifactName": "Trove-Setup-${version}-${arch}.${ext}" },
+    "portable": { "artifactName": "Trove-Portable-${version}.${ext}" },
+    "linux": { "icon": "build/icon.png", "category": "AudioVideo", "maintainer": "OmieGFX <slinky34@users.noreply.github.com>", "artifactName": "Trove-${version}-${arch}.${ext}", "target": [{ "target": "AppImage", "arch": ["x64", "arm64"] }, { "target": "deb", "arch": ["x64", "arm64"] }] }
+  }
+}

@@ -1,0 +1,141 @@
+import AVKit
+import SwiftUI
+import TroveKit
+
+struct MiniPlayer: View {
+    @Environment(AppSession.self) private var session
+    @Environment(Router.self) private var router
+    var body: some View {
+        let p = session.player
+        if let item = p.item {
+            HStack(spacing: 12) {
+                Button { router.showPlayer = true } label: {
+                    HStack(spacing: 12) {
+                        Cover(url: Cover.url(item, session), title: item.title, ratio: 1, radius: 6).frame(width: 42)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(item.title).font(.subheadline.weight(.medium)).lineLimit(1)
+                            Text(p.error ?? p.chapter?.title ?? item.byline).font(.caption).foregroundStyle(p.error == nil ? Color.secondary : .red).lineLimit(1)
+                        }
+                        Spacer(minLength: 0)
+                    }.contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityLabel("Now playing: \(item.title)").accessibilityHint("Opens the player")
+                Button("Back 15 seconds", systemImage: "gobackward.15") { p.skip(-15) }
+                PlayButton().font(.title2)
+                Button("Close player", systemImage: "xmark") { p.close() }.foregroundStyle(.secondary)
+            }
+            .labelStyle(.iconOnly).buttonStyle(.plain).font(.title3).padding(.horizontal, 12).padding(.vertical, 8)
+            .background(.regularMaterial)
+            .overlay(alignment: .top) { GeometryReader { g in Rectangle().fill(Theme.accent).frame(width: p.duration > 0 ? g.size.width * p.position / p.duration : 0, height: 2) }.frame(height: 2) }
+        }
+    }
+}
+
+struct PlayButton: View {
+    @Environment(AppSession.self) private var session
+    var body: some View {
+        let p = session.player
+        Button { p.toggle() } label: {
+            if p.loading { ProgressView() } else { Image(systemName: p.playing ? "pause.fill" : "play.fill").contentTransition(.symbolEffect(.replace)) }
+        }.buttonStyle(.plain).accessibilityLabel(p.playing ? "Pause" : "Play")
+    }
+}
+
+struct PlayerView: View {
+    @Environment(AppSession.self) private var session
+    @Environment(\.dismiss) private var dismiss
+    @State private var dragging: Double?
+    @State private var showChapters = false
+
+    var body: some View {
+        let p = session.player
+        VStack(spacing: 20) {
+            HStack {
+                Button("Close", systemImage: "chevron.down") { dismiss() }.labelStyle(.iconOnly).font(.title3.bold()).keyboardShortcut(.cancelAction)
+                Spacer()
+                #if os(iOS)
+                AirPlay().frame(width: 34, height: 34)
+                #endif
+            }.buttonStyle(.plain)
+            if let item = p.item {
+                Cover(url: Cover.url(item, session), title: item.title, ratio: 1, radius: 16, maxPixels: 1000).frame(maxWidth: 340).shadow(color: .black.opacity(0.4), radius: 24, y: 12)
+                VStack(spacing: 4) {
+                    Text(item.title).font(.title2.bold()).lineLimit(2).multilineTextAlignment(.center)
+                    Text(item.byline).foregroundStyle(.secondary).lineLimit(1)
+                    if let c = p.chapter { Text(c.title).font(.subheadline).foregroundStyle(Theme.accent).lineLimit(1) }
+                    if let e = p.error { Text(e).font(.footnote).foregroundStyle(.red).multilineTextAlignment(.center) }
+                }
+                VStack(spacing: 2) {
+                    Slider(value: .init(get: { dragging ?? p.position }, set: { dragging = $0 }), in: 0...max(1, p.duration)) { editing in
+                        if !editing, let d = dragging { p.seek(d); dragging = nil }
+                    }.accessibilityLabel("Position").accessibilityValue("\(clock(p.position)) of \(clock(p.duration))")
+                    HStack { Text(clock(dragging ?? p.position)); Spacer(); Text("-" + clock((p.duration - (dragging ?? p.position)) / Double(p.rate))) }.font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                }
+                HStack(spacing: 30) {
+                    Button("Previous chapter", systemImage: "backward.end.fill") { p.previousChapter() }.disabled((p.timeline?.chapters.count ?? 0) < 2)
+                    Button("Back 15 seconds", systemImage: "gobackward.15") { p.skip(-15) }.font(.title)
+                    PlayButton().font(.system(size: 46)).frame(width: 60, height: 60)
+                    Button("Forward 30 seconds", systemImage: "goforward.30") { p.skip(30) }.font(.title)
+                    Button("Next chapter", systemImage: "forward.end.fill") { p.nextChapter() }.disabled(p.timeline?.nextChapter(from: p.position) == nil)
+                }.labelStyle(.iconOnly).buttonStyle(.plain).font(.title3)
+                HStack(spacing: 22) {
+                    Menu("\(p.rate.formatted())×") {
+                        ForEach([0.75, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3] as [Float], id: \.self) { r in Button { p.rate = r } label: { if r == p.rate { Label("\(r.formatted())×", systemImage: "checkmark") } else { Text("\(r.formatted())×") } } }
+                    }.accessibilityLabel("Speed, \(p.rate.formatted()) times")
+                    Menu {
+                        ForEach([5, 15, 30, 45, 60], id: \.self) { m in Button("\(m) minutes") { p.setSleep(minutes: m) } }
+                        if p.chapter != nil { Button("End of chapter") { p.sleepAtChapterEnd() } }
+                        if p.sleep != .off { Button("Turn off", role: .destructive) { p.setSleep(minutes: nil) } }
+                    } label: {
+                        switch p.sleep {
+                        case .off: Label("Sleep", systemImage: "moon")
+                        case .at(let d): Label { Text(d, style: .timer).monospacedDigit() } icon: { Image(systemName: "moon.fill") }
+                        case .endOfChapter: Label("End of chapter", systemImage: "moon.fill")
+                        }
+                    }
+                    if (p.timeline?.chapters.count ?? 0) > 1 || !p.queue.isEmpty { Button("Chapters", systemImage: "list.bullet") { showChapters = true } }
+                }.fixedSize()
+            } else { ContentUnavailableView("Nothing playing", systemImage: "headphones") }
+            Spacer(minLength: 0)
+        }
+        .padding(24)
+        #if os(macOS)
+        .frame(width: 460, height: 700)
+        #endif
+        .sheet(isPresented: $showChapters) { ChapterList().environment(session) }
+    }
+}
+
+struct ChapterList: View {
+    @Environment(AppSession.self) private var session
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        let p = session.player
+        NavigationStack {
+            ScrollViewReader { scroll in
+                List {
+                    if !p.queue.isEmpty {
+                        Section("Up next") { ForEach(p.queue) { i in HStack { Text(i.title); Spacer(); Button("Remove", systemImage: "minus.circle") { p.dequeue(i.id) }.labelStyle(.iconOnly).buttonStyle(.plain) } } }
+                    }
+                    Section("Chapters") {
+                        ForEach(Array((p.timeline?.chapters ?? []).enumerated()), id: \.offset) { i, c in
+                            Button { p.seek(c.start); p.resume(); dismiss() } label: {
+                                HStack { Text(c.title).fontWeight(i == p.chapterIndex ? .bold : .regular).foregroundStyle(i == p.chapterIndex ? Theme.accent : .primary); Spacer(); Text(clock(c.start)).monospacedDigit().foregroundStyle(.secondary) }.contentShape(Rectangle())
+                            }.buttonStyle(.plain).id(i)
+                        }
+                    }
+                }.onAppear { scroll.scrollTo(p.chapterIndex, anchor: .center) }
+            }
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+        #if os(macOS)
+        .frame(width: 420, height: 520)
+        #endif
+    }
+}
+
+#if os(iOS)
+struct AirPlay: UIViewRepresentable {
+    func makeUIView(context: Context) -> AVRoutePickerView { let v = AVRoutePickerView(); v.activeTintColor = UIColor(Theme.accent); v.tintColor = .label; return v }
+    func updateUIView(_: AVRoutePickerView, context: Context) {}
+}
+#endif

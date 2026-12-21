@@ -25,6 +25,7 @@ them.
 | **Metadata** (BookOrbit-style) | Google Books, Open Library, Audible (narrators, series, runtime), AniList (manga/manhwa) work with no account; Hardcover and MangaUpdates too. New items are matched automatically after each scan (per library "Auto metadata"). Every item has **Edit** (all fields, people, series, tags, cover upload/URL; edits lock the item), **Find metadata** (search all providers, pick one) and **Refresh**. Libraries have **Refresh metadata**. |
 | **Music requests** (Jukebox-style) | Deezer search; albums/artists go to Lidarr, single songs to deemix (`docker compose --profile music up -d`). |
 | **KOReader** | kosync-compatible progress sync at `/kosync`, OPDS at `/opds`, and a Trove plugin (Settings → KOReader & Kobo → download) that sets both up in one step and sends reading status and highlights back to Trove. |
+| **Apps** | iPhone, iPad, Mac, Apple TV, Android, Windows and Linux, with downloads for offline use in the phone, tablet and Mac apps. The source is in [`apps/`](apps/README.md). |
 | **Users** | Admins create users, reset passwords, set admin / auto-approve. |
 
 Trove itself is one container. Install with Docker Compose (`docker-compose.yml`) or Portainer
@@ -365,6 +366,7 @@ trove/
   api/v1/              REST endpoints
   kobo/router.py       Kobo sync protocol
 web/                   React + Vite SPA (epub.js reader)
+apps/                  iPhone, iPad, Mac, Apple TV, Android, Windows and Linux apps (see apps/README.md)
 ```
 
 ### Design notes

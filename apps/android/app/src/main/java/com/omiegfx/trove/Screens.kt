@@ -1,0 +1,403 @@
+@file:kotlin.OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+package com.omiegfx.trove
+
+import android.content.Intent
+import android.net.Uri
+import android.text.Html
+import android.text.format.Formatter
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.*
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.*
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import okhttp3.HttpUrl
+import java.util.Locale
+
+fun clock(s: Double): String { val t = maxOf(0.0, s).toLong(); val h = t / 3600; val m = t / 60 % 60; return if (h > 0) "%d:%02d:%02d".format(h, m, t % 60) else "%d:%02d".format(m, t % 60) }
+fun length(s: Double): String { val m = (s / 60).toLong(); return if (m >= 60) "${m / 60} hr ${m % 60} min" else "${maxOf(1, m)} min" }
+fun plain(html: String) = Html.fromHtml(html, Html.FROM_HTML_MODE_COMPACT).toString().trim()
+private fun number(d: Double) = if (d % 1.0 == 0.0) d.toLong().toString() else d.toString()
+val Muted @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
+
+/** Loads something for a screen, again whenever a key changes, keeping what's there meanwhile. */
+@Composable fun <T> load(vararg keys: Any?, block: suspend () -> T): Triple<T?, String?, () -> Unit> {
+    var value by remember { mutableStateOf<T?>(null) }; var problem by remember { mutableStateOf<String?>(null) }; var again by remember { mutableIntStateOf(0) }
+    LaunchedEffect(*keys, again) { try { value = block(); problem = null } catch (e: TroveError) { problem = e.message } }
+    return Triple(value, problem) { again++ }
+}
+@Composable fun Waiting(value: Any?, problem: String?, retry: () -> Unit) {
+    if (value != null) return
+    Column(Modifier.fillMaxSize().padding(32.dp), Arrangement.Center, Alignment.CenterHorizontally) {
+        if (problem == null) CircularProgressIndicator() else { Text(problem, textAlign = TextAlign.Center); Spacer(Modifier.height(12.dp)); OutlinedButton(retry) { Text("Try again") } }
+    }
+}
+@Composable fun Empty(title: String, detail: String = "") = Column(Modifier.fillMaxWidth().padding(40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Text(title, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center); if (detail.isNotEmpty()) Text(detail, color = Muted, textAlign = TextAlign.Center)
+}
+@Composable fun Page(title: String, actions: @Composable RowScope.() -> Unit = {}, body: @Composable () -> Unit) {
+    val nav = LocalNav.current
+    Column(Modifier.fillMaxSize()) {
+        TopAppBar({ Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) }, navigationIcon = { if (nav.depth > 1) IconButton({ nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } }, actions = actions)
+        Box(Modifier.weight(1f)) { body() }
+    }
+}
+
+@Composable fun Cover(model: Any?, title: String, ratio: Float, modifier: Modifier = Modifier, radius: Dp = 8.dp) {
+    val hue = remember(title) { (title.hashCode() and 0xFFFF) % 360f }
+    Box(modifier.aspectRatio(ratio).clip(RoundedCornerShape(radius)).background(Brush.verticalGradient(listOf(Color.hsv(hue, .45f, .42f), Color.hsv(hue, .38f, .55f)))), Alignment.Center) {
+        Text(title, Modifier.padding(8.dp), Color.White, fontFamily = FontFamily.Serif, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 5, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+        if (model != null) AsyncImage(model, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+    }
+}
+fun coverOf(i: Item): Any? = session.downloads.cover(i.id) ?: if (i.hasCover) session.client?.cover(i.id) else null
+
+@Composable fun ItemCard(item: Item, modifier: Modifier = Modifier) {
+    val nav = LocalNav.current
+    val title = if (item.isSeriesCard) item.seriesName ?: item.title else item.title
+    val detail = if (item.isSeriesCard) item.seriesItemCount!!.let { if (it == 1) "1 chapter" else "$it chapters" } else item.byline
+    Column(modifier.clickable { nav.go(if (item.isSeriesCard) Screen.Series(item.seriesId!!) else Screen.Detail(item.id)) }.semantics(mergeDescendants = true) { contentDescription = "$title, $detail" }) {
+        Box {
+            Cover(coverOf(item), title, item.mediaType.coverRatio)
+            val p = item.progress
+            if (!item.isSeriesCard && p != null) {
+                if (p.going) LinearProgressIndicator({ (p.percent / 100).toFloat() }, Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(6.dp), color = Ruby, trackColor = Color.Black.copy(.55f), drawStopIndicator = {})
+                if (p.status == "finished") Icon(Icons.Filled.CheckCircle, "Finished", Modifier.align(Alignment.TopEnd).padding(6.dp).background(Color.White, RoundedCornerShape(50)), Ruby)
+            }
+        }
+        Text(title, Modifier.padding(top = 6.dp), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+        if (detail.isNotEmpty()) Text(detail, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = Muted)
+    }
+}
+private fun LazyListScope.shelf(title: String, list: List<Item>, all: (() -> Unit)? = null) {
+    if (list.isEmpty()) return
+    item(key = title) {
+        Column(Modifier.padding(bottom = 24.dp)) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                Text(title, Modifier.weight(1f).padding(vertical = 10.dp).semantics { heading() }, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                if (all != null) TextButton(all) { Text("See all") }
+            }
+            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) { items(list, key = { it.id }) { ItemCard(it, Modifier.width(if (it.mediaType.isAudio) 150.dp else 124.dp)) } }
+        }
+    }
+}
+@Composable fun CoverGrid(list: List<Item>, end: () -> Unit = {}) = LazyVerticalGrid(GridCells.Adaptive(112.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+    items(list, key = { it.id }) { ItemCard(it) }
+    if (list.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { LaunchedEffect(list.size) { end() } }
+}
+
+// MARK: Signing in
+
+@Composable fun SignInScreen() {
+    val scope = rememberCoroutineScope(); val context = LocalContext.current
+    var address by rememberSaveable { mutableStateOf("") }; var server by remember { mutableStateOf<HttpUrl?>(null) }; var sso by remember { mutableStateOf(SsoConfig()) }
+    var useKey by remember { mutableStateOf(false) }; var name by rememberSaveable { mutableStateOf("") }; var secret by remember { mutableStateOf("") }; var busy by remember { mutableStateOf(false) }
+    fun attempt(work: suspend () -> Unit) { if (busy) return; busy = true; session.notice = null; scope.launch { try { work() } catch (e: TroveError) { session.notice = e.message } finally { busy = false } } }
+    fun find() = attempt { val u = TroveClient.parseAddress(address) ?: throw TroveError(400, "That doesn't look like a server address."); sso = TroveClient.probe(u); server = u }
+    fun enter() = attempt { val s = server!!; val c = if (useKey) TroveClient.signIn(s, secret.trim()) else TroveClient.signIn(s, name.trim(), secret); secret = ""; session.signIn(s, c) }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).safeDrawingPadding().padding(24.dp), Arrangement.Center, Alignment.CenterHorizontally) {
+        Column(Modifier.widthIn(max = 460.dp).fillMaxWidth(), Arrangement.spacedBy(14.dp), Alignment.CenterHorizontally) {
+            Box(Modifier.size(96.dp).clip(RoundedCornerShape(22.dp)).background(Brush.linearGradient(listOf(Color(0xFFFF6A5C), Ruby, Color(0xFFB8123A))))) { Image(painterResource(R.drawable.ic_gem), null, Modifier.fillMaxSize()) }
+            Text("Trove", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+            Text("Your books, audiobooks and comics, from your own server.", color = Muted, textAlign = TextAlign.Center)
+            val s = server; val done = KeyboardActions(onGo = { if (s == null) find() else enter() })
+            if (s == null) {
+                OutlinedTextField(address, { address = it }, Modifier.fillMaxWidth(), label = { Text("Server address") }, placeholder = { Text("192.168.1.10:11881") }, supportingText = { Text("The address you open Trove at in a browser.") }, singleLine = true, keyboardOptions = KeyboardOptions(KeyboardCapitalization.None, false, KeyboardType.Uri, ImeAction.Go), keyboardActions = done)
+                Button({ find() }, Modifier.fillMaxWidth(), enabled = !busy && address.isNotBlank()) { Text(if (busy) "Looking…" else "Continue") }
+            } else {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { Text(s.host + if (s.port in listOf(80, 443)) "" else ":${s.port}", Modifier.weight(1f)); TextButton({ server = null; session.notice = null }) { Text("Change") } }
+                if (!s.isHttps) Text("This connection isn't encrypted. That's fine at home; use an https address when you're away.", style = MaterialTheme.typography.bodySmall, color = Muted)
+                if (sso.enabled && sso.app) OutlinedButton({ try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(session.beginSso(s)))) } catch (e: android.content.ActivityNotFoundException) { session.notice = "There's no browser on this device to sign in with." } }, Modifier.fillMaxWidth()) { Text("Sign in with ${sso.name}") }
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) { listOf("Password", "API key").forEachIndexed { i, t -> SegmentedButton(useKey == (i == 1), { useKey = i == 1; secret = "" }, SegmentedButtonDefaults.itemShape(i, 2)) { Text(t) } } }
+                if (!useKey) OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("Username") }, singleLine = true, keyboardOptions = KeyboardOptions(KeyboardCapitalization.None, false, KeyboardType.Text, ImeAction.Next))
+                OutlinedTextField(secret, { secret = it }, Modifier.fillMaxWidth(), label = { Text(if (useKey) "API key (trove_…)" else "Password") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(KeyboardCapitalization.None, false, KeyboardType.Password, ImeAction.Go), keyboardActions = done)
+                if (useKey) Text("Make one on your server under Settings → Account → API keys.", style = MaterialTheme.typography.bodySmall, color = Muted)
+                else if (sso.enabled && !sso.app) Text("To use ${sso.name} here, update your server to Trove 0.37, or sign in with an API key.", style = MaterialTheme.typography.bodySmall, color = Muted)
+                Button({ enter() }, Modifier.fillMaxWidth(), enabled = !busy && secret.isNotEmpty() && (useKey || name.isNotBlank())) { Text(if (busy) "Signing in…" else "Sign in") }
+            }
+            session.notice?.let { Text(it, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center) }
+        }
+    }
+}
+
+// MARK: Browsing
+
+private class HomeData(val going: List<Item>, val fresh: List<Item>, val wanted: List<Item>, val recent: List<Pair<Library, List<Item>>>)
+@Composable fun HomeScreen() {
+    val nav = LocalNav.current; val scope = rememberCoroutineScope(); var pulling by remember { mutableStateOf(false) }
+    val (data, problem, again) = load(session.saves, session.offline) {
+        val c = session.client!!
+        coroutineScope {
+            val a = async { c.continueItems() }; val b = async { c.newChapters() }; val w = async { c.wantToRead() }
+            val r = c.libraries().filter { it.enabled }.map { l -> async { l to c.items(library = l.id, sort = "updated", order = "desc", limit = 20).items } }
+            HomeData(a.await(), b.await(), w.await(), r.map { it.await() })
+        }
+    }
+    Page("Home") {
+        PullToRefreshBox(pulling, { scope.launch { pulling = true; session.refresh().join(); again(); delay(400); pulling = false } }, Modifier.fillMaxSize()) {
+            LazyColumn(Modifier.fillMaxSize()) {
+                if (session.offline) { item { Text("Can't reach your server. Downloads still work.", Modifier.fillMaxWidth().padding(16.dp).background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(12.dp)).padding(14.dp)) }; shelf("On this phone", session.downloads.saved.values.map { it.item }) }
+                data?.let { d ->
+                    shelf("Continue", d.going); shelf("New chapters", d.fresh)
+                    d.recent.forEach { (l, i) -> shelf("New in ${l.name}", i) { nav.go(Screen.LibraryItems(l)) } }
+                    shelf("Want to read", d.wanted)
+                    if (d.going.isEmpty() && d.recent.all { it.second.isEmpty() }) item { Empty("Nothing here yet", "Add a library on your Trove server and it shows up here.") }
+                }
+            }
+            if (!session.offline) Waiting(data, problem, again)
+        }
+    }
+}
+
+@Composable fun LibrariesScreen() {
+    val nav = LocalNav.current
+    val (libs, problem, again) = load(session.offline) { session.client!!.libraries().filter { it.enabled } }
+    val (shelves, _, _) = load(session.offline) { session.client!!.shelves() }
+    Page("Library") {
+        LazyColumn(Modifier.fillMaxSize()) {
+            items(libs ?: emptyList()) { l -> Line(when (l.mediaType) { MediaType.BOOK -> Icons.Outlined.Book; MediaType.AUDIOBOOK -> Icons.Outlined.Headphones; MediaType.COMIC -> Icons.Outlined.AutoStories; MediaType.PODCAST -> Icons.Outlined.Mic }, l.name, "${l.itemCount}") { nav.go(Screen.LibraryItems(l)) } }
+            items(shelves ?: emptyList()) { s -> Line(Icons.Outlined.CollectionsBookmark, s.name, "${s.count}") { nav.go(Screen.ShelfItems(s)) } }
+            item { Line(Icons.Outlined.Download, "Downloads", "${session.downloads.saved.size}") { nav.go(Screen.Downloads) } }
+            if (libs == null && problem != null) item { Empty("That didn't load", problem) }
+        }
+    }
+}
+@Composable private fun Line(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, detail: String, tap: () -> Unit) =
+    ListItem({ Text(title) }, Modifier.clickable(onClick = tap), leadingContent = { Icon(icon, null) }, trailingContent = { Text(detail, color = Muted) })
+
+@Composable fun LibraryScreen(library: Library) {
+    if (library.mediaType == MediaType.PODCAST) { PodcastsScreen(library.name); return }
+    val scope = rememberCoroutineScope(); var sort by rememberSaveable { mutableStateOf("title") }; var status by rememberSaveable { mutableStateOf("") }; var menu by remember { mutableStateOf(false) }
+    var list by remember { mutableStateOf<List<Item>?>(null) }; var total by remember { mutableIntStateOf(Int.MAX_VALUE) }; var busy by remember { mutableStateOf(false) }; var problem by remember { mutableStateOf<String?>(null) }
+    suspend fun more(fresh: Boolean) {
+        val have = if (fresh) emptyList() else list ?: emptyList()
+        if (!fresh && (busy || have.size >= total)) return
+        busy = true
+        try {
+            val p = session.client!!.items(library = library.id, sort = sort, order = if (sort == "title") "asc" else "desc", status = status.ifEmpty { null }, offset = have.size)
+            val ids = have.mapTo(HashSet()) { it.id }; val new = p.items.filter { it.id !in ids }
+            list = have + new; total = if (new.isEmpty()) have.size else p.total; problem = null
+        } catch (e: TroveError) { problem = e.message } finally { busy = false }
+    }
+    LaunchedEffect(sort, status) { list = null; more(true) }
+    Page(library.name, { Box { IconButton({ menu = true }) { Icon(Icons.Filled.FilterList, "Sort and filter") }
+        DropdownMenu(menu, { menu = false }) {
+            listOf("title" to "Title", "updated" to "Recently updated", "added" to "Recently added", "published" to "Published").forEach { (k, t) -> DropdownMenuItem({ Text(t) }, { sort = k; menu = false }, leadingIcon = { if (sort == k) Icon(Icons.Filled.Check, "Selected") }) }
+            HorizontalDivider()
+            listOf("" to "Everything", "reading" to "In progress", "unread" to "Not started", "finished" to "Finished", "want_to_read" to "Want to read").forEach { (k, t) -> DropdownMenuItem({ Text(t) }, { status = k; menu = false }, leadingIcon = { if (status == k) Icon(Icons.Filled.Check, "Selected") }) }
+        } } }) {
+        list?.let { if (it.isEmpty()) Empty("Nothing matches") else CoverGrid(it) { scope.launch { more(false) } } }
+        Waiting(list, problem) { scope.launch { more(true) } }
+    }
+}
+@Composable fun ShelfScreen(shelf: Shelf) { val (l, p, r) = load(shelf.id) { session.client!!.shelfItems(shelf.id).items }; Page(shelf.name) { l?.let { if (it.isEmpty()) Empty("This shelf is empty") else CoverGrid(it) }; Waiting(l, p, r) } }
+
+@Composable fun SearchScreen() {
+    var q by rememberSaveable { mutableStateOf("") }; var found by remember { mutableStateOf<List<Item>?>(null) }; var problem by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(q) { problem = null; if (q.isBlank()) { found = null; return@LaunchedEffect }; delay(300); try { found = session.client!!.items(q = q.trim()).items } catch (e: TroveError) { problem = e.message } }
+    Page("Search") { Column {
+        OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp), placeholder = { Text("Titles, authors, series") }, leadingIcon = { Icon(Icons.Filled.Search, null) }, trailingIcon = { if (q.isNotEmpty()) IconButton({ q = "" }) { Icon(Icons.Filled.Close, "Clear") } }, singleLine = true, shape = RoundedCornerShape(50))
+        problem?.let { Empty("That didn't load", it) } ?: found?.let { if (it.isEmpty()) Empty("No results for “$q”") else CoverGrid(it) } ?: Empty("Search your library", "Titles, authors and series.")
+    } }
+}
+
+@Composable fun PodcastsScreen(title: String) {
+    val nav = LocalNav.current; val (feeds, p, r) = load { session.client!!.podcasts() }
+    Page(title) {
+        if (feeds?.isEmpty() == true) Empty("No podcasts yet", "An admin can add them on your Trove server.")
+        LazyVerticalGrid(GridCells.Adaptive(130.dp), contentPadding = PaddingValues(16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+            items(feeds ?: emptyList()) { f -> Column(Modifier.clickable { nav.go(Screen.Podcast(f)) }) { Cover(f.imageUrl, f.title ?: "Podcast", 1f); Text(f.title ?: "Podcast", Modifier.padding(top = 6.dp), maxLines = 2); Text("${f.episodes} episodes", style = MaterialTheme.typography.bodySmall, color = Muted) } }
+        }
+        Waiting(feeds, p, r)
+    }
+}
+@Composable fun PodcastScreen(feed: PodcastFeed) {
+    val nav = LocalNav.current; val (list, p, r) = load(session.saves) { feed.seriesId?.let { session.client!!.items(series = it, sort = "published", order = "desc", collapse = false, limit = 200).items } ?: emptyList() }
+    Page(feed.title ?: "Podcast") {
+        LazyColumn { items(list ?: emptyList(), key = { it.id }) { e -> ListItem({ Text(e.title, maxLines = 2) }, Modifier.clickable { nav.go(Screen.Detail(e.id)) },
+            supportingContent = { Text(listOfNotNull(e.durationSeconds?.takeIf { it > 0 }?.let(::length), if (e.progress?.status == "finished") "Played" else e.progress?.takeIf { it.going }?.let { "${it.percent.toInt()}%" }).joinToString(" · ")) },
+            leadingContent = { IconButton({ nav.open(e) }) { Icon(Icons.Filled.PlayCircle, "Play ${e.title}", tint = Ruby) } }) } }
+        Waiting(list, p, r)
+    }
+}
+
+@Composable fun DownloadsScreen() {
+    val nav = LocalNav.current; val d = session.downloads; val context = LocalContext.current
+    Page("Downloads") { LazyColumn(Modifier.fillMaxSize()) {
+        items(d.active.keys.sorted()) { id -> val s = d.state(id)
+            ListItem({ Text(if (s is Downloads.State.Failed) s.message else "Downloading…") }, supportingContent = { if (s is Downloads.State.Running) LinearProgressIndicator({ s.fraction }, Modifier.fillMaxWidth()) }, trailingContent = { IconButton({ d.remove(id) }) { Icon(Icons.Filled.Close, "Cancel") } }) }
+        items(d.saved.values.sortedBy { it.item.title }, key = { it.item.id }) { m ->
+            ListItem({ Text(m.item.title, maxLines = 2) }, Modifier.clickable { nav.open(m.item) }, supportingContent = { Text(Formatter.formatShortFileSize(context, m.bytes)) }, leadingContent = { Cover(coverOf(m.item), m.item.title, m.item.mediaType.coverRatio, Modifier.width(44.dp), 5.dp) }, trailingContent = { IconButton({ d.remove(m.item.id) }) { Icon(Icons.Outlined.Delete, "Remove ${m.item.title}") } }) }
+        if (d.saved.isEmpty() && d.active.isEmpty()) item { Empty("No downloads", "Download a book, audiobook or chapter to open it without a connection.") }
+    } }
+}
+
+// MARK: One title
+
+@Composable fun DownloadButton(item: Item) {
+    val d = session.downloads; var ask by remember { mutableStateOf(false) }
+    when (val s = d.state(item.id)) {
+        Downloads.State.None, is Downloads.State.Failed -> FilledTonalIconButton({ d.start(item, session.client!!) }, enabled = item.readerKind != null) { if (s is Downloads.State.Failed) Icon(Icons.Filled.Refresh, "Download failed. ${s.message} Try again") else Icon(Icons.Outlined.Download, "Download") }
+        is Downloads.State.Running -> FilledTonalIconButton({ d.remove(item.id) }) { CircularProgressIndicator({ s.fraction }, Modifier.size(22.dp).semantics { contentDescription = "Cancel download" }) }
+        Downloads.State.Done -> FilledTonalIconButton({ ask = true }) { Icon(Icons.Filled.DownloadDone, "Downloaded") }
+    }
+    if (ask) AlertDialog({ ask = false }, { TextButton({ d.remove(item.id); ask = false }) { Text("Remove") } }, dismissButton = { TextButton({ ask = false }) { Text("Cancel") } }, title = { Text("Remove this download?") }, text = { Text("It stays on your server.") })
+}
+
+@Composable fun ItemScreen(id: Int) {
+    val nav = LocalNav.current; val scope = rememberCoroutineScope(); val context = LocalContext.current; var menu by remember { mutableStateOf(false) }; var failed by remember { mutableStateOf<String?>(null) }; var chapters by rememberSaveable { mutableStateOf(false) }
+    val (item, problem, again) = load(id, session.saves) {
+        val i = try { session.client!!.item(id) } catch (e: TroveError) { session.downloads.saved[id]?.item ?: throw e }
+        i.copy(progress = session.place(id, i.progress))
+    }
+    val (similar, _, _) = load(id) { session.client!!.similar(id) }
+    fun act(work: suspend (TroveClient) -> Unit) { menu = false; scope.launch { try { work(session.client!!); again() } catch (e: TroveError) { failed = e.message } } }
+    Page(item?.title ?: "") {
+        if (item != null) LazyColumn(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+            item { Column(Modifier.widthIn(max = 760.dp).fillMaxWidth().padding(16.dp), Arrangement.spacedBy(10.dp)) {
+                Cover(coverOf(item), item.title, item.mediaType.coverRatio, Modifier.width(210.dp).align(Alignment.CenterHorizontally), 14.dp)
+                Text(item.title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                item.subtitle?.takeIf { it.isNotEmpty() }?.let { Text(it, color = Muted) }
+                if (item.authors.isNotEmpty()) Text("by " + item.authors.joinToString(", "), color = Muted)
+                if (item.narrators.isNotEmpty()) Text("Read by " + item.narrators.joinToString(", "), color = Muted, style = MaterialTheme.typography.bodyMedium)
+                if (item.seriesId != null && item.seriesName != null && item.mediaType != MediaType.PODCAST) TextButton({ nav.go(Screen.Series(item.seriesId)) }, contentPadding = PaddingValues(0.dp)) { Text(item.seriesName + (item.seriesIndex?.let { " · ${number(it)}" } ?: "")) }
+                val going = item.progress?.going == true
+                if (going) Row(verticalAlignment = Alignment.CenterVertically) { LinearProgressIndicator({ (item.progress!!.percent / 100).toFloat() }, Modifier.width(200.dp), drawStopIndicator = {}); Text("  ${item.progress!!.percent.toInt()}%", color = Muted) }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Button({ nav.open(item) }, enabled = item.readerKind != null) { Icon(if (item.mediaType.isAudio) Icons.Filled.PlayArrow else Icons.AutoMirrored.Filled.MenuBook, null); Spacer(Modifier.width(8.dp)); Text(if (item.mediaType.isAudio) (if (going) "Resume" else "Play") else if (going) "Continue" else "Read") }
+                    DownloadButton(item)
+                    Box { FilledTonalIconButton({ menu = true }) { Icon(Icons.Filled.MoreHoriz, "More") }
+                        DropdownMenu(menu, { menu = false }) { listOf("finished" to "Mark as finished", "want_to_read" to "Want to read", "unread" to "Mark as not started").forEach { (s, t) -> DropdownMenuItem({ Text(t) }, { act { it.setStatus(id, status = s) } }) } } }
+                }
+                Row { val r = item.progress?.rating ?: 0.0; (1..5).forEach { n -> IconButton({ act { it.setStatus(id, rating = n.toDouble()) } }, Modifier.size(40.dp)) { Icon(if (r >= n) Icons.Filled.Star else if (r >= n - .5) Icons.AutoMirrored.Filled.StarHalf else Icons.Outlined.StarOutline, "Rate $n of 5", tint = if (r > 0) Ruby else Muted) } } }
+                item.editions.forEach { e -> TextButton({ nav.go(Screen.Detail(e.id)) }, contentPadding = PaddingValues(0.dp)) { Text(if (e.mediaType.isAudio) "Listen to the audiobook" else "Read the book") } }
+                if (item.readerKind == null) Text("The app can't open ${item.formats.joinToString(" or ") { it.uppercase() }} files.", color = Muted)
+                item.description?.takeIf { it.isNotEmpty() }?.let { Text(plain(it)) }
+                if (item.chapters.size > 1) { TextButton({ chapters = !chapters }, contentPadding = PaddingValues(0.dp)) { Text("${item.chapters.size} chapters"); Icon(if (chapters) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, if (chapters) "Hide" else "Show") }
+                    if (chapters) item.chapters.forEach { c -> Row(Modifier.fillMaxWidth().clickable { session.player.play(item, c.start); nav.player = true }.padding(vertical = 10.dp)) { Text(c.title, Modifier.weight(1f)); Text(clock(c.start), color = Muted) } } }
+                val size = item.files.filter { !it.missing }.sumOf { it.sizeBytes }
+                listOf("Length" to item.durationSeconds?.takeIf { it > 0 }?.let(::length), "Pages" to item.pageCount?.toString(), "Publisher" to item.publisher, "Language" to item.language?.let { Locale.forLanguageTag(it).displayLanguage },
+                    "Format" to item.formats.joinToString(", ") { it.uppercase() }, "Size" to size.takeIf { it > 0 }?.let { Formatter.formatShortFileSize(context, it) }).filter { !it.second.isNullOrEmpty() }.forEach { (k, v) -> Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) { Text(k); Text(v!!, color = Muted) } }
+            } }
+            shelf("More like this", similar ?: emptyList())
+        }
+        Waiting(item, problem, again)
+    }
+    failed?.let { AlertDialog({ failed = null }, { TextButton({ failed = null }) { Text("OK") } }, title = { Text("That didn't work") }, text = { Text(it) }) }
+}
+
+@Composable fun SeriesScreen(id: Int) {
+    val nav = LocalNav.current; val scope = rememberCoroutineScope(); var menu by remember { mutableStateOf(false) }; var newest by rememberSaveable { mutableStateOf(false) }; var failed by remember { mutableStateOf<String?>(null) }
+    val (s, problem, again) = load(id, session.saves) { session.client!!.series(id) }
+    fun act(work: suspend (TroveClient) -> Unit) { menu = false; scope.launch { try { work(session.client!!); again() } catch (e: TroveError) { failed = e.message } } }
+    fun open(i: Int) { scope.launch { try { nav.open(session.downloads.saved[i]?.item ?: session.client!!.item(i)) } catch (e: TroveError) { failed = e.message } } }
+    Page(s?.name ?: "", { Box { IconButton({ menu = true }) { Icon(Icons.Filled.MoreVert, "Options") }
+        DropdownMenu(menu, { menu = false }) {
+            DropdownMenuItem({ Text(if (newest) "Oldest first" else "Newest first") }, { newest = !newest; menu = false })
+            DropdownMenuItem({ Text("Mark all as read") }, { act { it.markSeries(id, true) } }); DropdownMenuItem({ Text("Mark all as unread") }, { act { it.markSeries(id, false) } })
+            DropdownMenuItem({ Text("Download next 5 unread") }, { act { c -> s?.readingOrder?.filter { !it.read && session.downloads.state(it.id) == Downloads.State.None }?.take(5)?.forEach { session.downloads.start(c.item(it.id), c) } } })
+        } } }) {
+        if (s != null) LazyColumn(Modifier.fillMaxSize()) {
+            item { Row(Modifier.padding(16.dp), Arrangement.spacedBy(16.dp)) {
+                Cover(if (s.hasCover) session.client?.seriesCover(id) else null, s.name, (s.mediaType ?: MediaType.COMIC).coverRatio, Modifier.width(120.dp), 12.dp)
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(s.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold); if (s.writers.isNotEmpty()) Text(s.writers.take(3).joinToString(", "), color = Muted)
+                    Text("${s.readCount} of ${s.itemCount} read", color = Muted); if (s.genres.isNotEmpty()) Text(s.genres.take(5).joinToString(" · "), color = Muted, style = MaterialTheme.typography.bodySmall)
+                    s.continueItemId?.let { Button({ open(it) }) { Text((if (s.readCount == 0 && s.readingOrder.none { (it.progress?.percent ?: 0.0) > 0 }) "Start " else "Continue ") + (s.continueLabel ?: "")) } }
+                }
+            } }
+            s.description?.takeIf { it.isNotEmpty() }?.let { item { Text(plain(it), Modifier.padding(horizontal = 16.dp), color = Muted) } }
+            listOf((if (s.mediaType == MediaType.COMIC) "Volumes" else "Books") to s.volumes, "Chapters" to s.chapters, "Extras" to s.specials).forEach { (title, list) -> if (list.isNotEmpty()) {
+                item { Text(title, Modifier.padding(16.dp, 18.dp, 16.dp, 4.dp).semantics { heading() }, style = MaterialTheme.typography.titleMedium) }
+                items(if (newest) list.reversed() else list, key = { it.id }) { e -> ListItem({ Text(e.label, fontWeight = if (e.read) FontWeight.Normal else FontWeight.SemiBold) }, Modifier.clickable { open(e.id) },
+                    supportingContent = (e.officialTitle ?: e.title.takeIf { it != e.label })?.let { { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
+                    trailingContent = { Row(verticalAlignment = Alignment.CenterVertically) { if (session.downloads.state(e.id) == Downloads.State.Done) Icon(Icons.Filled.DownloadDone, "Downloaded", tint = Muted); val p = e.progress?.percent ?: 0.0
+                        if (!e.read && p > 0) Text("${p.toInt()}%", color = Ruby); IconButton({ act { it.markSeries(id, !e.read, listOf(e.id)) } }) { Icon(if (e.read) Icons.Filled.CheckCircle else Icons.Outlined.Circle, if (e.read) "Read. Mark as unread" else "Mark as read", tint = Muted) } } }) }
+            } }
+        }
+        Waiting(s, problem, again)
+    }
+    failed?.let { AlertDialog({ failed = null }, { TextButton({ failed = null }) { Text("OK") } }, title = { Text("That didn't work") }, text = { Text(it) }) }
+}
+
+// MARK: Requests and settings
+
+@Composable fun RequestsScreen() {
+    val scope = rememberCoroutineScope(); var kind by rememberSaveable { mutableStateOf(RequestKind.book) }; var q by rememberSaveable { mutableStateOf("") }; var found by remember { mutableStateOf<SearchResults?>(null) }; var busy by remember { mutableStateOf(false) }; var failed by remember { mutableStateOf<String?>(null) }
+    val asked = remember { mutableStateListOf<String>() }; val (list, _, again) = load(session.offline) { session.client!!.requests() }; val admin = session.user?.isAdmin == true
+    fun search() { if (q.isBlank()) return; val k = kind; busy = true; scope.launch { try { val r = session.client!!.searchRequests(k, q.trim()); if (k == kind) found = r } catch (e: TroveError) { failed = e.message } finally { busy = false } } }
+    fun act(work: suspend (TroveClient) -> Unit) { scope.launch { try { work(session.client!!) } catch (e: TroveError) { failed = e.message }; again() } }
+    fun art(s: String?) = s?.let { if (it.startsWith("/")) session.client!!.base.toString().trimEnd('/') + it else it }
+    Page("Requests") { LazyColumn(Modifier.fillMaxSize()) {
+        item { Column(Modifier.padding(horizontal = 16.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { RequestKind.entries.forEach { k -> FilterChip(kind == k, { kind = k; found = null; search() }, { Text(k.name.replaceFirstChar(Char::uppercase)) }) } }
+            OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth(), placeholder = { Text("Search for something to add") }, singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { search() }),
+                trailingIcon = { if (busy) CircularProgressIndicator(Modifier.size(22.dp)) else IconButton({ search() }) { Icon(Icons.Filled.Search, "Search") } })
+        } }
+        found?.let { f ->
+            if (f.results.isEmpty()) item { Empty("Nothing found") }
+            items(f.results) { h -> ListItem({ Text(h.title, maxLines = 2) }, supportingContent = { Text(listOfNotNull(h.creator, h.year, h.subtitle).filter { it.isNotEmpty() }.joinToString(" · "), maxLines = 2) }, leadingContent = { Cover(art(h.cover), h.title, 2f / 3f, Modifier.width(40.dp), 5.dp) },
+                trailingContent = { if (h.id in asked) Text("Requested") else TextButton({ val k = kind; act { it.request(k, h); asked += h.id } }) { Text("Request") } }) }
+            items(f.errors ?: emptyList()) { Text(it, Modifier.padding(horizontal = 16.dp), color = Muted, style = MaterialTheme.typography.bodySmall) }
+        }
+        val (waiting, rest) = (list ?: emptyList()).partition { it.status == "pending" }
+        if (waiting.isNotEmpty()) item { Text(if (admin) "Waiting for you" else "Waiting for approval", Modifier.padding(16.dp, 16.dp, 16.dp, 4.dp), style = MaterialTheme.typography.titleMedium) }
+        items(waiting) { r -> ListItem({ Text(r.title, maxLines = 2) }, supportingContent = { Text(listOfNotNull(r.kind, r.creator, r.requestedBy?.takeIf { admin }?.let { "for $it" }).joinToString(" · ")) }, leadingContent = { Cover(art(r.coverUrl), r.title, 2f / 3f, Modifier.width(40.dp), 5.dp) },
+            trailingContent = { if (admin) Row { IconButton({ act { it.decide(r.id, true) } }) { Icon(Icons.Filled.CheckCircle, "Approve", tint = Color(0xFF2EA95C)) }; IconButton({ act { it.decide(r.id, false) } }) { Icon(Icons.Filled.Cancel, "Decline", tint = MaterialTheme.colorScheme.error) } } else TextButton({ act { it.withdraw(r.id) } }) { Text("Withdraw") } }) }
+        if (rest.isNotEmpty()) item { Text("Requests", Modifier.padding(16.dp, 16.dp, 16.dp, 4.dp), style = MaterialTheme.typography.titleMedium) }
+        items(rest) { r -> ListItem({ Text(r.title, maxLines = 2) }, supportingContent = { Text(listOfNotNull(r.kind, r.creator, r.note?.takeIf { r.status in listOf("failed", "declined") }).joinToString(" · ")) }, leadingContent = { Cover(art(r.coverUrl), r.title, 2f / 3f, Modifier.width(40.dp), 5.dp) }, trailingContent = { Text(r.status.replaceFirstChar(Char::uppercase)) }) }
+    } }
+    failed?.let { AlertDialog({ failed = null }, { TextButton({ failed = null }) { Text("OK") } }, title = { Text("That didn't work") }, text = { Text(it) }) }
+}
+
+@Composable fun SettingsScreen() {
+    val nav = LocalNav.current; val context = LocalContext.current; var ask by remember { mutableStateOf(false) }
+    Page("Settings") { Column(Modifier.verticalScroll(rememberScrollState())) {
+        ListItem({ Text("Account") }, trailingContent = { Text(session.user?.name ?: "—") })
+        ListItem({ Text("Server") }, supportingContent = { Text(session.client?.base.toString()) }, trailingContent = { Text(if (session.offline) "Can't reach it" else "Connected") })
+        ListItem({ Text("Downloads") }, Modifier.clickable { nav.go(Screen.Downloads) }, trailingContent = { Text(Formatter.formatShortFileSize(context, session.downloads.total)) })
+        ListItem({ Text("Open Trove on the web") }, Modifier.clickable { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(session.client!!.base.toString()))) }, supportingContent = { Text("Libraries, metadata, sources and users are managed there.") })
+        ListItem({ Text("Sign out", color = MaterialTheme.colorScheme.error) }, Modifier.clickable { ask = true })
+        ListItem({ Text("Version") }, supportingContent = { Text("EPUBs are laid out with epub.js (BSD) and JSZip (MIT).") }, trailingContent = { Text(BuildConfig.VERSION_NAME) })
+    } }
+    if (ask) AlertDialog({ ask = false }, { TextButton({ ask = false; session.signOut(false) }) { Text("Sign out, keep downloads") } }, dismissButton = { TextButton({ ask = false; session.signOut(true) }) { Text("Sign out and remove downloads") } }, title = { Text("Sign out of Trove?") })
+}

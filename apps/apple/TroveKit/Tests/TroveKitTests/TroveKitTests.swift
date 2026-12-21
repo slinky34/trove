@@ -1,0 +1,150 @@
+import XCTest
+@testable import TroveKit
+
+/// Answers requests from a closure, so nothing here touches a network.
+final class Stub: URLProtocol {
+    nonisolated(unsafe) static var answer: (URLRequest) -> (Int, String) = { _ in (200, "{}") }
+    static let lock = NSLock()
+    nonisolated(unsafe) static var seen: [URLRequest] = []
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        Self.lock.withLock { Self.seen.append(request) }
+        let (code, body) = Self.answer(request)
+        if code == 0 { client?.urlProtocol(self, didFailWithError: URLError(.cannotConnectToHost)); return }
+        client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: code, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(body.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
+    static func session() -> URLSession {
+        lock.withLock { seen = [] }
+        let c = URLSessionConfiguration.ephemeral; c.protocolClasses = [Stub.self]
+        return URLSession(configuration: c)
+    }
+}
+
+final class TroveKitTests: XCTestCase {
+    let base = URL(string: "http://trove.test")!
+    func client(_ expires: TimeInterval = 3600) -> TroveClient {
+        TroveClient(baseURL: base, credential: .tokens(TokenPair(accessToken: "old", refreshToken: "r", expiresIn: 3600), expires: Date().addingTimeInterval(expires)), session: Stub.session())
+    }
+    func temp() -> URL { FileManager.default.temporaryDirectory.appending(path: UUID().uuidString) }
+
+    func testAddresses() {
+        XCTAssertEqual(TroveClient.parseAddress("192.168.0.5:11881")?.absoluteString, "http://192.168.0.5:11881")
+        XCTAssertEqual(TroveClient.parseAddress(" trove.example.com/ ")?.absoluteString, "https://trove.example.com")
+        XCTAssertEqual(TroveClient.parseAddress("172.32.0.1")?.scheme, "https")
+        XCTAssertEqual(TroveClient.parseAddress("http://x.com/books/")?.absoluteString, "http://x.com/books")
+        for bad in ["", "ftp://x", "a b", "https://user:pw@x.com"] { XCTAssertNil(TroveClient.parseAddress(bad), bad) }
+    }
+
+    func testPlusSurvivesInSearch() {
+        XCTAssertTrue(client().url("/items", ["q": "C++ & co"]).absoluteString.hasSuffix("q=C%2B%2B%20%26%20co"))
+    }
+
+    func testDates() {
+        XCTAssertEqual(TroveJSON.parseDate("2026-12-21T21:19:54.500000")!.timeIntervalSince(TroveJSON.parseDate("2026-12-21T21:19:54Z")!), 0.5, accuracy: 0.001)
+        XCTAssertEqual(TroveJSON.parseDate("2026-12-21T16:19:54-05:00"), TroveJSON.parseDate("2026-12-21T21:19:54"))
+        XCTAssertNil(TroveJSON.parseDate("soon"))
+    }
+
+    func testSearchPayloadKeepsItsKeys() throws {
+        let hit = try TroveJSON.decoder.decode(SearchHit.self, from: Data(#"{"id":"1","title":"t","payload":{"manga_id":"x","deep":{"a_b":[1,null,true,1.5]}}}"#.utf8))
+        let out = String(data: try TroveJSON.encoder.encode(hit.payload), encoding: .utf8)!
+        XCTAssertTrue(out.contains("manga_id") && out.contains("a_b"), out)
+    }
+
+    func testTimeline() {
+        let t = Timeline(AudioInfo(itemId: 1, duration: 120, tracks: [.init(sequence: 0, fmt: "m4b", start: 0, duration: 60), .init(sequence: 1, fmt: "m4b", start: 60, duration: 60)],
+                                   chapters: [.init(title: "a", start: 0), .init(title: "b", start: 60)]))
+        XCTAssertEqual(t.locate(59).track, 0)
+        XCTAssertEqual(t.locate(60).track, 1); XCTAssertEqual(t.locate(75).offset, 15)
+        XCTAssertEqual(t.locate(-5).offset, 0); XCTAssertEqual(t.clamp(999), 119.5)
+        XCTAssertEqual(t.previousChapter(from: 70), 60); XCTAssertEqual(t.previousChapter(from: 61), 0)
+        XCTAssertEqual(t.nextChapter(from: 10), 60); XCTAssertNil(t.nextChapter(from: 70))
+    }
+
+    func testExpiredTokenRefreshesOnceForManyRequests() async throws {
+        let c = client(-10)
+        Stub.answer = { r in r.url!.path.hasSuffix("/refresh") ? (200, #"{"access_token":"new","refresh_token":"r2","expires_in":3600}"#) : (200, "[]") }
+        try await withThrowingTaskGroup(of: Void.self) { g in
+            for _ in 0..<8 { g.addTask { _ = try await c.libraries() } }
+            try await g.waitForAll()
+        }
+        XCTAssertEqual(Stub.seen.filter { $0.url!.path.hasSuffix("/refresh") }.count, 1)
+        XCTAssertTrue(Stub.seen.filter { $0.url!.path.hasSuffix("/libraries") }.allSatisfy { $0.value(forHTTPHeaderField: "Authorization") == "Bearer new" })
+    }
+
+    func testRefusedTokenRetriesOnceAndDeadRefreshSignsOut() async {
+        Stub.answer = { r in r.url!.path.hasSuffix("/refresh") ? (401, #"{"detail":"Invalid refresh token"}"#) : (401, "{}") }
+        do { _ = try await client().me(); XCTFail() } catch { XCTAssertEqual(error as? TroveError, .signedOut) }
+    }
+
+    func testOfflineIsNotSignedOut() async {
+        Stub.answer = { _ in (0, "") }
+        do { _ = try await client(-10).me(); XCTFail() } catch { XCTAssertTrue((error as? TroveError)?.isTemporary == true) }
+    }
+
+    func testTokenStaysHome() async throws {
+        let c = client()
+        let other = try await c.authorized(URL(string: "https://covers.example.com/a.jpg")!)
+        XCTAssertNil(other.value(forHTTPHeaderField: "Authorization"))
+        let samehost = try await c.authorized(URL(string: "http://trove.test:81/a.jpg")!)
+        XCTAssertNil(samehost.value(forHTTPHeaderField: "Authorization"))
+        let ours = try await c.authorized(c.coverURL(1))
+        XCTAssertEqual(ours.value(forHTTPHeaderField: "Authorization"), "Bearer old")
+    }
+
+    func testOutboxWaitsThenSendsAndSurvivesRestart() async {
+        let file = temp(), c = client()
+        Stub.answer = { _ in (0, "") }
+        let box = ProgressOutbox(file: file)
+        await box.save(7, ProgressUpdate(percent: 40, page: 3), with: c)
+        let again = ProgressOutbox(file: file)
+        var n = await again.count; XCTAssertEqual(n, 1)
+        let place = await again.resume(7, server: ReadProgress(status: "reading", percent: 10, page: 1, lastReadAt: .distantPast))
+        XCTAssertEqual(place.page, 3)
+        Stub.answer = { _ in (200, #"{"status":"reading","percent":40}"#) }
+        await again.flush(with: c)
+        n = await again.count; XCTAssertEqual(n, 0)
+        XCTAssertEqual(Stub.seen.last?.httpMethod, "PUT")
+    }
+
+    func testOutboxGivesWayToNewerReadingElsewhere() async {
+        let c = client(), box = ProgressOutbox(file: temp())
+        Stub.answer = { _ in (0, "") }
+        await box.save(7, ProgressUpdate(percent: 40), with: c, at: Date(timeIntervalSince1970: 1000))
+        Stub.answer = { _ in (200, #"{"status":"reading","percent":80,"last_read_at":"2026-01-01T00:00:00"}"#) }
+        await box.flush(with: c)
+        XCTAssertFalse(Stub.seen.suffix(1).contains { $0.httpMethod == "PUT" })
+        let n = await box.count; XCTAssertEqual(n, 0)
+    }
+
+    @MainActor func testDownloadKeepsUpWithYourPlace() async throws {
+        let root = temp(), dir = root.appending(path: "7"), c = client()
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let item = #"{"id":7,"libraryId":1,"mediaType":"book","title":"T","authors":[],"narrators":[],"hasCover":false,"formats":["pdf"],"progress":{"status":"reading","percent":60,"page":3}}"#
+        try Data(#"{"item":\#(item),"files":{},"bytes":1,"savedAt":0}"#.utf8).write(to: dir.appending(path: "manifest.json"))
+        let d = Downloads(root: root); XCTAssertEqual(d.saved[7]?.item.progress?.page, 3)
+        let box = ProgressOutbox(file: temp()) { [weak d] id, place in d?.keep(id, place) }
+        Stub.answer = { _ in (200, #"{"status":"finished","percent":100}"#) }
+        // Read to the end while online: sent, so nothing is waiting, and the copy on disk knows.
+        await box.save(7, ProgressUpdate(percent: 100, page: 5), with: c)
+        let n = await box.count; XCTAssertEqual(n, 0)
+        let kept = Downloads(root: root).saved[7]?.item.progress
+        XCTAssertEqual(kept?.page, 5); XCTAssertEqual(kept?.status, "finished")
+        // Read further somewhere else, then opened here online.
+        _ = await box.resume(7, server: ReadProgress(status: "reading", percent: 20, page: 1, lastReadAt: Date()))
+        XCTAssertEqual(Downloads(root: root).saved[7]?.item.progress?.page, 1)
+    }
+
+    func testProgressStaysInRange() { XCTAssertEqual(ProgressUpdate(percent: 100.04).percent, 100); XCTAssertEqual(ProgressUpdate(percent: -1).percent, 0) }
+    func testFormatsCannotShapeAPath() { XCTAssertEqual(Downloads.safe("../../x"), "x"); XCTAssertEqual(Downloads.safe("//"), "bin") }
+
+    func testSSOChallengeMatchesVerifier() throws {
+        let a = TroveClient.ssoAttempt(base)
+        let ch = URLComponents(url: a.url, resolvingAgainstBaseURL: false)!.queryItems!.first { $0.name == "app_challenge" }!.value!
+        XCTAssertEqual(ch.count, 43); XCTAssertEqual(a.verifier.count, 43); XCTAssertNotEqual(ch, a.verifier)
+    }
+}

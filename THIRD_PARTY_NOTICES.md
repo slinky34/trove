@@ -12,6 +12,18 @@ Trove is released under the MIT License (see [LICENSE](LICENSE)). The web app bu
 | Lucide icons (lucide-react) | ISC | <https://github.com/lucide-icons/lucide> |
 | Inter font (@fontsource-variable/inter) | SIL OFL 1.1 | <https://github.com/rsms/inter> |
 
+## In the apps (`apps/`)
+
+| Component | License | Project |
+|---|---|---|
+| epub.js | BSD-2-Clause | <https://github.com/futurepress/epub.js> |
+| JSZip | MIT (dual-licensed with GPL-3.0) | <https://github.com/Stuk/jszip> |
+| Electron (Windows and Linux) | MIT | <https://github.com/electron/electron> |
+| AndroidX, Jetpack Compose and Media3 (Android) | Apache-2.0 | <https://github.com/androidx> |
+| Kotlin, kotlinx.serialization and coroutines (Android) | Apache-2.0 | <https://github.com/JetBrains/kotlin> |
+| OkHttp (Android) | Apache-2.0 | <https://github.com/square/okhttp> |
+| Coil (Android) | Apache-2.0 | <https://github.com/coil-kt/coil> |
+
 ## Python packages
 
 | Component | License | Project |

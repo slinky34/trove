@@ -1,0 +1,38 @@
+package com.omiegfx.trove
+
+import org.junit.Assert.*
+import org.junit.Test
+import java.time.Instant
+
+class LogicTest {
+    @Test fun addresses() {
+        fun a(s: String) = TroveClient.parseAddress(s)?.toString()
+        assertEquals("http://192.168.1.5:11881/", a("192.168.1.5:11881"))
+        assertEquals("http://trove.local:11881/", a(" trove.local:11881 "))
+        assertEquals("https://books.example.com/", a("books.example.com"))
+        assertEquals("https://example.com/trove", a("https://example.com/trove/?x=1#y"))
+        assertEquals("https://172.32.0.1/", a("172.32.0.1"))
+        assertNull(a("https://me:secret@example.com")); assertNull(a("two words")); assertNull(a(""))
+        assertEquals("https://example.com/trove/api/v1/items?q=a%2Bb%20c", TroveClient.url(a("example.com/trove").let { TroveClient.parseAddress(it!!)!! }, "/items", "q" to "a+b c", "n" to null).toString())
+    }
+    @Test fun dates() {
+        assertEquals(Instant.parse("2026-12-21T10:00:00.123456Z"), parseDate("2026-12-21T10:00:00.123456"))
+        assertEquals(Instant.parse("2026-12-21T08:00:00Z"), parseDate("2026-12-21T10:00:00+02:00"))
+        assertEquals(Instant.parse("2026-12-21T00:00:00Z"), parseDate("2026-12-21")); assertNull(parseDate("soon"))
+    }
+    @Test fun timeline() {
+        val t = Timeline(AudioInfo(1, 120.0, listOf(AudioTrack(1, "", 0.0, 60.0), AudioTrack(2, "", 60.0, 60.0)), listOf(Chapter("b", 60.0), Chapter("a", 0.0))))
+        assertEquals(1 to 5.0, t.locate(65.0)); assertEquals(119.5, t.clamp(500.0), 0.0); assertEquals(65.0, t.position(1, 5.0), 0.0)
+        assertEquals(60.0, t.nextChapter(3.0)!!, 0.0); assertNull(t.nextChapter(70.0))
+        assertEquals(60.0, t.previousChapter(70.0), 0.0); assertEquals(0.0, t.previousChapter(61.0), 0.0)
+    }
+    @Test fun json() {
+        val i = TroveJson.decodeFromString<Item>("""{"id":3,"library_id":1,"media_type":"comic","title":"T","series_id":2,"series_item_count":4,"formats":[],"has_cover":true,"progress":null,"new_field":1}""")
+        assertTrue(i.isSeriesCard); assertEquals(ReaderKind.COMIC, i.readerKind)
+        assertEquals("""{"percent":3.4,"page":2,"source":"app"}""", TroveJson.encodeToString(ProgressUpdate(ProgressUpdate.tidy(3.44), page = 2)))
+        assertEquals("Ch. 10.5", SeriesEntry(1, MediaType.COMIC, "x", kind = "chapter", number = 10.5).label)
+        // A search result's payload goes back exactly as it came.
+        val raw = """{"id":"1","title":"t","payload":{"camelKey":[1,null,"a"],"snake_key":true}}"""
+        assertEquals("""{"camelKey":[1,null,"a"],"snake_key":true}""", TroveJson.decodeFromString<SearchHit>(raw).payload.toString())
+    }
+}

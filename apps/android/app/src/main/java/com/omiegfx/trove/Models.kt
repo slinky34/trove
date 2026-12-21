@@ -1,0 +1,135 @@
+package com.omiegfx.trove
+
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNamingStrategy
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.OffsetDateTime
+import java.time.ZoneOffset
+import kotlin.math.round
+
+@OptIn(ExperimentalSerializationApi::class)
+val TroveJson = Json { ignoreUnknownKeys = true; explicitNulls = false; coerceInputValues = true; encodeDefaults = true; namingStrategy = JsonNamingStrategy.SnakeCase }
+
+@Serializable
+enum class MediaType(val label: String) {
+    @SerialName("book") BOOK("Books"), @SerialName("audiobook") AUDIOBOOK("Audiobooks"),
+    @SerialName("comic") COMIC("Comics"), @SerialName("podcast") PODCAST("Podcasts");
+    val isAudio get() = this == AUDIOBOOK || this == PODCAST
+    val coverRatio get() = if (isAudio) 1f else 2f / 3f
+}
+enum class ReaderKind { AUDIO, COMIC, EPUB, PDF }
+
+@Serializable data class User(val id: Int, val username: String, val displayName: String? = null, val isAdmin: Boolean = false) {
+    val name get() = displayName?.takeIf { it.isNotEmpty() } ?: username
+}
+@Serializable data class TokenPair(val accessToken: String, val refreshToken: String, val expiresIn: Long)
+@Serializable data class Library(val id: Int, val name: String, val mediaType: MediaType, val enabled: Boolean = true, val itemCount: Int = 0)
+
+@Serializable data class ReadProgress(
+    val status: String = "unread", val percent: Double = 0.0, val rating: Double? = null, val locator: String? = null,
+    val page: Int? = null, val audioPositionSeconds: Double? = null, val lastReadAt: String? = null,
+) {
+    val going get() = status == "reading" && percent > 0
+}
+
+@Serializable data class ProgressUpdate(
+    val percent: Double? = null, val locator: String? = null, val page: Int? = null,
+    val audioPositionSeconds: Double? = null, val status: String? = null, val source: String = "app",
+) {
+    companion object {
+        fun tidy(percent: Double?) = percent?.let { (round(it * 10) / 10).coerceIn(0.0, 100.0) }
+    }
+}
+
+@Serializable data class MediaFile(val id: Int, val fmt: String, val sizeBytes: Long = 0, val sequence: Int = 0, val missing: Boolean = false)
+@Serializable data class Edition(val id: Int, val mediaType: MediaType, val title: String)
+@Serializable data class Chapter(val title: String, val start: Double)
+
+@Serializable data class Item(
+    val id: Int, val libraryId: Int = 0, val mediaType: MediaType, val title: String, val subtitle: String? = null,
+    val seriesId: Int? = null, val seriesName: String? = null, val seriesIndex: Double? = null,
+    val authors: List<String> = emptyList(), val narrators: List<String> = emptyList(), val pageCount: Int? = null,
+    val durationSeconds: Double? = null, val hasCover: Boolean = false, val formats: List<String> = emptyList(),
+    val progress: ReadProgress? = null, val seriesItemCount: Int? = null, val description: String? = null,
+    val publisher: String? = null, val language: String? = null, val files: List<MediaFile> = emptyList(),
+    val chapters: List<Chapter> = emptyList(), val enclosureUrl: String? = null, val editions: List<Edition> = emptyList(),
+) {
+    val isSeriesCard get() = mediaType == MediaType.COMIC && seriesId != null && (seriesItemCount ?: 0) > 0
+    val byline get() = if (authors.isNotEmpty()) authors.take(2).joinToString(", ") else seriesName ?: ""
+    val readerKind: ReaderKind? get() = when {
+        mediaType.isAudio -> ReaderKind.AUDIO
+        formats.any { it in setOf("cbz", "zip", "cbr", "rar", "cb7", "7z") } -> ReaderKind.COMIC
+        "epub" in formats -> ReaderKind.EPUB
+        "pdf" in formats -> ReaderKind.PDF
+        // A comic chapter with no file is streamed from its source, page by page.
+        mediaType == MediaType.COMIC && formats.isEmpty() -> ReaderKind.COMIC
+        else -> null
+    }
+}
+@Serializable data class ItemPage(val total: Int, val items: List<Item>)
+@Serializable data class AudioTrack(val sequence: Int, val fmt: String = "", val start: Double, val duration: Double)
+@Serializable data class AudioInfo(val itemId: Int, val duration: Double, val tracks: List<AudioTrack> = emptyList(), val chapters: List<Chapter> = emptyList(), val remoteUrl: String? = null)
+@Serializable data class PageCount(val count: Int)
+
+@Serializable data class SeriesEntry(
+    val id: Int, val mediaType: MediaType, val title: String, val officialTitle: String? = null, val kind: String = "",
+    val number: Double? = null, val read: Boolean = false, val progress: ReadProgress? = null,
+) {
+    val label: String get() {
+        val n = number?.let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString().trimEnd('0') } ?: return title
+        return when (kind) { "volume" -> if (mediaType == MediaType.COMIC) "Vol. $n" else "Book $n"; "chapter" -> "Ch. $n"; else -> title }
+    }
+}
+@Serializable data class SeriesDetail(
+    val id: Int, val name: String, val mediaType: MediaType? = null, val description: String? = null, val writers: List<String> = emptyList(),
+    val genres: List<String> = emptyList(), val itemCount: Int = 0, val readCount: Int = 0, val hasCover: Boolean = false,
+    val continueItemId: Int? = null, val continueLabel: String? = null, val volumes: List<SeriesEntry> = emptyList(),
+    val chapters: List<SeriesEntry> = emptyList(), val specials: List<SeriesEntry> = emptyList(),
+) { val readingOrder get() = volumes + chapters + specials }
+
+@Serializable data class PodcastFeed(val id: Int, val seriesId: Int? = null, val title: String? = null, val description: String? = null, val imageUrl: String? = null, val episodes: Int = 0)
+@Serializable data class Shelf(val id: Int, val name: String, val count: Int = 0)
+
+enum class RequestKind { book, audiobook, manga, music }
+@Serializable data class SearchHit(val id: String, val title: String, val creator: String? = null, val year: String? = null, val cover: String? = null, val subtitle: String? = null,
+    /** Sent back exactly as it came: the server uses it to find the same release again. */
+    val payload: JsonElement? = null)
+@Serializable data class SearchResults(val results: List<SearchHit> = emptyList(), val errors: List<String>? = null)
+@Serializable data class MediaRequest(val id: Int, val kind: String, val title: String, val creator: String? = null, val coverUrl: String? = null, val status: String, val note: String? = null, val requestedBy: String? = null)
+/** `app` is true when the server can hand a sign-in back to an app (Trove 0.37 and later). */
+@Serializable data class SsoConfig(val enabled: Boolean = false, val name: String = "", val app: Boolean = false)
+
+/** Trove sends dates with and without a zone; no zone means UTC. */
+fun parseDate(s: String?): Instant? {
+    if (s == null) return null
+    val t = s.replace(' ', 'T')
+    return runCatching { OffsetDateTime.parse(t).toInstant() }.getOrNull()
+        ?: runCatching { LocalDateTime.parse(t).toInstant(ZoneOffset.UTC) }.getOrNull()
+        ?: runCatching { LocalDate.parse(t).atStartOfDay().toInstant(ZoneOffset.UTC) }.getOrNull()
+}
+
+/** An audiobook can be many files. This presents them as one line of seconds. */
+class Timeline(info: AudioInfo) {
+    val tracks = info.tracks
+    val chapters = info.chapters.sortedBy { it.start }
+    val duration = info.duration
+    fun clamp(s: Double) = maxOf(0.0, if (duration > 0) minOf(s, maxOf(0.0, duration - 0.5)) else s)
+    fun locate(s: Double): Pair<Int, Double> {
+        val t = clamp(s); val i = tracks.indexOfLast { it.start <= t }.coerceAtLeast(0)
+        return i to maxOf(0.0, t - (tracks.getOrNull(i)?.start ?: 0.0))
+    }
+    fun position(track: Int, offset: Double) = (tracks.getOrNull(track)?.start ?: 0.0) + maxOf(0.0, offset)
+    fun chapterIndex(s: Double) = chapters.indexOfLast { it.start <= s + 0.5 }.takeIf { it >= 0 }
+    fun chapterEnd(i: Int) = chapters.getOrNull(i + 1)?.start ?: duration
+    fun previousChapter(s: Double): Double {
+        val i = chapterIndex(s) ?: return 0.0
+        return if (s - chapters[i].start > 4 || i == 0) chapters[i].start else chapters[i - 1].start
+    }
+    fun nextChapter(s: Double): Double? = chapterIndex(s)?.let { chapters.getOrNull(it + 1)?.start }
+}

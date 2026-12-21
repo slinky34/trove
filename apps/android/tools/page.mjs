@@ -1,0 +1,6 @@
+// Evaluates an expression in the app's open web view (debug builds only): node page.mjs "document.title"
+const list = await (await fetch("http://127.0.0.1:9333/json")).json(); const t = list.find(x => x.type === "page"); console.log(t.url);
+const ws = new WebSocket(t.webSocketDebuggerUrl); let n = 0; const send = (method, params = {}) => ws.send(JSON.stringify({ id: ++n, method, params }));
+ws.onopen = () => { send("Runtime.enable"); send("Log.enable"); send("Runtime.evaluate", { expression: process.argv[2], awaitPromise: true, returnByValue: true }); };
+ws.onmessage = e => { const m = JSON.parse(e.data); if (m.method === "Log.entryAdded") console.log("LOG", m.params.entry.level, m.params.entry.text, m.params.entry.url ?? ""); if (m.method === "Runtime.exceptionThrown") console.log("EXC", JSON.stringify(m.params.exceptionDetails).slice(0, 600)); if (m.method === "Runtime.consoleAPICalled") console.log("CONSOLE", JSON.stringify(m.params.args).slice(0, 400)); if (m.id === 3) { console.log(JSON.stringify(m.result?.exceptionDetails ?? m.result?.result?.value ?? m, null, 1)); setTimeout(() => process.exit(), 500); } };
+setTimeout(() => { console.log("no answer in 15s"); process.exit(1); }, 15000);

@@ -1,0 +1,2 @@
+html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg, #fff); -webkit-text-size-adjust: none; }
+#view { position: absolute; inset: 0; }

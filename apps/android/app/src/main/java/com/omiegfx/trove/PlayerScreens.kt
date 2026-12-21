@@ -1,0 +1,74 @@
+package com.omiegfx.trove
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+
+@Composable fun MiniPlayer(modifier: Modifier = Modifier, open: () -> Unit) {
+    val p = session.player; val item = p.item ?: return
+    Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh) { Column(modifier) {
+        LinearProgressIndicator({ if (p.duration > 0) (p.position / p.duration).toFloat() else 0f }, Modifier.fillMaxWidth().height(2.dp), drawStopIndicator = {}, gapSize = 0.dp)
+        Row(Modifier.fillMaxWidth().clickable(onClickLabel = "Open the player", onClick = open).padding(start = 12.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Cover(coverOf(item), item.title, 1f, Modifier.width(44.dp), 6.dp)
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) { Text(item.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium); Text(p.error ?: p.chapter?.title ?: item.byline, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = if (p.error != null) MaterialTheme.colorScheme.error else Muted) }
+            PlayPause(); IconButton({ p.close() }) { Icon(Icons.Filled.Close, "Close player") }
+        }
+    } }
+}
+@Composable private fun PlayPause(size: Int = 28) { val p = session.player; IconButton({ p.toggle() }, Modifier.size((size + 20).dp)) { if (p.loading && !p.playing) CircularProgressIndicator(Modifier.size(size.dp)) else Icon(if (p.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (p.playing) "Pause" else "Play", Modifier.size(size.dp)) } }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable fun PlayerScreen(close: () -> Unit) {
+    val p = session.player; var drag by remember { mutableStateOf<Float?>(null) }; var chapters by remember { mutableStateOf(false) }; var speed by remember { mutableStateOf(false) }; var sleep by remember { mutableStateOf(false) }
+    BackHandler(onBack = close)
+    val item = p.item; if (item == null) { LaunchedEffect(Unit) { close() }; return }
+    Surface(Modifier.fillMaxSize()) { Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp), Arrangement.spacedBy(14.dp), Alignment.CenterHorizontally) {
+        Row(Modifier.fillMaxWidth()) { IconButton(close) { Icon(Icons.Filled.KeyboardArrowDown, "Close") } }
+        Cover(coverOf(item), item.title, 1f, Modifier.widthIn(max = 340.dp).fillMaxWidth(), 16.dp)
+        Text(item.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 2)
+        Text(item.byline, color = Muted); p.chapter?.let { Text(it.title, color = MaterialTheme.colorScheme.primary, maxLines = 1) }
+        p.error?.let { Text(it, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center) }
+        Column(Modifier.widthIn(max = 520.dp)) {
+            val at = drag?.toDouble() ?: p.position
+            Slider(at.toFloat().coerceIn(0f, maxOf(1f, p.duration.toFloat())), { drag = it }, Modifier.semantics { contentDescription = "Position, ${clock(at)} of ${clock(p.duration)}" }, valueRange = 0f..maxOf(1f, p.duration.toFloat()), onValueChangeFinished = { drag?.let { p.seek(it.toDouble()) }; drag = null })
+            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) { Text(clock(at), color = Muted); Text("-" + clock((p.duration - at) / p.rate), color = Muted) }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton({ p.previousChapter() }) { Icon(Icons.Filled.SkipPrevious, "Previous chapter") }; IconButton({ p.skip(-15.0) }) { Icon(Icons.Filled.Replay, "Back 15 seconds", Modifier.size(32.dp)) }
+            PlayPause(52); IconButton({ p.skip(30.0) }) { Icon(Icons.Filled.Forward30, "Forward 30 seconds", Modifier.size(32.dp)) }; IconButton({ p.nextChapter() }, enabled = p.timeline?.nextChapter(p.position) != null) { Icon(Icons.Filled.SkipNext, "Next chapter") }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box { TextButton({ speed = true }, Modifier.semantics { contentDescription = "Speed, ${p.rate} times" }) { Text("${p.rate.toString().removeSuffix(".0")}×") }
+                DropdownMenu(speed, { speed = false }) { listOf(.75f, 1f, 1.1f, 1.25f, 1.5f, 1.75f, 2f, 2.5f, 3f).forEach { r -> DropdownMenuItem({ Text("${r.toString().removeSuffix(".0")}×") }, { p.speed(r); speed = false }) } } }
+            Box { TextButton({ sleep = true }) { Icon(Icons.Outlined.Bedtime, null); Text(when (p.sleep) { Player.Sleep.OFF -> " Sleep"; Player.Sleep.CHAPTER -> " End of chapter"; Player.Sleep.TIMED -> { p.position; " " + clock((p.sleepAt - System.currentTimeMillis()) / 1000.0) } }) }
+                DropdownMenu(sleep, { sleep = false }) { listOf(5, 15, 30, 45, 60).forEach { m -> DropdownMenuItem({ Text("$m minutes") }, { p.sleepIn(m); sleep = false }) }
+                    if (p.chapter != null) DropdownMenuItem({ Text("End of chapter") }, { p.sleepAtChapterEnd(); sleep = false }); if (p.sleep != Player.Sleep.OFF) DropdownMenuItem({ Text("Turn off") }, { p.sleepIn(null); sleep = false }) } }
+            if ((p.timeline?.chapters?.size ?: 0) > 1) TextButton({ chapters = true }) { Icon(Icons.AutoMirrored.Filled.List, null); Text(" Chapters") }
+        }
+    } }
+    if (chapters) ModalBottomSheet({ chapters = false }) {
+        val now = p.timeline?.chapterIndex(p.position) ?: 0
+        LazyColumn(state = rememberLazyListState(maxOf(0, now - 3))) { itemsIndexed(p.timeline?.chapters ?: emptyList()) { i, c ->
+            ListItem({ Text(c.title, fontWeight = if (i == now) FontWeight.Bold else FontWeight.Normal, color = if (i == now) MaterialTheme.colorScheme.primary else Color_unspecified) }, Modifier.clickable { p.seek(c.start); p.resume(); chapters = false }, trailingContent = { Text(clock(c.start)) }) } }
+    }
+}
+private val Color_unspecified = androidx.compose.ui.graphics.Color.Unspecified

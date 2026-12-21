@@ -1,0 +1,166 @@
+package com.omiegfx.trove
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.Interceptor
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+import java.io.IOException
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.util.Base64
+import java.util.concurrent.TimeUnit
+
+class TroveError(val code: Int, message: String) : IOException(message) {
+    val offline get() = code == 0
+    val temporary get() = code == 0 || code == 408 || code == 429 || code >= 500
+}
+
+/** Either a short-lived pair from signing in, or a personal API key. */
+@Serializable data class Credential(val pair: TokenPair? = null, val expiresAt: Long = 0, val apiKey: String? = null)
+
+class TroveClient(val base: HttpUrl, @Volatile private var credential: Credential, private val changed: (Credential) -> Unit, private val signedOut: () -> Unit) {
+    /** Attaches the sign-in, and only to this server: podcast art and request covers live elsewhere. */
+    private val signer = Interceptor { chain ->
+        val r = chain.request()
+        if (!sameServer(r.url)) return@Interceptor chain.proceed(r)
+        val token = token(null)
+        val first = chain.proceed(r.newBuilder().header("Authorization", "Bearer $token").build())
+        if (first.code != 401) return@Interceptor first
+        first.close()
+        chain.proceed(r.newBuilder().header("Authorization", "Bearer ${token(token)}").build())
+    }
+    val http: OkHttpClient = plain.newBuilder().addInterceptor(signer).build()
+
+    private fun sameServer(u: HttpUrl) = u.scheme == base.scheme && u.host == base.host && u.port == base.port
+
+    /** One refresh at a time. Pass the token that was refused to force a new one. */
+    @Synchronized private fun token(rejected: String?): String {
+        credential.apiKey?.let { if (rejected != null) { signedOut(); throw TroveError(401, "Your sign-in has ended.") }; return it }
+        val pair = credential.pair ?: throw TroveError(401, "You're signed out.")
+        val stale = rejected == pair.accessToken || credential.expiresAt < System.currentTimeMillis() + 60_000
+        if (!stale) return pair.accessToken
+        val fresh = try {
+            decode<TokenPair>(run(plain, post(url(base, "/auth/refresh"), TroveJson.encodeToString(Refresh(pair.refreshToken)))))
+        } catch (e: TroveError) { if (e.code == 401) signedOut(); throw e }
+        credential = Credential(fresh, System.currentTimeMillis() + fresh.expiresIn * 1000)
+        changed(credential)
+        return fresh.accessToken
+    }
+
+    @Serializable private data class Refresh(val refreshToken: String)
+    @Serializable private data class ReadBody(val read: Boolean, val itemIds: List<Int>? = null)
+    @Serializable private data class StatusBody(val itemIds: List<Int>, val status: String? = null, val rating: Double? = null)
+    @Serializable private data class NewRequest(val kind: String, val title: String, val creator: String? = null, val coverUrl: String? = null, val year: String? = null, val payload: JsonElement? = null)
+
+    fun url(path: String, vararg q: Pair<String, Any?>) = url(base, path, *q)
+    private suspend inline fun <reified T> get(path: String, vararg q: Pair<String, Any?>): T = decode(call(Request.Builder().url(url(path, *q)).build()))
+    private suspend inline fun <reified T> send(method: String, path: String, body: T): String = call(post(url(path), TroveJson.encodeToString(body), method))
+    private suspend fun call(r: Request): String = runInterruptible(Dispatchers.IO) { run(http, r) }
+
+    suspend fun me(): User = get("/auth/me")
+    suspend fun libraries(): List<Library> = get("/libraries")
+    suspend fun item(id: Int): Item = get("/items/$id")
+    suspend fun similar(id: Int): List<Item> = get("/items/$id/similar")
+    suspend fun items(library: Int? = null, series: Int? = null, q: String? = null, sort: String = "title", order: String = "asc", status: String? = null, collapse: Boolean = true, offset: Int = 0, limit: Int = 60): ItemPage =
+        get("/items", "library_id" to library, "series_id" to series, "q" to q, "sort" to sort, "order" to order, "statuses" to status, "collapse_series" to if (collapse) true else null, "offset" to offset, "limit" to limit)
+    suspend fun continueItems(): List<Item> = get("/dashboard/continue", "limit" to 20)
+    suspend fun newChapters(): List<Item> = get("/dashboard/new-chapters")
+    suspend fun wantToRead(): List<Item> = get("/want-to-read")
+    suspend fun series(id: Int): SeriesDetail = get("/series/$id")
+    suspend fun shelves(): List<Shelf> = get("/shelves")
+    suspend fun shelfItems(id: Int): ItemPage = get("/shelves/$id/items", "limit" to 200)
+    suspend fun podcasts(): List<PodcastFeed> = get("/podcasts/feeds")
+    suspend fun audio(id: Int): AudioInfo = get("/items/$id/audio")
+    suspend fun pageCount(id: Int): Int = get<PageCount>("/items/$id/pages").count
+    suspend fun markSeries(id: Int, read: Boolean, items: List<Int>? = null) { send("POST", "/series/$id/read", ReadBody(read, items)) }
+    suspend fun setStatus(id: Int, status: String? = null, rating: Double? = null) { send("POST", "/items/status", StatusBody(listOf(id), status, rating)) }
+    suspend fun progress(id: Int): ReadProgress = get("/progress/$id")
+    suspend fun setProgress(id: Int, u: ProgressUpdate) { send("PUT", "/progress/$id", u) }
+    suspend fun requests(): List<MediaRequest> = get("/requests")
+    suspend fun searchRequests(kind: RequestKind, q: String): SearchResults = get("/requests/search", "kind" to kind.name, "q" to q)
+    suspend fun request(kind: RequestKind, h: SearchHit) { send("POST", "/requests", NewRequest(kind.name, h.title, h.creator, h.cover, h.year, h.payload)) }
+    suspend fun decide(id: Int, approve: Boolean) { send("POST", "/requests/$id/${if (approve) "approve" else "decline"}", JsonObject(emptyMap())) }
+    suspend fun withdraw(id: Int) { call(Request.Builder().url(url("/requests/$id")).delete().build()) }
+
+    fun cover(id: Int) = url("/items/$id/cover", "w" to 600).toString()
+    fun seriesCover(id: Int) = url("/series/$id/cover").toString()
+    fun page(id: Int, page: Int) = url("/items/$id/pages/$page").toString()
+    fun file(id: Int, fmt: String? = null, sequence: Int? = null) = url("/items/$id/file", "fmt" to fmt, "sequence" to sequence).toString()
+
+    companion object {
+        val plain: OkHttpClient = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS)
+            .addNetworkInterceptor { it.proceed(it.request().newBuilder().header("User-Agent", "Trove for Android").build()) }.build()
+
+        /** Home addresses default to http (Trove has no certificate of its own); everything else to https. */
+        fun parseAddress(text: String): HttpUrl? {
+            var t = text.trim()
+            if (t.isEmpty() || ' ' in t) return null
+            if ("://" !in t) t = (if (isLocal(t.substringBefore('/').substringBefore(':'))) "http://" else "https://") + t
+            val u = t.toHttpUrlOrNull() ?: return null
+            if (u.username.isNotEmpty()) return null
+            return u.newBuilder().query(null).fragment(null).encodedPath("/" + u.encodedPath.trim('/')).build()
+        }
+        fun isLocal(host: String): Boolean {
+            val h = host.lowercase()
+            if (h == "localhost" || h.endsWith(".local") || h.endsWith(".lan") || h.endsWith(".home.arpa")) return true
+            val p = h.split('.').mapNotNull { it.toIntOrNull()?.takeIf { n -> n in 0..255 } }
+            if (p.size == 4 && h.count { it == '.' } == 3) return p[0] == 10 || p[0] == 127 || (p[0] == 192 && p[1] == 168) || (p[0] == 172 && p[1] in 16..31)
+            return '.' !in h
+        }
+        fun url(base: HttpUrl, path: String, vararg q: Pair<String, Any?>): HttpUrl =
+            base.newBuilder().encodedPath(base.encodedPath.trimEnd('/') + "/api/v1" + path).apply { q.forEach { (k, v) -> if (v != null) addQueryParameter(k, v.toString()) } }.build()
+
+        private fun post(url: HttpUrl, json: String, method: String = "POST") = Request.Builder().url(url).method(method, json.toRequestBody("application/json".toMediaType())).build()
+
+        private fun run(http: OkHttpClient, r: Request): String {
+            val response: Response = try { http.newCall(r).execute() } catch (e: TroveError) { throw e } catch (e: IOException) { throw TroveError(0, "Can't reach your server.") }
+            return response.use {
+                val body = try { it.body.string() } catch (e: IOException) { throw TroveError(0, "The connection dropped.") }
+                if (!it.isSuccessful) throw TroveError(it.code, detail(body) ?: "The server answered with an error (${it.code}).")
+                body
+            }
+        }
+        private fun detail(body: String): String? = runCatching {
+            when (val d = (TroveJson.parseToJsonElement(body) as JsonObject)["detail"]) {
+                is JsonPrimitive -> d.content
+                is JsonArray -> ((d.first() as JsonObject)["msg"] as JsonPrimitive).content
+                else -> null
+            }
+        }.getOrNull()
+        private inline fun <reified T> decode(s: String): T = try { TroveJson.decodeFromString(s) } catch (e: SerializationException) { throw TroveError(200, "The server's answer wasn't what the app expected.") }
+
+        @Serializable private data class Login(val username: String, val password: String)
+        @Serializable private data class Exchange(val code: String, val verifier: String)
+        @Serializable private data class Status(val setupRequired: Boolean)
+        private fun credential(p: TokenPair) = Credential(p, System.currentTimeMillis() + p.expiresIn * 1000)
+
+        /** Confirms there's a Trove at this address before anything secret is typed. */
+        suspend fun probe(base: HttpUrl): SsoConfig = withContext(Dispatchers.IO) {
+            try { decode<Status>(run(plain, Request.Builder().url(url(base, "/auth/status")).build())) } catch (e: TroveError) { throw if (e.temporary) e else TroveError(404, "There's no Trove server at that address.") }
+            runCatching { decode<SsoConfig>(run(plain, Request.Builder().url(url(base, "/auth/oidc/config")).build())) }.getOrDefault(SsoConfig())
+        }
+        suspend fun signIn(base: HttpUrl, username: String, password: String) = withContext(Dispatchers.IO) { credential(decode(run(plain, post(url(base, "/auth/login"), TroveJson.encodeToString(Login(username, password)))))) }
+        /** A key is checked by using it. */
+        suspend fun signIn(base: HttpUrl, key: String) = withContext(Dispatchers.IO) {
+            decode<User>(run(plain, Request.Builder().url(url(base, "/auth/me")).header("Authorization", "Bearer $key").build())); Credential(apiKey = key)
+        }
+        fun newVerifier(): String = b64(ByteArray(32).also { SecureRandom().nextBytes(it) })
+        /** The page to open; its answer is only useful to whoever holds the verifier. */
+        fun ssoUrl(base: HttpUrl, verifier: String) = url(base, "/auth/oidc/login", "app_challenge" to b64(MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray()))).toString()
+        suspend fun finishSso(base: HttpUrl, code: String, verifier: String) = withContext(Dispatchers.IO) { credential(decode(run(plain, post(url(base, "/auth/oidc/exchange"), TroveJson.encodeToString(Exchange(code, verifier)))))) }
+        private fun b64(b: ByteArray) = Base64.getUrlEncoder().withoutPadding().encodeToString(b)
+    }
+}
