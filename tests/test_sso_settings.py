@@ -19,7 +19,7 @@ async def test_admin_saves_oidc_from_web(client, settings):
     assert out["source"]["oidc_issuer"] == "saved"
     assert settings.oidc_client_secret == "shh-secret"
     cfg = (await client.get("/api/v1/auth/oidc/config")).json()
-    assert cfg == {"enabled": True, "name": "Latchkey", "only": False}
+    assert cfg == {"enabled": True, "name": "Latchkey", "only": False, "app": True}
 
     # A blank secret keeps the stored one; None returns a key to the environment's value.
     r = await client.put("/api/v1/auth/oidc/settings", json={"oidc_client_secret": "", "oidc_name": None},
