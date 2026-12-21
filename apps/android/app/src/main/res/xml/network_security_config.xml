@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Trove has no certificate of its own, so home servers are plain http, and Android can't allow that for home addresses alone. The app itself defaults to https for anything that isn't a home address. -->
+<network-security-config><base-config cleartextTrafficPermitted="true" /></network-security-config>

@@ -1,0 +1,111 @@
+package com.omiegfx.trove
+
+import android.Manifest
+import android.content.Intent
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.dp
+
+val Ruby = Color(0xFFFA2D48)
+private val Dark = darkColorScheme(primary = Color(0xFFFF5268), onPrimary = Color.White, primaryContainer = Color(0xFF5A1020), onPrimaryContainer = Color(0xFFFFDADF), secondaryContainer = Color(0xFF3B1A22), onSecondaryContainer = Color(0xFFFFDADF),
+    background = Color(0xFF0A0D13), surface = Color(0xFF0A0D13), surfaceContainer = Color(0xFF131823), surfaceContainerHigh = Color(0xFF1A2030), surfaceContainerHighest = Color(0xFF222A3B), onBackground = Color(0xFFE9ECF2), onSurface = Color(0xFFE9ECF2), onSurfaceVariant = Color(0xFF9AA3B5))
+private val Light = lightColorScheme(primary = Color(0xFFD81E3A), onPrimary = Color.White, primaryContainer = Color(0xFFFFDADF), onPrimaryContainer = Color(0xFF410010), secondaryContainer = Color(0xFFFFE1E5), onSecondaryContainer = Color(0xFF410010),
+    background = Color.White, surface = Color.White, surfaceContainer = Color(0xFFF5F5F8), surfaceContainerHigh = Color(0xFFEFEFF3), surfaceContainerHighest = Color(0xFFE6E6EB))
+
+sealed interface Screen {
+    data object Home : Screen; data object Libraries : Screen; data object Search : Screen; data object Requests : Screen; data object Settings : Screen; data object Downloads : Screen
+    data class LibraryItems(val library: Library) : Screen; data class ShelfItems(val shelf: Shelf) : Screen; data class Detail(val id: Int) : Screen; data class Series(val id: Int) : Screen; data class Podcast(val feed: PodcastFeed) : Screen
+}
+private enum class Tab(val label: String, val icon: ImageVector, val root: Screen) {
+    HOME("Home", Icons.Filled.Home, Screen.Home), LIBRARY("Library", Icons.Filled.LibraryBooks, Screen.Libraries), SEARCH("Search", Icons.Filled.Search, Screen.Search),
+    REQUESTS("Requests", Icons.Filled.AddComment, Screen.Requests), SETTINGS("Settings", Icons.Filled.Settings, Screen.Settings)
+}
+
+class Nav {
+    private val stacks = Tab.entries.associateWith { mutableStateListOf(it.root) }
+    private var tab by mutableStateOf(Tab.HOME)
+    var reading by mutableStateOf<Pair<Int, ReaderKind>?>(null)
+    var player by mutableStateOf(false)
+    val current get() = stacks.getValue(tab).last()
+    val depth get() = stacks.getValue(tab).size
+    val tabIndex get() = tab.ordinal
+    fun go(s: Screen) { stacks.getValue(tab).add(s) }
+    fun back() { val s = stacks.getValue(tab); if (s.size > 1) s.removeAt(s.lastIndex) else tab = Tab.HOME }
+    fun choose(i: Int) { val t = Tab.entries[i]; if (t == tab) stacks.getValue(t).let { while (it.size > 1) it.removeAt(it.lastIndex) } else tab = t }
+    val atHome get() = tab == Tab.HOME && depth == 1
+    fun open(item: Item) { when (val k = item.readerKind) { null -> {}; ReaderKind.AUDIO -> { session.player.play(item); player = true }; else -> reading = item.id to k } }
+}
+val LocalNav = staticCompositionLocalOf<Nav> { error("no nav") }
+
+class MainActivity : ComponentActivity() {
+    private val ask = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    override fun onCreate(state: Bundle?) {
+        super.onCreate(state); enableEdgeToEdge(); if (state == null) handle(intent)
+        setContent {
+            MaterialTheme(if (isSystemInDarkTheme()) Dark else Light) {
+                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    when (session.phase) {
+                        Session.Phase.STARTING -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
+                        Session.Phase.SIGNED_OUT -> SignInScreen()
+                        Session.Phase.READY -> Main { if (Build.VERSION.SDK_INT >= 33) ask.launch(Manifest.permission.POST_NOTIFICATIONS) }
+                    }
+                }
+            }
+        }
+    }
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); handle(intent) }
+    override fun onStart() { super.onStart(); session.refresh() }
+    private fun handle(i: Intent?) { val u = i?.data ?: return; if (u.scheme == "trove" && u.host == "sso") { session.finishSso(u.getQueryParameter("code"), u.getQueryParameter("error")); i.data = null } }
+}
+
+@Composable private fun Main(askNotifications: () -> Unit) {
+    val nav = remember { Nav() }; val holder = rememberSaveableStateHolder()
+    var asked by remember { mutableStateOf(false) }
+    // Asked for when something first plays, since that's what the notification is for.
+    LaunchedEffect(nav.player) { if (nav.player && !asked) { asked = true; askNotifications() } }
+    CompositionLocalProvider(LocalNav provides nav) {
+        BackHandler(!nav.atHome && nav.reading == null && !nav.player) { nav.back() }
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val wide = maxWidth >= 640.dp
+            Row(Modifier.fillMaxSize()) {
+                if (wide) NavigationRail { Tab.entries.forEachIndexed { i, t -> NavigationRailItem(nav.tabIndex == i, { nav.choose(i) }, { Icon(t.icon, null) }, label = { Text(t.label) }) } }
+                Column(Modifier.weight(1f)) {
+                    Box(Modifier.weight(1f)) { val s = nav.current; holder.SaveableStateProvider("${nav.tabIndex}/${nav.depth}/$s") { ScreenFor(s) } }
+                    MiniPlayer(if (wide) Modifier.navigationBarsPadding() else Modifier) { nav.player = true }
+                    if (!wide) NavigationBar { Tab.entries.forEachIndexed { i, t -> NavigationBarItem(nav.tabIndex == i, { nav.choose(i) }, { Icon(t.icon, null) }, label = { Text(t.label, maxLines = 1) }) } }
+                }
+            }
+            if (nav.player) PlayerScreen { nav.player = false }
+            nav.reading?.let { (id, kind) ->
+                val close = { nav.reading = null }
+                key(id) { when (kind) { ReaderKind.COMIC -> ComicReader(id, close); ReaderKind.EPUB -> EpubReader(id, close); ReaderKind.PDF -> PdfReader(id, close); ReaderKind.AUDIO -> {} } }
+            }
+        }
+    }
+}
+
+@Composable private fun ScreenFor(s: Screen) = when (s) {
+    Screen.Home -> HomeScreen(); Screen.Libraries -> LibrariesScreen(); Screen.Search -> SearchScreen(); Screen.Requests -> RequestsScreen(); Screen.Settings -> SettingsScreen(); Screen.Downloads -> DownloadsScreen()
+    is Screen.LibraryItems -> LibraryScreen(s.library); is Screen.ShelfItems -> ShelfScreen(s.shelf); is Screen.Detail -> ItemScreen(s.id); is Screen.Series -> SeriesScreen(s.id); is Screen.Podcast -> PodcastScreen(s.feed)
+}

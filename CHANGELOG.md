@@ -19,6 +19,11 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.37.0
+
+- Single sign-on for the Trove apps: an app opens the sign-in page in a browser sheet and gets a one-time code back that only that app can use. Nothing to change with your provider; the redirect address stays the same.
+- The source of the Trove apps for iPhone, iPad, Mac, Apple TV, Android, Windows and Linux is now in `apps/`. The server and its Docker image don't include them.
+
 ## 0.36.4
 
 - Trackers: a **Sync now** button beside each connected tracker re-sends your 10 most recently read titles and clears an old error once nothing fails. The Sync checkbox only turns syncing on or off.

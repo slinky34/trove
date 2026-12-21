@@ -15,6 +15,11 @@ Flow:
 3. Trove never puts its own tokens in a URL: it redirects to the app with a
    one-time code (valid 60 s) that the app trades for tokens via POST.
 
+Trove's phone, tablet and Mac apps sign in the same way in a browser sheet. They
+open `/auth/oidc/login?app_challenge=<S256 challenge>` and are sent back to
+`trove://sso?code=...`. Another app could claim that scheme, so the code only
+works together with the verifier the challenge was made from.
+
 Users are matched only by the provider's subject id. An existing local account
 is linked from Settings → Account (while signed in), never by e-mail or name,
 so a provider account can't take over a local one.
@@ -49,8 +54,11 @@ router = APIRouter(prefix="/auth/oidc", tags=["auth"])
 
 _discovery: dict[str, Any] = {}
 _discovery_at = 0.0
-# one-time code -> (user id, expiry)
-_codes: dict[str, tuple[int, float]] = {}
+# one-time code -> (user id, expiry, the app's challenge if an app asked)
+_codes: dict[str, tuple[int, float, str | None]] = {}
+
+APP_URL = "trove://sso"
+APP_CHALLENGE = r"^[A-Za-z0-9_-]{43}$"  # base64url of a SHA-256, unpadded
 
 
 class OidcError(Exception):
@@ -108,7 +116,7 @@ def _bind_hash(value: str) -> str:
     return hashlib.sha256(value.encode()).hexdigest()
 
 
-async def authorize_url(link_user_id: int | None = None) -> tuple[str, str]:
+async def authorize_url(link_user_id: int | None = None, app_challenge: str | None = None) -> tuple[str, str]:
     """(provider URL, browser-binding secret for the cookie)."""
     from urllib.parse import urlencode
 
@@ -120,7 +128,7 @@ async def authorize_url(link_user_id: int | None = None) -> tuple[str, str]:
     # so a sign-in or account-link started by someone else can't be completed
     # in your browser (login CSRF / SSO-link hijack).
     bind = secrets.token_urlsafe(24)
-    state = _sign_state({"v": verifier, "n": nonce, "link": link_user_id, "b": _bind_hash(bind)})
+    state = _sign_state({"v": verifier, "n": nonce, "link": link_user_id, "b": _bind_hash(bind), "app": app_challenge})
     params = {
         "response_type": "code",
         "client_id": s.oidc_client_id,
@@ -247,12 +255,12 @@ async def user_for(session: AsyncSession, claims: dict[str, Any], link_user_id: 
     return user
 
 
-def _one_time_code(user_id: int) -> str:
+def _one_time_code(user_id: int, app_challenge: str | None = None) -> str:
     now = time.time()
-    for k in [k for k, (_, exp) in _codes.items() if exp < now]:
+    for k in [k for k, entry in _codes.items() if entry[1] < now]:
         _codes.pop(k, None)
     code = secrets.token_urlsafe(24)
-    _codes[code] = (user_id, now + 60)
+    _codes[code] = (user_id, now + 60, app_challenge)
     return code
 
 
@@ -262,15 +270,16 @@ def _one_time_code(user_id: int) -> str:
 @router.get("/config")
 async def oidc_config() -> dict[str, Any]:
     s = get_settings()
-    return {"enabled": enabled(), "name": s.oidc_name, "only": bool(s.oidc_only and enabled())}
+    return {"enabled": enabled(), "name": s.oidc_name, "only": bool(s.oidc_only and enabled()),
+            "app": True}  # this server can hand a sign-in to the apps
 
 
 @router.get("/login")
-async def oidc_login() -> RedirectResponse:
+async def oidc_login(app_challenge: str | None = Query(default=None, pattern=APP_CHALLENGE)) -> RedirectResponse:
     if not enabled():
         raise HTTPException(404, "Single sign-on isn't set up")
     try:
-        url, bind = await authorize_url()
+        url, bind = await authorize_url(app_challenge=app_challenge)
         response = RedirectResponse(url, status_code=302)
         _set_bind_cookie(response, bind)
         return response
@@ -308,19 +317,28 @@ async def oidc_callback(
 ) -> RedirectResponse:
     from urllib.parse import quote
 
-    if error or not code or not state:
-        detail = error_description or error or "Sign-in was cancelled"
-        return RedirectResponse(_app_url(f"/login?sso_error={quote(detail[:200])}"), status_code=302)
+    st: dict[str, Any] = {}
+
+    def failed(detail: str) -> RedirectResponse:
+        said = quote(detail[:200])
+        return RedirectResponse(f"{APP_URL}?error={said}" if st.get("app") else _app_url(f"/login?sso_error={said}"),
+                                status_code=302)
+
     try:
-        st = _read_state(state)
+        if state:
+            st = _read_state(state)
+        if error or not code or not state:
+            return failed(error_description or error or "Sign-in was cancelled")
         if not trove_oidc or not secrets.compare_digest(_bind_hash(trove_oidc), str(st.get("b") or "")):
             raise OidcError("This sign-in was started in a different browser. Start it again here.")
         claims = await exchange_code(code, st)
         user = await user_for(session, claims, st.get("link"))
     except (OidcError, httpx.HTTPError, jwt.PyJWTError) as exc:
-        return RedirectResponse(_app_url(f"/login?sso_error={quote(str(exc)[:200])}"), status_code=302)
+        return failed(str(exc))
     if st.get("link"):
         return RedirectResponse(_app_url("/settings?tab=account&sso=linked"), status_code=302)
+    if st.get("app"):
+        return RedirectResponse(f"{APP_URL}?code={_one_time_code(user.id, st['app'])}", status_code=302)
     return RedirectResponse(_app_url(f"/login?sso={_one_time_code(user.id)}"), status_code=302)
 
 
@@ -384,6 +402,7 @@ async def test_issuer(body: TestIn, _: User = Depends(current_admin)) -> dict[st
 
 class ExchangeIn(BaseModel):
     code: str
+    verifier: str | None = None  # sent by the apps, which started with its challenge
 
 
 @router.post("/exchange", response_model=TokenPair)
@@ -393,6 +412,10 @@ async def oidc_exchange(payload: ExchangeIn, session: AsyncSession = Depends(get
     entry = _codes.pop(payload.code, None)
     if entry is None or entry[1] < time.time():
         raise HTTPException(400, "That sign-in link has expired. Try again.")
+    if entry[2] is not None:
+        made = _b64(hashlib.sha256((payload.verifier or "").encode()).digest())
+        if not secrets.compare_digest(made, entry[2]):
+            raise HTTPException(400, "That sign-in was started somewhere else. Try again.")
     user = await session.get(User, entry[0])
     if user is None or not user.is_active:
         raise HTTPException(403, "This account is disabled")

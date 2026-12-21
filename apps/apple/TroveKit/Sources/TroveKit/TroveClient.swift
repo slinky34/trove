@@ -1,0 +1,372 @@
+import CryptoKit
+import Foundation
+
+public enum Credential: Codable, Sendable, Equatable {
+    case tokens(TokenPair, expires: Date)
+    case apiKey(String)
+}
+
+public enum TroveError: LocalizedError, Equatable {
+    case signedOut
+    case http(Int, String)
+    case offline(String)
+    case badAddress
+    case notTrove
+
+    public var errorDescription: String? {
+        switch self {
+        case .signedOut: return "Your sign-in has expired. Sign in again."
+        case .http(_, let message): return message
+        case .offline(let message): return message
+        case .badAddress: return "That doesn't look like a server address."
+        case .notTrove: return "There's no Trove server at that address."
+        }
+    }
+
+    /// The server never got (or never answered) the request, so it's worth sending again later.
+    public var isTemporary: Bool {
+        switch self {
+        case .offline: return true
+        case .http(let code, _): return code >= 500 || code == 429
+        default: return false
+        }
+    }
+}
+
+/// Keeps the credential, and makes sure an expired token is refreshed once however many
+/// requests notice at the same moment.
+actor CredentialBox {
+    private(set) var value: Credential
+    private var refreshing: Task<Credential, Error>?
+    private let onChange: @Sendable (Credential?) -> Void
+
+    init(_ value: Credential, onChange: @escaping @Sendable (Credential?) -> Void) {
+        self.value = value; self.onChange = onChange
+    }
+
+    func bearer(refresh: @escaping @Sendable (TokenPair) async throws -> TokenPair, rejecting: String? = nil) async throws -> String {
+        switch value {
+        case .apiKey(let key):
+            if rejecting != nil { throw TroveError.signedOut }
+            return key
+        case .tokens(let pair, let expires):
+            if pair.accessToken != rejecting, expires.timeIntervalSinceNow > 60 { return pair.accessToken }
+            let task = refreshing ?? Task {
+                let fresh = try await refresh(pair)
+                return Credential.tokens(fresh, expires: Date().addingTimeInterval(TimeInterval(fresh.expiresIn)))
+            }
+            refreshing = task
+            defer { refreshing = nil }
+            do {
+                value = try await task.value
+                onChange(value)
+            } catch let error as TroveError {
+                if case .http(let code, _) = error, code == 401 || code == 403 {
+                    onChange(nil)
+                    throw TroveError.signedOut
+                }
+                throw error
+            }
+            guard case .tokens(let now, _) = value else { throw TroveError.signedOut }
+            return now.accessToken
+        }
+    }
+}
+
+public final class TroveClient: Sendable {
+    public let baseURL: URL
+    let session: URLSession
+    let box: CredentialBox
+
+    public init(baseURL: URL, credential: Credential, session: URLSession = TroveClient.makeSession(),
+                onCredentialChange: @escaping @Sendable (Credential?) -> Void = { _ in }) {
+        self.baseURL = baseURL
+        self.session = session
+        self.box = CredentialBox(credential, onChange: onCredentialChange)
+    }
+
+    public static func makeSession() -> URLSession {
+        let c = URLSessionConfiguration.default
+        c.timeoutIntervalForRequest = 45
+        c.httpCookieStorage = nil
+        c.urlCache = URLCache(memoryCapacity: 32 << 20, diskCapacity: 256 << 20)
+        c.httpAdditionalHeaders = ["User-Agent": "Trove for Apple"]
+        return URLSession(configuration: c)
+    }
+
+    // MARK: Addresses
+
+    /// "trove.local:11881", "192.168.1.5:11881" or a full URL. Home addresses default to
+    /// http (Trove has no certificate of its own); everything else defaults to https.
+    public static func parseAddress(_ text: String) -> URL? {
+        var t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty, !t.contains(" ") else { return nil }
+        if !t.contains("://") {
+            let host = t.split(separator: "/").first?.split(separator: ":").first.map(String.init) ?? ""
+            t = (isLocalHost(host) ? "http://" : "https://") + t
+        }
+        guard var c = URLComponents(string: t), let scheme = c.scheme?.lowercased(),
+              ["http", "https"].contains(scheme), c.host?.isEmpty == false, c.user == nil else { return nil }
+        c.query = nil; c.fragment = nil
+        while c.path.hasSuffix("/") { c.path.removeLast() }
+        return c.url
+    }
+
+    public static func isLocalHost(_ host: String) -> Bool {
+        let h = host.lowercased()
+        if h == "localhost" || h.hasSuffix(".local") || h.hasSuffix(".lan") || h.hasSuffix(".home.arpa") { return true }
+        let p = h.split(separator: ".").compactMap { UInt8($0) }
+        if p.count == 4, h.split(separator: ".").count == 4 {
+            return p[0] == 10 || p[0] == 127 || (p[0] == 192 && p[1] == 168) || (p[0] == 172 && (16...31).contains(p[1]))
+        }
+        return !h.contains(".")
+    }
+
+    public func url(_ path: String, _ query: [String: String?] = [:]) -> URL {
+        Self.url(baseURL, path, query)
+    }
+
+    static func url(_ base: URL, _ path: String, _ query: [String: String?] = [:]) -> URL {
+        var c = URLComponents(url: base, resolvingAgainstBaseURL: false)!
+        c.path += "/api/v1" + path
+        let items = query.compactMap { k, v in v.map { URLQueryItem(name: k, value: $0) } }.sorted { $0.name < $1.name }
+        if !items.isEmpty {
+            c.queryItems = items
+            // URLComponents leaves "+" alone, and the server reads it as a space.
+            c.percentEncodedQuery = c.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        }
+        return c.url!
+    }
+
+    // MARK: Signing in
+
+    private struct Login: Encodable { let username: String; let password: String }
+    private struct Refresh: Encodable { let refreshToken: String }
+    private struct Exchange: Encodable { let code: String; let verifier: String }
+    private struct Status: Decodable { let setupRequired: Bool }
+
+    /// Confirms there's a Trove at this address before anything secret is typed.
+    public static func probe(_ base: URL, session: URLSession = makeSession()) async throws -> SSOConfig {
+        do {
+            let _: Status = try await send(session, URLRequest(url: url(base, "/auth/status")))
+        } catch let e as TroveError where !e.isTemporary { throw TroveError.notTrove }
+        return (try? await send(session, URLRequest(url: url(base, "/auth/oidc/config"))))
+            ?? SSOConfig(enabled: false, name: "", app: nil)
+    }
+
+    public static func signIn(_ base: URL, username: String, password: String, session: URLSession = makeSession()) async throws -> Credential {
+        try await tokens(session, post(url(base, "/auth/login"), Login(username: username, password: password)))
+    }
+
+    /// A key is checked by using it.
+    public static func signIn(_ base: URL, apiKey: String, session: URLSession = makeSession()) async throws -> Credential {
+        var r = URLRequest(url: url(base, "/auth/me"))
+        r.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+        let _: User = try await send(session, r)
+        return .apiKey(apiKey)
+    }
+
+    /// One single sign-on attempt: the page to open, and the secret that proves the answer is ours.
+    public struct SSOAttempt: Sendable {
+        public let url: URL
+        let verifier: String
+    }
+
+    public static func ssoAttempt(_ base: URL) -> SSOAttempt {
+        let verifier = base64url(Data((0..<32).map { _ in UInt8.random(in: .min ... .max) }))
+        let challenge = base64url(Data(SHA256.hash(data: Data(verifier.utf8))))
+        return SSOAttempt(url: url(base, "/auth/oidc/login", ["app_challenge": challenge]), verifier: verifier)
+    }
+
+    /// `callback` is the trove:// link the sign-in page ended on.
+    public static func finishSSO(_ base: URL, _ attempt: SSOAttempt, callback: URL, session: URLSession = makeSession()) async throws -> Credential {
+        let q = URLComponents(url: callback, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        if let message = q.first(where: { $0.name == "error" })?.value { throw TroveError.http(400, message) }
+        guard let code = q.first(where: { $0.name == "code" })?.value else { throw TroveError.http(400, "Sign-in was cancelled") }
+        return try await tokens(session, post(url(base, "/auth/oidc/exchange"), Exchange(code: code, verifier: attempt.verifier)))
+    }
+
+    private static func base64url(_ d: Data) -> String {
+        d.base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+    }
+
+    private static func tokens(_ session: URLSession, _ request: URLRequest) async throws -> Credential {
+        let pair: TokenPair = try await send(session, request)
+        return .tokens(pair, expires: Date().addingTimeInterval(TimeInterval(pair.expiresIn)))
+    }
+
+    private static func post(_ url: URL, _ body: some Encodable, method: String = "POST") -> URLRequest {
+        var r = URLRequest(url: url)
+        r.httpMethod = method
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        r.httpBody = try? TroveJSON.encoder.encode(body)
+        return r
+    }
+
+    // MARK: Transport
+
+    /// A token that's good for at least the next minute. Pass the one that was refused to force a new one.
+    public func accessToken(rejecting: String? = nil) async throws -> String {
+        try await box.bearer(refresh: { [baseURL, session] pair in
+            try await Self.send(session, Self.post(Self.url(baseURL, "/auth/refresh"), Refresh(refreshToken: pair.refreshToken)))
+        }, rejecting: rejecting)
+    }
+
+    public func authorized(_ url: URL) async throws -> URLRequest {
+        var r = URLRequest(url: url)
+        // Never hand the sign-in to another site (podcast art, request covers).
+        if url.scheme == baseURL.scheme, url.host == baseURL.host, url.port == baseURL.port {
+            r.setValue("Bearer \(try await accessToken())", forHTTPHeaderField: "Authorization")
+        }
+        return r
+    }
+
+    private func perform(_ request: URLRequest) async throws -> Data {
+        var r = request
+        let token = try await accessToken()
+        r.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        do { return try await Self.raw(session, r) } catch TroveError.http(401, _) {
+            r.setValue("Bearer \(try await accessToken(rejecting: token))", forHTTPHeaderField: "Authorization")
+            return try await Self.raw(session, r)
+        }
+    }
+
+    static func raw(_ session: URLSession, _ request: URLRequest) async throws -> Data {
+        let data: Data, response: URLResponse
+        do { (data, response) = try await session.data(for: request) } catch let e as URLError {
+            if e.code == .cancelled { throw CancellationError() }
+            throw TroveError.offline(e.localizedDescription)
+        }
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(code) else { throw TroveError.http(code, message(data, code)) }
+        return data
+    }
+
+    /// FastAPI's "detail" is a sentence for our own errors and a list for validation errors.
+    private static func message(_ data: Data, _ code: Int) -> String {
+        if let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            if let s = o["detail"] as? String { return s }
+            if let l = o["detail"] as? [[String: Any]], let s = l.first?["msg"] as? String { return s }
+        }
+        return "The server answered with an error (\(code))."
+    }
+
+    static func send<T: Decodable>(_ session: URLSession, _ request: URLRequest) async throws -> T {
+        let data = try await raw(session, request)
+        do { return try TroveJSON.decoder.decode(T.self, from: data) } catch {
+            throw TroveError.http(200, "The server's answer wasn't what the app expected.")
+        }
+    }
+
+    public func get<T: Decodable>(_ path: String, _ query: [String: String?] = [:]) async throws -> T {
+        try decode(try await perform(URLRequest(url: url(path, query))))
+    }
+    public func data(_ path: String, _ query: [String: String?] = [:]) async throws -> Data {
+        try await perform(URLRequest(url: url(path, query)))
+    }
+    func call<T: Decodable>(_ method: String, _ path: String, _ body: some Encodable) async throws -> T {
+        try decode(try await perform(Self.post(url(path), body, method: method)))
+    }
+    func callVoid(_ method: String, _ path: String, _ body: (some Encodable)? = String?.none) async throws {
+        var r = URLRequest(url: url(path)); r.httpMethod = method
+        if let body { r = Self.post(url(path), body, method: method) }
+        _ = try await perform(r)
+    }
+    private func decode<T: Decodable>(_ data: Data) throws -> T {
+        do { return try TroveJSON.decoder.decode(T.self, from: data) } catch {
+            throw TroveError.http(200, "The server's answer wasn't what the app expected.")
+        }
+    }
+
+    // MARK: Catalogue
+
+    public func me() async throws -> User { try await get("/auth/me") }
+    public func libraries() async throws -> [Library] { try await get("/libraries") }
+    public func item(_ id: Int) async throws -> Item { try await get("/items/\(id)") }
+    public func similar(_ id: Int) async throws -> [Item] { try await get("/items/\(id)/similar") }
+
+    public func items(library: Int? = nil, series: Int? = nil, type: MediaType? = nil, q: String? = nil, sort: String = "title",
+                      order: String = "asc", status: String? = nil, collapse: Bool = true, offset: Int = 0, limit: Int = 60) async throws -> ItemPage {
+        try await get("/items", ["library_id": library.map(String.init), "series_id": series.map(String.init), "media_type": type?.rawValue,
+                                 "q": q, "sort": sort, "order": order, "statuses": status,
+                                 "collapse_series": collapse ? "true" : nil, "offset": "\(offset)", "limit": "\(limit)"])
+    }
+    public func continueItems(limit: Int = 20) async throws -> [Item] { try await get("/dashboard/continue", ["limit": "\(limit)"]) }
+    public func newChapters() async throws -> [Item] { try await get("/dashboard/new-chapters") }
+    public func wantToRead() async throws -> [Item] { try await get("/want-to-read") }
+    public func series(library: Int? = nil, q: String? = nil, sort: String = "name", offset: Int = 0, limit: Int = 60) async throws -> SeriesPage {
+        try await get("/series", ["library_id": library.map(String.init), "q": q, "sort": sort, "offset": "\(offset)", "limit": "\(limit)"])
+    }
+    public func seriesDetail(_ id: Int) async throws -> SeriesDetail { try await get("/series/\(id)") }
+    public func shelves() async throws -> [Shelf] { try await get("/shelves") }
+    public func shelfItems(_ id: Int) async throws -> ItemPage { try await get("/shelves/\(id)/items", ["limit": "200"]) }
+    public func podcasts() async throws -> [PodcastFeed] { try await get("/podcasts/feeds") }
+    public func audio(_ id: Int) async throws -> AudioInfo { try await get("/items/\(id)/audio") }
+    public func pageCount(_ id: Int) async throws -> Int { (try await get("/items/\(id)/pages") as PageCount).count }
+
+    private struct ReadBody: Encodable { let read: Bool; let itemIds: [Int]? }
+    public func markSeries(_ id: Int, read: Bool, items: [Int]? = nil) async throws {
+        try await callVoid("POST", "/series/\(id)/read", ReadBody(read: read, itemIds: items))
+    }
+    private struct StatusBody: Encodable { let itemIds: [Int]; let status: String?; let rating: Double? }
+    public func setStatus(_ ids: [Int], status: String? = nil, rating: Double? = nil) async throws {
+        try await callVoid("POST", "/items/status", StatusBody(itemIds: ids, status: status, rating: rating))
+    }
+
+    // MARK: Progress and bookmarks
+
+    public func progress(_ id: Int) async throws -> ReadProgress { try await get("/progress/\(id)") }
+    public func setProgress(_ id: Int, _ update: ProgressUpdate) async throws -> ReadProgress {
+        try await call("PUT", "/progress/\(id)", update)
+    }
+    public func bookmarks(_ id: Int) async throws -> [Bookmark] { try await get("/items/\(id)/bookmarks") }
+    private struct NewBookmark: Encodable { let locator: String; let title: String?; let percent: Double? }
+    public func addBookmark(_ id: Int, locator: String, title: String?, percent: Double?) async throws -> Bookmark {
+        try await call("POST", "/items/\(id)/bookmarks", NewBookmark(locator: locator, title: title, percent: percent.map { min(100, max(0, $0)) }))
+    }
+    public func deleteBookmark(_ id: Int) async throws { try await callVoid("DELETE", "/bookmarks/\(id)") }
+
+    // MARK: Requests
+
+    public func searchRequests(_ kind: RequestKind, _ q: String) async throws -> SearchResults {
+        try await get("/requests/search", ["kind": kind.rawValue, "q": q])
+    }
+    public func requests() async throws -> [MediaRequest] { try await get("/requests") }
+    private struct NewRequest: Encodable {
+        let kind: String; let title: String; let creator: String?; let coverUrl: String?; let year: String?; let payload: JSONValue?
+    }
+    public func request(_ kind: RequestKind, _ hit: SearchHit) async throws -> MediaRequest {
+        try await call("POST", "/requests", NewRequest(kind: kind.rawValue, title: hit.title, creator: hit.creator, coverUrl: hit.cover, year: hit.year, payload: hit.payload))
+    }
+    private struct Decision: Encodable { let note: String? }
+    public func decide(_ id: Int, approve: Bool, note: String? = nil) async throws -> MediaRequest {
+        try await call("POST", "/requests/\(id)/\(approve ? "approve" : "decline")", Decision(note: note))
+    }
+    public func withdraw(_ id: Int) async throws { try await callVoid("DELETE", "/requests/\(id)") }
+
+    // MARK: Media addresses
+
+    public func coverURL(_ id: Int, width: Int = 400) -> URL { url("/items/\(id)/cover", ["w": "\(width)"]) }
+    public func seriesCoverURL(_ id: Int) -> URL { url("/series/\(id)/cover") }
+    public func pageURL(_ id: Int, _ page: Int) -> URL { url("/items/\(id)/pages/\(page)") }
+    public func fileURL(_ id: Int, format: String? = nil, sequence: Int? = nil) -> URL {
+        url("/items/\(id)/file", ["fmt": format, "sequence": sequence.map(String.init)])
+    }
+    /// AVPlayer can't be given a header, so Trove takes the short-lived token in the address here.
+    public func streamURL(_ id: Int, sequence: Int) async throws -> URL {
+        url("/items/\(id)/file", ["sequence": "\(sequence)", "access_token": try await accessToken()])
+    }
+}
+
+public struct ProgressUpdate: Codable, Sendable, Equatable {
+    public var percent: Double?
+    public var locator: String?
+    public var page: Int?
+    public var audioPositionSeconds: Double?
+    public var status: String?
+    public var source = "app"
+    public init(percent: Double? = nil, locator: String? = nil, page: Int? = nil, audioPositionSeconds: Double? = nil, status: String? = nil) {
+        self.percent = percent.map { min(100, max(0, ($0 * 10).rounded() / 10)) }
+        self.locator = locator; self.page = page; self.audioPositionSeconds = audioPositionSeconds; self.status = status
+    }
+}

@@ -1,0 +1,244 @@
+import SwiftUI
+import TroveKit
+
+struct ItemView: View {
+    @Environment(AppSession.self) private var session
+    @Environment(Router.self) private var router
+    let id: Int
+    @State private var item: Item?
+    @State private var problem: String?
+    @State private var actionProblem: String?
+    @State private var similar: [Item] = []
+
+    var body: some View {
+        ScrollView {
+            if let item {
+                VStack(alignment: .leading, spacing: 24) {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .top, spacing: 28) { cover(item).frame(width: 230); info(item).frame(minWidth: 320, maxWidth: .infinity, alignment: .leading) }
+                        VStack(alignment: .leading, spacing: 18) { cover(item).frame(maxWidth: 230).frame(maxWidth: .infinity); info(item) }
+                    }
+                    if let d = item.description, !d.isEmpty { Text(plain(d)).textSelection(.enabled) }
+                    if let c = item.chapters, c.count > 1 { chapters(item, c) }
+                    facts(item)
+                }
+                .padding().frame(maxWidth: 900).frame(maxWidth: .infinity)
+                ShelfRow(title: "More like this", items: similar).padding(.bottom, 24)
+            }
+        }
+        .overlay { if item == nil { if let problem { Problem(message: problem) { Task { await load() } } } else { ProgressView() } } }
+        .navigationTitle(item?.title ?? "")
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+        .task(id: router.closed) { await load() }
+        .alert("That didn't work", isPresented: .init(get: { actionProblem != nil }, set: { if !$0 { actionProblem = nil } })) {} message: { Text(actionProblem ?? "") }
+    }
+
+    private func load() async {
+        do {
+            guard let client = session.client else { return }
+            var fresh = try await client.item(id)
+            fresh.progress = await session.outbox.resume(id, server: fresh.progress)
+            item = fresh
+            if similar.isEmpty { similar = (try? await client.similar(id)) ?? [] }
+        } catch is CancellationError {} catch {
+            if let local = session.downloads.saved[id]?.item {
+                var l = local; l.progress = await session.outbox.resume(id, server: l.progress); item = l
+            } else if item == nil { problem = error.localizedDescription }
+        }
+    }
+
+    private func cover(_ item: Item) -> some View {
+        Cover(url: Cover.url(item, session), title: item.title, ratio: item.mediaType.coverRatio, radius: 14, maxPixels: 900).shadow(color: .black.opacity(0.35), radius: 18, y: 10)
+    }
+
+    private func info(_ item: Item) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(item.title).font(.title.bold()).accessibilityAddTraits(.isHeader)
+            if let s = item.subtitle, !s.isEmpty { Text(s).font(.title3).foregroundStyle(.secondary) }
+            if !item.authors.isEmpty { Text("by \(item.authors.formatted(.list(type: .and)))").foregroundStyle(.secondary) }
+            if !item.narrators.isEmpty { Text("Read by \(item.narrators.formatted(.list(type: .and)))").font(.subheadline).foregroundStyle(.secondary) }
+            if let sid = item.seriesId, let name = item.seriesName, item.mediaType != .podcast {
+                NavigationLink(value: Route.series(sid)) { Label(name + (item.seriesIndex.map { " · \($0.formatted())" } ?? ""), systemImage: "square.stack") }
+            }
+            if let p = item.progress, p.status == "reading", p.percent > 0 {
+                HStack { ProgressBar(value: p.percent / 100).frame(maxWidth: 220); Text("\(Int(p.percent))%").font(.caption).foregroundStyle(.secondary) }
+            }
+            HStack(spacing: 10) {
+                Button { router.open(item, session) } label: { Label(verb(item), systemImage: item.mediaType.isAudio ? "play.fill" : "book.fill").bold().padding(.horizontal, 6) }
+                    .buttonStyle(.borderedProminent).disabled(item.readerKind == nil)
+                DownloadButton(item: item)
+                Menu("More", systemImage: "ellipsis") {
+                    if item.mediaType.isAudio { Button("Play after this", systemImage: "text.append") { session.player.enqueue(item) } }
+                    Button("Mark as finished", systemImage: "checkmark.circle") { act { try await $0.setStatus([id], status: "finished") } }
+                    Button("Want to read", systemImage: "bookmark") { act { try await $0.setStatus([id], status: "want_to_read") } }
+                    Button("Mark as not started", systemImage: "arrow.counterclockwise") { act { try await $0.setStatus([id], status: "unread") } }
+                }.labelStyle(.iconOnly).buttonStyle(.bordered).fixedSize()
+            }.controlSize(.large).padding(.top, 4)
+            Stars(rating: item.progress?.rating ?? 0) { r in act { try await $0.setStatus([id], rating: r) } }
+            ForEach(item.editions ?? []) { e in
+                NavigationLink(value: Route.item(e.id)) { Label(e.mediaType.isAudio ? "Listen to the audiobook" : "Read the book", systemImage: e.mediaType.symbol) }
+            }
+            if item.readerKind == nil { Text("The app can't open \(item.formats.map { $0.uppercased() }.formatted(.list(type: .or))) files.").font(.footnote).foregroundStyle(.secondary) }
+        }
+    }
+
+    private func verb(_ item: Item) -> String {
+        let going = item.progress?.status == "reading" && (item.progress?.percent ?? 0) > 0
+        return item.mediaType.isAudio ? (going ? "Resume" : "Play") : (going ? "Continue" : "Read")
+    }
+
+    private func act(_ work: @escaping (TroveClient) async throws -> Void) {
+        Task {
+            guard let client = session.client else { return }
+            do { try await work(client); await load() } catch { actionProblem = error.localizedDescription }
+        }
+    }
+
+    private func chapters(_ item: Item, _ list: [Chapter]) -> some View {
+        DisclosureGroup {
+            ForEach(Array(list.enumerated()), id: \.offset) { _, c in
+                Button { Task { await session.player.play(item, at: c.start) }; router.showPlayer = true } label: {
+                    HStack { Text(c.title).lineLimit(1); Spacer(); Text(clock(c.start)).monospacedDigit().foregroundStyle(.secondary) }.contentShape(Rectangle()).padding(.vertical, 6)
+                }.buttonStyle(.plain)
+                Divider()
+            }
+        } label: { Text("\(list.count) chapters").font(.headline) }
+    }
+
+    private func facts(_ item: Item) -> some View {
+        let size = (item.files ?? []).filter { !$0.missing }.reduce(Int64(0)) { $0 + $1.sizeBytes }
+        let rows: [(String, String)] = [
+            ("Length", item.durationSeconds.map { $0 > 0 ? length($0) : "" } ?? ""), ("Pages", item.pageCount.map(String.init) ?? ""),
+            ("Publisher", item.publisher ?? ""), ("Published", item.publishedAt?.formatted(date: .abbreviated, time: .omitted) ?? ""),
+            ("Language", item.language.flatMap { Locale.current.localizedString(forLanguageCode: $0) ?? $0 } ?? ""),
+            ("Format", item.formats.map { $0.uppercased() }.joined(separator: ", ")), ("Size", size > 0 ? size.formatted(.byteCount(style: .file)) : ""),
+            ("Tags", (item.tags ?? []).prefix(8).joined(separator: ", "))].filter { !$0.1.isEmpty }
+        return VStack(spacing: 8) { ForEach(rows, id: \.0) { r in LabeledContent(r.0, value: r.1) } }
+    }
+}
+
+struct Stars: View {
+    let rating: Double
+    let set: (Double) -> Void
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(1...5, id: \.self) { n in
+                Button { set(Double(n)) } label: { Image(systemName: rating >= Double(n) ? "star.fill" : rating >= Double(n) - 0.5 ? "star.leadinghalf.filled" : "star").foregroundStyle(rating > 0 ? Theme.accent : .secondary) }.buttonStyle(.plain)
+            }
+        }
+        .font(.title3)
+        .accessibilityElement(children: .ignore).accessibilityLabel("Your rating").accessibilityValue(rating > 0 ? "\(rating.formatted()) of 5" : "Not rated")
+        .accessibilityAdjustableAction { set(min(5, max(0.5, rating.rounded() + ($0 == .increment ? 1 : -1)))) }
+    }
+}
+
+struct DownloadButton: View {
+    @Environment(AppSession.self) private var session
+    let item: Item
+    @State private var confirm = false
+    var body: some View {
+        let d = session.downloads
+        Group {
+            switch d.state(item.id) {
+            case .none: Button("Download", systemImage: "arrow.down.circle") { start() }
+            case .waiting: Button { d.cancel(item.id) } label: { ProgressView().controlSize(.small) }.accessibilityLabel("Cancel download")
+            case .running(let f): Button { d.cancel(item.id) } label: { ProgressView(value: f).progressViewStyle(.circular).controlSize(.small) }.accessibilityLabel("Cancel download, \(Int(f * 100))% done")
+            case .done: Button("Downloaded", systemImage: "checkmark.circle.fill") { confirm = true }
+            case .failed(let m): Button("Download failed. \(m) Try again", systemImage: "exclamationmark.arrow.circlepath") { d.cancel(item.id); start() }.help(m)
+            }
+        }
+        .labelStyle(.iconOnly).buttonStyle(.bordered).disabled(item.readerKind == nil)
+        .confirmationDialog("Remove this download?", isPresented: $confirm) { Button("Remove download", role: .destructive) { d.remove(item.id) } } message: { Text("It stays on your server.") }
+    }
+    private func start() { if let c = session.client { session.downloads.start(item, client: c) } }
+}
+
+struct SeriesView: View {
+    @Environment(AppSession.self) private var session
+    @Environment(Router.self) private var router
+    let id: Int
+    @State private var series: SeriesDetail?
+    @State private var problem: String?
+    @AppStorage("series.newestFirst") private var newest = false
+
+    var body: some View {
+        List {
+            if let s = series {
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack(alignment: .top, spacing: 18) {
+                        Cover(url: s.hasCover ? session.client?.seriesCoverURL(id) : nil, title: s.name, ratio: (s.mediaType ?? .comic).coverRatio, radius: 12).frame(width: 130)
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(s.name).font(.title2.bold())
+                            if !s.writers.isEmpty { Text(s.writers.prefix(3).joined(separator: ", ")).foregroundStyle(.secondary) }
+                            Text("\(s.readCount) of \(s.itemCount) read").font(.subheadline).foregroundStyle(.secondary)
+                            if !s.genres.isEmpty { Text(s.genres.prefix(5).joined(separator: " · ")).font(.caption).foregroundStyle(.secondary) }
+                            if let next = s.continueItemId {
+                                Button { open(next) } label: { Text(s.readCount == 0 && !s.readingOrder.contains { ($0.progress?.percent ?? 0) > 0 } ? "Start \(s.continueLabel ?? "")" : "Continue \(s.continueLabel ?? "")").bold() }.buttonStyle(.borderedProminent)
+                            }
+                        }
+                    }
+                    if let d = s.description, !d.isEmpty { Text(plain(d)).font(.subheadline).foregroundStyle(.secondary) }
+                }.listRowSeparator(.hidden)
+                section(s.mediaType == .comic ? "Volumes" : "Books", s.volumes)
+                section("Chapters", s.chapters)
+                section("Extras", s.specials)
+            }
+        }
+        .listStyle(.plain)
+        .overlay { if series == nil { if let problem { Problem(message: problem) { Task { await load() } } } else { ProgressView() } } }
+        .navigationTitle(series?.name ?? "")
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+        .toolbar {
+            Menu("Options", systemImage: "ellipsis.circle") {
+                Toggle("Newest first", isOn: $newest)
+                Button("Mark all as read", systemImage: "checkmark.circle") { mark(true, nil) }
+                Button("Mark all as unread", systemImage: "circle") { mark(false, nil) }
+                Button("Download next 5 unread", systemImage: "arrow.down.circle") { downloadNext() }
+            }
+        }
+        .task(id: router.closed) { await load() }
+    }
+
+    @ViewBuilder private func section(_ title: String, _ entries: [SeriesEntry]) -> some View {
+        if !entries.isEmpty {
+            Section(title) {
+                ForEach(newest ? entries.reversed() : entries) { e in
+                    Button { open(e.id) } label: {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(e.label).fontWeight(e.read ? .regular : .semibold)
+                                if let t = e.officialTitle ?? (e.title != e.label ? e.title : nil) { Text(t).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+                            }
+                            Spacer()
+                            if session.downloads.state(e.id) == .done { Image(systemName: "arrow.down.circle.fill").foregroundStyle(.secondary).accessibilityLabel("Downloaded") }
+                            if e.read { Image(systemName: "checkmark").foregroundStyle(.secondary).accessibilityLabel("Read") }
+                            else if let p = e.progress?.percent, p > 0 { Text("\(Int(p))%").font(.caption).foregroundStyle(Theme.accent) }
+                        }.contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .contextMenu {
+                        NavigationLink("Details", value: Route.item(e.id))
+                        Button(e.read ? "Mark as unread" : "Mark as read") { mark(!e.read, [e.id]) }
+                    }
+                }
+            }
+        }
+    }
+
+    private func load() async {
+        do { series = try await session.client?.seriesDetail(id) } catch is CancellationError {} catch { if series == nil { problem = error.localizedDescription } }
+    }
+    private func open(_ item: Int) {
+        Task { if let i = session.downloads.saved[item]?.item { router.open(i, session) } else if let i = try? await session.client?.item(item) { router.open(i, session) } }
+    }
+    private func mark(_ read: Bool, _ items: [Int]?) { Task { try? await session.client?.markSeries(id, read: read, items: items); await load() } }
+    private func downloadNext() {
+        guard let s = series, let client = session.client else { return }
+        let next = s.readingOrder.filter { !$0.read && session.downloads.state($0.id) == .none }.prefix(5).map(\.id)
+        Task { for i in next { if let item = try? await client.item(i) { session.downloads.start(item, client: client) } } }
+    }
+}

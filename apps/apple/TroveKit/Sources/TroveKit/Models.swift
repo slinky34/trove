@@ -1,0 +1,341 @@
+import Foundation
+
+public enum MediaType: String, Codable, Sendable, CaseIterable {
+    case book, audiobook, comic, podcast
+    public var isAudio: Bool { self == .audiobook || self == .podcast }
+}
+
+public struct User: Codable, Sendable, Equatable {
+    public let id: Int
+    public let username: String
+    public let displayName: String?
+    public let isAdmin: Bool
+    public var name: String { displayName?.isEmpty == false ? displayName! : username }
+}
+
+public struct TokenPair: Codable, Sendable, Equatable {
+    public var accessToken: String
+    public var refreshToken: String
+    public var expiresIn: Int
+}
+
+public struct Library: Codable, Sendable, Identifiable, Hashable {
+    public let id: Int
+    public let name: String
+    public let mediaType: MediaType
+    public let enabled: Bool
+    public let icon: String?
+    public let itemCount: Int
+}
+
+public struct ReadProgress: Codable, Sendable, Hashable {
+    public var status: String
+    public var percent: Double
+    public var rating: Double?
+    public var locator: String?
+    public var page: Int?
+    public var audioPositionSeconds: Double?
+    public var lastReadAt: Date?
+
+    public init(status: String = "unread", percent: Double = 0, rating: Double? = nil, locator: String? = nil,
+                page: Int? = nil, audioPositionSeconds: Double? = nil, lastReadAt: Date? = nil) {
+        self.status = status; self.percent = percent; self.rating = rating; self.locator = locator
+        self.page = page; self.audioPositionSeconds = audioPositionSeconds; self.lastReadAt = lastReadAt
+    }
+}
+
+public struct Item: Codable, Sendable, Identifiable, Hashable {
+    public let id: Int
+    public let libraryId: Int
+    public let mediaType: MediaType
+    public let title: String
+    public let subtitle: String?
+    public let seriesId: Int?
+    public let seriesName: String?
+    public let seriesIndex: Double?
+    public let authors: [String]
+    public let narrators: [String]
+    public let pageCount: Int?
+    public let durationSeconds: Double?
+    public let hasCover: Bool
+    public let addedAt: Date?
+    public let formats: [String]
+    public var progress: ReadProgress?
+    /// Set when this card stands for a whole comic series.
+    public let seriesItemCount: Int?
+
+    /// Only in the detail response.
+    public let description: String?
+    public let publisher: String?
+    public let publishedAt: Date?
+    public let language: String?
+    public let tags: [String]?
+    public let files: [MediaFile]?
+    public let chapters: [Chapter]?
+    public let enclosureUrl: String?
+    public let editions: [Edition]?
+
+    public var isSeriesCard: Bool { mediaType == .comic && seriesId != nil && (seriesItemCount ?? 0) > 0 }
+    public var byline: String {
+        if !authors.isEmpty { return authors.prefix(2).joined(separator: ", ") }
+        return seriesName ?? ""
+    }
+
+    public var readerKind: ReaderKind? {
+        if mediaType.isAudio { return .audio }
+        let f = Set(formats)
+        if !f.isDisjoint(with: ["cbz", "zip", "cbr", "rar", "cb7", "7z"]) { return .comic }
+        if f.contains("epub") { return .epub }
+        if f.contains("pdf") { return .pdf }
+        // A comic chapter with no file is streamed from its source, page by page.
+        return mediaType == .comic && f.isEmpty ? .comic : nil
+    }
+}
+
+public enum ReaderKind: String, Codable, Sendable { case audio, comic, epub, pdf }
+
+public struct MediaFile: Codable, Sendable, Hashable, Identifiable {
+    public let id: Int
+    public let fmt: String
+    public let sizeBytes: Int64
+    public let sequence: Int
+    public let missing: Bool
+}
+
+public struct Edition: Codable, Sendable, Hashable, Identifiable {
+    public let id: Int
+    public let mediaType: MediaType
+    public let title: String
+}
+
+public struct Chapter: Codable, Sendable, Hashable {
+    public let title: String
+    public let start: Double
+    public init(title: String, start: Double) { self.title = title; self.start = start }
+}
+
+public struct AudioTrack: Codable, Sendable, Hashable {
+    public let sequence: Int
+    public let fmt: String
+    public let start: Double
+    public let duration: Double
+    public init(sequence: Int, fmt: String, start: Double, duration: Double) {
+        self.sequence = sequence; self.fmt = fmt; self.start = start; self.duration = duration
+    }
+}
+
+public struct AudioInfo: Codable, Sendable, Hashable {
+    public let itemId: Int
+    public let duration: Double
+    public let tracks: [AudioTrack]
+    public let chapters: [Chapter]
+    public let remoteUrl: String?
+    public init(itemId: Int, duration: Double, tracks: [AudioTrack], chapters: [Chapter], remoteUrl: String? = nil) {
+        self.itemId = itemId; self.duration = duration; self.tracks = tracks; self.chapters = chapters
+        self.remoteUrl = remoteUrl
+    }
+}
+
+public struct ItemPage: Codable, Sendable { public let total: Int; public let items: [Item] }
+
+public struct SeriesCard: Codable, Sendable, Identifiable, Hashable {
+    public let id: Int
+    public let libraryId: Int
+    public let name: String
+    public let itemCount: Int
+    public let readCount: Int
+    public let percent: Double
+    public let hasCover: Bool
+}
+public struct SeriesPage: Codable, Sendable { public let total: Int; public let items: [SeriesCard] }
+
+public struct SeriesEntry: Codable, Sendable, Identifiable, Hashable {
+    public let id: Int
+    public let mediaType: MediaType
+    public let title: String
+    public let officialTitle: String?
+    public let kind: String
+    public let number: Double?
+    public let side: Bool?
+    public let read: Bool
+    public let streamed: Bool
+    public let hasCover: Bool
+    public let formats: [String]
+    public let progress: ReadProgress?
+
+    public var label: String {
+        guard let number else { return title }
+        let n = number.formatted(.number.precision(.fractionLength(0...2)).grouping(.never))
+        switch kind {
+        case "volume": return mediaType == .comic ? "Vol. \(n)" : "Book \(n)"
+        case "chapter": return "Ch. \(n)"
+        default: return title
+        }
+    }
+}
+
+public struct SeriesDetail: Codable, Sendable, Identifiable {
+    public let id: Int
+    public let name: String
+    public let mediaType: MediaType?
+    public let description: String?
+    public let status: String?
+    public let writers: [String]
+    public let genres: [String]
+    public let itemCount: Int
+    public let readCount: Int
+    public let hasCover: Bool
+    public let continueItemId: Int?
+    public let continueLabel: String?
+    public let volumes: [SeriesEntry]
+    public let chapters: [SeriesEntry]
+    public let specials: [SeriesEntry]
+    /// The order the readers page through: volumes, then chapters, then extras.
+    public var readingOrder: [SeriesEntry] { volumes + chapters + specials }
+}
+
+public struct PodcastFeed: Codable, Sendable, Identifiable, Hashable {
+    public let id: Int
+    public let seriesId: Int?
+    public let title: String?
+    public let author: String?
+    public let description: String?
+    public let imageUrl: String?
+    public let episodes: Int
+}
+
+public struct Shelf: Codable, Sendable, Identifiable, Hashable {
+    public let id: Int
+    public let name: String
+    public let count: Int
+}
+
+public struct Bookmark: Codable, Sendable, Identifiable, Hashable {
+    public let id: Int
+    public let itemId: Int
+    public let locator: String
+    public let title: String?
+    public let percent: Double?
+}
+
+public struct PageCount: Codable, Sendable { public let count: Int }
+
+// MARK: Requests
+
+public enum RequestKind: String, Codable, Sendable, CaseIterable, Identifiable {
+    case book, audiobook, manga, music
+    public var id: String { rawValue }
+}
+
+public struct SearchHit: Codable, Sendable, Identifiable, Hashable {
+    public let id: String
+    public let title: String
+    public let creator: String?
+    public let year: String?
+    public let cover: String?
+    public let subtitle: String?
+    /// Sent back exactly as it came: the server uses it to find the same release again.
+    public let payload: JSONValue?
+}
+
+public struct SearchResults: Codable, Sendable {
+    public let source: String?
+    public let results: [SearchHit]
+    public let errors: [String]?
+}
+
+public struct MediaRequest: Codable, Sendable, Identifiable, Hashable {
+    public let id: Int
+    public let kind: String
+    public let title: String
+    public let creator: String?
+    public let coverUrl: String?
+    public let year: String?
+    public let status: String
+    public let note: String?
+    public let userId: Int?
+    public let requestedBy: String?
+    public let createdAt: Date?
+}
+
+// MARK: Sign-in
+
+public struct SSOConfig: Codable, Sendable {
+    public let enabled: Bool
+    public let name: String
+    /// True when the server can hand a sign-in back to an app (Trove 0.37 and later).
+    public let app: Bool?
+}
+
+/// Any JSON value, kept as it was (keys included).
+public enum JSONValue: Codable, Sendable, Hashable {
+    case null, bool(Bool), int(Int), double(Double), string(String), array([JSONValue]), object([String: JSONValue])
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.singleValueContainer()
+        if c.decodeNil() { self = .null }
+        else if let v = try? c.decode(Bool.self) { self = .bool(v) }
+        else if let v = try? c.decode(Int.self) { self = .int(v) }
+        else if let v = try? c.decode(Double.self) { self = .double(v) }
+        else if let v = try? c.decode(String.self) { self = .string(v) }
+        else if let v = try? c.decode([JSONValue].self) { self = .array(v) }
+        else { self = .object(try c.decode([String: JSONValue].self)) }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .null: try c.encodeNil()
+        case .bool(let v): try c.encode(v)
+        case .int(let v): try c.encode(v)
+        case .double(let v): try c.encode(v)
+        case .string(let v): try c.encode(v)
+        case .array(let v): try c.encode(v)
+        case .object(let v): try c.encode(v)
+        }
+    }
+}
+
+public enum TroveJSON {
+    public static let decoder: JSONDecoder = {
+        let d = JSONDecoder()
+        d.keyDecodingStrategy = .convertFromSnakeCase
+        d.dateDecodingStrategy = .custom { decoder in
+            let s = try decoder.singleValueContainer().decode(String.self)
+            guard let date = parseDate(s) else {
+                throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Bad date \(s)"))
+            }
+            return date
+        }
+        return d
+    }()
+
+    public static let encoder: JSONEncoder = {
+        let e = JSONEncoder()
+        e.keyEncodingStrategy = .convertToSnakeCase
+        e.dateEncodingStrategy = .custom { date, encoder in
+            var c = encoder.singleValueContainer()
+            try c.encode(date.formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true)))
+        }
+        return e
+    }()
+
+    /// Trove sends dates with and without a zone (SQLite drops it) and with up to six
+    /// fractional digits. No zone means UTC.
+    public static func parseDate(_ s: String) -> Date? {
+        var text = s.replacingOccurrences(of: " ", with: "T")
+        if text.count == 10 { text += "T00:00:00" }
+        guard text.count >= 19 else { return nil }
+        let head = String(text.prefix(19))
+        var rest = text.dropFirst(19)
+        var fraction = 0.0
+        if rest.first == "." {
+            let digits = rest.dropFirst().prefix { $0.isNumber }
+            fraction = Double("0." + digits) ?? 0
+            rest = rest.dropFirst(1 + digits.count)
+        }
+        let zone = rest.isEmpty ? "Z" : String(rest)
+        guard let base = try? Date(head + zone, strategy: .iso8601) else { return nil }
+        return base.addingTimeInterval(fraction)
+    }
+}

@@ -1,0 +1,55 @@
+import SwiftUI
+import TroveKit
+
+struct HomeView: View {
+    @Environment(AppSession.self) private var session
+    @Environment(Router.self) private var router
+    let libraries: [Library]
+    @State private var going: [Item] = []
+    @State private var fresh: [Item] = []
+    @State private var wanted: [Item] = []
+    @State private var recent: [Int: [Item]] = [:]
+    @State private var loaded = false
+
+    private var saved: [Item] { session.downloads.saved.values.sorted { $0.savedAt > $1.savedAt }.map(\.item) }
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 28) {
+                OfflineNote()
+                if session.offline { ShelfRow(title: "On this device", items: saved) }
+                ShelfRow(title: "Continue", items: going)
+                ShelfRow(title: "New chapters", items: fresh)
+                ForEach(libraries) { l in
+                    ShelfRow(title: "New in \(l.name)", items: recent[l.id] ?? []) {
+                        NavigationLink("See all", value: Route.library(l)).font(.subheadline)
+                    }
+                }
+                ShelfRow(title: "Want to read", items: wanted)
+            }
+            .padding(.vertical)
+        }
+        .overlay {
+            if !loaded { ProgressView() }
+            else if going.isEmpty, recent.values.allSatisfy(\.isEmpty), !session.offline {
+                ContentUnavailableView("Nothing here yet", systemImage: "books.vertical", description: Text("Add a library on your Trove server and it shows up here."))
+            }
+        }
+        .navigationTitle("Home")
+        .refreshable { await session.refresh(); await load() }
+        .task(id: "\(libraries.map(\.id))\(router.closed)\(session.offline)") { await load() }
+    }
+
+    private func load() async {
+        guard let client = session.client else { return }
+        async let a = client.continueItems(), b = client.newChapters(), c = client.wantToRead()
+        if let v = try? await a { going = v }
+        if let v = try? await b { fresh = v }
+        if let v = try? await c { wanted = v }
+        await withTaskGroup(of: (Int, [Item]?).self) { g in
+            for l in libraries { g.addTask { (l.id, try? await client.items(library: l.id, sort: "updated", order: "desc", limit: 20).items) } }
+            for await (id, items) in g { if let items { recent[id] = items } }
+        }
+        loaded = true
+    }
+}

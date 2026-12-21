@@ -13,3 +13,4 @@ docs
 build
 *.egg-info
 Dockerfile.test
+apps

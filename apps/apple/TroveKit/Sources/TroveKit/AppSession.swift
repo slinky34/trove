@@ -1,0 +1,106 @@
+import Foundation
+import Observation
+
+/// The signed-in server and everything that hangs off it.
+@MainActor @Observable
+public final class AppSession {
+    public enum Phase: Equatable { case starting, signedOut, ready }
+    private struct Saved: Codable { var base: URL; var credential: Credential }
+
+    public private(set) var phase: Phase = .starting
+    public private(set) var client: TroveClient?
+    public private(set) var user: User?
+    public private(set) var offline = false
+    public private(set) var notice: String?
+    public private(set) var downloads: Downloads
+    public let player = AudioPlayer()
+    public private(set) var outbox: ProgressOutbox
+
+    private let vault: Vault
+    private let home: URL
+    private static let key = "server"
+
+    public init(vault: Vault = KeychainVault(), home: URL? = nil) {
+        self.vault = vault
+        #if os(tvOS)
+        // Apple TV only gives apps purgeable storage.
+        let base = FileManager.SearchPathDirectory.cachesDirectory
+        #else
+        let base = FileManager.SearchPathDirectory.applicationSupportDirectory
+        #endif
+        self.home = home ?? FileManager.default.urls(for: base, in: .userDomainMask)[0].appending(path: "Trove", directoryHint: .isDirectory)
+        downloads = Downloads(root: self.home.appending(path: "none"))
+        outbox = ProgressOutbox(file: self.home.appending(path: "none.json"))
+    }
+
+    public func start() async {
+        guard phase == .starting else { return }
+        if let data = vault.read(Self.key), let s = try? JSONDecoder().decode(Saved.self, from: data) {
+            open(s.base, s.credential)
+            await refresh()
+        } else { phase = .signedOut }
+    }
+
+    public func signIn(_ base: URL, _ credential: Credential) async {
+        store(base, credential)
+        notice = nil
+        open(base, credential)
+        await refresh()
+    }
+
+    private func store(_ base: URL, _ credential: Credential?) {
+        vault.write(credential.flatMap { try? JSONEncoder().encode(Saved(base: base, credential: $0)) }, Self.key)
+    }
+
+    private func open(_ base: URL, _ credential: Credential) {
+        // Each server keeps its own downloads and waiting progress: item numbers mean nothing elsewhere.
+        let folder = home.appending(path: Self.folderName(base), directoryHint: .isDirectory)
+        downloads = Downloads(root: folder.appending(path: "Downloads", directoryHint: .isDirectory))
+        outbox = ProgressOutbox(file: folder.appending(path: "progress.json")) { [weak downloads] id, place in downloads?.keep(id, place) }
+        let c = TroveClient(baseURL: base, credential: credential) { [weak self] fresh in
+            Task { @MainActor in
+                guard let self, self.client?.baseURL == base else { return }
+                if let fresh { self.store(base, fresh) } else { self.expire() }
+            }
+        }
+        client = c
+        player.attach(client: c, outbox: outbox, downloads: downloads)
+        phase = .ready
+    }
+
+    /// A file-name-safe name for a server.
+    public nonisolated static func serverKey(_ base: URL?) -> String { base.map(folderName) ?? "none" }
+
+    nonisolated static func folderName(_ base: URL) -> String {
+        String(base.absoluteString.map { $0.isASCII && ($0.isLetter || $0.isNumber) ? $0 : "_" })
+    }
+
+    /// Checks the server is there, and sends anything saved while it wasn't.
+    public func refresh() async {
+        guard let client else { return }
+        do {
+            user = try await client.me()
+            offline = false
+            await outbox.flush(with: client)
+        } catch TroveError.signedOut { expire() } catch let e as TroveError {
+            if case .http(401, _) = e { expire() } else { offline = true }
+        } catch {}
+    }
+
+    private func expire() {
+        notice = "Your sign-in has expired. Sign in again to carry on; your downloads are still here."
+        leave()
+    }
+
+    public func signOut(removeDownloads: Bool) {
+        if removeDownloads { downloads.removeAll() }
+        notice = nil
+        leave()
+    }
+
+    private func leave() {
+        if let base = client?.baseURL { store(base, nil) }
+        player.attach(client: nil, outbox: nil, downloads: nil)
+        client = nil; user = nil; phase = .signedOut
+    }
+}
