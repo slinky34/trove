@@ -1,8 +1,6 @@
 package com.omiegfx.trove
 
-import android.app.PendingIntent
 import android.content.ComponentName
-import android.content.Intent
 import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.compose.runtime.getValue
@@ -24,9 +22,9 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaController
 import androidx.media3.session.MediaSession
-import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -74,29 +72,43 @@ class Player(private val session: Session) {
             }
     }
 
+    /** The same player as the car, the lock screen and headphones see it. */
+    val forCar by lazy { ChapterPlayer(this) }
+
     fun play(summary: Item, at: Double? = null) {
         if (item?.id == summary.id && timeline != null) { at?.let(::seek); resume(); return }
-        save(true); opening?.cancel(); exo.stop(); exo.clearMediaItems()
-        item = summary; timeline = null; position = 0.0; error = null; loading = true; retries = 0
+        opening?.cancel()
         opening = session.scope.launch {
             try {
-                val local = session.downloads.saved[summary.id]; val client = session.client ?: return@launch
-                val detail = if (local != null) local.item.copy(progress = runCatching { if (session.offline) null else client.progress(summary.id) }.getOrNull() ?: local.item.progress) else client.item(summary.id)
-                val info = local?.audio ?: client.audio(summary.id)
-                val t = Timeline(info); val place = session.place(summary.id, detail.progress)
-                val from = at ?: if (place.status == "finished") 0.0 else place.audioPositionSeconds ?: 0.0
-                val uris: List<Uri> = if (info.tracks.isEmpty()) listOf(session.downloads.file(summary.id)?.let(Uri::fromFile) ?: Uri.parse(info.remoteUrl ?: throw TroveError(404, "There's no audio for this one.")))
-                    else info.tracks.map { tr -> session.downloads.file(summary.id, tr.sequence)?.let(Uri::fromFile) ?: Uri.parse(client.file(summary.id, sequence = tr.sequence)) }
-                val art = session.downloads.cover(summary.id)?.readBytes()
-                val meta = MediaMetadata.Builder().setTitle(detail.title).setArtist(detail.byline).setMediaType(MediaMetadata.MEDIA_TYPE_AUDIO_BOOK)
-                    .apply { if (art != null) setArtworkData(art, MediaMetadata.PICTURE_TYPE_FRONT_COVER) else if (detail.hasCover) setArtworkUri(Uri.parse(client.cover(detail.id))) }.build()
-                item = detail; timeline = t
+                val from = open(summary, at)
                 connect()
-                val (track, offset) = t.locate(from)
-                exo.setMediaItems(uris.map { MediaItem.Builder().setUri(it).setMediaMetadata(meta).build() }, track, (offset * 1000).toLong())
-                exo.setPlaybackSpeed(rate); exo.prepare(); exo.play(); position = from
-            } catch (e: TroveError) { error = e.message; loading = false }
+                exo.setMediaItems(from.mediaItems, from.startIndex, from.startPositionMs); exo.prepare(); exo.play()
+            } catch (_: TroveError) {}
         }
+    }
+
+    /** Makes this the open book and says what to play from where. A car sets that on the player itself. */
+    suspend fun open(summary: Item, at: Double? = null): MediaSession.MediaItemsWithStartPosition = try { prepare(summary, at) } catch (e: TroveError) {
+        if (item?.id == summary.id) { error = e.message; loading = false }
+        throw e
+    }
+    private suspend fun prepare(summary: Item, at: Double?): MediaSession.MediaItemsWithStartPosition {
+        save(true); exo.stop(); exo.clearMediaItems()
+        item = summary; timeline = null; position = 0.0; error = null; loading = true; retries = 0
+        val local = session.downloads.saved[summary.id]; val client = session.client ?: throw TroveError(401, "Sign in to Trove first.")
+        val detail = if (local != null) local.item.copy(progress = runCatching { if (session.offline) null else client.progress(summary.id) }.getOrNull() ?: local.item.progress) else client.item(summary.id)
+        val info = local?.audio ?: client.audio(summary.id)
+        // Something else was opened while this was on its way.
+        if (item?.id != summary.id) throw CancellationException()
+        val t = Timeline(info); val place = session.place(summary.id, detail.progress)
+        val from = at ?: if (place.status == "finished") 0.0 else place.audioPositionSeconds ?: 0.0
+        val uris: List<Uri> = if (info.tracks.isEmpty()) listOf(session.downloads.file(summary.id)?.let(Uri::fromFile) ?: Uri.parse(info.remoteUrl ?: throw TroveError(404, "There's no audio for this one.")))
+            else info.tracks.map { tr -> session.downloads.file(summary.id, tr.sequence)?.let(Uri::fromFile) ?: Uri.parse(client.file(summary.id, sequence = tr.sequence)) }
+        val meta = MediaMetadata.Builder().setTitle(detail.title).setArtist(detail.byline).setMediaType(MediaMetadata.MEDIA_TYPE_AUDIO_BOOK).setArtworkUri(if (detail.hasCover) Covers.uri(detail.id) else null).build()
+        item = detail; timeline = t
+        val (track, offset) = t.locate(from)
+        exo.setPlaybackSpeed(rate); position = from
+        return MediaSession.MediaItemsWithStartPosition(uris.map { MediaItem.Builder().setMediaId(CarId.item(detail.id)).setUri(it).setMediaMetadata(meta).build() }, track, (offset * 1000).toLong())
     }
 
     /** Connecting a controller is what starts the service, and with it the lock-screen controls. */
@@ -138,18 +150,4 @@ class Player(private val session: Session) {
         controller?.let { MediaController.releaseFuture(it) }; controller = null
         item = null; timeline = null; position = 0.0; error = null; sleep = Sleep.OFF; loading = false
     }
-}
-
-@OptIn(UnstableApi::class)
-class PlaybackService : MediaSessionService() {
-    private var media: MediaSession? = null
-    override fun onCreate() {
-        super.onCreate()
-        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        media = MediaSession.Builder(this, com.omiegfx.trove.session.player.exo).setSessionActivity(open).build()
-    }
-    override fun onGetSession(info: MediaSession.ControllerInfo) = media
-    override fun onTaskRemoved(rootIntent: Intent?) { if (!com.omiegfx.trove.session.player.playing) stopSelf() }
-    // The player outlives the service, so only the session goes.
-    override fun onDestroy() { media?.release(); media = null; super.onDestroy() }
 }

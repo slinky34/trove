@@ -27,8 +27,9 @@ release = dict(base, DEBUG_INFORMATION_FORMAT="dwarf-with-dsym", SWIFT_COMPILATI
 app = {"PRODUCT_NAME": "Trove", "PRODUCT_BUNDLE_IDENTIFIER": "com.omiegfx.trove", "INFOPLIST_FILE": "Config/Trove-Info.plist", "ASSETCATALOG_COMPILER_APPICON_NAME": "AppIcon",
        "SDKROOT": "auto", "SUPPORTED_PLATFORMS": "iphoneos iphonesimulator macosx", "SUPPORTS_MACCATALYST": "NO", "SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD": "NO",
        "TARGETED_DEVICE_FAMILY": "1,2", "ENABLE_HARDENED_RUNTIME": "YES", "CODE_SIGN_ENTITLEMENTS[sdk=macosx*]": "Config/Trove-macOS.entitlements",
+       # Apple has to grant CarPlay to the account before a phone build can carry it. Then this can cover iphone* too.
+       "CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]": "Config/Trove-CarPlay.entitlements",
        "INFOPLIST_KEY_LSApplicationCategoryType": "public.app-category.books", "INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphone*]": "YES",
-       "INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphone*]": "YES",
        "INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad": "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight",
        "INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone": "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight",
        "LD_RUNPATH_SEARCH_PATHS": "@executable_path/Frameworks", "LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]": "@executable_path/../Frameworks"}

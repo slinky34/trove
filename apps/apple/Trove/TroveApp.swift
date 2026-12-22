@@ -3,7 +3,7 @@ import TroveKit
 
 @main
 struct TroveApp: App {
-    @State private var session = AppSession()
+    @State private var session = AppSession.shared
     @State private var router = Router()
     @Environment(\.scenePhase) private var scene
 
@@ -13,7 +13,7 @@ struct TroveApp: App {
                 .environment(session)
                 .environment(router)
                 .tint(Theme.accent)
-                .task { session.player.makeArtwork = nowPlayingArtwork; await session.start() }
+                .task { await session.start() }
                 .onChange(of: scene) { _, now in if now == .active { Task { await session.refresh() } } }
                 #if os(macOS)
                 .frame(minWidth: 760, minHeight: 520)
@@ -30,6 +30,15 @@ struct TroveApp: App {
         }
         #endif
     }
+}
+
+extension AppSession {
+    /// One sign-in and one player for the windows and the car, whichever opens first.
+    static let shared: AppSession = {
+        let s = AppSession()
+        s.player.makeArtwork = nowPlayingArtwork
+        return s
+    }()
 }
 
 enum Place: Hashable { case home, library(Library), podcasts, search, requests, downloads, settings }
