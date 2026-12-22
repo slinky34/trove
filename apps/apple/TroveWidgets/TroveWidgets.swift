@@ -100,7 +100,7 @@ struct BooksView: View {
                 HStack(alignment: .bottom, spacing: 12) {
                     ForEach(books) { b in
                         Link(destination: b.link) {
-                            VStack(spacing: 5) { Cover(book: b); Bar(percent: b.percent) }
+                            Cover(book: b).overlay(alignment: .bottom) { Bar(percent: b.percent).offset(y: 9) }.padding(.bottom, 9)
                         }
                         .accessibilityLabel(label(b))
                     }

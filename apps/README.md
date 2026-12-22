@@ -15,6 +15,13 @@ Libraries of your own (Settings → My libraries) need Trove 0.38 or newer. Sign
 Apple TV has audiobooks, podcasts and comics; tvOS can't show EPUBs or PDFs.
 Single sign-on in the phone, tablet and Mac apps needs Trove 0.37 or newer. The Windows and Linux app uses the web sign-in, so any version works.
 
+## Widgets
+
+**Continue** and **New chapters**, for the home screens of iPhone, iPad, Mac and Android, and the iPhone's Lock Screen.
+Tapping a book opens it at your place. On Apple devices they're an extension of their own (`apple/TroveWidgets`,
+`TroveKit/WidgetFeed.swift`) that reads the app's sign-in from its keychain group; on Android they're in `Widgets.kt`.
+They ask the server for news every half hour or so, and right after you stop reading.
+
 ## Tests
 
 - `cd apple/TroveKit && swift test`

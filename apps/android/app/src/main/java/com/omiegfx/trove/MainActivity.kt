@@ -96,6 +96,8 @@ class MainActivity : ComponentActivity() {
         val item = try { session.client?.item(id) } catch (e: TroveError) { session.downloads.saved[id]?.item }
         session.wanted = null
         if (item?.readerKind != null) { if (item.readerKind == ReaderKind.AUDIO) nav.reading = null else nav.player = false; nav.open(item) }
+        // Its page says what's wrong, and has a way to try again.
+        else { nav.reading = null; nav.player = false; nav.go(Screen.Detail(id)) }
     }
     // The widgets on the home screen show your new place.
     LaunchedEffect(session.saves) { if (session.saves > 0) Feed.changed(session.app) }

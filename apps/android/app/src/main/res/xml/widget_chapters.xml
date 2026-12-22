@@ -2,6 +2,7 @@
     android:description="@string/widget_chapters_about"
     android:initialLayout="@layout/glance_default_loading_layout"
     android:previewImage="@mipmap/ic_launcher"
+    android:previewLayout="@layout/widget_chapters_preview"
     android:minWidth="250dp"
     android:minHeight="110dp"
     android:minResizeWidth="110dp"

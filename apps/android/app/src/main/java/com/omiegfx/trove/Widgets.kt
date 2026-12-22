@@ -146,12 +146,14 @@ abstract class BooksWidget(val feed: Feed) : GlanceAppWidget() {
                 Title(first.title); Text(first.detail, style = second(11), maxLines = 1); Bar(first, size.width - 24.dp)
             }
             size.height < TALL.height -> Column(whole.padding(12.dp)) {
-                Heading(); Spacer(GlanceModifier.height(6.dp))
-                val tall = (size.height - 66.dp).coerceIn(48.dp, 130.dp); val each = tall * 2 / 3 + 10.dp
-                Row(verticalAlignment = Alignment.Bottom) {
-                    // Audiobook covers are square, so they take more room.
-                    var room = size.width - 24.dp
-                    for (b in s.books) { val w = if (b.audio) tall + 10.dp else each; if (room < w - 10.dp) break; room -= w; Column(GlanceModifier.width(w).open(b)) { Cover(s, b, tall); Bar(b, w - 10.dp) } }
+                Heading()
+                // At least four side by side, more where there's room. Audiobook covers are square, at the same width.
+                val room = size.width - 24.dp; val most = (size.height - 62.dp).coerceIn(48.dp, 180.dp) * 2 / 3
+                val n = (room / (most + 10.dp)).toInt().coerceIn(4, Feed.MOST); val each = minOf(room / n - 10.dp, most)
+                Row(GlanceModifier.defaultWeight(), verticalAlignment = Alignment.CenterVertically) {
+                    for (b in s.books.take(n)) Column(GlanceModifier.width(room / n).open(b)) {
+                        Box(GlanceModifier.height(each * 3 / 2), Alignment.BottomStart) { Cover(s, b, if (b.audio) each else each * 3 / 2) }; Bar(b, each)
+                    }
                 }
             }
             else -> Column(whole.padding(14.dp)) {
