@@ -74,6 +74,8 @@ val Muted @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
 @Composable fun Empty(title: String, detail: String = "") = Column(Modifier.fillMaxWidth().padding(40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
     Text(title, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center); if (detail.isNotEmpty()) Text(detail, color = Muted, textAlign = TextAlign.Center)
 }
+@Composable fun ConfirmDelete(title: String, text: String, close: () -> Unit, label: String = "Delete", go: () -> Unit) =
+    AlertDialog(close, { TextButton({ close(); go() }) { Text(label, color = MaterialTheme.colorScheme.error) } }, dismissButton = { TextButton(close) { Text("Cancel") } }, title = { Text(title) }, text = { Text(text) })
 @Composable fun Page(title: String, actions: @Composable RowScope.() -> Unit = {}, body: @Composable () -> Unit) {
     val nav = LocalNav.current
     Column(Modifier.fillMaxSize()) {
@@ -191,19 +193,20 @@ private class HomeData(val going: List<Item>, val fresh: List<Item>, val wanted:
 
 @Composable fun LibrariesScreen() {
     val nav = LocalNav.current
-    val (libs, problem, again) = load(session.offline) { session.client!!.libraries().filter { it.enabled } }
+    val (libs, problem, again) = load(session.offline, session.changes) { session.client!!.libraries().filter { it.enabled } }
     val (shelves, _, _) = load(session.offline) { session.client!!.shelves() }
     Page("Library") {
         LazyColumn(Modifier.fillMaxSize()) {
-            items(libs ?: emptyList()) { l -> Line(when (l.mediaType) { MediaType.BOOK -> Icons.Outlined.Book; MediaType.AUDIOBOOK -> Icons.Outlined.Headphones; MediaType.COMIC -> Icons.Outlined.AutoStories; MediaType.PODCAST -> Icons.Outlined.Mic }, l.name, "${l.itemCount}") { nav.go(Screen.LibraryItems(l)) } }
+            items(libs ?: emptyList()) { l -> Line(when (l.mediaType) { MediaType.BOOK -> Icons.Outlined.Book; MediaType.AUDIOBOOK -> Icons.Outlined.Headphones; MediaType.COMIC -> Icons.Outlined.AutoStories; MediaType.PODCAST -> Icons.Outlined.Mic }, l.name, "${l.itemCount}", if (l.owner == null) null else if (!l.mine) "Shared by ${l.owner}" else if (l.shared) "Yours, shared" else "Only you") { nav.go(Screen.LibraryItems(l)) } }
+            item { Line(Icons.Outlined.CreateNewFolder, "My libraries", "") { nav.go(Screen.MyLibraries) } }
             items(shelves ?: emptyList()) { s -> Line(Icons.Outlined.CollectionsBookmark, s.name, "${s.count}") { nav.go(Screen.ShelfItems(s)) } }
             item { Line(Icons.Outlined.Download, "Downloads", "${session.downloads.saved.size}") { nav.go(Screen.Downloads) } }
             if (libs == null && problem != null) item { Empty("That didn't load", problem) }
         }
     }
 }
-@Composable private fun Line(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, detail: String, tap: () -> Unit) =
-    ListItem({ Text(title) }, Modifier.clickable(onClick = tap), leadingContent = { Icon(icon, null) }, trailingContent = { Text(detail, color = Muted) })
+@Composable private fun Line(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, detail: String, under: String? = null, tap: () -> Unit) =
+    ListItem({ Text(title) }, Modifier.clickable(onClick = tap), supportingContent = under?.let { { Text(it) } }, leadingContent = { Icon(icon, null) }, trailingContent = { Text(detail, color = Muted) })
 
 @Composable fun LibraryScreen(library: Library) {
     if (library.mediaType == MediaType.PODCAST) { PodcastsScreen(library.name); return }
@@ -222,7 +225,7 @@ private class HomeData(val going: List<Item>, val fresh: List<Item>, val wanted:
             list = have + new; total = if (new.isEmpty()) have.size else p.total; problem = null
         } catch (e: TroveError) { problem = e.message } finally { busy = false }
     }
-    LaunchedEffect(sort, status) { list = null; more(true) }
+    LaunchedEffect(sort, status, session.changes) { list = null; more(true) }
     Page(library.name, { Box { IconButton({ menu = true }) { Icon(Icons.Filled.FilterList, "Sort and filter") }
         DropdownMenu(menu, { menu = false }) {
             if (comic) { DropdownMenuItem({ Text("Show as series") }, { each = false; menu = false }); HorizontalDivider() }
@@ -247,7 +250,7 @@ private class HomeData(val going: List<Item>, val fresh: List<Item>, val wanted:
             list = have + new; total = if (new.isEmpty()) have.size else p.total; problem = null
         } catch (e: TroveError) { problem = e.message } finally { busy = false }
     }
-    LaunchedEffect(sort, read) { list = null; more(true) }
+    LaunchedEffect(sort, read, session.changes) { list = null; more(true) }
     Page(library.name, { Box { IconButton({ menu = true }) { Icon(Icons.Filled.FilterList, "Sort and filter") }
         DropdownMenu(menu, { menu = false }) {
             DropdownMenuItem({ Text("Show all chapters") }, { menu = false; all() }); HorizontalDivider()
@@ -330,7 +333,7 @@ private class HomeData(val going: List<Item>, val fresh: List<Item>, val wanted:
 }
 
 @Composable fun ItemScreen(id: Int) {
-    val nav = LocalNav.current; val scope = rememberCoroutineScope(); val context = LocalContext.current; var menu by remember { mutableStateOf(false) }; var failed by remember { mutableStateOf<String?>(null) }; var chapters by rememberSaveable { mutableStateOf(false) }
+    val nav = LocalNav.current; val scope = rememberCoroutineScope(); val context = LocalContext.current; var menu by remember { mutableStateOf(false) }; var failed by remember { mutableStateOf<String?>(null) }; var chapters by rememberSaveable { mutableStateOf(false) }; var deleting by remember { mutableStateOf(false) }
     val (item, problem, again) = load(id, session.saves) {
         val i = try { session.client!!.item(id) } catch (e: TroveError) { session.downloads.saved[id]?.item ?: throw e }
         i.copy(progress = session.place(id, i.progress))
@@ -352,7 +355,8 @@ private class HomeData(val going: List<Item>, val fresh: List<Item>, val wanted:
                     Button({ nav.open(item) }, enabled = item.readerKind != null) { Icon(if (item.mediaType.isAudio) Icons.Filled.PlayArrow else Icons.AutoMirrored.Filled.MenuBook, null); Spacer(Modifier.width(8.dp)); Text(if (item.mediaType.isAudio) (if (going) "Resume" else "Play") else if (going) "Continue" else "Read") }
                     DownloadButton(item)
                     Box { FilledTonalIconButton({ menu = true }) { Icon(Icons.Filled.MoreHoriz, "More") }
-                        DropdownMenu(menu, { menu = false }) { listOf("finished" to "Mark as finished", "want_to_read" to "Want to read", "unread" to "Mark as not started").forEach { (s, t) -> DropdownMenuItem({ Text(t) }, { act { it.setStatus(id, status = s) } }) } } }
+                        DropdownMenu(menu, { menu = false }) { listOf("finished" to "Mark as finished", "want_to_read" to "Want to read", "unread" to "Mark as not started").forEach { (s, t) -> DropdownMenuItem({ Text(t) }, { act { it.setStatus(id, status = s) } }) }
+                            if (item.mine) DropdownMenuItem({ Text("Delete from my library", color = MaterialTheme.colorScheme.error) }, { menu = false; deleting = true }) } }
                 }
                 Row { val r = item.progress?.rating ?: 0.0; (1..5).forEach { n -> IconButton({ act { it.setStatus(id, rating = n.toDouble()) } }, Modifier.size(40.dp)) { Icon(if (r >= n) Icons.Filled.Star else if (r >= n - .5) Icons.AutoMirrored.Filled.StarHalf else Icons.Outlined.StarOutline, "Rate $n of 5", tint = if (r > 0) Ruby else Muted) } } }
                 item.editions.forEach { e -> TextButton({ nav.go(Screen.Detail(e.id)) }, contentPadding = PaddingValues(0.dp)) { Text(if (e.mediaType.isAudio) "Listen to the audiobook" else "Read the book") } }
@@ -369,6 +373,7 @@ private class HomeData(val going: List<Item>, val fresh: List<Item>, val wanted:
         }
         Waiting(item, problem, again)
     }
+    if (deleting) ConfirmDelete("Delete “${item?.title}”?", "Its file is deleted from the server too, and can't be brought back.", { deleting = false }) { scope.launch { try { session.client!!.deleteMyItem(id); nav.back(); session.changes++ } catch (e: TroveError) { failed = e.message } } }
     failed?.let { AlertDialog({ failed = null }, { TextButton({ failed = null }) { Text("OK") } }, title = { Text("That didn't work") }, text = { Text(it) }) }
 }
 
@@ -382,7 +387,7 @@ private class HomeData(val going: List<Item>, val fresh: List<Item>, val wanted:
 }
 
 @Composable fun SeriesScreen(id: Int) {
-    val nav = LocalNav.current; val scope = rememberCoroutineScope(); var menu by remember { mutableStateOf(false) }; val prefs = LocalContext.current.getSharedPreferences("trove", 0); var newest by remember { mutableStateOf(prefs.getBoolean("newestFirst", false)) }; var failed by remember { mutableStateOf<String?>(null) }
+    val nav = LocalNav.current; val scope = rememberCoroutineScope(); var menu by remember { mutableStateOf(false) }; val prefs = LocalContext.current.getSharedPreferences("trove", 0); var newest by remember { mutableStateOf(prefs.getBoolean("newestFirst", false)) }; var deleting by remember { mutableStateOf(false) }; var failed by remember { mutableStateOf<String?>(null) }
     val (s, problem, again) = load(id, session.saves) { session.client!!.series(id) }
     fun act(work: suspend (TroveClient) -> Unit) { menu = false; scope.launch { try { work(session.client!!); again() } catch (e: TroveError) { failed = e.message } } }
     fun open(i: Int) { scope.launch { try { nav.open(session.downloads.saved[i]?.item ?: session.client!!.item(i)) } catch (e: TroveError) { failed = e.message } } }
@@ -390,6 +395,7 @@ private class HomeData(val going: List<Item>, val fresh: List<Item>, val wanted:
         DropdownMenu(menu, { menu = false }) {
             DropdownMenuItem({ Text("Mark all as read") }, { act { it.markSeries(id, true) } }); DropdownMenuItem({ Text("Mark all as unread") }, { act { it.markSeries(id, false) } })
             DropdownMenuItem({ Text("Download next 5 unread") }, { act { c -> s?.readingOrder?.filter { !it.read && session.downloads.state(it.id) == Downloads.State.None }?.take(5)?.forEach { session.downloads.start(c.item(it.id), c) } } })
+            if (s?.mine == true) DropdownMenuItem({ Text("Delete from my library", color = MaterialTheme.colorScheme.error) }, { menu = false; deleting = true })
         } } }) {
         if (s != null) LazyColumn(Modifier.fillMaxSize()) {
             item { Row(Modifier.padding(16.dp), Arrangement.spacedBy(16.dp)) {
@@ -415,6 +421,7 @@ private class HomeData(val going: List<Item>, val fresh: List<Item>, val wanted:
         }
         Waiting(s, problem, again)
     }
+    if (deleting) ConfirmDelete("Delete “${s?.name}” and everything in it?", "The files are deleted from the server too, and can't be brought back.", { deleting = false }) { scope.launch { try { session.client!!.deleteMySeries(id); nav.back(); session.changes++ } catch (e: TroveError) { failed = e.message } } }
     failed?.let { AlertDialog({ failed = null }, { TextButton({ failed = null }) { Text("OK") } }, title = { Text("That didn't work") }, text = { Text(it) }) }
 }
 
@@ -454,6 +461,7 @@ private class HomeData(val going: List<Item>, val fresh: List<Item>, val wanted:
         ListItem({ Text("Account") }, trailingContent = { Text(session.user?.name ?: "—") })
         ListItem({ Text("Server") }, supportingContent = { Text(session.client?.base.toString()) }, trailingContent = { Text(if (session.offline) "Can't reach it" else "Connected") })
         ListItem({ Text("Tracking") }, Modifier.clickable { nav.go(Screen.Tracking) }, supportingContent = { Text("Keep MangaUpdates, AniList, Hardcover and others up to date as you read.") })
+        ListItem({ Text("My libraries") }, Modifier.clickable { nav.go(Screen.MyLibraries) }, supportingContent = { Text("Add your own books, comics and audiobooks, from this device or Google Drive.") })
         ListItem({ Text("Downloads") }, Modifier.clickable { nav.go(Screen.Downloads) }, trailingContent = { Text(Formatter.formatShortFileSize(context, session.downloads.total)) })
         ListItem({ Text("Open Trove on the web") }, Modifier.clickable { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(session.client!!.base.toString()))) }, supportingContent = { Text("Libraries, metadata, sources and users are managed there.") })
         ListItem({ Text("Sign out", color = MaterialTheme.colorScheme.error) }, Modifier.clickable { ask = true })

@@ -19,6 +19,16 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.38.0
+
+- **My libraries**: everyone can make libraries of their own, one each for books, comics or audiobooks, and upload files into them from the browser or the apps. A library is private until its owner turns on **Share with everyone**. What's in a private one stays out of everybody else's search, home page, stats, OPDS, Kobo and KOReader, the admin's included. Admins see its name, owner and size, and can delete it.
+- **Google Drive** for those libraries: connect a Drive (read-only), pick a folder, and Trove copies the files in it and keeps watching for new ones. It needs a Google client that the admin makes once; the steps are in the README and in Settings → Libraries.
+- In a library of your own you can edit and delete anything without the "Edit metadata" permission.
+- New permission "Have private libraries of their own" (on by default) under Users → Access, and a storage limit per person under Settings → Libraries.
+- Personal files are kept in `personal-libraries/` inside `/library`, or in the data folder if `/library` can't be written to. `TROVE_USER_LIBRARIES_PATH` moves them.
+- Fixed "last sync" and "scanned" times in Settings being shown in UTC on SQLite servers.
+- Fixed single-file audiobooks dropped into the Bookdrop being saved without their file extension.
+
 ## 0.37.0
 
 - Single sign-on for the Trove apps: an app opens the sign-in page in a browser sheet and gets a one-time code back that only that app can use. Nothing to change with your provider; the redirect address stays the same.

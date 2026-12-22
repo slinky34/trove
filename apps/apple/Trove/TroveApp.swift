@@ -41,8 +41,8 @@ extension AppSession {
     }()
 }
 
-enum Place: Hashable { case home, library(Library), podcasts, search, requests, downloads, settings }
-enum Route: Hashable { case item(Int), series(Int), podcast(PodcastFeed), library(Library), shelf(Shelf), libraries, podcasts, downloads, tracking }
+enum Place: Hashable { case home, library(Library), podcasts, search, requests, downloads, mine, settings }
+enum Route: Hashable { case item(Int), series(Int), podcast(PodcastFeed), library(Library), shelf(Shelf), libraries, podcasts, downloads, tracking, mine, myLibrary(Int) }
 
 struct OpenBook: Equatable, Identifiable { let id: Int; let kind: ReaderKind }
 
@@ -60,6 +60,9 @@ final class Router {
         case nil: break
         }
     }
+    /// Goes up when libraries or what's in them change here, so lists load again.
+    var changes = 0
+
     func closeReader() { reading = nil }
     /// Called once a reader's last save has finished, so what reloads is up to date.
     func saved(_ work: Task<Void, Never>?) { Task { await work?.value; closed += 1 } }
@@ -105,6 +108,7 @@ struct MainView: View {
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var width
     #endif
+    @Environment(Router.self) private var router
     @State private var libraries: [Library] = []
     @State private var place: Place? = .home
 
@@ -118,7 +122,7 @@ struct MainView: View {
 
     var body: some View {
         Group { if compact { tabs } else { split } }
-            .task(id: session.offline) { if let l = try? await session.client?.libraries() { libraries = l.filter(\.enabled) } }
+            .task(id: [session.offline ? 1 : 0, router.changes]) { if let l = try? await session.client?.libraries() { libraries = l.filter(\.enabled) } }
     }
 
     private func stack(_ root: some View) -> some View {
@@ -149,6 +153,7 @@ struct MainView: View {
                     }
                 }
                 Section("You") {
+                    Label("My libraries", systemImage: "folder.badge.person.crop").tag(Place.mine)
                     Label("Requests", systemImage: "plus.bubble").tag(Place.requests)
                     Label("Downloads", systemImage: "arrow.down.circle").tag(Place.downloads)
                     Label("Settings", systemImage: "gearshape").tag(Place.settings)
@@ -165,6 +170,7 @@ struct MainView: View {
                 case .search: SearchView()
                 case .requests: RequestsView()
                 case .downloads: DownloadsView()
+                case .mine: MyLibrariesView()
                 case .settings: SettingsView()
                 }
             })
@@ -187,6 +193,8 @@ struct RouteView: View {
         case .podcasts: PodcastsView()
         case .downloads: DownloadsView()
         case .tracking: TrackingView()
+        case .mine: MyLibrariesView()
+        case .myLibrary(let id): MyLibraryView(id: id)
         }
     }
 }

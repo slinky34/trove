@@ -12,7 +12,7 @@ import {
   type ApiKeyRow,
   type Tracker,
   ApiError,
-  api,
+  api, localTime,
   auth,
   backupUrl,
   type Extension,
@@ -831,7 +831,7 @@ function TrackingSection() {
                   <strong>{t.label}</strong>{t.experimental && <span className="badge" style={{ marginLeft: 6 }}>experimental</span>}
                   <div className="muted small">
                     {t.connected
-                      ? <>Connected{t.username ? ` as ${t.username}` : ""}{t.last_sync_at ? ` · last sync ${new Date(t.last_sync_at).toLocaleString()}` : ""}</>
+                      ? <>Connected{t.username ? ` as ${t.username}` : ""}{t.last_sync_at ? ` · last sync ${localTime(t.last_sync_at)}` : ""}</>
                       : t.note}
                   </div>
                   {t.last_error && <div className="error small">{t.last_error}</div>}

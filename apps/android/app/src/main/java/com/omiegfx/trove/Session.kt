@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
@@ -20,6 +21,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
@@ -235,10 +238,22 @@ class Session(val app: Application) {
     }
 
     // Single sign-on: the browser comes back through MainActivity.
-    fun beginSso(base: HttpUrl): String { val v = TroveClient.newVerifier(); vault.save("sso", "$base $v"); return TroveClient.ssoUrl(base, v).also {
-        // For testing without a browser. It holds only the public half of the check.
-        if (app.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) android.util.Log.d("TroveSso", it)
-    } }
+    fun beginSso(base: HttpUrl): String { val v = TroveClient.newVerifier(); vault.save("sso", "$base $v"); return TroveClient.ssoUrl(base, v).also(::log) }
+    /** For testing without a browser. The address holds only the public half of the check. */
+    private fun log(url: String) { if (app.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) android.util.Log.d("TroveSso", url) }
+    /** Goes up when libraries or what's in them change here, so lists load again. */
+    var changes by mutableIntStateOf(0)
+    var driveProblem by mutableStateOf<String?>(null)
+    suspend fun beginDrive(): String { val v = TroveClient.newVerifier(); vault.save("drive", v); return client!!.connectDrive(v).also(::log) }
+    fun finishDrive(code: String?, error: String?) {
+        val verifier = vault.load("drive") ?: return
+        vault.remove("drive")
+        if (code == null) { driveProblem = error ?: "Connecting was cancelled."; return }
+        scope.launch {
+            // The app may have been started by this link, before it was signed in.
+            try { snapshotFlow { client }.filterNotNull().first().finishDrive(code, verifier); changes++ } catch (e: TroveError) { driveProblem = e.message }
+        }
+    }
     fun finishSso(code: String?, error: String?) {
         val (server, verifier) = vault.load("sso")?.split(' ') ?: return
         vault.remove("sso")

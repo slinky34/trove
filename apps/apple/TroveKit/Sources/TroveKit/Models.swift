@@ -26,6 +26,57 @@ public struct Library: Codable, Sendable, Identifiable, Hashable {
     public let enabled: Bool
     public let icon: String?
     public let itemCount: Int
+    /// Personal libraries: whose it is, whether that's you, and whether everyone sees it. Trove 0.38 and later.
+    public let owner: String?
+    public let mine: Bool?
+    public let shared: Bool?
+}
+
+/// One of your own libraries.
+public struct MyLibrary: Codable, Sendable, Identifiable, Hashable {
+    public struct Drive: Codable, Sendable, Hashable {
+        public let folderName: String
+        public let watch: Bool
+        public let lastSyncAt: Date?
+        public let lastError: String?
+        public let syncing: Bool
+    }
+    public let id: Int
+    public let name: String
+    public let mediaType: MediaType
+    public let shared: Bool
+    public let itemCount: Int
+    public let sizeBytes: Int64
+    public let scanning: Bool
+    public let drive: Drive?
+    public var busy: Bool { scanning || drive?.syncing == true }
+}
+
+public struct MyLibraries: Codable, Sendable {
+    /// The admin lets this account have libraries of its own.
+    public let allowed: Bool
+    public let libraries: [MyLibrary]
+    public let usedBytes: Int64
+    public let limitBytes: Int64?
+}
+
+public struct DriveStatus: Codable, Sendable {
+    /// The server has been set up with Google.
+    public let available: Bool
+    public let connected: Bool
+    public let account: String?
+    public let error: String?
+    public let checkMinutes: Int
+}
+
+public struct DriveEntry: Codable, Sendable, Identifiable, Hashable {
+    public let id: String
+    public let name: String
+    public init(id: String, name: String) { self.id = id; self.name = name }
+    /// Where choosing a folder starts.
+    public static let top = [DriveEntry(id: "root", name: "My Drive"), DriveEntry(id: "shared", name: "Shared with me")]
+    /// The starting places themselves are too much to copy.
+    public var usable: Bool { !Self.top.contains { $0.id == id } }
 }
 
 public struct ReadProgress: Codable, Sendable, Hashable {
@@ -74,6 +125,8 @@ public struct Item: Codable, Sendable, Identifiable, Hashable {
     public let chapters: [Chapter]?
     public let enclosureUrl: String?
     public let editions: [Edition]?
+    /// In a library of your own.
+    public let mine: Bool?
 
     public var isSeriesCard: Bool { mediaType == .comic && seriesId != nil && (seriesItemCount ?? 0) > 0 }
     /// The series a comic belongs to. Comics are shown as their story, never as a loose chapter.
@@ -203,6 +256,8 @@ public struct SeriesDetail: Codable, Sendable, Identifiable {
     public let volumes: [SeriesEntry]
     public let chapters: [SeriesEntry]
     public let specials: [SeriesEntry]
+    /// In a library of your own.
+    public let mine: Bool?
     /// The order the readers page through: volumes, then chapters, then extras.
     public var readingOrder: [SeriesEntry] { volumes + chapters + specials }
 }

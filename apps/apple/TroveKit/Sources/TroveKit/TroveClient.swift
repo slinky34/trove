@@ -173,17 +173,25 @@ public final class TroveClient: Sendable {
     }
 
     public static func ssoAttempt(_ base: URL) -> SSOAttempt {
-        let verifier = base64url(Data((0..<32).map { _ in UInt8.random(in: .min ... .max) }))
-        let challenge = base64url(Data(SHA256.hash(data: Data(verifier.utf8))))
+        let (verifier, challenge) = proof()
         return SSOAttempt(url: url(base, "/auth/oidc/login", ["app_challenge": challenge]), verifier: verifier)
     }
 
     /// `callback` is the trove:// link the sign-in page ended on.
     public static func finishSSO(_ base: URL, _ attempt: SSOAttempt, callback: URL, session: URLSession = makeSession()) async throws -> Credential {
+        try await tokens(session, post(url(base, "/auth/oidc/exchange"), Exchange(code: try code(callback), verifier: attempt.verifier)))
+    }
+
+    /// A secret, and what to show of it beforehand.
+    private static func proof() -> (verifier: String, challenge: String) {
+        let verifier = base64url(Data((0..<32).map { _ in UInt8.random(in: .min ... .max) }))
+        return (verifier, base64url(Data(SHA256.hash(data: Data(verifier.utf8)))))
+    }
+    static func code(_ callback: URL) throws -> String {
         let q = URLComponents(url: callback, resolvingAgainstBaseURL: false)?.queryItems ?? []
         if let message = q.first(where: { $0.name == "error" })?.value { throw TroveError.http(400, message) }
         guard let code = q.first(where: { $0.name == "code" })?.value else { throw TroveError.http(400, "Sign-in was cancelled") }
-        return try await tokens(session, post(url(base, "/auth/oidc/exchange"), Exchange(code: code, verifier: attempt.verifier)))
+        return code
     }
 
     private static func base64url(_ d: Data) -> String {
@@ -361,6 +369,65 @@ public final class TroveClient: Sendable {
     public func updateTracker(_ provider: String, sync: Bool, libraries: [Int]?) async throws { try await callVoid("PATCH", "/tracking/\(provider)", TrackerBody(sync: sync, libraryIds: libraries)) }
     public func disconnectTracker(_ provider: String) async throws { try await callVoid("DELETE", "/tracking/\(provider)") }
     public func syncTracker(_ provider: String) async throws -> SyncResult { try await call("POST", "/tracking/\(provider)/sync", [String: String]()) }
+
+    // MARK: Your own libraries
+
+    private struct NewLibrary: Encodable { let name: String; let mediaType: String; let shared: Bool }
+    private struct LibraryChange: Encodable { let name: String?; let shared: Bool? }
+    private struct FolderChoice: Encodable { let folderId: String }
+    private struct Watch: Encodable { let watch: Bool }
+    private struct Challenge: Encodable { let challenge: String }
+    private struct Page: Decodable { let url: URL }
+
+    public func myLibraries() async throws -> MyLibraries { try await get("/my/libraries") }
+    public func createLibrary(name: String, type: MediaType, shared: Bool) async throws { try await callVoid("POST", "/my/libraries", NewLibrary(name: name, mediaType: type.rawValue, shared: shared)) }
+    public func updateLibrary(_ id: Int, name: String? = nil, shared: Bool? = nil) async throws { try await callVoid("PATCH", "/my/libraries/\(id)", LibraryChange(name: name, shared: shared)) }
+    public func deleteLibrary(_ id: Int) async throws { try await callVoid("DELETE", "/my/libraries/\(id)") }
+    public func deleteMyItem(_ id: Int) async throws { try await callVoid("DELETE", "/my/items/\(id)") }
+    public func deleteMySeries(_ id: Int) async throws { try await callVoid("DELETE", "/my/series/\(id)") }
+
+    /// Sends a file from disk, so its size doesn't matter to memory. `group` is the series or audiobook it belongs to.
+    public func upload(_ file: URL, to library: Int, group: String = "", progress: @escaping @Sendable (Double) -> Void) async throws {
+        var r = try await authorized(url("/my/libraries/\(library)/upload"))
+        r.httpMethod = "POST"
+        r.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+        r.setValue(Self.headerSafe(file.lastPathComponent), forHTTPHeaderField: "X-Filename")
+        if !group.isEmpty { r.setValue(Self.headerSafe(group), forHTTPHeaderField: "X-Group") }
+        let data: Data, response: URLResponse
+        do { (data, response) = try await session.upload(for: r, fromFile: file, delegate: Sent(progress)) } catch let e as URLError {
+            if e.code == .cancelled { throw CancellationError() }
+            throw TroveError.offline(e.localizedDescription)
+        }
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(code) else { throw TroveError.http(code, Self.message(data, code)) }
+    }
+    static func headerSafe(_ s: String) -> String {
+        s.precomposedStringWithCanonicalMapping.addingPercentEncoding(withAllowedCharacters: CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")) ?? "file"
+    }
+    private final class Sent: NSObject, URLSessionTaskDelegate {
+        let progress: @Sendable (Double) -> Void
+        init(_ progress: @escaping @Sendable (Double) -> Void) { self.progress = progress }
+        func urlSession(_ session: URLSession, task: URLSessionTask, didSendBodyData bytesSent: Int64, totalBytesSent: Int64, totalBytesExpectedToSend: Int64) {
+            if totalBytesExpectedToSend > 0 { progress(Double(totalBytesSent) / Double(totalBytesExpectedToSend)) }
+        }
+    }
+
+    public func drive() async throws -> DriveStatus { try await get("/drive") }
+    /// Google's page to open. It ends on a trove:// link, for `finishDrive`.
+    public func connectDrive() async throws -> SSOAttempt {
+        let (verifier, challenge) = Self.proof()
+        let page: Page = try await call("POST", "/drive/connect", Challenge(challenge: challenge))
+        return SSOAttempt(url: page.url, verifier: verifier)
+    }
+    public func finishDrive(_ attempt: SSOAttempt, callback: URL) async throws {
+        try await callVoid("POST", "/drive/finish", Exchange(code: try Self.code(callback), verifier: attempt.verifier))
+    }
+    public func disconnectDrive() async throws { try await callVoid("DELETE", "/drive") }
+    public func driveFolders(in parent: String) async throws -> [DriveEntry] { try await get("/drive/folders", ["parent": parent]) }
+    public func setDriveFolder(_ library: Int, _ folder: String) async throws { try await callVoid("PUT", "/my/libraries/\(library)/drive", FolderChoice(folderId: folder)) }
+    public func watchDrive(_ library: Int, _ on: Bool) async throws { try await callVoid("PATCH", "/my/libraries/\(library)/drive", Watch(watch: on)) }
+    public func syncDrive(_ library: Int) async throws { try await callVoid("POST", "/my/libraries/\(library)/drive/sync") }
+    public func removeDriveFolder(_ library: Int) async throws { try await callVoid("DELETE", "/my/libraries/\(library)/drive") }
 
     // MARK: Requests
 

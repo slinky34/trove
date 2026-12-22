@@ -41,6 +41,11 @@ class LogicTest {
         assertEquals(60.0, t.nextChapter(3.0)!!, 0.0); assertNull(t.nextChapter(70.0))
         assertEquals(60.0, t.previousChapter(70.0), 0.0); assertEquals(0.0, t.previousChapter(61.0), 0.0)
     }
+    @Test fun myLibraries() {
+        assertEquals("Caf%C3%A9%20%26%201%2B1.cbz", TroveClient.headerSafe("Cafe\u0301 & 1+1.cbz")); assertEquals("A%0AB%3A%20c", TroveClient.headerSafe("A\nB: c"))
+        val m = TroveJson.decodeFromString<MyLibraries>("""{"allowed":true,"used_bytes":5,"limit_bytes":null,"libraries":[{"id":3,"name":"Mine","media_type":"comic","icon":null,"shared":false,"item_count":2,"size_bytes":5,"scanning":false,"drive":{"folder_id":"f","folder_name":"Comics","watch":true,"last_sync_at":null,"last_error":null,"syncing":true}}]}""")
+        assertTrue(m.libraries[0].busy); assertFalse(DriveEntry.TOP[0].usable); assertTrue(DriveEntry("f", "x").usable)
+    }
     @Test fun json() {
         val i = TroveJson.decodeFromString<Item>("""{"id":3,"library_id":1,"media_type":"comic","title":"T","series_id":2,"series_item_count":4,"formats":[],"has_cover":true,"progress":null,"new_field":1}""")
         val row = listOf(i, i.copy(id = 4), i.copy(id = 5, seriesId = null), i.copy(id = 6, seriesId = null), i.copy(id = 7, mediaType = MediaType.BOOK), i.copy(id = 8, mediaType = MediaType.BOOK))

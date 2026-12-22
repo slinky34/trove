@@ -4,7 +4,7 @@ import { type FormEvent, useEffect, useState } from "react";
 import { OPEN_PANEL, PanelFold } from "../components/Fold";
 import FolderPicker from "../components/FolderPicker";
 import SavedToast from "../components/SavedToast";
-import { ApiError, api, type Library, type MediaType, type Provider, type User } from "../lib/api";
+import { ApiError, api, localTime, type Library, type MediaType, type Provider, type User } from "../lib/api";
 import {
   AccountPanel,
   BackupsPanel,
@@ -440,7 +440,7 @@ function Libraries({ onChanged }: { onChanged: () => void }) {
             <code>{library.path}</code>
             <span className="muted small">
               {library.item_count} items ·{" "}
-              {library.last_scan_at ? `scanned ${new Date(library.last_scan_at).toLocaleString()}` : "never scanned"}
+              {library.last_scan_at ? `scanned ${localTime(library.last_scan_at)}` : "never scanned"}
             </span>
             <span style={{ flex: 1 }} />
             {library.media_type !== "podcast" && (
@@ -853,7 +853,7 @@ function KoboDevices() {
             <strong style={{ minWidth: 140 }}>{device.name}</strong>
             <span className="muted">
               {device.last_sync_at
-                ? `last synced ${new Date(device.last_sync_at).toLocaleString()}`
+                ? `last synced ${localTime(device.last_sync_at)}`
                 : "never synced"}
             </span>
             <button

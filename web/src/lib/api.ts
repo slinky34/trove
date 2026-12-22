@@ -752,6 +752,9 @@ export async function request<T>(
 /** Fired after any setting is changed on the server (PUT/PATCH), so pages can say "Saved". */
 export const SAVED_EVENT = "trove:saved";
 
+/** A server time in this device's own zone. With SQLite the server leaves the zone off; it's always UTC. */
+export const localTime = (iso: string) => new Date(/(Z|[+-]\d\d:?\d\d)$/.test(iso) ? iso : `${iso}Z`).toLocaleString();
+
 /** Send one file as the request body. XHR rather than fetch, for upload progress. */
 async function sendFile(path: string, file: File, headers: Record<string, string>, onProgress: (sent: number) => void) {
   // A long queue can outlive the sign-in, and XHR can't renew it by itself.

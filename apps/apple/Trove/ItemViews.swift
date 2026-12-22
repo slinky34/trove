@@ -9,6 +9,8 @@ struct ItemView: View {
     @State private var problem: String?
     @State private var actionProblem: String?
     @State private var similar: [Item] = []
+    @State private var deleting = false
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         ScrollView {
@@ -32,6 +34,9 @@ struct ItemView: View {
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .task(id: router.closed) { await load() }
+        .confirmationDialog("Delete “\(item?.title ?? "")”?", isPresented: $deleting, titleVisibility: .visible) {
+            Button("Delete", role: .destructive) { remove() }
+        } message: { Text("Its file is deleted from the server too, and can't be brought back.") }
         .alert("That didn't work", isPresented: .init(get: { actionProblem != nil }, set: { if !$0 { actionProblem = nil } })) {} message: { Text(actionProblem ?? "") }
     }
 
@@ -46,6 +51,13 @@ struct ItemView: View {
             if let local = session.downloads.saved[id]?.item {
                 var l = local; l.progress = await session.outbox.resume(id, server: l.progress); item = l
             } else if item == nil { problem = error.localizedDescription }
+        }
+    }
+
+    private func remove() {
+        Task {
+            guard let client = session.client else { return }
+            do { try await client.deleteMyItem(id); router.changes += 1; dismiss() } catch { actionProblem = error.localizedDescription }
         }
     }
 
@@ -74,6 +86,7 @@ struct ItemView: View {
                     Button("Mark as finished", systemImage: "checkmark.circle") { act { try await $0.setStatus([id], status: "finished") } }
                     Button("Want to read", systemImage: "bookmark") { act { try await $0.setStatus([id], status: "want_to_read") } }
                     Button("Mark as not started", systemImage: "arrow.counterclockwise") { act { try await $0.setStatus([id], status: "unread") } }
+                    if item.mine == true { Divider(); Button("Delete from my library", systemImage: "trash", role: .destructive) { deleting = true } }
                 }.labelStyle(.iconOnly).buttonStyle(.bordered).fixedSize()
             }.controlSize(.large).padding(.top, 4)
             Stars(rating: item.progress?.rating ?? 0) { r in act { try await $0.setStatus([id], rating: r) } }
@@ -187,6 +200,9 @@ struct SeriesView: View {
     @State private var series: SeriesDetail?
     @State private var problem: String?
     @AppStorage("series.newestFirst") private var newest = false
+    @State private var deleting = false
+    @State private var actionProblem: String?
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         List {
@@ -223,9 +239,21 @@ struct SeriesView: View {
                 Button("Mark all as read", systemImage: "checkmark.circle") { mark(true, nil) }
                 Button("Mark all as unread", systemImage: "circle") { mark(false, nil) }
                 Button("Download next 5 unread", systemImage: "arrow.down.circle") { downloadNext() }
+                if series?.mine == true { Divider(); Button("Delete from my library", systemImage: "trash", role: .destructive) { deleting = true } }
             }
         }
+        .confirmationDialog("Delete “\(series?.name ?? "")” and everything in it?", isPresented: $deleting, titleVisibility: .visible) {
+            Button("Delete", role: .destructive) { remove() }
+        } message: { Text("The files are deleted from the server too, and can't be brought back.") }
+        .alert("That didn't work", isPresented: .init(get: { actionProblem != nil }, set: { if !$0 { actionProblem = nil } })) {} message: { Text(actionProblem ?? "") }
         .task(id: router.closed) { await load() }
+    }
+
+    private func remove() {
+        Task {
+            guard let client = session.client else { return }
+            do { try await client.deleteMySeries(id); router.changes += 1; dismiss() } catch { actionProblem = error.localizedDescription }
+        }
     }
 
     @ViewBuilder private func section(_ title: String, _ entries: [SeriesEntry]) -> some View {

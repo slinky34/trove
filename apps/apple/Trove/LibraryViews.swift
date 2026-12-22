@@ -10,8 +10,9 @@ struct LibrariesView: View {
         List {
             Section("Libraries") {
                 ForEach(libraries) { l in
-                    NavigationLink(value: Route.library(l)) { LabeledContent { Text("\(l.itemCount)") } label: { Label(l.name, systemImage: l.mediaType.symbol) } }
+                    NavigationLink(value: Route.library(l)) { LabeledContent { Text("\(l.itemCount)") } label: { Label { Text(l.name); if let o = l.owner { Text(l.mine == true ? (l.shared == true ? "Yours, shared" : "Only you") : "Shared by \(o)").font(.caption).foregroundStyle(.secondary) } } icon: { Image(systemName: l.mediaType.symbol) } } }
                 }
+                if session.client != nil { NavigationLink(value: Route.mine) { Label("My libraries", systemImage: "folder.badge.person.crop") } }
             }
             if !shelves.isEmpty {
                 Section("Shelves") {
@@ -77,6 +78,7 @@ struct SeriesLibraryView: View {
         .task(id: "\(sort)|\(read)") { await reload() }
         // Counts change once a chapter has been read; keep the place in the list.
         .onChange(of: router.closed) { Task { await recount() } }
+        .onChange(of: router.changes) { Task { await reload() } }
     }
 
     private func reload() async {
@@ -110,6 +112,7 @@ struct SeriesLibraryView: View {
 /// Every title in a library, a page at a time.
 struct TitlesView: View {
     @Environment(AppSession.self) private var session
+    @Environment(Router.self) private var router
     let library: Library
     var each: Binding<Bool>?
     @State private var items: [Item] = []
@@ -147,6 +150,7 @@ struct TitlesView: View {
         }
         .refreshable { await reload() }
         .task(id: sort + status) { await reload() }
+        .onChange(of: router.changes) { Task { await reload() } }
     }
 
     private func reload() async {

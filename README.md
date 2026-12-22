@@ -15,6 +15,7 @@ them.
 |---|---|
 | **Home dashboard** | Shelves you arrange per user (Customize): continue reading/listening/comics/podcasts, recently added per library, A–Z library shelves, stats, your requests. Saved on the server. |
 | **Libraries** | Added, renamed, disabled and removed from the web UI (Settings → Libraries) with a server folder browser. Compose only decides which host folders the container can see. |
+| **My libraries** | Everyone can have libraries of their own for books, comics and audiobooks: private until shared, filled by uploads or from a [Google Drive folder](#google-drive) that Trove watches. |
 | **Ebooks** | EPUB reader in the browser, PDF download, OPDS catalog, Kobo sync, KOReader sync. |
 | **Audiobooks** | Multi-file books play as one timeline: chapters (M4B chapter atoms or one per file), speed, skip, resume, a persistent player bar, lock-screen controls. |
 | **Podcasts** | Search Apple's podcast directory or paste an RSS URL; episodes stream immediately, download on demand or automatically into the podcast folder. |
@@ -108,6 +109,8 @@ Every setting is an environment variable prefixed `TROVE_`.
 | `TROVE_OPEN_REGISTRATION` | `false` | First account is always allowed regardless |
 | `TROVE_SCAN_ON_STARTUP` | `true` | |
 | `TROVE_SCAN_INTERVAL_MINUTES` | `360` | `0` disables periodic rescans |
+| `TROVE_USER_LIBRARIES_PATH` | `/library/personal-libraries` | Where people's own libraries are kept. Falls back to the data directory if `/library` isn't writable |
+| `TROVE_DRIVE_CHECK_MINUTES` | `10` | How often watched Google Drive folders are checked. `0` turns watching off |
 | `TROVE_LOG_LEVEL` | `INFO` | |
 
 ### Postgres
@@ -150,6 +153,25 @@ Or with environment variables:
    name or e-mail.
 
 KOReader (kosync) and OPDS keep using their own passwords, which you set in Settings → Devices.
+
+### Google Drive
+
+People can fill a library of their own from a folder in their Google Drive. Trove only reads the
+Drive. It copies the files, looks for new and changed ones every 10 minutes, and keeps its copy
+when a file is removed from Drive. Google needs to know your server first; this is done once, by the admin:
+
+1. `TROVE_EXTERNAL_URL` must be the `https://` address people open Trove at, on a real domain.
+   Google refuses plain `http` and bare IP addresses (`http://localhost` is fine for trying it out).
+2. In the [Google Cloud console](https://console.cloud.google.com/), make a project and enable the **Google Drive API**.
+3. Under **Google Auth Platform**, fill in the app name and your email, and choose the audience **External**.
+   Then **publish the app**. Left in "Testing", Google ends every connection after 7 days.
+4. Under **Clients**, create one of the type **Web application** with the authorized redirect URI
+   `<TROVE_EXTERNAL_URL>/api/v1/drive/callback`.
+5. Paste its client ID and secret into **Settings → Libraries → Personal libraries & Google Drive**.
+
+Each person then connects their own Drive under **My libraries**. Google warns them that it hasn't
+verified the app, because it's yours; they go on through "Advanced". An unverified app is limited to 100 people.
+Google sign-ins are stored encrypted, like other [credentials](#how-credentials-are-stored).
 
 ### API keys for other apps
 

@@ -19,6 +19,7 @@ import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import java.io.IOException
@@ -105,6 +106,30 @@ class TroveClient(val base: HttpUrl, @Volatile private var credential: Credentia
     suspend fun updateTracker(provider: String, sync: Boolean, libraries: List<Int>?) { send("PATCH", "/tracking/$provider", trackerBody(sync, libraries)) }
     suspend fun disconnectTracker(provider: String) { call(Request.Builder().url(url("/tracking/$provider")).delete().build()) }
     suspend fun syncTracker(provider: String): SyncResult = decode(send("POST", "/tracking/$provider/sync", JsonObject(emptyMap())))
+
+    suspend fun myLibraries(): MyLibraries = get("/my/libraries")
+    suspend fun createLibrary(name: String, type: MediaType, shared: Boolean) { send("POST", "/my/libraries", buildJsonObject { put("name", name); put("media_type", type.name.lowercase()); put("shared", shared) }) }
+    suspend fun renameLibrary(id: Int, name: String) { send("PATCH", "/my/libraries/$id", buildJsonObject { put("name", name) }) }
+    suspend fun shareLibrary(id: Int, on: Boolean) { send("PATCH", "/my/libraries/$id", buildJsonObject { put("shared", on) }) }
+    suspend fun deleteLibrary(id: Int) = delete("/my/libraries/$id")
+    suspend fun deleteMyItem(id: Int) = delete("/my/items/$id")
+    suspend fun deleteMySeries(id: Int) = delete("/my/series/$id")
+    /** `group` is the series or audiobook the file belongs to. */
+    suspend fun upload(library: Int, name: String, group: String, body: RequestBody) {
+        call(Request.Builder().url(url("/my/libraries/$library/upload")).header("X-Filename", headerSafe(name)).apply { if (group.isNotEmpty()) header("X-Group", headerSafe(group)) }.post(body).build())
+    }
+    suspend fun drive(): DriveStatus = get("/drive")
+    /** Google's page to open. It ends on a trove:// link holding a code for `finishDrive`. */
+    suspend fun connectDrive(verifier: String): String = decode<Address>(send("POST", "/drive/connect", buildJsonObject { put("challenge", challenge(verifier)) })).url
+    suspend fun finishDrive(code: String, verifier: String) { send("POST", "/drive/finish", Exchange(code, verifier)) }
+    suspend fun disconnectDrive() = delete("/drive")
+    suspend fun driveFolders(parent: String): List<DriveEntry> = get("/drive/folders", "parent" to parent)
+    suspend fun setDriveFolder(library: Int, folder: String) { send("PUT", "/my/libraries/$library/drive", buildJsonObject { put("folder_id", folder) }) }
+    suspend fun watchDrive(library: Int, on: Boolean) { send("PATCH", "/my/libraries/$library/drive", buildJsonObject { put("watch", on) }) }
+    suspend fun syncDrive(library: Int) { send("POST", "/my/libraries/$library/drive/sync", JsonObject(emptyMap())) }
+    suspend fun removeDriveFolder(library: Int) = delete("/my/libraries/$library/drive")
+    private suspend fun delete(path: String) { call(Request.Builder().url(url(path)).delete().build()) }
+
     suspend fun requests(): List<MediaRequest> = get("/requests")
     suspend fun searchRequests(kind: RequestKind, q: String): SearchResults = get("/requests/search", "kind" to kind.name, "q" to q)
     suspend fun request(kind: RequestKind, h: SearchHit) { send("POST", "/requests", NewRequest(kind.name, h.title, h.creator, h.cover, h.year, h.payload)) }
@@ -163,6 +188,7 @@ class TroveClient(val base: HttpUrl, @Volatile private var credential: Credentia
 
         @Serializable private data class Login(val username: String, val password: String)
         @Serializable private data class Exchange(val code: String, val verifier: String)
+        @Serializable private data class Address(val url: String)
         @Serializable private data class Status(val setupRequired: Boolean)
         private fun credential(p: TokenPair) = Credential(p, System.currentTimeMillis() + p.expiresIn * 1000)
 
@@ -178,7 +204,9 @@ class TroveClient(val base: HttpUrl, @Volatile private var credential: Credentia
         }
         fun newVerifier(): String = b64(ByteArray(32).also { SecureRandom().nextBytes(it) })
         /** The page to open; its answer is only useful to whoever holds the verifier. */
-        fun ssoUrl(base: HttpUrl, verifier: String) = url(base, "/auth/oidc/login", "app_challenge" to b64(MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray()))).toString()
+        fun ssoUrl(base: HttpUrl, verifier: String) = url(base, "/auth/oidc/login", "app_challenge" to challenge(verifier)).toString()
+        private fun challenge(verifier: String) = b64(MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray()))
+        fun headerSafe(s: String): String = java.net.URLEncoder.encode(java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFC), "UTF-8").replace("+", "%20")
         suspend fun finishSso(base: HttpUrl, code: String, verifier: String) = withContext(Dispatchers.IO) { credential(decode(run(plain, post(url(base, "/auth/oidc/exchange"), TroveJson.encodeToString(Exchange(code, verifier)))))) }
         /** "Every library" is a null the server has to be told; left out, it would keep the old choice. */
         fun trackerBody(sync: Boolean, libraries: List<Int>?) = buildJsonObject { put("sync", sync); put("library_ids", libraries?.let { l -> JsonArray(l.map { JsonPrimitive(it) }) } ?: JsonNull) }

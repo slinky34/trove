@@ -8,9 +8,10 @@ Apps for a Trove server: books, audiobooks, podcasts and comics. They have their
 | `android/` | Android phones and tablets | `./gradlew :app:assembleDebug` (see `env.sh`) |
 | `desktop/` | Windows and Linux: the server's own web app in a window | `npm ci && npm run dist` |
 | `reader/www/` | The web app's own book and comic readers, packed for the Apple and Android apps. Built, not edited: after changing `Reader.tsx`, `ComicReader.tsx` or `readerApp.tsx` in `web/src`, run `npm run build:readers` in `web/` (it also copies them to `apple/Trove/Reader/`) | |
-| `testserver/` | A throwaway Trove on 127.0.0.1:11999 with made-up media | `testserver/run.sh` |
+| `testserver/` | A throwaway Trove on 127.0.0.1:11999 with made-up media, and a pretend Google Drive that is a folder on disk | `testserver/run.sh` |
 
-Server settings, libraries and users are managed on Trove's web pages, not in the apps.
+Server settings, server libraries and users are managed on Trove's web pages, not in the apps.
+Libraries of your own (Settings → My libraries) need Trove 0.38 or newer. On Windows and Linux, connect Google Drive once from an ordinary browser.
 Apple TV has audiobooks, podcasts and comics; tvOS can't show EPUBs or PDFs.
 Single sign-on in the phone, tablet and Mac apps needs Trove 0.37 or newer. The Windows and Linux app uses the web sign-in, so any version works.
 

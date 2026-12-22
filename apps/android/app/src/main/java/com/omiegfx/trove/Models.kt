@@ -29,7 +29,24 @@ enum class ReaderKind { AUDIO, COMIC, EPUB, PDF }
     val name get() = displayName?.takeIf { it.isNotEmpty() } ?: username
 }
 @Serializable data class TokenPair(val accessToken: String, val refreshToken: String, val expiresIn: Long)
-@Serializable data class Library(val id: Int, val name: String, val mediaType: MediaType, val enabled: Boolean = true, val itemCount: Int = 0)
+@Serializable data class Library(val id: Int, val name: String, val mediaType: MediaType, val enabled: Boolean = true, val itemCount: Int = 0,
+    /** Personal libraries: whose it is, whether that's you, and whether everyone sees it. Trove 0.38 and later. */
+    val owner: String? = null, val mine: Boolean = false, val shared: Boolean = false)
+
+/** One of your own libraries. */
+@Serializable data class MyLibrary(val id: Int, val name: String, val mediaType: MediaType, val shared: Boolean = false, val itemCount: Int = 0, val sizeBytes: Long = 0, val scanning: Boolean = false, val drive: Drive? = null) {
+    @Serializable data class Drive(val folderName: String, val watch: Boolean = true, val lastSyncAt: String? = null, val lastError: String? = null, val syncing: Boolean = false)
+    val busy get() = scanning || drive?.syncing == true
+}
+/** `allowed`: the admin lets this account have libraries of its own. */
+@Serializable data class MyLibraries(val allowed: Boolean = true, val libraries: List<MyLibrary> = emptyList(), val usedBytes: Long = 0, val limitBytes: Long? = null)
+/** `available`: the server has been set up with Google. */
+@Serializable data class DriveStatus(val available: Boolean = false, val connected: Boolean = false, val account: String? = null, val error: String? = null, val checkMinutes: Int = 0)
+@Serializable data class DriveEntry(val id: String, val name: String) {
+    /** The starting places themselves are too much to copy. */
+    val usable get() = TOP.none { it.id == id }
+    companion object { val TOP = listOf(DriveEntry("root", "My Drive"), DriveEntry("shared", "Shared with me")) }
+}
 
 @Serializable data class ReadProgress(
     val status: String = "unread", val percent: Double = 0.0, val rating: Double? = null, val locator: String? = null,
@@ -59,6 +76,8 @@ enum class ReaderKind { AUDIO, COMIC, EPUB, PDF }
     val progress: ReadProgress? = null, val seriesItemCount: Int? = null, val description: String? = null,
     val publisher: String? = null, val language: String? = null, val files: List<MediaFile> = emptyList(),
     val chapters: List<Chapter> = emptyList(), val enclosureUrl: String? = null, val editions: List<Edition> = emptyList(),
+    /** In a library of your own. */
+    val mine: Boolean = false,
 ) {
     val isSeriesCard get() = mediaType == MediaType.COMIC && seriesId != null && (seriesItemCount ?: 0) > 0
     /** The series a comic belongs to. Comics are shown as their story, never as a loose chapter. */
@@ -103,6 +122,8 @@ fun List<Item>.onePerStory(): List<Item> { val seen = HashSet<Int>(); return fil
     val genres: List<String> = emptyList(), val itemCount: Int = 0, val readCount: Int = 0, val hasCover: Boolean = false,
     val continueItemId: Int? = null, val continueLabel: String? = null, val volumes: List<SeriesEntry> = emptyList(),
     val chapters: List<SeriesEntry> = emptyList(), val specials: List<SeriesEntry> = emptyList(),
+    /** In a library of your own. */
+    val mine: Boolean = false,
 ) { val readingOrder get() = volumes + chapters + specials }
 
 @Serializable data class Bookmark(val id: Int, val itemId: Int, val locator: String, val title: String? = null, val percent: Double? = null) {

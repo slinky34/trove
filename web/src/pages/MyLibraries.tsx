@@ -6,7 +6,7 @@ import {
 import { type DragEvent, type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
-import { ApiError, api, type DriveStatus, type MyLibraries, type MyLibrary, type OwnType } from "../lib/api";
+import { ApiError, api, localTime, type DriveStatus, type MyLibraries, type MyLibrary, type OwnType } from "../lib/api";
 
 const TYPES: { id: OwnType; label: string; one: string; icon: typeof BookOpen; accept: string; formats: string; group: string }[] = [
   { id: "book", label: "Books", one: "book", icon: BookOpen, formats: "EPUB, PDF, MOBI, AZW3, FB2",
@@ -66,7 +66,7 @@ export default function MyLibrariesPage({ onChanged }: { onChanged: () => Promis
   return (
     <>
       <div className="page-head">
-        <div style={{ flex: 1 }}>
+        <div style={{ flex: "1 1 260px" }}>
           <h2>My libraries</h2>
           <div className="sub">
             Your own books, comics and audiobooks. Only you see them, unless you share a library.
@@ -141,7 +141,7 @@ function Share({ shared, onChange }: { shared: boolean; onChange: (v: boolean) =
       <span>
         Share with everyone on this server
         <span className="muted small" style={{ display: "block" }}>
-          {shared ? "Everyone can read and listen. Only you can change it." : "Off: only you can see it, not even the admin."}
+          {shared ? "Everyone can read and listen. Only you can change it." : "Off: only you can see what's in it."}
         </span>
       </span>
     </label>
@@ -176,7 +176,7 @@ function LibraryPanel({ library: l, drive, allowed, load, changed }: {
   return (
     <section className="panel" aria-label={l.name}>
       <div className="row">
-        <span className={`nav-icon tint-${l.media_type}`}><type.icon size={16} /></span>
+        <type.icon size={20} color="var(--accent)" style={{ flex: "none" }} />
         <h3 style={{ margin: 0, flex: 1, minWidth: 140 }}>
           <Link to={`/library/${l.id}`}>{l.name}</Link>
           <span className="muted small" style={{ display: "block", fontWeight: 400 }}>
@@ -197,13 +197,14 @@ function LibraryPanel({ library: l, drive, allowed, load, changed }: {
         <Cloud size={20} className="muted" />
         {folder ? (
           <>
-            <span style={{ flex: 1, minWidth: 180 }}>
+            <span style={{ flex: "1 1 220px" }}>
               Google Drive: <strong>{folder.folder_name}</strong>
               <span className="muted small" style={{ display: "block" }}>
-                {folder.syncing ? "Copying files…" : folder.last_sync_at ? `Checked ${new Date(folder.last_sync_at).toLocaleString()}` : "Not checked yet"}
+                {folder.syncing ? "Copying files…" : folder.last_sync_at ? `Checked ${localTime(folder.last_sync_at)}` : "Not checked yet"}
               </span>
               {folder.last_error && !folder.syncing && <span className="error small" style={{ display: "block" }}>{folder.last_error}</span>}
             </span>
+            <div className="row">
             <label className="row small">
               <input type="checkbox" checked={folder.watch}
                 onChange={(e) => void act(() => api.watchDriveFolder(l.id, e.target.checked), "Couldn't change it")} />
@@ -218,6 +219,7 @@ function LibraryPanel({ library: l, drive, allowed, load, changed }: {
               if (confirm("Stop using this folder? What was already copied stays in your library."))
                 void act(() => api.removeDriveFolder(l.id), "Couldn't remove it");
             }}>Remove</button>
+            </div>
           </>
         ) : drive.connected ? (
           <>
@@ -290,7 +292,7 @@ function Uploader({ library, onDone }: { library: MyLibrary; onDone: () => Promi
               : "Name, if you're adding one audiobook in parts (blank: read it from the file)"} />
         </label>
       )}
-      <button type="button" className={`dropzone${over ? " over" : ""}`} style={{ width: "100%", padding: 22 }}
+      <button type="button" className={`dropzone${over ? " over" : ""}`} style={{ width: "100%", padding: 22, whiteSpace: "normal" }}
         onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={drop}
         onClick={() => input.current?.click()}>
         <UploadCloud size={28} />
@@ -348,7 +350,10 @@ function DriveAccount({ drive, load }: { drive: DriveStatus; load: () => Promise
             your Drive, never change it, and deleting a file there doesn't delete it here.
           </p>
           {drive.error && <div className="error">{drive.error}</div>}
-          <button className="primary" onClick={() => void connect()}>Connect Google Drive</button>
+          {/* Google's page opens in the ordinary browser there, which couldn't hand the answer back to this window. */}
+          {navigator.userAgent.includes("Electron/")
+            ? <div className="notice">To connect it, choose Trove → Open in browser in the menu and do it there, signed in as yourself. It then works here too.</div>
+            : <button className="primary" onClick={() => void connect()}>Connect Google Drive</button>}
         </>
       )}
       {error && <div className="error">{error}</div>}

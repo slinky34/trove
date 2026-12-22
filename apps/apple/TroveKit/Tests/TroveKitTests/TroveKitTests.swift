@@ -210,6 +210,33 @@ final class TroveKitTests: XCTestCase {
     func testProgressStaysInRange() { XCTAssertEqual(ProgressUpdate(percent: 100.04).percent, 100); XCTAssertEqual(ProgressUpdate(percent: -1).percent, 0) }
     func testFormatsCannotShapeAPath() { XCTAssertEqual(Downloads.safe("../../x"), "x"); XCTAssertEqual(Downloads.safe("//"), "bin") }
 
+    func testMyLibraries() async throws {
+        let c = client(); nonisolated(unsafe) var sent: [URLRequest] = []; nonisolated(unsafe) var bodies: [String] = []
+        Stub.answer = { r in
+            sent.append(r); bodies.append(String(decoding: Self.body(r), as: UTF8.self))
+            if r.url!.path.hasSuffix("/drive/connect") { return (200, #"{"url":"https://accounts.example/auth?x=1"}"#) }
+            return (200, #"{"allowed":true,"used_bytes":5,"limit_bytes":null,"libraries":[{"id":3,"name":"Mine","media_type":"comic","icon":null,"shared":false,"item_count":2,"size_bytes":5,"scanning":false,"last_scan_at":null,"drive":{"folder_id":"f","folder_name":"Comics","watch":true,"last_sync_at":"2026-12-22T04:00:00.123456","last_error":null,"syncing":true}}]}"#)
+        }
+        let l = try await c.myLibraries().libraries[0]
+        XCTAssertTrue(l.busy); XCTAssertNotNil(l.drive?.lastSyncAt)
+        try await c.updateLibrary(3, shared: true)
+        XCTAssertEqual(bodies.last, #"{"shared":true}"#)
+        // Names go in headers, so anything but plain letters is escaped, line breaks included.
+        let dir = temp(); try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let file = dir.appending(path: "Café & 1+1.cbz"); try Data("x".utf8).write(to: file)
+        try await c.upload(file, to: 3, group: "A\nB: c") { _ in }
+        XCTAssertEqual(sent.last!.value(forHTTPHeaderField: "X-Filename"), "Caf%C3%A9%20%26%201%2B1.cbz")
+        XCTAssertEqual(sent.last!.value(forHTTPHeaderField: "X-Group"), "A%0AB%3A%20c")
+        XCTAssertEqual(sent.last!.value(forHTTPHeaderField: "Authorization"), "Bearer old")
+        // Connecting Drive: only the public half goes first, the secret with the code.
+        let a = try await c.connectDrive()
+        XCTAssertEqual(a.url.host, "accounts.example"); XCTAssertFalse(bodies.last!.contains(a.verifier))
+        try await c.finishDrive(a, callback: URL(string: "trove://drive?code=abc")!)
+        XCTAssertTrue(bodies.last!.contains(a.verifier) && bodies.last!.contains("abc"))
+        do { try await c.finishDrive(a, callback: URL(string: "trove://drive?error=No")!); XCTFail() } catch { XCTAssertEqual(error.localizedDescription, "No") }
+        XCTAssertFalse(DriveEntry.top[0].usable); XCTAssertTrue(DriveEntry(id: "f", name: "x").usable)
+    }
+
     func testSSOChallengeMatchesVerifier() throws {
         let a = TroveClient.ssoAttempt(base)
         let ch = URLComponents(url: a.url, resolvingAgainstBaseURL: false)!.queryItems!.first { $0.name == "app_challenge" }!.value!
