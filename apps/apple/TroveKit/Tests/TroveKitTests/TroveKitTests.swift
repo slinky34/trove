@@ -25,6 +25,14 @@ final class Stub: URLProtocol {
 }
 
 final class TroveKitTests: XCTestCase {
+    /// URLSession hands a stub its body as a stream.
+    static func body(_ r: URLRequest) -> Data {
+        guard let s = r.httpBodyStream else { return r.httpBody ?? Data() }
+        s.open(); defer { s.close() }
+        var out = Data(), chunk = [UInt8](repeating: 0, count: 4096)
+        while case let n = s.read(&chunk, maxLength: chunk.count), n > 0 { out.append(contentsOf: chunk[0..<n]) }
+        return out
+    }
     let base = URL(string: "http://trove.test")!
     func client(_ expires: TimeInterval = 3600) -> TroveClient {
         TroveClient(baseURL: base, credential: .tokens(TokenPair(accessToken: "old", refreshToken: "r", expiresIn: 3600), expires: Date().addingTimeInterval(expires)), session: Stub.session())
@@ -171,6 +179,21 @@ final class TroveKitTests: XCTestCase {
         XCTAssertEqual(ReaderPage.type(of: Data("RIFF1234WEBP".utf8)), "image/webp")
         XCTAssertEqual(ReaderPage.type(of: Data([0xFF, 0xD8, 0xFF])), "image/jpeg")
         XCTAssertEqual(ReaderPage.type(of: Data()), "application/octet-stream")
+    }
+
+    /// "Every library" is a null the server has to be told; left out, it would keep the old choice.
+    func testTrackers() async throws {
+        let c = client(); nonisolated(unsafe) var sent: [String] = []
+        Stub.answer = { r in
+            sent.append("\(r.httpMethod ?? "") \(r.url?.path ?? "") \(String(decoding: Self.body(r), as: UTF8.self))")
+            return (200, #"[{"provider":"mangaupdates","label":"MangaUpdates","note":"","experimental":false,"media":["comic"],"fields":["username","password"],"connected":true,"username":"reader","sync":true,"library_ids":[2],"last_sync_at":"2026-12-22T04:00:00","last_error":null}]"#)
+        }
+        let t = try await c.trackers()[0]
+        XCTAssertTrue(t.handles(.comic)); XCTAssertFalse(t.handles(.book)); XCTAssertTrue(t.covers(2)); XCTAssertFalse(t.covers(3)); XCTAssertNotNil(t.lastSyncAt)
+        try await c.updateTracker("mangaupdates", sync: true, libraries: nil)
+        XCTAssertTrue(sent.last!.contains(#""library_ids":null"#), sent.last!)
+        try await c.setTracking(.series(4), on: false)
+        XCTAssertTrue(sent.last!.hasSuffix(#"/series/4/tracking {"excluded":true}"#), sent.last!)
     }
 
     func testAnOlderPlaceNeverReplacesANewerOne() async {

@@ -7,8 +7,12 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
@@ -90,6 +94,17 @@ class TroveClient(val base: HttpUrl, @Volatile private var credential: Credentia
     suspend fun setStatus(id: Int, status: String? = null, rating: Double? = null) { send("POST", "/items/status", StatusBody(listOf(id), status, rating)) }
     suspend fun progress(id: Int): ReadProgress = get("/progress/$id")
     suspend fun setProgress(id: Int, u: ProgressUpdate) { send("PUT", "/progress/$id", u) }
+    suspend fun bookmarks(id: Int): List<Bookmark> = get("/items/$id/bookmarks")
+    suspend fun addBookmark(id: Int, b: NewBookmark) { send("POST", "/items/$id/bookmarks", b) }
+    suspend fun deleteBookmark(id: Int) { call(Request.Builder().url(url("/bookmarks/$id")).delete().build()) }
+    suspend fun trackers(): List<Tracker> = get("/tracking")
+    /** `path` is "items/7" or "series/4". */
+    suspend fun tracking(path: String): TrackingState = get("/$path/tracking")
+    suspend fun setTracking(path: String, on: Boolean) { send("PUT", "/$path/tracking", buildJsonObject { put("excluded", !on) }) }
+    suspend fun connectTracker(provider: String, fields: Map<String, String>) { send("PUT", "/tracking/$provider", buildJsonObject { putJsonObject("fields") { fields.forEach { (k, v) -> put(k, v) } } }) }
+    suspend fun updateTracker(provider: String, sync: Boolean, libraries: List<Int>?) { send("PATCH", "/tracking/$provider", trackerBody(sync, libraries)) }
+    suspend fun disconnectTracker(provider: String) { call(Request.Builder().url(url("/tracking/$provider")).delete().build()) }
+    suspend fun syncTracker(provider: String): SyncResult = decode(send("POST", "/tracking/$provider/sync", JsonObject(emptyMap())))
     suspend fun requests(): List<MediaRequest> = get("/requests")
     suspend fun searchRequests(kind: RequestKind, q: String): SearchResults = get("/requests/search", "kind" to kind.name, "q" to q)
     suspend fun request(kind: RequestKind, h: SearchHit) { send("POST", "/requests", NewRequest(kind.name, h.title, h.creator, h.cover, h.year, h.payload)) }
@@ -165,6 +180,8 @@ class TroveClient(val base: HttpUrl, @Volatile private var credential: Credentia
         /** The page to open; its answer is only useful to whoever holds the verifier. */
         fun ssoUrl(base: HttpUrl, verifier: String) = url(base, "/auth/oidc/login", "app_challenge" to b64(MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray()))).toString()
         suspend fun finishSso(base: HttpUrl, code: String, verifier: String) = withContext(Dispatchers.IO) { credential(decode(run(plain, post(url(base, "/auth/oidc/exchange"), TroveJson.encodeToString(Exchange(code, verifier)))))) }
+        /** "Every library" is a null the server has to be told; left out, it would keep the old choice. */
+        fun trackerBody(sync: Boolean, libraries: List<Int>?) = buildJsonObject { put("sync", sync); put("library_ids", libraries?.let { l -> JsonArray(l.map { JsonPrimitive(it) }) } ?: JsonNull) }
         private fun b64(b: ByteArray) = Base64.getUrlEncoder().withoutPadding().encodeToString(b)
     }
 }

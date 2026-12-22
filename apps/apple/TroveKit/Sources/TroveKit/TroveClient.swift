@@ -337,6 +337,31 @@ public final class TroveClient: Sendable {
     }
     public func deleteBookmark(_ id: Int) async throws { try await callVoid("DELETE", "/bookmarks/\(id)") }
 
+    // MARK: Tracking
+
+    public enum Tracked: Sendable, Hashable {
+        case item(Int), series(Int)
+        var path: String { switch self { case .item(let i): "/items/\(i)/tracking"; case .series(let i): "/series/\(i)/tracking" } }
+    }
+    private struct Excluded: Encodable { let excluded: Bool }
+    private struct ConnectBody: Encodable { let fields: [String: String] }
+    private struct TrackerBody: Encodable {
+        let sync: Bool; let libraryIds: [Int]?
+        enum CodingKeys: CodingKey { case sync, libraryIds }
+        // "Every library" is a null the server has to see, so it can't be left out.
+        func encode(to encoder: Encoder) throws {
+            var c = encoder.container(keyedBy: CodingKeys.self)
+            try c.encode(sync, forKey: .sync); try c.encode(libraryIds, forKey: .libraryIds)
+        }
+    }
+    public func trackers() async throws -> [Tracker] { try await get("/tracking") }
+    public func tracking(_ what: Tracked) async throws -> TrackingState { try await get(what.path) }
+    public func setTracking(_ what: Tracked, on: Bool) async throws { try await callVoid("PUT", what.path, Excluded(excluded: !on)) }
+    public func connectTracker(_ provider: String, _ fields: [String: String]) async throws { try await callVoid("PUT", "/tracking/\(provider)", ConnectBody(fields: fields)) }
+    public func updateTracker(_ provider: String, sync: Bool, libraries: [Int]?) async throws { try await callVoid("PATCH", "/tracking/\(provider)", TrackerBody(sync: sync, libraryIds: libraries)) }
+    public func disconnectTracker(_ provider: String) async throws { try await callVoid("DELETE", "/tracking/\(provider)") }
+    public func syncTracker(_ provider: String) async throws -> SyncResult { try await call("POST", "/tracking/\(provider)/sync", [String: String]()) }
+
     // MARK: Requests
 
     public func searchRequests(_ kind: RequestKind, _ q: String) async throws -> SearchResults {

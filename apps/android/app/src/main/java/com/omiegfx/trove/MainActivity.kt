@@ -34,7 +34,7 @@ private val Light = lightColorScheme(primary = Color(0xFFD81E3A), onPrimary = Co
     background = Color.White, surface = Color.White, surfaceContainer = Color(0xFFF5F5F8), surfaceContainerHigh = Color(0xFFEFEFF3), surfaceContainerHighest = Color(0xFFE6E6EB))
 
 sealed interface Screen {
-    data object Home : Screen; data object Libraries : Screen; data object Search : Screen; data object Requests : Screen; data object Settings : Screen; data object Downloads : Screen
+    data object Home : Screen; data object Libraries : Screen; data object Search : Screen; data object Requests : Screen; data object Settings : Screen; data object Downloads : Screen; data object Tracking : Screen
     data class LibraryItems(val library: Library) : Screen; data class ShelfItems(val shelf: Shelf) : Screen; data class Detail(val id: Int) : Screen; data class Series(val id: Int) : Screen; data class Podcast(val feed: PodcastFeed) : Screen
 }
 private enum class Tab(val label: String, val icon: ImageVector, val root: Screen) {
@@ -106,6 +106,6 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable private fun ScreenFor(s: Screen) = when (s) {
-    Screen.Home -> HomeScreen(); Screen.Libraries -> LibrariesScreen(); Screen.Search -> SearchScreen(); Screen.Requests -> RequestsScreen(); Screen.Settings -> SettingsScreen(); Screen.Downloads -> DownloadsScreen()
+    Screen.Home -> HomeScreen(); Screen.Libraries -> LibrariesScreen(); Screen.Search -> SearchScreen(); Screen.Requests -> RequestsScreen(); Screen.Settings -> SettingsScreen(); Screen.Downloads -> DownloadsScreen(); Screen.Tracking -> TrackingScreen()
     is Screen.LibraryItems -> LibraryScreen(s.library); is Screen.ShelfItems -> ShelfScreen(s.shelf); is Screen.Detail -> ItemScreen(s.id); is Screen.Series -> SeriesScreen(s.id); is Screen.Podcast -> PodcastScreen(s.feed)
 }

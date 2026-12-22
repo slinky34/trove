@@ -356,6 +356,7 @@ private class HomeData(val going: List<Item>, val fresh: List<Item>, val wanted:
                 }
                 Row { val r = item.progress?.rating ?: 0.0; (1..5).forEach { n -> IconButton({ act { it.setStatus(id, rating = n.toDouble()) } }, Modifier.size(40.dp)) { Icon(if (r >= n) Icons.Filled.Star else if (r >= n - .5) Icons.AutoMirrored.Filled.StarHalf else Icons.Outlined.StarOutline, "Rate $n of 5", tint = if (r > 0) Ruby else Muted) } } }
                 item.editions.forEach { e -> TextButton({ nav.go(Screen.Detail(e.id)) }, contentPadding = PaddingValues(0.dp)) { Text(if (e.mediaType.isAudio) "Listen to the audiobook" else "Read the book") } }
+                TrackingToggle("items/$id", item.mediaType, item.libraryId)
                 if (item.readerKind == null) Text("The app can't open ${item.formats.joinToString(" or ") { it.uppercase() }} files.", color = Muted)
                 item.description?.takeIf { it.isNotEmpty() }?.let { Text(plain(it)) }
                 if (item.chapters.size > 1) { TextButton({ chapters = !chapters }, contentPadding = PaddingValues(0.dp)) { Text("${item.chapters.size} chapters"); Icon(if (chapters) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, if (chapters) "Hide" else "Show") }
@@ -391,6 +392,7 @@ private class HomeData(val going: List<Item>, val fresh: List<Item>, val wanted:
                     s.continueItemId?.let { Button({ open(it) }) { Text((if (s.readCount == 0 && s.readingOrder.none { (it.progress?.percent ?: 0.0) > 0 }) "Start " else "Continue ") + (s.continueLabel ?: "")) } }
                 }
             } }
+            item { TrackingToggle("series/$id", s.mediaType ?: MediaType.COMIC, s.libraryId, Modifier.padding(horizontal = 16.dp)) }
             s.description?.takeIf { it.isNotEmpty() }?.let { item { Text(plain(it), Modifier.padding(horizontal = 16.dp), color = Muted) } }
             listOf((if (s.mediaType == MediaType.COMIC) "Volumes" else "Books") to s.volumes, "Chapters" to s.chapters, "Extras" to s.specials).forEach { (title, list) -> if (list.isNotEmpty()) {
                 item { Text(title, Modifier.padding(16.dp, 18.dp, 16.dp, 4.dp).semantics { heading() }, style = MaterialTheme.typography.titleMedium) }
@@ -440,6 +442,7 @@ private class HomeData(val going: List<Item>, val fresh: List<Item>, val wanted:
     Page("Settings") { Column(Modifier.verticalScroll(rememberScrollState())) {
         ListItem({ Text("Account") }, trailingContent = { Text(session.user?.name ?: "—") })
         ListItem({ Text("Server") }, supportingContent = { Text(session.client?.base.toString()) }, trailingContent = { Text(if (session.offline) "Can't reach it" else "Connected") })
+        ListItem({ Text("Tracking") }, Modifier.clickable { nav.go(Screen.Tracking) }, supportingContent = { Text("Keep MangaUpdates, AniList, Hardcover and others up to date as you read.") })
         ListItem({ Text("Downloads") }, Modifier.clickable { nav.go(Screen.Downloads) }, trailingContent = { Text(Formatter.formatShortFileSize(context, session.downloads.total)) })
         ListItem({ Text("Open Trove on the web") }, Modifier.clickable { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(session.client!!.base.toString()))) }, supportingContent = { Text("Libraries, metadata, sources and users are managed there.") })
         ListItem({ Text("Sign out", color = MaterialTheme.colorScheme.error) }, Modifier.clickable { ask = true })

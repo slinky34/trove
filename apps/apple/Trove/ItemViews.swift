@@ -80,6 +80,7 @@ struct ItemView: View {
             ForEach(item.editions ?? []) { e in
                 NavigationLink(value: Route.item(e.id)) { Label(e.mediaType.isAudio ? "Listen to the audiobook" : "Read the book", systemImage: e.mediaType.symbol) }
             }
+            TrackingToggle(what: .item(item.id), media: item.mediaType, library: item.libraryId)
             if item.readerKind == nil { Text("The app can't open \(item.formats.map { $0.uppercased() }.formatted(.list(type: .or))) files.").font(.footnote).foregroundStyle(.secondary) }
         }
     }
@@ -179,6 +180,7 @@ struct SeriesView: View {
                             }
                         }
                     }
+                    TrackingToggle(what: .series(id), media: s.mediaType ?? .comic, library: s.libraryId)
                     if let d = s.description, !d.isEmpty { Text(plain(d)).font(.subheadline).foregroundStyle(.secondary) }
                 }.listRowSeparator(.hidden)
                 section(s.mediaType == .comic ? "Volumes" : "Books", s.volumes)

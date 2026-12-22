@@ -33,7 +33,7 @@ struct TroveApp: App {
 }
 
 enum Place: Hashable { case home, library(Library), podcasts, search, requests, downloads, settings }
-enum Route: Hashable { case item(Int), series(Int), podcast(PodcastFeed), library(Library), shelf(Shelf), libraries, podcasts, downloads }
+enum Route: Hashable { case item(Int), series(Int), podcast(PodcastFeed), library(Library), shelf(Shelf), libraries, podcasts, downloads, tracking }
 
 struct OpenBook: Equatable, Identifiable { let id: Int; let kind: ReaderKind }
 
@@ -177,6 +177,7 @@ struct RouteView: View {
         case .libraries: LibrariesView(libraries: [])
         case .podcasts: PodcastsView()
         case .downloads: DownloadsView()
+        case .tracking: TrackingView()
         }
     }
 }

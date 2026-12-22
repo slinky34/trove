@@ -1,5 +1,6 @@
 package com.omiegfx.trove
 
+import kotlinx.serialization.encodeToString
 import org.junit.Assert.*
 import org.junit.Test
 import java.time.Instant
@@ -23,6 +24,11 @@ class LogicTest {
         for (p in listOf("/items/7", "/fonts/../file", "/fonts/a%2Fb/file", "/items/7/cover")) assertFalse(p, ReaderRules.allowsFile(p))
         assertEquals("image/webp", ReaderRules.type("RIFF1234WEBP".toByteArray())); assertEquals("image/png", ReaderRules.type("\u0000PNG".toByteArray())); assertEquals("application/octet-stream", ReaderRules.type(ByteArray(0)))
         assertEquals(ReaderKind.EPUB, Item(1, mediaType = MediaType.BOOK, title = "K", formats = listOf("kepub")).readerKind)
+    }
+    @Test fun trackers() {
+        val t = TroveJson.decodeFromString<Tracker>("""{"provider":"mangaupdates","label":"MangaUpdates","media":["comic"],"connected":true,"sync":true,"library_ids":[2],"last_error":null}""")
+        assertTrue(t.handles(MediaType.COMIC)); assertFalse(t.handles(MediaType.BOOK)); assertTrue(t.covers(2)); assertFalse(t.covers(3)); assertTrue(t.copy(libraryIds = null).covers(3))
+        assertEquals("""{"sync":true,"library_ids":null}""", TroveJson.encodeToString(TroveClient.trackerBody(true, null)))
     }
     @Test fun dates() {
         assertEquals(Instant.parse("2026-12-21T10:00:00.123456Z"), parseDate("2026-12-21T10:00:00.123456"))
