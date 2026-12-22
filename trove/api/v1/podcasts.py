@@ -66,7 +66,13 @@ async def search(
 
 @router.get("/feeds")
 async def list_feeds(session: AsyncSession = Depends(get_session), _: User = Depends(current_user)):
-    rows = await session.execute(select(PodcastFeed).order_by(PodcastFeed.title))
+    # The show with the newest episode first.
+    newest = (
+        select(func.max(func.coalesce(Item.published_at, Item.added_at)))
+        .where(Item.series_id == PodcastFeed.series_id)
+        .scalar_subquery()
+    )
+    rows = await session.execute(select(PodcastFeed).order_by(newest.is_(None), newest.desc(), PodcastFeed.title))
     return [await _feed_out(session, f) for f in rows.scalars()]
 
 

@@ -116,6 +116,7 @@ export default function SeriesPage({ user }: { user: User }) {
   if (!s) return <p className="muted">Loading…</p>;
 
   const books = !!s.media_type && s.media_type !== "comic";
+  const podcast = s.media_type === "podcast"; // episodes come newest first
   const label = (e: SeriesEntry) => entryLabel(e, books);
   const lists: Record<Tab, SeriesEntry[]> = { volumes: s.volumes, chapters: s.chapters, specials: s.specials };
   const entries = reverse ? [...lists[tab]].reverse() : lists[tab];
@@ -322,11 +323,11 @@ export default function SeriesPage({ user }: { user: User }) {
           .filter((t) => lists[t].length > 0)
           .map((t) => (
             <button key={t} className={tab === t ? "tab active" : "tab"} onClick={() => setTab(t)}>
-              {books ? (t === "specials" ? "Extras" : "Books") : t === "specials" ? "Side stories & extras" : t[0].toUpperCase() + t.slice(1)} <span className="muted">({lists[t].length})</span>
+              {podcast ? "Episodes" : books ? (t === "specials" ? "Extras" : "Books") : t === "specials" ? "Side stories & extras" : t[0].toUpperCase() + t.slice(1)} <span className="muted">({lists[t].length})</span>
             </button>
           ))}
         <span style={{ flex: 1 }} />
-        <button className="tab" onClick={() => setReverse((r) => !r)} title="Reverse order">{reverse ? <><ArrowUpNarrowWide size={15} /> Newest first</> : <><ArrowDownNarrowWide size={15} /> Oldest first</>}</button>
+        <button className="tab" onClick={() => setReverse((r) => !r)} title="Reverse order">{reverse !== podcast ? <><ArrowUpNarrowWide size={15} /> Newest first</> : <><ArrowDownNarrowWide size={15} /> Oldest first</>}</button>
         <button
           className="tab"
           onClick={() => {
@@ -414,7 +415,7 @@ export default function SeriesPage({ user }: { user: User }) {
               {!e.read && (e.progress?.percent ?? 0) > 0 && (
                 <span className="muted small">{Math.round(e.progress!.percent)}%</span>
               )}
-              <span className="muted small">{new Date(e.added_at).toLocaleDateString()}</span>
+              <span className="muted small">{new Date((podcast && e.published_at) || e.added_at).toLocaleDateString()}</span>
               <button
                 className="icon"
                 title={e.read ? "Mark unread" : "Mark read"}

@@ -14,6 +14,7 @@ total the duration and build a chapter list that spans files.
 
 from __future__ import annotations
 
+import datetime as dt
 import logging
 import re
 from pathlib import Path
@@ -51,6 +52,40 @@ def _first(tags: Any, *keys: str) -> str | None:
         value = str(value).strip()
         if value:
             return value
+    return None
+
+
+_DAY = re.compile(r"(?<!\d)((?:19|20)\d\d)([-._/]?)(0[1-9]|1[0-2])\2(0[1-9]|[12]\d|3[01])(?!\d)")
+_YEAR = re.compile(r"^\s*((?:19|20)\d\d)(?:-(0[1-9]|1[0-2]))?(?!\d)")
+_CLOCK = re.compile(r"[T ](\d\d):(\d\d)(?::(\d\d))?")
+
+
+def _day_in(text: str) -> dt.datetime | None:
+    """The first whole date in some text: 2024-05-01, 2024.05.01 or 20240501.
+    With no time it means noon UTC, so it's the same day in nearly every time zone."""
+    if not (m := _DAY.search(text)):
+        return None
+    clock = _CLOCK.match(text[m.end():])
+    hour, minute, second = (int(x or 0) for x in clock.groups()) if clock else (0, 0, 0)
+    if not (hour or minute or second):
+        hour = 12
+    try:
+        return dt.datetime(int(m[1]), int(m[3]), int(m[4]), hour, minute, second, tzinfo=dt.UTC)
+    except ValueError:  # 31 February, 25:00
+        return None
+
+
+def release_date(path: Path, *tags: Any) -> dt.datetime | None:
+    """When an episode came out: a whole date in its tags, else one in its file
+    name, else the year (and month) its tags give."""
+    found = [v for t in tags for k in ("TDRL", "TDRC", "releasedate", "date", "\xa9day", "year")
+             if (v := _first(t, k))]
+    for text in (*found, path.stem):
+        if day := _day_in(text):
+            return day
+    for text in found:
+        if m := _YEAR.match(text):
+            return dt.datetime(int(m[1]), int(m[2] or 1), 1, 12, tzinfo=dt.UTC)
     return None
 
 
@@ -126,6 +161,10 @@ class AudioParser:
     def parse(self, path: Path) -> ParsedMedia:
         return self.parse_group([path])
 
+    def episode_date(self, path: Path) -> dt.datetime | None:
+        """Just the release date, for episodes scanned before it was read."""
+        return release_date(path, getattr(self._open(path), "tags", None))
+
     def parse_episode(self, path: Path) -> ParsedMedia:
         """A podcast episode: the track title is the episode, the album (or the
         folder) is the show."""
@@ -137,6 +176,7 @@ class AudioParser:
         media.title, media.sort_title = title, title
         media.series_name = show
         media.series_index = None
+        media.published_at = self.episode_date(path)
         media.chapters = media.chapters if len(media.chapters) > 1 else []
         return media
 

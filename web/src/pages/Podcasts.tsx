@@ -309,7 +309,7 @@ function Episodes({ feed, user, onChanged }: { feed: PodcastFeed; user: User; on
   const load = () =>
     feed.series_id
       ? api
-          .items({ series_id: feed.series_id, sort: "added", order: "desc", limit: 200 })
+          .items({ series_id: feed.series_id, sort: "published", order: "desc", limit: 200 })
           .then((p) => setEpisodes(p.items))
       : Promise.resolve();
   useEffect(() => {
@@ -379,7 +379,7 @@ function Episodes({ feed, user, onChanged }: { feed: PodcastFeed; user: User; on
               <div style={{ flex: 1, minWidth: 0 }}>
                 <Link to={`/item/${ep.id}`} className="title">{ep.title}</Link>
                 <div className="muted small">
-                  {new Date(ep.added_at).toLocaleDateString()} · {formatDuration(ep.duration_seconds)}
+                  {new Date(ep.published_at ?? ep.added_at).toLocaleDateString()} · {formatDuration(ep.duration_seconds)}
                   {pct > 0 && ` · ${Math.round(pct)}% played`}
                   {downloaded ? " · downloaded" : " · streaming"}
                 </div>

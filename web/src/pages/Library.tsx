@@ -31,7 +31,9 @@ export default function LibraryPage({
   const [total, setTotal] = useState(0);
   const [offset, setOffset] = useState(0);
   const [query, setQuery] = useState("");
-  const [sort, setSort] = useState("title");
+  const [pickedSort, setSort] = useState<string | null>(null);
+  // Podcasts read newest first until you pick another order.
+  const sort = pickedSort ?? (library?.media_type === "podcast" ? "published" : "title");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [filters, setFilters] = useState<{ statuses?: string; tags?: string; formats?: string; min_rating?: string; authors?: string; publishers?: string; languages?: string }>(() => (tagParam ? { tags: tagParam } : {}));
@@ -192,7 +194,7 @@ export default function LibraryPage({
             {view !== "series" && <select value={sort} onChange={(e) => setSort(e.target.value)}>
               <option value="title">Title</option>
               <option value="added">Recently added</option>
-              <option value="published">Publication date</option>
+              <option value="published">{library?.media_type === "podcast" ? "Release date" : "Publication date"}</option>
               <option value="series">Series order</option>
             </select>}
             {view !== "series" && (
@@ -384,13 +386,14 @@ interface SeriesRow {
   cover_item_id?: number | null;
 }
 
+/** A podcast library's shows, and one show's episodes: newest first. */
 function SeriesGrid({ libraryId, query }: { libraryId: number; query: string }) {
   const [rows, setRows] = useState<SeriesRow[]>([]);
   const [selected, setSelected] = useState<SeriesRow | null>(null);
   const [items, setItems] = useState<Item[]>([]);
 
   useEffect(() => {
-    const params = new URLSearchParams({ library_id: String(libraryId), limit: "200" });
+    const params = new URLSearchParams({ library_id: String(libraryId), limit: "200", sort: "released" });
     if (query) params.set("q", query);
     request<{ items: SeriesRow[] }>(`/series?${params}`)
       .then((r) => setRows(r.items))
@@ -400,7 +403,7 @@ function SeriesGrid({ libraryId, query }: { libraryId: number; query: string }) 
   useEffect(() => {
     if (!selected) return;
     api
-      .items({ series_id: selected.id, sort: "series", limit: 200 })
+      .items({ series_id: selected.id, sort: "published", order: "desc", limit: 200 })
       .then((p) => setItems(p.items))
       .catch(() => setItems([]));
   }, [selected]);
@@ -409,9 +412,9 @@ function SeriesGrid({ libraryId, query }: { libraryId: number; query: string }) 
     return (
       <>
         <div className="row" style={{ marginBottom: 12 }}>
-          <button onClick={() => setSelected(null)}>← All series</button>
+          <button onClick={() => setSelected(null)}>← All shows</button>
           <strong>{selected.name}</strong>
-          <span className="muted">{items.length} items</span>
+          <span className="muted">{items.length} {items.length === 1 ? "episode" : "episodes"}</span>
         </div>
         <div className="grid">
           {items.map((item) => (
@@ -427,7 +430,7 @@ function SeriesGrid({ libraryId, query }: { libraryId: number; query: string }) 
         <button key={s.id} className="card series-card" onClick={() => setSelected(s)}>
           <SeriesCover series={s} />
           <div className="title">{s.name}</div>
-          {s.item_count != null && <div className="byline">{s.item_count} items</div>}
+          {s.item_count != null && <div className="byline">{s.item_count} {s.item_count === 1 ? "episode" : "episodes"}</div>}
         </button>
       ))}
     </div>

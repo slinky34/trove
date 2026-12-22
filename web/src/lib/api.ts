@@ -50,6 +50,7 @@ export interface Item {
   duration_seconds: number | null;
   has_cover: boolean;
   added_at: string;
+  published_at?: string | null;
   formats: string[];
   progress: Progress | null;
   /** Set when this card stands for a whole comic series (Browse all). */
