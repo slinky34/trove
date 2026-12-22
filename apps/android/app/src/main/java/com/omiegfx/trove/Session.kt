@@ -219,7 +219,7 @@ class Session(val app: Application) {
         if (c.pair?.mustChangePassword == true) { choosing = base to c; notice = null; return }
         prefs.edit().putString("server", base.toString()).apply()
         vault.save("sign-in", TroveJson.encodeToString(c)); notice = null
-        open(base, c); refresh()
+        open(base, c); refresh(); scope.launch { Feed.changed(app) }
     }
     fun refresh(): Job = scope.launch {
         val c = client ?: return@launch
@@ -229,7 +229,7 @@ class Session(val app: Application) {
         val base = client?.base ?: return
         player.close(); downloads.stop()
         vault.remove("sign-in"); prefs.edit().remove("user").apply()
-        client = null; user = null; notice = why; phase = Phase.SIGNED_OUT
+        client = null; user = null; notice = why; phase = Phase.SIGNED_OUT; scope.launch { Feed.changed(app) }
         scope.launch(Dispatchers.IO) { File(app.cacheDir, "covers").deleteRecursively(); if (removeDownloads) folder(base).deleteRecursively() }
     }
     /** Where to open: the server's place, or a newer one from this phone still waiting to be sent. */
@@ -245,6 +245,8 @@ class Session(val app: Application) {
     fun beginSso(base: HttpUrl): String { val v = TroveClient.newVerifier(); vault.save("sso", "$base $v"); return TroveClient.ssoUrl(base, v).also(::log) }
     /** For testing without a browser. The address holds only the public half of the check. */
     private fun log(url: String) { if (app.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) android.util.Log.d("TroveSso", url) }
+    /** A book picked from a widget, waiting for the app to be ready. */
+    var wanted by mutableStateOf<Int?>(null)
     /** Goes up when libraries or what's in them change here, so lists load again. */
     var changes by mutableIntStateOf(0)
     var driveProblem by mutableStateOf<String?>(null)

@@ -22,7 +22,7 @@ public final class AppSession {
 
     private let vault: Vault
     private let home: URL
-    private static let key = "server"
+    private nonisolated static let key = "server"
 
     public init(vault: Vault = KeychainVault(), home: URL? = nil) {
         self.vault = vault
@@ -39,8 +39,8 @@ public final class AppSession {
 
     public func start() async {
         guard phase == .starting else { return }
-        if let data = vault.read(Self.key), let s = try? JSONDecoder().decode(Saved.self, from: data) {
-            open(s.base, s.credential)
+        if let (base, credential) = Self.saved(in: vault) {
+            open(base, credential)
             await refresh()
         } else { phase = .signedOut }
     }
@@ -60,6 +60,10 @@ public final class AppSession {
         await signIn(w.base, mine)
     }
     public func stopChoosing() { waiting = nil; choosing = false }
+
+    nonisolated static func saved(in vault: Vault) -> (URL, Credential)? {
+        vault.read(key).flatMap { try? JSONDecoder().decode(Saved.self, from: $0) }.map { ($0.base, $0.credential) }
+    }
 
     private func store(_ base: URL, _ credential: Credential?) {
         vault.write(credential.flatMap { try? JSONEncoder().encode(Saved(base: base, credential: $0)) }, Self.key)

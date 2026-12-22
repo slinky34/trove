@@ -16,8 +16,8 @@ android {
         applicationId = "com.omiegfx.trove"
         minSdk = 29
         targetSdk = 37
-        versionCode = 8
-        versionName = "1.3.1"
+        versionCode = 9
+        versionName = "1.4.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     signingConfigs {
@@ -58,6 +58,8 @@ dependencies {
     implementation(libs.media3.okhttp)
     implementation(libs.coil.compose)
     implementation(libs.coil.okhttp)
+    implementation(libs.glance.appwidget)
+    implementation(libs.glance.material3)
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.junit)

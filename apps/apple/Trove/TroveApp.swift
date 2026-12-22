@@ -1,5 +1,6 @@
 import SwiftUI
 import TroveKit
+import WidgetKit
 
 @main
 struct TroveApp: App {
@@ -14,7 +15,14 @@ struct TroveApp: App {
                 .environment(router)
                 .tint(Theme.accent)
                 .task { await session.start() }
-                .onChange(of: scene) { _, now in if now == .active { Task { await session.refresh() } } }
+                .onChange(of: scene) { _, now in
+                    if now == .active { Task { await session.refresh() } }
+                    if now == .background { WidgetCenter.shared.reloadAllTimelines() }
+                }
+                .onChange(of: [session.phase == .ready ? 1 : 0, router.closed]) { WidgetCenter.shared.reloadAllTimelines() }
+                .onOpenURL { url in if let id = WidgetFeed.opened(url) { router.wanted = id } }
+                // On a Mac, a widget's book opens in the window that's already there.
+                .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
                 #if os(macOS)
                 .frame(minWidth: 760, minHeight: 520)
                 #endif
@@ -63,6 +71,19 @@ final class Router {
     /// Goes up when libraries or what's in them change here, so lists load again.
     var changes = 0
 
+    /// A book picked from a widget, waiting for the sign-in to be ready.
+    var wanted: Int?
+    func openWanted(_ session: AppSession) async {
+        guard session.phase == .ready, let id = wanted else { return }
+        wanted = nil
+        var item = session.downloads.saved[id]?.item
+        if let fresh = try? await session.client?.item(id) { item = fresh }
+        guard let item, item.readerKind != nil else { return }
+        if showPlayer, item.readerKind != .audio { showPlayer = false }
+        if item.readerKind == .audio { reading = nil }
+        if reading?.id != id { open(item, session) }
+    }
+
     func closeReader() { reading = nil }
     /// Called once a reader's last save has finished, so what reloads is up to date.
     func saved(_ work: Task<Void, Never>?) { Task { await work?.value; closed += 1 } }
@@ -98,6 +119,7 @@ struct RootView: View {
         }
         .animation(.easeInOut(duration: 0.2), value: router.reading)
         .sheet(isPresented: $router.showPlayer) { PlayerView().environment(session).environment(router) }
+        .task(id: [router.wanted ?? 0, session.phase == .ready ? 1 : 0]) { await router.openWanted(session) }
         .onChange(of: router.showPlayer) { _, open in if !open { router.saved(session.player.saveNow()) } }
         .onChange(of: session.phase) { _, now in if now != .ready { router.reading = nil; router.showPlayer = false } }
     }

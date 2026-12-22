@@ -264,6 +264,32 @@ final class TroveKitTests: XCTestCase {
         XCTAssertFalse(DriveEntry.top[0].usable); XCTAssertTrue(DriveEntry(id: "f", name: "x").usable)
     }
 
+    /// Widgets use the app's sign-in, keep their last answer for when the server's away, and drop it on signing out.
+    @MainActor func testWidgets() async throws {
+        let vault = MemoryVault(), cache = temp()
+        try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
+        let net = Stub.session()
+        func load(_ limit: Int = 4) async -> WidgetFeed.Answer { await WidgetFeed.going.load(limit: limit, vault: vault, session: net, cache: cache) }
+        var answer = await load(); XCTAssertEqual(answer, .signedOut)
+
+        Stub.answer = { r in
+            r.url!.path.hasSuffix("/dashboard/continue") ? (200, #"[{"id":7,"library_id":1,"media_type":"comic","title":"Chapter 3","series_id":2,"series_name":"Tidal City","authors":[],"narrators":[],"formats":["cbz"],"has_cover":true,"progress":{"status":"reading","percent":40}},{"id":8,"library_id":1,"media_type":"book","title":"Orbit","authors":["Mae"],"narrators":[],"formats":["epub"],"has_cover":false}]"#)
+                : r.url!.path.hasSuffix("/cover") ? (200, "art") : (200, #"{"id":1,"username":"a","is_admin":false}"#)
+        }
+        let app = AppSession(vault: vault, home: temp())
+        await app.signIn(base, .apiKey("k"))
+        let both: [WidgetFeed.Book] = [.init(id: 7, title: "Tidal City", detail: "Chapter 3", percent: 40, cover: Data("art".utf8)), .init(id: 8, title: "Orbit", detail: "Mae")]
+        answer = await load(); XCTAssertEqual(answer, .books(both))
+        Stub.answer = { _ in (0, "") }
+        answer = await load(1); XCTAssertEqual(answer, .books([both[0]]))
+        app.signOut(removeDownloads: false)
+        answer = await load(); XCTAssertEqual(answer, .signedOut)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: cache.path), [])
+
+        XCTAssertEqual(WidgetFeed.opened(both[0].link), 7)
+        XCTAssertNil(WidgetFeed.opened(URL(string: "trove://sso?code=7")!))
+    }
+
     func testSSOChallengeMatchesVerifier() throws {
         let a = TroveClient.ssoAttempt(base)
         let ch = URLComponents(url: a.url, resolvingAgainstBaseURL: false)!.queryItems!.first { $0.name == "app_challenge" }!.value!

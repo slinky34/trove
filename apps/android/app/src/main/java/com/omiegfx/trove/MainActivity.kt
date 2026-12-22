@@ -28,9 +28,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 
 val Ruby = Color(0xFFFA2D48)
-private val Dark = darkColorScheme(primary = Color(0xFFFF5268), onPrimary = Color.White, primaryContainer = Color(0xFF5A1020), onPrimaryContainer = Color(0xFFFFDADF), secondaryContainer = Color(0xFF3B1A22), onSecondaryContainer = Color(0xFFFFDADF),
+internal val Dark = darkColorScheme(primary = Color(0xFFFF5268), onPrimary = Color.White, primaryContainer = Color(0xFF5A1020), onPrimaryContainer = Color(0xFFFFDADF), secondaryContainer = Color(0xFF3B1A22), onSecondaryContainer = Color(0xFFFFDADF),
     background = Color(0xFF0A0D13), surface = Color(0xFF0A0D13), surfaceContainer = Color(0xFF131823), surfaceContainerHigh = Color(0xFF1A2030), surfaceContainerHighest = Color(0xFF222A3B), onBackground = Color(0xFFE9ECF2), onSurface = Color(0xFFE9ECF2), onSurfaceVariant = Color(0xFF9AA3B5))
-private val Light = lightColorScheme(primary = Color(0xFFD81E3A), onPrimary = Color.White, primaryContainer = Color(0xFFFFDADF), onPrimaryContainer = Color(0xFF410010), secondaryContainer = Color(0xFFFFE1E5), onSecondaryContainer = Color(0xFF410010),
+internal val Light = lightColorScheme(primary = Color(0xFFD81E3A), onPrimary = Color.White, primaryContainer = Color(0xFFFFDADF), onPrimaryContainer = Color(0xFF410010), secondaryContainer = Color(0xFFFFE1E5), onSecondaryContainer = Color(0xFF410010),
     background = Color.White, surface = Color.White, surfaceContainer = Color(0xFFF5F5F8), surfaceContainerHigh = Color(0xFFEFEFF3), surfaceContainerHighest = Color(0xFFE6E6EB))
 
 sealed interface Screen {
@@ -78,6 +78,8 @@ class MainActivity : ComponentActivity() {
     override fun onStart() { super.onStart(); session.refresh() }
     private fun handle(i: Intent?) {
         val u = i?.data ?: return; if (u.scheme != "trove") return
+        // A book picked from a widget.
+        if (u.host == "open") { session.wanted = u.lastPathSegment?.toIntOrNull(); i.data = null; return }
         val code = u.getQueryParameter("code"); val error = u.getQueryParameter("error")
         when (u.host) { "sso" -> session.finishSso(code, error); "drive" -> session.finishDrive(code, error); else -> return }
         i.data = null
@@ -89,6 +91,14 @@ class MainActivity : ComponentActivity() {
     var asked by remember { mutableStateOf(false) }
     // Asked for when something first plays, since that's what the notification is for.
     LaunchedEffect(nav.player) { if (nav.player && !asked) { asked = true; askNotifications() } }
+    LaunchedEffect(session.wanted) {
+        val id = session.wanted ?: return@LaunchedEffect
+        val item = try { session.client?.item(id) } catch (e: TroveError) { session.downloads.saved[id]?.item }
+        session.wanted = null
+        if (item?.readerKind != null) { if (item.readerKind == ReaderKind.AUDIO) nav.reading = null else nav.player = false; nav.open(item) }
+    }
+    // The widgets on the home screen show your new place.
+    LaunchedEffect(session.saves) { if (session.saves > 0) Feed.changed(session.app) }
     CompositionLocalProvider(LocalNav provides nav) {
         BackHandler(!nav.atHome && nav.reading == null && !nav.player) { nav.back() }
         BoxWithConstraints(Modifier.fillMaxSize()) {

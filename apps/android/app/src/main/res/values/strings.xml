@@ -1,1 +1,7 @@
-<resources><string name="app_name">Trove</string></resources>
+<resources>
+    <string name="app_name">Trove</string>
+    <string name="widget_continue">Continue</string>
+    <string name="widget_continue_about">Pick up the books, comics and audiobooks you\'re in the middle of.</string>
+    <string name="widget_chapters">New chapters</string>
+    <string name="widget_chapters_about">The latest chapters of the stories you follow.</string>
+</resources>
