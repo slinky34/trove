@@ -5,6 +5,7 @@ import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.text.format.Formatter
 import androidx.activity.compose.BackHandler
@@ -56,10 +57,35 @@ object Uploads {
     var running by mutableStateOf(false); private set
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
-    fun add(files: List<Uri>, library: Int, group: String, context: Context) {
+    var reading by mutableStateOf(false); private set
+    fun add(files: List<Uri>, library: Int, group: String, context: Context) = send(context) { r -> files.map { u -> val (name, size) = describe(r, u); Entry(library, name, u, size, group) } }
+    /** Everything in a folder that the library takes. `none` hears its name if that's nothing. */
+    fun addFolder(tree: Uri, library: Int, type: MediaType, group: String, context: Context, none: (String) -> Unit) = send(context) { r ->
+        val (chosen, found) = look(r, tree); val fits = found.filter { FolderPlan.accepts(it.path.last(), type) }
+        if (fits.isEmpty()) withContext(Dispatchers.Main) { none(chosen) }
+        fits.zip(FolderPlan.places(fits.map { it.path }, chosen, type, group)) { f, p -> Entry(library, p.name, f.uri, f.size, p.group) }
+    }
+    private class Found(val path: List<String>, val uri: Uri, val size: Long)
+    /** The folder's name, and every file in it and the folders under it, in reading order. */
+    private fun look(r: ContentResolver, tree: Uri): Pair<String, List<Found>> {
+        val top = DocumentsContract.getTreeDocumentId(tree); val out = ArrayList<Found>(); val left = ArrayDeque(listOf(top to emptyList<String>())); val seen = HashSet<String>()
+        while (left.isNotEmpty()) {
+            val (id, path) = left.removeFirst(); if (!seen.add(id)) continue
+            r.query(DocumentsContract.buildChildDocumentsUriUsingTree(tree, id), arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_MIME_TYPE, DocumentsContract.Document.COLUMN_SIZE), null, null, null)?.use { c ->
+                while (c.moveToNext()) { val name = c.getString(1) ?: continue; if (name.startsWith(".")) continue
+                    if (c.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR) left.add(c.getString(0) to path + name)
+                    else out += Found(path + name, DocumentsContract.buildDocumentUriUsingTree(tree, c.getString(0)), if (c.isNull(3)) -1L else c.getLong(3)) }
+            }
+        }
+        val natural = android.icu.text.Collator.getInstance().apply { (this as? android.icu.text.RuleBasedCollator)?.numericCollation = true }
+        return describe(r, DocumentsContract.buildDocumentUriUsingTree(tree, top)).first to out.sortedWith { a, b -> natural.compare(a.path.joinToString("/"), b.path.joinToString("/")) }
+    }
+
+    private fun send(context: Context, gather: suspend (ContentResolver) -> List<Entry>) {
         val resolver = context.applicationContext.contentResolver; val client = session.client ?: return
         scope.launch {
-            entries += withContext(Dispatchers.IO) { files.map { u -> val (name, size) = describe(resolver, u); Entry(library, name, u, size, group) } }
+            reading = true
+            try { entries += withContext(Dispatchers.IO) { gather(resolver) } } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; session.uploadProblem = "Android wouldn't let Trove read that folder." } finally { reading = false }
             if (running) return@launch
             running = true
             // One after another: they share the connection.
@@ -162,16 +188,23 @@ private suspend fun mine(): MyLibraries = try { session.client!!.myLibraries() }
     DisposableEffect(Uploads.running) { view.keepScreenOn = Uploads.running; onDispose { view.keepScreenOn = false } }
     fun act(work: suspend (TroveClient) -> Unit) { scope.launch { try { work(session.client!!); session.changes++ } catch (e: TroveError) { failed = e.message }; again() } }
     val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { if (it.isNotEmpty()) Uploads.add(it, id, group.trim(), context) }
+    val folder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree -> if (tree != null && l != null) Uploads.addFolder(tree, id, l.mediaType, group.trim(), context) { name -> failed = "There are no ${OWN.first { it.first == l.mediaType }.second.lowercase()} in $name. This library takes ${formats(l.mediaType)}." } }
     Page(l?.name ?: "") {
         if (l != null) { val (_, allowed, drive) = data; LazyColumn(Modifier.fillMaxSize()) {
             item { ListItem({ Text(count(l.itemCount)) }, supportingContent = { Text(OWN.first { it.first == l.mediaType }.second + if (l.sizeBytes > 0) " · " + Formatter.formatShortFileSize(context, l.sizeBytes) else "") }, trailingContent = { if (busy) CircularProgressIndicator(Modifier.size(22.dp)) }) }
             if (allowed) item { Column {
-                Heading("Add files")
+                Heading("Add files or folders")
                 if (l.mediaType != MediaType.BOOK) OutlinedTextField(group, { group = it.take(150) }, Modifier.fillMaxWidth().padding(16.dp, 4.dp), label = { Text(if (l.mediaType == MediaType.COMIC) "Series (optional)" else "Audiobook name (optional)") }, singleLine = true)
-                Button({ files.launch(arrayOf("*/*")) }, Modifier.padding(16.dp, 4.dp)) { Icon(Icons.Outlined.UploadFile, null); Spacer(Modifier.width(8.dp)); Text("Choose files") }
-                Note(formats(l.mediaType) + ", up to 2 GB each. " + when { Uploads.running -> "Keep Trove open until they're sent."; l.mediaType == MediaType.AUDIOBOOK -> "Give a name if you're adding one audiobook in parts."; l.mediaType == MediaType.COMIC -> "Leave the series empty to read it from the files."; else -> "" })
+                FlowRow(Modifier.padding(16.dp, 4.dp), Arrangement.spacedBy(8.dp)) {
+                    Button({ files.launch(arrayOf("*/*")) }) { Icon(Icons.Outlined.UploadFile, null); Spacer(Modifier.width(8.dp)); Text("Choose files") }
+                    FilledTonalButton({ folder.launch(null) }) { Icon(Icons.Outlined.Folder, null); Spacer(Modifier.width(8.dp)); Text("Choose a folder") }
+                }
+                if (Uploads.reading) Note("Looking through the folder…")
+                Note(formats(l.mediaType) + ", up to 2 GB each. " + when { Uploads.running -> "Keep Trove open until they're sent."; l.mediaType == MediaType.AUDIOBOOK -> "In a folder, each folder of tracks becomes one audiobook."; l.mediaType == MediaType.COMIC -> "In a folder, each folder of chapters becomes a series."; else -> "A folder can have more folders inside." })
+                if (sending.size > 20) Note("$done of ${sending.size} uploaded")
             } }
-            items(sending.takeLast(20)) { u -> ListItem({ Text(u.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            // In a long list, what's left matters more than what's done.
+            items(if (sending.size > 20) sending.filter { !it.done }.take(20) else sending.toList()) { u -> ListItem({ Text(u.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 supportingContent = { u.problem?.let { Text(it, color = MaterialTheme.colorScheme.error) } ?: if (!u.done) LinearProgressIndicator({ u.sent }, Modifier.fillMaxWidth(), drawStopIndicator = {}) else Text("Uploaded") },
                 trailingContent = { if (u.done) Icon(Icons.Filled.CheckCircle, null, tint = Color(0xFF2EA95C)) }) }
             if (sending.isNotEmpty() && !Uploads.running) item { TextButton({ Uploads.clear(id) }, Modifier.padding(horizontal = 4.dp)) { Text("Clear list") } }
@@ -197,7 +230,7 @@ private suspend fun mine(): MyLibraries = try { session.client!!.myLibraries() }
     if (picking) FolderPicker({ picking = false }) { f -> picking = false; act { it.setDriveFolder(id, f.id) } }
     naming?.let { n -> AlertDialog({ naming = null }, { TextButton({ naming = null; act { it.renameLibrary(id, n.trim()) } }, enabled = n.isNotBlank()) { Text("Save") } }, dismissButton = { TextButton({ naming = null }) { Text("Cancel") } }, title = { Text("Rename library") }, text = { OutlinedTextField(n, { naming = it.take(100) }, singleLine = true) }) }
     if (deleting) ConfirmDelete("Delete “${l?.name}” and everything in it?", "The files are deleted from the server and can't be brought back.", { deleting = false }) { scope.launch { try { session.client!!.deleteLibrary(id); nav.back(); session.changes++ } catch (e: TroveError) { failed = e.message } } }
-    Failed(failed) { failed = null }
+    Failed(failed ?: session.uploadProblem) { failed = null; session.uploadProblem = null }
 }
 
 @Composable private fun FolderPicker(close: () -> Unit, pick: (DriveEntry) -> Unit) {

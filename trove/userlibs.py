@@ -9,6 +9,7 @@ ever added to, a personal library's files belong to Trove: the owner can delete 
 from __future__ import annotations
 
 import asyncio
+import filecmp
 import logging
 import os
 import re
@@ -129,6 +130,9 @@ def file_away(library: Library, src: Path, name: str, group: str | None = None) 
     else:
         dest = base / safe(meta.get("author") or "Unknown Author") / name
     dest.parent.mkdir(parents=True, exist_ok=True)
+    # The same file again, such as a folder sent a second time: keep the one that's there.
+    if dest.is_file() and filecmp.cmp(named, dest, shallow=False):
+        return dest
     final = _free_name(dest)
     shutil.move(str(named), str(final))
     return final

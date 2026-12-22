@@ -7,6 +7,7 @@ import { type DragEvent, type FormEvent, useCallback, useEffect, useRef, useStat
 import { Link, useSearchParams } from "react-router-dom";
 
 import { ApiError, api, localTime, type DriveStatus, type MyLibraries, type MyLibrary, type OwnType } from "../lib/api";
+import { accepts, type Holds, places } from "../lib/folderPlan";
 
 const TYPES: { id: OwnType; label: string; one: string; icon: typeof BookOpen; accept: string; formats: string; group: string }[] = [
   { id: "book", label: "Books", one: "book", icon: BookOpen, formats: "EPUB, PDF, MOBI, AZW3, FB2",
@@ -245,6 +246,31 @@ function LibraryPanel({ library: l, drive, allowed, load, changed }: {
   );
 }
 
+type Found = { file: File; path: string[] };
+
+/** What was dropped, folders opened up. The browser only lets go of the entries if they're taken at once. */
+async function dropped(data: DataTransfer): Promise<Found[]> {
+  const entries = Array.from(data.items, (i) => i.webkitGetAsEntry?.()).filter((e): e is FileSystemEntry => !!e);
+  if (!entries.length) return Array.from(data.files, (file) => ({ file, path: [file.name] }));
+  const out: Found[] = [];
+  async function walk(e: FileSystemEntry, above: string[]): Promise<void> {
+    const path = [...above, e.name];
+    if (e.isFile) {
+      out.push({ file: await new Promise<File>((ok, no) => (e as FileSystemFileEntry).file(ok, no)), path });
+      return;
+    }
+    const reader = (e as FileSystemDirectoryEntry).createReader();
+    // It hands them over a hundred at a time.
+    for (;;) {
+      const some = await new Promise<FileSystemEntry[]>((ok, no) => reader.readEntries(ok, no));
+      if (!some.length) break;
+      for (const child of some) await walk(child, path);
+    }
+  }
+  for (const e of entries) await walk(e, []).catch(() => undefined);
+  return out;
+}
+
 type Sending = { key: number; name: string; size: number; sent: number; state: "waiting" | "sending" | "done" | "error"; error?: string };
 let nextKey = 1;
 
@@ -252,22 +278,40 @@ function Uploader({ library, onDone }: { library: MyLibrary; onDone: () => Promi
   const [files, setFiles] = useState<Sending[]>([]);
   const [group, setGroup] = useState("");
   const [over, setOver] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
   const input = useRef<HTMLInputElement | null>(null);
+  const folder = useRef<HTMLInputElement | null>(null);
   const queue = useRef<Promise<void>>(Promise.resolve());
   const type = typeOf(library.media_type);
   const update = (key: number, change: Partial<Sending>) =>
     setFiles((all) => all.map((f) => (f.key === key ? { ...f, ...change } : f)));
 
-  function add(list: FileList) {
-    const into = type.group ? group.trim() : "";
-    for (const file of Array.from(list)) {
+  /** Files chosen by hand, or everything in folders (paths start with the folder's own name). */
+  function add(list: Found[]) {
+    const typed = type.group ? group.trim() : "";
+    const jobs: { file: File; name: string; into: string }[] = [];
+    const folders = new Map<string, Found[]>();
+    for (const f of list) {
+      if (f.path.length < 2) jobs.push({ file: f.file, name: f.file.name, into: typed });
+      else folders.set(f.path[0], [...(folders.get(f.path[0]) ?? []), f]);
+    }
+    const empty: string[] = [];
+    for (const [chosen, all] of folders) {
+      const fits = all.filter((f) => f.path.every((p) => !p.startsWith(".")) && accepts(f.file.name, library.media_type as Holds))
+        .sort((a, b) => a.path.join("/").localeCompare(b.path.join("/"), undefined, { numeric: true }));
+      if (!fits.length) empty.push(chosen);
+      places(fits.map((f) => f.path.slice(1)), chosen, library.media_type as Holds, typed)
+        .forEach((p, i) => jobs.push({ file: fits[i].file, name: p.name, into: p.group }));
+    }
+    setNote(empty.length ? `There are no ${type.label.toLowerCase()} in ${empty.join(", ")}.` : null);
+    for (const { file, name, into } of jobs) {
       const key = nextKey++;
-      setFiles((all) => [...all, { key, name: file.name, size: file.size, sent: 0, state: "waiting" }]);
+      setFiles((all) => [...all, { key, name, size: file.size, sent: 0, state: "waiting" }]);
       // One after another: they share the connection, and parts keep their order.
       queue.current = queue.current.then(async () => {
         update(key, { state: "sending" });
         try {
-          await api.uploadToMyLibrary(library.id, file, into, (sent) => update(key, { sent }));
+          await api.uploadToMyLibrary(library.id, file, name, into, (sent) => update(key, { sent }));
           update(key, { state: "done", sent: file.size });
         } catch (err) {
           update(key, { state: "error", error: why(err, "Upload failed") });
@@ -279,9 +323,10 @@ function Uploader({ library, onDone }: { library: MyLibrary; onDone: () => Promi
   function drop(e: DragEvent) {
     e.preventDefault();
     setOver(false);
-    if (e.dataTransfer.files.length) add(e.dataTransfer.files);
+    void dropped(e.dataTransfer).then(add);
   }
-  const shown = files.slice(-8);
+  // In a long list, what's left matters more than what's done.
+  const shown = files.length > 8 ? files.filter((f) => f.state !== "done").slice(0, 8) : files;
   return (
     <div style={{ marginTop: 14 }}>
       {type.group && (
@@ -296,11 +341,21 @@ function Uploader({ library, onDone }: { library: MyLibrary; onDone: () => Promi
         onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={drop}
         onClick={() => input.current?.click()}>
         <UploadCloud size={28} />
-        <strong>Drop files here, or click to choose</strong>
+        <strong>Drop files or folders here, or click to choose files</strong>
         <span className="muted small">{type.formats} · up to 2 GB each</span>
       </button>
       <input ref={input} type="file" multiple hidden accept={type.accept} aria-label={`Upload to ${library.name}`}
-        onChange={(e) => { if (e.target.files) add(e.target.files); e.target.value = ""; }} />
+        onChange={(e) => { if (e.target.files) add(Array.from(e.target.files, (file) => ({ file, path: [file.name] }))); e.target.value = ""; }} />
+      <div className="row" style={{ marginTop: 8 }}>
+        <button type="button" onClick={() => folder.current?.click()}><Folder size={15} /> Choose a folder</button>
+        <span className="muted small" style={{ flex: 1, minWidth: 180 }}>
+          {library.media_type === "comic" ? "Each folder of chapters becomes a series." : library.media_type === "audiobook"
+            ? "Each folder of tracks becomes one audiobook." : "It can have more folders inside."}
+        </span>
+      </div>
+      <input ref={(el) => { folder.current = el; el?.setAttribute("webkitdirectory", ""); }} type="file" multiple hidden aria-label={`Upload a folder to ${library.name}`}
+        onChange={(e) => { if (e.target.files) add(Array.from(e.target.files, (file) => ({ file, path: file.webkitRelativePath.split("/") }))); e.target.value = ""; }} />
+      {note && <p className="error small">{note}</p>}
       {files.length > shown.length && <p className="muted small">{files.filter((f) => f.state === "done").length} of {files.length} uploaded</p>}
       {shown.map((f) => (
         <div key={f.key} className="upload-row">

@@ -767,14 +767,14 @@ export const SAVED_EVENT = "trove:saved";
 export const localTime = (iso: string) => new Date(/(Z|[+-]\d\d:?\d\d)$/.test(iso) ? iso : `${iso}Z`).toLocaleString();
 
 /** Send one file as the request body. XHR rather than fetch, for upload progress. */
-async function sendFile(path: string, file: File, headers: Record<string, string>, onProgress: (sent: number) => void) {
+async function sendFile(path: string, file: File, name: string, headers: Record<string, string>, onProgress: (sent: number) => void) {
   // A long queue can outlive the sign-in, and XHR can't renew it by itself.
   await request("/me/permissions");
   return new Promise<{ name: string; size: number }>((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open("POST", `/api/v1${path}`);
     xhr.setRequestHeader("Authorization", `Bearer ${auth.access ?? ""}`);
-    xhr.setRequestHeader("X-Filename", encodeURIComponent(file.name));
+    xhr.setRequestHeader("X-Filename", encodeURIComponent(name));
     for (const [k, v] of Object.entries(headers)) xhr.setRequestHeader(k, v);
     xhr.upload.onprogress = (e) => onProgress(e.loaded);
     xhr.onload = () => {
@@ -1089,8 +1089,8 @@ export const api = {
   updateMyLibrary: (id: number, body: { name?: string; icon?: string | null; shared?: boolean }) =>
     request<MyLibrary>(`/my/libraries/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
   deleteMyLibrary: (id: number) => request<void>(`/my/libraries/${id}`, { method: "DELETE" }),
-  uploadToMyLibrary: (id: number, file: File, group: string, onProgress: (sent: number) => void) =>
-    sendFile(`/my/libraries/${id}/upload`, file, group ? { "X-Group": encodeURIComponent(group) } : {}, onProgress),
+  uploadToMyLibrary: (id: number, file: File, name: string, group: string, onProgress: (sent: number) => void) =>
+    sendFile(`/my/libraries/${id}/upload`, file, name, group ? { "X-Group": encodeURIComponent(group) } : {}, onProgress),
   deleteMyItem: (id: number) => request<void>(`/my/items/${id}`, { method: "DELETE" }),
   deleteMySeries: (id: number) => request<void>(`/my/series/${id}`, { method: "DELETE" }),
   drive: () => request<DriveStatus>("/drive"),

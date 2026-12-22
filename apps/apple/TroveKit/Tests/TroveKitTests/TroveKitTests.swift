@@ -231,6 +231,22 @@ final class TroveKitTests: XCTestCase {
         again.remove([1, 2, 4]); XCTAssertTrue(Downloads(root: root).asks.isEmpty)
     }
 
+    func testFolderPlan() {
+        let cases: [(MediaType, String, [String], [String])] = [
+            (.comic, "One Piece", ["Ch 1.cbz", "Ch 2.cbz"], ["One Piece|Ch 1.cbz", "One Piece|Ch 2.cbz"]),
+            (.comic, "Manga", ["Scorched/1.cbz", "BL City/1.cbz", "loose.cbz"], ["Scorched|1.cbz", "BL City|1.cbz", "|loose.cbz"]),
+            (.comic, "Manga", ["Scorched/Volume 1/1.cbz", "Scorched/Volume 2/1.cbz", "Scorched/Volume 2/9.cbz"], ["Scorched|Volume 01 - 1.cbz", "Scorched|Volume 02 - 1.cbz", "Scorched|9.cbz"]),
+            (.audiobook, "Audio", ["Ann/Dusk/CD 1/01.mp3", "Ann/Dusk/CD 2/01.mp3", "Ben/Whole.m4b"], ["Dusk|CD 01 - 01.mp3", "Dusk|CD 02 - 01.mp3", "|Whole.m4b"]),
+            (.audiobook, "Audio", ["Ann/Book 1/a.mp3", "Ben/Book 1/a.mp3"], ["Ann - Book 1|a.mp3", "Ben - Book 1|a.mp3"]),
+            (.book, "Books", ["Ann/Dusk.epub"], ["|Dusk.epub"]),
+        ]
+        for (type, chosen, files, want) in cases {
+            XCTAssertEqual(FolderPlan.places(files.map { $0.split(separator: "/").map(String.init) }, in: chosen, type: type).map { $0.group + "|" + $0.name }, want)
+        }
+        XCTAssertEqual(FolderPlan.places([["a", "1.cbz"]], in: "x", type: .comic, group: "Mine"), [.init(group: "Mine", name: "1.cbz")])
+        XCTAssertTrue(FolderPlan.accepts("A.EPUB", .book)); XCTAssertFalse(FolderPlan.accepts("._A.epub", .book)); XCTAssertFalse(FolderPlan.accepts("readme.txt", .book)); XCTAssertFalse(FolderPlan.accepts("mp3", .audiobook))
+    }
+
     func testFormatsCannotShapeAPath() { XCTAssertEqual(Downloads.safe("../../x"), "x"); XCTAssertEqual(Downloads.safe("//"), "bin") }
 
     @MainActor func testOwnPasswordFirst() async throws {

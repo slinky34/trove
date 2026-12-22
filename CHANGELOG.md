@@ -19,6 +19,11 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.39.0
+
+- **My libraries** takes whole folders as well as files: choose one or drop it on the page, with any folders inside it. Files the library doesn't hold are left out. In a comic library each folder of chapters becomes a series, and in an audiobook library each folder of tracks becomes one audiobook, with "CD 1" and "CD 2" folders kept together and in order.
+- Sending a file that's already there, name and contents alike, no longer makes a second copy, so a folder can be sent again to add what's new.
+
 ## 0.38.0
 
 - **My libraries**: everyone can make libraries of their own, one each for books, comics or audiobooks, and upload files into them from the browser or the apps. A library is private until its owner turns on **Share with everyone**. What's in a private one stays out of everybody else's search, home page, stats, OPDS, Kobo and KOReader, the admin's included. Admins see its name, owner and size, and can delete it.

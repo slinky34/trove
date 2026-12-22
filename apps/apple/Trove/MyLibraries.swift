@@ -1,10 +1,11 @@
 import AuthenticationServices
 import SwiftUI
 import TroveKit
+import UniformTypeIdentifiers
 
-private extension MediaType {
-    static let own: [MediaType] = [.book, .comic, .audiobook]
-    var formats: String {
+extension MediaType {
+    fileprivate static let own: [MediaType] = [.book, .comic, .audiobook]
+    fileprivate var formats: String {
         switch self { case .comic: "CBZ, CBR, CB7 or ZIP"; case .audiobook: "M4B, MP3, M4A, FLAC or OGG"; default: "EPUB, PDF, MOBI, AZW3 or FB2" }
     }
 }
@@ -17,29 +18,61 @@ final class Uploads {
     struct Entry: Identifiable { let id = UUID(); let library: Int; let name: String; var sent = 0.0; var done = false; var problem: String? }
     private(set) var entries: [Entry] = []
     private(set) var running = false
-    private var waiting: [(UUID, URL, String)] = []
+    private(set) var reading = false
+    private struct Job { let id: UUID, file: URL, place: FolderPlan.Place, access: Access }
+    private var waiting: [Job] = []
+
+    /// Leave to read what was picked, kept until its last file is sent. For a folder it covers what's inside.
+    private final class Access: Sendable {
+        let url: URL, opened: Bool
+        init(_ url: URL) { self.url = url; opened = url.startAccessingSecurityScopedResource() }
+        deinit { if opened { url.stopAccessingSecurityScopedResource() } }
+    }
 
     func of(_ library: Int) -> [Entry] { entries.filter { $0.library == library } }
     func clear(_ library: Int) { entries.removeAll { $0.library == library && ($0.done || $0.problem != nil) } }
 
-    func add(_ files: [URL], to library: Int, group: String, client: TroveClient) {
-        for f in files {
-            let e = Entry(library: library, name: f.lastPathComponent)
-            entries.append(e); waiting.append((e.id, f, group))
+    /// Files, folders or both. Answers with what to tell the person if a folder held nothing to add.
+    func add(_ picked: [URL], to library: Int, type: MediaType, group: String, client: TroveClient) async -> String? {
+        reading = true
+        var empty: [String] = []
+        for url in picked {
+            let access = Access(url)
+            let found = await Task.detached { Self.look(url, type, group) }.value
+            if found.isEmpty { empty.append(url.lastPathComponent) }
+            for (file, place) in found {
+                let e = Entry(library: library, name: place.name)
+                entries.append(e); waiting.append(Job(id: e.id, file: file, place: place, access: access))
+            }
         }
+        reading = false
+        if !waiting.isEmpty { send(client) }
+        return empty.isEmpty ? nil : "There are no \(type.label.lowercased()) in \(empty.formatted()). This library takes \(type.formats)."
+    }
+
+    nonisolated private static func look(_ url: URL, _ type: MediaType, _ group: String) -> [(URL, FolderPlan.Place)] {
+        guard (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true else { return [(url, .init(group: group, name: url.lastPathComponent))] }
+        let base = url.standardizedFileURL.pathComponents.count
+        let all = FileManager.default.enumerator(at: url, includingPropertiesForKeys: [.isRegularFileKey], options: [.skipsHiddenFiles, .skipsPackageDescendants])
+        let files = (all?.allObjects as? [URL] ?? [])
+            .filter { FolderPlan.accepts($0.lastPathComponent, type) && (try? $0.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true }
+            .sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
+        return Array(zip(files, FolderPlan.places(files.map { Array($0.standardizedFileURL.pathComponents.dropFirst(base)) }, in: url.lastPathComponent, type: type, group: group)))
+    }
+
+    private func send(_ client: TroveClient) {
         guard !running else { return }
         running = true; keepAwake(true)
         Task {
             // One after another: they share the connection.
-            while let (id, file, group) = waiting.first {
+            while let job = waiting.first {
                 waiting.removeFirst()
+                let id = job.id
                 guard let library = entries.first(where: { $0.id == id })?.library else { continue }
-                let opened = file.startAccessingSecurityScopedResource()
                 do {
-                    try await client.upload(file, to: library, group: group) { p in Task { @MainActor in self.change(id) { $0.sent = p } } }
+                    try await client.upload(job.file, as: job.place.name, to: library, group: job.place.group) { p in Task { @MainActor in self.change(id) { $0.sent = p } } }
                     change(id) { $0.done = true }
                 } catch { change(id) { $0.problem = error.localizedDescription } }
-                if opened { file.stopAccessingSecurityScopedResource() }
             }
             running = false; keepAwake(false)
         }
@@ -197,6 +230,8 @@ struct MyLibraryView: View {
     @State private var problem: String?
     @State private var alert: String?
     @State private var choosing = false
+    /// Which the chooser is for. A Mac's takes both at once.
+    @State private var folders = false
     @State private var picking = false
     @State private var renaming = false
     @State private var deleting = false
@@ -229,9 +264,9 @@ struct MyLibraryView: View {
             if !Task.isCancelled { router.changes += 1 }
         }
         .onChange(of: mine.filter(\.done).count) { Task { await load() } }
-        .fileImporter(isPresented: $choosing, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+        .fileImporter(isPresented: $choosing, allowedContentTypes: kinds, allowsMultipleSelection: true) { result in
             switch result {
-            case .success(let files): if let c = session.client { uploads.add(files, to: id, group: group.trimmingCharacters(in: .whitespacesAndNewlines), client: c) }
+            case .success(let picked): if let c = session.client, let l = library { Task { alert = await uploads.add(picked, to: id, type: l.mediaType, group: group.trimmingCharacters(in: .whitespacesAndNewlines), client: c) } }
             case .failure(let e): alert = e.localizedDescription
             }
         }
@@ -247,11 +282,27 @@ struct MyLibraryView: View {
         .alert("That didn't work", isPresented: .init(get: { alert != nil }, set: { if !$0 { alert = nil } })) {} message: { Text(alert ?? "") }
     }
 
+    private var kinds: [UTType] {
+        #if os(macOS)
+        [.item, .folder]
+        #else
+        folders ? [.folder] : [.item]
+        #endif
+    }
+
     private func add(_ l: MyLibrary, _ mine: [Uploads.Entry]) -> some View {
         Section {
             if l.mediaType != .book { TextField(l.mediaType == .comic ? "Series (optional)" : "Audiobook name (optional)", text: $group) }
-            Button("Choose files", systemImage: "square.and.arrow.up") { choosing = true }
-            ForEach(mine.suffix(20)) { u in
+            #if os(macOS)
+            Button("Choose files or folders", systemImage: "square.and.arrow.up") { choosing = true }
+            #else
+            Button("Choose files", systemImage: "square.and.arrow.up") { folders = false; choosing = true }
+            Button("Choose a folder", systemImage: "folder") { folders = true; choosing = true }
+            #endif
+            if uploads.reading { HStack { ProgressView().controlSize(.small); Text("Looking through the folder…").foregroundStyle(.secondary) } }
+            if mine.count > 20 { Text("\(mine.filter(\.done).count) of \(mine.count) uploaded").monospacedDigit().foregroundStyle(.secondary) }
+            // In a long list, what's left matters more than what's done.
+            ForEach(mine.count > 20 ? Array(mine.filter { !$0.done }.prefix(20)) : mine) { u in
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
                         Text(u.name).lineLimit(1).truncationMode(.middle)
@@ -263,8 +314,8 @@ struct MyLibraryView: View {
                 }
             }
             if !uploads.running, !mine.isEmpty { Button("Clear list") { uploads.clear(id) } }
-        } header: { Text("Add files") } footer: {
-            Text("\(l.mediaType.formats), up to 2 GB each. \(uploads.running ? "Keep Trove open until they're sent." : l.mediaType == .audiobook ? "Give a name if you're adding one audiobook in parts." : l.mediaType == .comic ? "Leave the series empty to read it from the files." : "")")
+        } header: { Text("Add files or folders") } footer: {
+            Text("\(l.mediaType.formats), up to 2 GB each. \(uploads.running ? "Keep Trove open until they're sent." : l.mediaType == .audiobook ? "In a folder, each folder of tracks becomes one audiobook." : l.mediaType == .comic ? "In a folder, each folder of chapters becomes a series." : "A folder can have more folders inside.")")
         }
     }
 

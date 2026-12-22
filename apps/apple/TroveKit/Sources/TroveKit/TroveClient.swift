@@ -426,11 +426,11 @@ public final class TroveClient: Sendable {
     public func deleteMySeries(_ id: Int) async throws { try await callVoid("DELETE", "/my/series/\(id)") }
 
     /// Sends a file from disk, so its size doesn't matter to memory. `group` is the series or audiobook it belongs to.
-    public func upload(_ file: URL, to library: Int, group: String = "", progress: @escaping @Sendable (Double) -> Void) async throws {
+    public func upload(_ file: URL, as name: String? = nil, to library: Int, group: String = "", progress: @escaping @Sendable (Double) -> Void) async throws {
         var r = try await authorized(url("/my/libraries/\(library)/upload"))
         r.httpMethod = "POST"
         r.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
-        r.setValue(Self.headerSafe(file.lastPathComponent), forHTTPHeaderField: "X-Filename")
+        r.setValue(Self.headerSafe(name ?? file.lastPathComponent), forHTTPHeaderField: "X-Filename")
         if !group.isEmpty { r.setValue(Self.headerSafe(group), forHTTPHeaderField: "X-Group") }
         let data: Data, response: URLResponse
         do { (data, response) = try await session.upload(for: r, fromFile: file, delegate: Sent(progress)) } catch let e as URLError {
