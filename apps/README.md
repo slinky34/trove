@@ -11,7 +11,7 @@ Apps for a Trove server: books, audiobooks, podcasts and comics. They have their
 | `testserver/` | A throwaway Trove on 127.0.0.1:11999 with made-up media, and a pretend Google Drive that is a folder on disk | `testserver/run.sh` |
 
 Server settings, server libraries and users are managed on Trove's web pages, not in the apps.
-Libraries of your own (Settings → My libraries) need Trove 0.38 or newer. On Windows and Linux, connect Google Drive once from an ordinary browser.
+Libraries of your own (Settings → My libraries) need Trove 0.38 or newer. Sign-up links open in a browser; the account then signs in to the apps. On Windows and Linux, connect Google Drive once from an ordinary browser.
 Apple TV has audiobooks, podcasts and comics; tvOS can't show EPUBs or PDFs.
 Single sign-on in the phone, tablet and Mac apps needs Trove 0.37 or newer. The Windows and Linux app uses the web sign-in, so any version works.
 

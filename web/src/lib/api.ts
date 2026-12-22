@@ -18,6 +18,8 @@ export interface User {
   display_name: string | null;
   is_admin: boolean;
   sso_linked?: boolean;
+  /** Signed in with a password an admin set: only changing it works. */
+  must_change_password?: boolean;
 }
 
 export type MediaType = "book" | "audiobook" | "comic" | "podcast";
@@ -205,7 +207,16 @@ export interface AdminUser {
   permissions: Record<string, boolean>;
   blocked_tags: string[];
   chapter_libraries: number[] | null;
+  must_change_password?: boolean;
   koreader_devices?: { name: string; plugin_version: string | null; last_seen_at: string | null }[];
+}
+
+/** What an account made with a sign-up link may see and do. */
+export type InviteAccess = Partial<Pick<AdminUser, "library_ids" | "permissions" | "blocked_tags" | "chapter_libraries" | "auto_approve_requests">>;
+export interface Invite {
+  id: number;
+  note: string | null;
+  expires_at: string;
 }
 
 export interface BookmarkRow {
@@ -901,7 +912,7 @@ export const api = {
   setKoreader: (username: string, password: string) =>
     request<KoreaderInfo>("/me/koreader", { method: "PUT", body: JSON.stringify({ username, password }) }),
   clearKoreader: () => request<void>("/me/koreader", { method: "DELETE" }),
-  changePassword: (current_password: string, new_password: string) =>
+  changePassword: (current_password: string | undefined, new_password: string) =>
     request<Tokens>("/me/password", {
       method: "PUT",
       body: JSON.stringify({ current_password, new_password }),
@@ -914,6 +925,14 @@ export const api = {
   updateUser: (id: number, body: Partial<AdminUser> & { password?: string }) =>
     request<AdminUser>(`/users/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
   deleteUser: (id: number) => request<void>(`/users/${id}`, { method: "DELETE" }),
+
+  invites: () => request<Invite[]>("/invites"),
+  createInvite: (body: { note: string | null; expires_in_hours: number; access: InviteAccess }) =>
+    request<Invite & { url: string }>("/invites", { method: "POST", body: JSON.stringify(body) }),
+  deleteInvite: (id: number) => request<void>(`/invites/${id}`, { method: "DELETE" }),
+  checkInvite: (token: string) => request<Invite>("/auth/invite/check", { method: "POST", body: JSON.stringify({ token }) }),
+  acceptInvite: (token: string, username: string, password: string) =>
+    request<Tokens>("/auth/invite/accept", { method: "POST", body: JSON.stringify({ token, username, password }) }),
 
   // -- podcasts ------------------------------------------------------------
   podcastSearch: (q: string) => request<PodcastHit[]>(`/podcasts/search?q=${encodeURIComponent(q)}`),

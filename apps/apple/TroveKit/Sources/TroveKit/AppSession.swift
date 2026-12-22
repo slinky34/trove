@@ -16,6 +16,10 @@ public final class AppSession {
     public let player = AudioPlayer()
     public private(set) var outbox: ProgressOutbox
 
+    /// Signed in with a password an admin set: nothing opens until they choose their own.
+    public private(set) var choosing = false
+    private var waiting: (base: URL, credential: Credential)?
+
     private let vault: Vault
     private let home: URL
     private static let key = "server"
@@ -42,11 +46,20 @@ public final class AppSession {
     }
 
     public func signIn(_ base: URL, _ credential: Credential) async {
+        if credential.needsOwnPassword { waiting = (base, credential); choosing = true; notice = nil; return }
         store(base, credential)
         notice = nil
         open(base, credential)
         await refresh()
     }
+
+    public func choosePassword(_ password: String, session: URLSession = TroveClient.makeSession()) async throws {
+        guard let w = waiting else { return }
+        let mine = try await TroveClient.choosePassword(w.base, w.credential, password, session: session)
+        stopChoosing()
+        await signIn(w.base, mine)
+    }
+    public func stopChoosing() { waiting = nil; choosing = false }
 
     private func store(_ base: URL, _ credential: Credential?) {
         vault.write(credential.flatMap { try? JSONEncoder().encode(Saved(base: base, credential: $0)) }, Self.key)

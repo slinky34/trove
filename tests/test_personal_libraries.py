@@ -62,10 +62,17 @@ async def people(app):
     boss = Person(app, "boss", r.json()["access_token"])
     out = [boss]
     for name in ("ana", "ben"):
-        await boss("POST", "/users", json={"username": name, "password": "password-one"})
-        r = await app.post("/api/v1/auth/login", json={"username": name, "password": "password-one"})
-        out.append(Person(app, name, r.json()["access_token"]))
+        out.append(await _join(app, boss, name))
     return out
+
+
+async def _join(app, boss, name):
+    """Someone the admin adds, who then picks "password-one" themselves."""
+    await boss("POST", "/users", json={"username": name, "password": "given-by-boss"})
+    r = await app.post("/api/v1/auth/login", json={"username": name, "password": "given-by-boss"})
+    r = await app.put("/api/v1/me/password", json={"new_password": "password-one"},
+                      headers={"Authorization": f"Bearer {r.json()['access_token']}"})
+    return Person(app, name, r.json()["access_token"])
 
 
 async def _upload(who, library_id, name, data, group=None):
@@ -308,9 +315,7 @@ async def test_deleting_an_account_takes_its_libraries(app, people, session):
     await boss("DELETE", f"/users/{ana_id}")
     assert (await session.scalars(select(Library))).all() == []
     # The same name again starts empty, not in the old account's folder.
-    await boss("POST", "/users", json={"username": "ana", "password": "password-one"})
-    r = await app.post("/api/v1/auth/login", json={"username": "ana", "password": "password-one"})
-    await _make(Person(app, "ana", r.json()["access_token"]))
+    await _make(await _join(app, boss, "ana"))
     assert (await session.scalar(select(Library.path))).endswith("/ana/Mine (2)")
 
 

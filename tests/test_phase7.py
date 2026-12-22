@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime as dt
 import uuid
 
+from tests.conftest import own_password
 from trove.api.v1.series import missing_numbers
 from trove.models import (
     Author,
@@ -159,8 +160,7 @@ async def test_permissions_gate_metadata_edits_and_devices(client, session, tmp_
         "username": "bob", "password": "correct-horse-battery", "library_ids": [a.id],
         "permissions": {"edit_metadata": False, "opds": False, "api_keys": False}})
     assert r.status_code == 201 and r.json()["library_ids"] == [a.id]
-    tok = (await client.post("/api/v1/auth/login", json={"username": "bob", "password": "correct-horse-battery"})).json()
-    bh = {"Authorization": f"Bearer {tok['access_token']}"}
+    bh = {"Authorization": f"Bearer {await own_password(client, 'bob', 'correct-horse-battery')}"}
     assert (await client.patch(f"/api/v1/items/{dune.id}", headers=bh, json={"title": "X"})).status_code == 403
     assert (await client.post("/api/v1/me/api-keys", headers=bh, json={"name": "k"})).status_code == 403
     bob = r.json()["id"]

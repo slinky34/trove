@@ -58,6 +58,7 @@ import Dashboard from "./pages/Dashboard";
 import ItemDetailPage from "./pages/ItemDetail";
 import LibraryPage from "./pages/Library";
 import LoginPage from "./pages/Login";
+import { ChoosePasswordPage, JoinPage } from "./pages/Welcome";
 import PdfReader from "./pages/PdfReader";
 import PodcastsPage from "./pages/Podcasts";
 import HighlightsPage from "./pages/Highlights";
@@ -90,6 +91,7 @@ export default function App() {
   const [libraries, setLibraries] = useState<Library[]>([]);
   const [ready, setReady] = useState(false);
   const navigate = useNavigate();
+  const { pathname } = useLocation();
 
   async function load() {
     if (!auth.access) {
@@ -97,7 +99,8 @@ export default function App() {
       return;
     }
     try {
-      const [me, libs] = await Promise.all([api.me(), api.libraries()]);
+      const me = await api.me();
+      const libs = me.must_change_password ? [] : await api.libraries();
       setUser(me);
       setLibraries(libs);
     } catch {
@@ -124,6 +127,17 @@ export default function App() {
   }, [navigate]);
 
   if (!ready) return <div className="centered muted">Loading…</div>;
+
+  const invite = pathname.match(/^\/invite\/([^/]+)/)?.[1];
+  if (invite) {
+    const leave = () => navigate("/", { replace: true });
+    return <JoinPage token={invite} signedInAs={user?.username} onLeave={leave}
+      onJoined={async () => { setUser(null); await load(); leave(); }} />;
+  }
+
+  if (user?.must_change_password) {
+    return <ChoosePasswordPage user={user} onDone={load} onSignOut={() => { auth.clear(); setUser(null); }} />;
+  }
 
   if (!user) {
     return (

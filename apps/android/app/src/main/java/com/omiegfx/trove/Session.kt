@@ -212,7 +212,11 @@ class Session(val app: Application) {
         client = TroveClient(base, c, { vault.save("sign-in", TroveJson.encodeToString(it)) }) { scope.launch { signOut(false, "Your sign-in has ended. Sign in again to carry on.") } }
         phase = Phase.READY
     }
+    /** Signed in with a password an admin set: nothing opens until they choose their own. */
+    var choosing by mutableStateOf<Pair<HttpUrl, Credential>?>(null)
+    suspend fun choosePassword(password: String) { val (base, given) = choosing ?: return; val mine = TroveClient.choosePassword(base, given, password); choosing = null; signIn(base, mine) }
     fun signIn(base: HttpUrl, c: Credential) {
+        if (c.pair?.mustChangePassword == true) { choosing = base to c; notice = null; return }
         prefs.edit().putString("server", base.toString()).apply()
         vault.save("sign-in", TroveJson.encodeToString(c)); notice = null
         open(base, c); refresh()

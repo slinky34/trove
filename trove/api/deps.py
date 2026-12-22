@@ -26,6 +26,21 @@ READ_ONLY_ERROR = HTTPException(status.HTTP_403_FORBIDDEN, "This API key is read
 SAFE_METHODS = ("GET", "HEAD", "OPTIONS")
 
 
+# What still works for someone who has to choose their own password first.
+BEFORE_PASSWORD_CHANGE = ("/auth/me", "/me/password")
+
+
+def own_password_first(request: Request, user: User) -> None:
+    """Stop someone still on the password an admin gave them. API keys aren't affected."""
+    if not user.must_change_password or request.url.path.endswith(BEFORE_PASSWORD_CHANGE):
+        return
+    from trove.api.v1.users import must_choose_password
+
+    if must_choose_password(user):
+        raise HTTPException(status.HTTP_403_FORBIDDEN,
+                            "Choose your own password first: open Trove in a browser and sign in.")
+
+
 async def current_user(
     request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
@@ -60,6 +75,7 @@ async def current_user(
     user = await session.get(User, int(payload["sub"]))
     if user is None or not user.is_active or int(payload.get("ver", 0)) != (user.token_version or 0):
         raise CREDENTIALS_ERROR
+    own_password_first(request, user)
     return await bind_viewer(session, user)
 
 
@@ -102,6 +118,7 @@ async def current_user_or_query_token(
     user = await session.get(User, int(payload["sub"]))
     if user is None or not user.is_active or int(payload.get("ver", 0)) != (user.token_version or 0):
         raise CREDENTIALS_ERROR
+    own_password_first(request, user)
     return await bind_viewer(session, user)
 
 

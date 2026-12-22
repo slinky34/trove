@@ -36,12 +36,17 @@ class UserAdminOut(BaseModel):
     blocked_tags: list[str] = []
     # Libraries this user may upload chapters into; null = any they can see.
     chapter_libraries: list[int] | None = None
+    # They still have to replace the password an admin gave them.
+    must_change_password: bool = False
     # KOReader installs seen through the Trove plugin or progress sync.
     koreader_devices: list[dict[str, Any]] = []
 
 
+USERNAME = r"^[A-Za-z0-9_.\-@]+$"
+
+
 class UserCreate(BaseModel):
-    username: str = Field(min_length=2, max_length=64, pattern=r"^[A-Za-z0-9_.\-@]+$")
+    username: str = Field(min_length=2, max_length=64, pattern=USERNAME)
     password: str = Field(min_length=8, max_length=256)
     display_name: str | None = None
     is_admin: bool = False
@@ -78,6 +83,7 @@ def _out(u: User) -> UserAdminOut:
         permissions=_perms(u),
         blocked_tags=_raw_perms(u).get("blocked_tags") or [],
         chapter_libraries=_raw_perms(u).get("chapter_libraries") or None,
+        must_change_password=bool(u.must_change_password),
     )
 
 
@@ -140,6 +146,7 @@ async def create_user(
     user = User(
         username=payload.username,
         password_hash=hash_password(payload.password),
+        must_change_password=True,
         display_name=payload.display_name,
         is_admin=payload.is_admin,
         auto_approve_requests=payload.auto_approve_requests,
@@ -167,13 +174,23 @@ async def update_user(
         raise HTTPException(404, "No such user")
     if user.id == admin.id and (payload.is_admin is False or payload.is_active is False):
         raise HTTPException(400, "You can't remove your own admin access or disable yourself")
-    for field in ("display_name", "is_admin", "is_active", "auto_approve_requests"):
+    for field in ("display_name", "is_admin", "is_active"):
         value = getattr(payload, field)
         if value is not None:
             setattr(user, field, value)
     if payload.password:
         user.password_hash = hash_password(payload.password)
         user.token_version = (user.token_version or 0) + 1  # sign out their sessions
+        user.must_change_password = user.id != admin.id
+    apply_access(user, payload)
+    await session.commit()
+    return _out(user)
+
+
+def apply_access(user: User, payload: UserPatch) -> None:
+    """What someone may see and do: the fields of `payload` that were given."""
+    if payload.auto_approve_requests is not None:
+        user.auto_approve_requests = payload.auto_approve_requests
     fields = payload.model_fields_set
     if "library_ids" in fields:
         user.library_ids = json.dumps(sorted(set(payload.library_ids))) if payload.library_ids else None
@@ -188,8 +205,17 @@ async def update_user(
         if "chapter_libraries" in fields:
             data["chapter_libraries"] = sorted(set(payload.chapter_libraries or []))
         user.permissions = json.dumps(data)
-    await session.commit()
-    return _out(user)
+
+
+def passwords_off() -> bool:
+    """Single sign-on only: a password works for admins alone."""
+    from trove.api.v1.oidc import enabled
+
+    return bool(get_settings().oidc_only and enabled())
+
+
+def must_choose_password(user: User) -> bool:
+    return bool(user.must_change_password) and (user.is_admin or not passwords_off())
 
 
 @router.delete("/users/{user_id}", status_code=204)
@@ -246,7 +272,8 @@ async def put_preferences(
 
 
 class PasswordChange(BaseModel):
-    current_password: str
+    # Not needed by someone who has to replace a password they were given: they just signed in with it.
+    current_password: str | None = None
     new_password: str = Field(min_length=8, max_length=256)
 
 
@@ -254,16 +281,19 @@ class PasswordChange(BaseModel):
 async def change_password(
     payload: PasswordChange,
     session: AsyncSession = Depends(get_session),
-    user: User = Depends(current_user),
+    user: User = Depends(current_session_user),
 ) -> dict[str, Any]:
     """Change your password. Every other session is signed out; this one gets
     fresh tokens in the response."""
     from trove.api.v1.auth import _issue
 
     db_user = await session.get(User, user.id)
-    if not verify_password(payload.current_password, db_user.password_hash):
+    if not db_user.must_change_password and not verify_password(payload.current_password or "", db_user.password_hash):
         raise HTTPException(400, "Current password is wrong")
+    if db_user.must_change_password and verify_password(payload.new_password, db_user.password_hash):
+        raise HTTPException(400, "Choose a different password from the one you were given")
     db_user.password_hash = hash_password(payload.new_password)
+    db_user.must_change_password = False
     db_user.token_version = (db_user.token_version or 0) + 1
     await session.commit()
     return _issue(db_user).model_dump()

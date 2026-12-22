@@ -23,10 +23,12 @@ def _auth(token: str) -> dict:
 
 
 async def _second(client, admin, username="bob", password="correct-horse-battery"):
-    r = await client.post("/api/v1/users", headers=_auth(admin), json={"username": username, "password": password})
+    r = await client.post("/api/v1/users", headers=_auth(admin), json={"username": username, "password": "given-by-the-admin"})
     assert r.status_code == 201, r.text
     uid = r.json()["id"]
-    tok = (await client.post("/api/v1/auth/login", json={"username": username, "password": password})).json()
+    tok = (await client.post("/api/v1/auth/login", json={"username": username, "password": "given-by-the-admin"})).json()
+    # They pick their own password before anything else works.
+    tok = (await client.put("/api/v1/me/password", headers=_auth(tok["access_token"]), json={"new_password": password})).json()
     return uid, tok["access_token"]
 
 

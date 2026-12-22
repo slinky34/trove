@@ -13,6 +13,8 @@ struct SignInView: View {
     @State private var secret = ""
     @State private var busy = false
     @State private var problem: String?
+    @State private var fresh = ""
+    @State private var again = ""
 
     var body: some View {
         Form {
@@ -27,7 +29,15 @@ struct SignInView: View {
             }
             .listRowBackground(Color.clear)
 
-            if let server {
+            if session.choosing {
+                Section {
+                    SecureField("New password", text: $fresh).textContentType(.newPassword)
+                    SecureField("Same password again", text: $again).textContentType(.newPassword).onSubmit { Task { await choose() } }
+                    Button { Task { await choose() } } label: { action("Save and continue") }
+                        .disabled(busy || fresh.count < 8 || again.isEmpty).keyboardShortcut(.defaultAction)
+                    Button("Cancel") { session.stopChoosing(); fresh = ""; again = ""; problem = nil }
+                } header: { Text("Choose your own password") } footer: { Text("The one you were given is temporary. Use at least 8 characters.") }
+            } else if let server {
                 Section {
                     LabeledContent("Server", value: server.host.map { $0 + (server.port.map { ":\($0)" } ?? "") } ?? "")
                     Button("Use a different server") { self.server = nil; problem = nil }
@@ -95,6 +105,14 @@ struct SignInView: View {
                 : try await TroveClient.signIn(server, username: username, password: secret)
             secret = ""
             await session.signIn(server, credential)
+        }
+    }
+
+    private func choose() async {
+        await attempt {
+            guard fresh == again else { throw TroveError.http(400, "The two passwords aren't the same.") }
+            try await session.choosePassword(fresh)
+            fresh = ""; again = ""
         }
     }
 

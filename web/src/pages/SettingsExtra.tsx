@@ -29,6 +29,7 @@ import {
   type Service,
   type User,
 } from "../lib/api";
+import InvitesSection from "./InvitesSection";
 
 const msg = (err: unknown, fallback: string) => (err instanceof ApiError ? err.message : fallback);
 
@@ -133,6 +134,7 @@ export function UsersPanel({ me }: { me: User }) {
   const [libs, setLibs] = useState<Library[]>([]);
   const [access, setAccess] = useState<AdminUser | null>(null);
 
+  const [note, setNote] = useState<string | null>(null);
   const [everyoneChapters, setEveryoneChapters] = useState(false);
   const refresh = () => api.users().then(setUsers).catch(() => undefined);
   useEffect(() => {
@@ -144,8 +146,10 @@ export function UsersPanel({ me }: { me: User }) {
   async function add(e: FormEvent) {
     e.preventDefault();
     setError(null);
+    setNote(null);
     try {
       const made = await api.createUser({ username, password, is_admin: isAdmin, auto_approve_requests: autoApprove });
+      setNote(`${made.username} can sign in with the password you set, and then has to choose their own.`);
       setUsername("");
       setPassword("");
       await refresh();
@@ -175,7 +179,8 @@ export function UsersPanel({ me }: { me: User }) {
         <tbody>
           {users.map((u) => (
             <tr key={u.id}>
-              <td><strong>{u.display_name || u.username}</strong> <span className="muted small">{u.username}</span></td>
+              <td><strong>{u.display_name || u.username}</strong> <span className="muted small">{u.username}</span>
+                {u.must_change_password && <div className="muted small">Hasn't chosen their own password yet</div>}</td>
               <td><input type="checkbox" checked={u.is_admin} disabled={u.id === me.id} onChange={(e) => update(u.id, { is_admin: e.target.checked })} /></td>
               <td><input type="checkbox" checked={u.auto_approve_requests || u.is_admin} disabled={u.is_admin} onChange={(e) => update(u.id, { auto_approve_requests: e.target.checked })} /></td>
               <td><input type="checkbox" checked={u.is_active} disabled={u.id === me.id} onChange={(e) => update(u.id, { is_active: e.target.checked })} /></td>
@@ -200,7 +205,7 @@ export function UsersPanel({ me }: { me: User }) {
                 )}
                 <button
                   onClick={() => {
-                    const pw = prompt(`New password for ${u.username} (8+ characters)`);
+                    const pw = prompt(`New password for ${u.username} (8+ characters)${u.id === me.id ? "" : ". They choose their own when they next sign in."}`);
                     if (pw) void update(u.id, { password: pw });
                   }}
                 >
@@ -241,11 +246,16 @@ export function UsersPanel({ me }: { me: User }) {
       <h4>Add a user</h4>
       <form className="row" onSubmit={add}>
         <input placeholder="Username" value={username} onChange={(e) => setUsername(e.target.value)} required />
-        <input placeholder="Password (8+)" type="password" value={password} onChange={(e) => setPassword(e.target.value)} minLength={8} required />
+        <input placeholder="First password (8+)" autoComplete="off" spellCheck={false} value={password} onChange={(e) => setPassword(e.target.value)} minLength={8} required />
         <label className="row small"><input type="checkbox" checked={isAdmin} onChange={(e) => setIsAdmin(e.target.checked)} /> Admin</label>
         <label className="row small"><input type="checkbox" checked={autoApprove} onChange={(e) => setAutoApprove(e.target.checked)} /> Auto-approve requests</label>
         <button className="primary">Add user</button>
       </form>
+      <p className="muted small" style={{ margin: "6px 0 0" }}>Tell them the first password. They have to choose their own when they sign in with it.</p>
+      {note && <div className="notice">{note}</div>}
+      <InvitesSection standard={STANDARD_PERMS} access={(start, save) => (
+        <AccessDialog user={start} libraries={libs} onClose={() => save({})} onSave={async (body) => save(body)} />
+      )} />
       {error && <div className="error">{error}</div>}
       {access && (
         <AccessDialog

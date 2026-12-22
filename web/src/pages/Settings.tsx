@@ -52,7 +52,7 @@ const SETTINGS_INDEX: { tab: Tab; panel?: string; title: string; words: string }
   { tab: "sources", panel: "manga-extensions", title: "Manga extensions", words: "extensions suwayomi manga source repo" },
   { tab: "services", panel: "music-services", title: "Music services", words: "music lidarr spotify services" },
   { tab: "users", panel: "single-sign-on", title: "Single sign-on (SSO)", words: "sso single sign-on oidc openid authentik authelia pocket id latchkey keycloak proxy login" },
-  { tab: "users", panel: "users", title: "Users & access", words: "users access invite admin libraries permissions" },
+  { tab: "users", panel: "users", title: "Users & access", words: "users access invite link sign up magic password admin libraries permissions" },
   { tab: "system", panel: "move-in-from-another-app", title: "Import from another app", words: "import calibre audiobookshelf kavita bookorbit move" },
   { tab: "system", panel: "email-send-to-device", title: "Email server (SMTP)", words: "email smtp mail server" },
   { tab: "system", panel: "notifications", title: "Notifications", words: "notifications discord ntfy webhook alerts" },

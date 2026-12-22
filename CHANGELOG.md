@@ -22,6 +22,8 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 ## 0.38.0
 
 - **My libraries**: everyone can make libraries of their own, one each for books, comics or audiobooks, and upload files into them from the browser or the apps. A library is private until its owner turns on **Share with everyone**. What's in a private one stays out of everybody else's search, home page, stats, OPDS, Kobo and KOReader, the admin's included. Admins see its name, owner and size, and can delete it.
+- **Sign-up links**: Users → Invite with a link makes a link that lets one person create their own account. You set how long it works (an hour to a year) and what the account may see and do. It works with registration closed, and can be withdrawn.
+- Someone you add with a password, or whose password you reset, has to choose their own when they next sign in. Until then nothing else works, in the browser, the apps or OPDS. API keys and Kobo or KOReader syncs they already had keep working.
 - **Google Drive** for those libraries: connect a Drive (read-only), pick a folder, and Trove copies the files in it and keeps watching for new ones. It needs a Google client that the admin makes once; the steps are in the README and in Settings → Libraries.
 - In a library of your own you can edit and delete anything without the "Edit metadata" permission.
 - New permission "Have private libraries of their own" (on by default) under Users → Access, and a storage limit per person under Settings → Libraries.

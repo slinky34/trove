@@ -101,6 +101,8 @@ async def _opds_user(request: Request, session: AsyncSession) -> User:
         _auth_cache.pop(header, None)
         ratelimit.failed(*keys)
         raise _challenge()
+    if user.must_change_password:  # a password someone else set: signing in to Trove comes first
+        raise _challenge()
     ratelimit.succeeded(*keys)
     _auth_cache[header] = (user.id, now, user.password_hash)
     return user

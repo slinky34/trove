@@ -143,7 +143,16 @@ private fun LazyListScope.shelf(title: String, list: List<Item>, all: (() -> Uni
             Text("Trove", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
             Text("Your books, audiobooks and comics, from your own server.", color = Muted, textAlign = TextAlign.Center)
             val s = server; val done = KeyboardActions(onGo = { if (s == null) find() else enter() })
-            if (s == null) {
+            if (session.choosing != null) {
+                var fresh by remember { mutableStateOf("") }; var again by remember { mutableStateOf("") }
+                fun choose() = attempt { if (fresh.length < 8) throw TroveError(400, "Use at least 8 characters."); if (fresh != again) throw TroveError(400, "The two passwords aren't the same."); session.choosePassword(fresh) }
+                Text("Choose your own password", style = MaterialTheme.typography.titleLarge)
+                Text("The one you were given is temporary. Use at least 8 characters.", color = Muted, textAlign = TextAlign.Center)
+                OutlinedTextField(fresh, { fresh = it }, Modifier.fillMaxWidth(), label = { Text("New password") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(KeyboardCapitalization.None, false, KeyboardType.Password, ImeAction.Next))
+                OutlinedTextField(again, { again = it }, Modifier.fillMaxWidth(), label = { Text("Same password again") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(KeyboardCapitalization.None, false, KeyboardType.Password, ImeAction.Go), keyboardActions = KeyboardActions(onGo = { choose() }))
+                Button({ choose() }, Modifier.fillMaxWidth(), enabled = !busy && fresh.isNotEmpty() && again.isNotEmpty()) { Text(if (busy) "Saving…" else "Save and continue") }
+                TextButton({ session.choosing = null; session.notice = null }) { Text("Cancel") }
+            } else if (s == null) {
                 OutlinedTextField(address, { address = it }, Modifier.fillMaxWidth(), label = { Text("Server address") }, placeholder = { Text("192.168.1.10:11881") }, supportingText = { Text("The address you open Trove at in a browser.") }, singleLine = true, keyboardOptions = KeyboardOptions(KeyboardCapitalization.None, false, KeyboardType.Uri, ImeAction.Go), keyboardActions = done)
                 Button({ find() }, Modifier.fillMaxWidth(), enabled = !busy && address.isNotBlank()) { Text(if (busy) "Looking…" else "Continue") }
             } else {

@@ -31,7 +31,7 @@ from trove.models.requests import (
     PodcastFeed,
     SourceFollow,
 )
-from trove.models.user import ApiKey, KoboDevice, TrackingExclusion, User, UserIntegration
+from trove.models.user import ApiKey, Invite, KoboDevice, TrackingExclusion, User, UserIntegration
 
 __all__ = [
     "ListeningSession",
@@ -41,6 +41,7 @@ __all__ = [
     "Bookmark",
     "Collection",
     "CollectionEntry",
+    "Invite",
     "Item",
     "ItemCredit",
     "KoboDevice",

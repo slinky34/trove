@@ -93,6 +93,8 @@ struct TVSignIn: View {
     @State private var useKey = false
     @State private var username = ""
     @State private var secret = ""
+    @State private var fresh = ""
+    @State private var again = ""
     @State private var busy = false
     @State private var problem: String?
 
@@ -104,7 +106,20 @@ struct TVSignIn: View {
                 Text(session.notice ?? "Your audiobooks, podcasts and comics, from your own server.").foregroundStyle(.secondary).multilineTextAlignment(.center)
             }.frame(width: 560)
             VStack(alignment: .leading, spacing: 26) {
-                if let server {
+                if session.choosing {
+                    Text("Choose your own password").font(.headline)
+                    SecureField("New password (8 or more characters)", text: $fresh).textContentType(.newPassword)
+                    SecureField("Same password again", text: $again).textContentType(.newPassword)
+                    VStack(alignment: .leading, spacing: 24) {
+                        Button("Save and continue") { attempt {
+                            guard fresh == again else { throw TroveError.http(400, "The two passwords aren't the same.") }
+                            try await session.choosePassword(fresh)
+                            fresh = ""; again = ""
+                        } }.disabled(busy || fresh.count < 8 || again.isEmpty)
+                        Button("Cancel") { session.stopChoosing(); fresh = ""; again = ""; problem = nil }
+                    }
+                    Text("The one you were given is temporary.").font(.caption).foregroundStyle(.secondary)
+                } else if let server {
                     Text("\(server.host ?? "")\(server.port.map { ":\($0)" } ?? "")").font(.headline)
                     Picker("Sign in with", selection: $useKey) { Text("Password").tag(false); Text("API key").tag(true) }.pickerStyle(.segmented)
                     if useKey { SecureField("API key (trove_…)", text: $secret) }

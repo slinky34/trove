@@ -2,6 +2,12 @@ import XCTest
 @testable import TroveKit
 
 /// Answers requests from a closure, so nothing here touches a network.
+final class MemoryVault: Vault, @unchecked Sendable {
+    private var kept: [String: Data] = [:]
+    func read(_ key: String) -> Data? { kept[key] }
+    func write(_ data: Data?, _ key: String) { kept[key] = data }
+}
+
 final class Stub: URLProtocol {
     nonisolated(unsafe) static var answer: (URLRequest) -> (Int, String) = { _ in (200, "{}") }
     static let lock = NSLock()
@@ -209,6 +215,27 @@ final class TroveKitTests: XCTestCase {
 
     func testProgressStaysInRange() { XCTAssertEqual(ProgressUpdate(percent: 100.04).percent, 100); XCTAssertEqual(ProgressUpdate(percent: -1).percent, 0) }
     func testFormatsCannotShapeAPath() { XCTAssertEqual(Downloads.safe("../../x"), "x"); XCTAssertEqual(Downloads.safe("//"), "bin") }
+
+    @MainActor func testOwnPasswordFirst() async throws {
+        nonisolated(unsafe) var sent: [URLRequest] = []; nonisolated(unsafe) var bodies: [String] = []
+        let base = URL(string: "http://trove.test")!
+        Stub.answer = { r in
+            sent.append(r); bodies.append(String(decoding: Self.body(r), as: UTF8.self))
+            if r.url!.path.hasSuffix("/me/password") { return (200, #"{"access_token":"mine","refresh_token":"r2","expires_in":900,"must_change_password":false}"#) }
+            return (200, #"{"access_token":"given","refresh_token":"r","expires_in":900,"must_change_password":true}"#)
+        }
+        let net = Stub.session()
+        let c = try await TroveClient.signIn(base, username: "ana", password: "given-to-her", session: net)
+        let vault = MemoryVault(); let s = AppSession(vault: vault, home: temp())
+        await s.start(); await s.signIn(base, c)
+        // Not in yet, and the half-finished sign-in isn't kept.
+        XCTAssertTrue(s.choosing); XCTAssertNil(s.client); XCTAssertNil(vault.read("server"))
+        let mine = try await TroveClient.choosePassword(base, c, "her-own-words", session: net)
+        XCTAssertEqual(sent.last!.httpMethod, "PUT"); XCTAssertEqual(bodies.last, #"{"new_password":"her-own-words"}"#)
+        XCTAssertEqual(sent.last!.value(forHTTPHeaderField: "Authorization"), "Bearer given")
+        XCTAssertFalse(mine.needsOwnPassword)
+        s.stopChoosing(); XCTAssertFalse(s.choosing)
+    }
 
     func testMyLibraries() async throws {
         let c = client(); nonisolated(unsafe) var sent: [URLRequest] = []; nonisolated(unsafe) var bodies: [String] = []

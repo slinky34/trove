@@ -27,7 +27,7 @@ them.
 | **Music requests** (Jukebox-style) | Deezer search; albums/artists go to Lidarr, single songs to deemix (`docker compose --profile music up -d`). |
 | **KOReader** | kosync-compatible progress sync at `/kosync`, OPDS at `/opds`, and a Trove plugin (Settings → KOReader & Kobo → download) that sets both up in one step and sends reading status and highlights back to Trove. |
 | **Apps** | iPhone, iPad, Mac, Apple TV, Android, Windows and Linux, with downloads for offline use in the phone, tablet and Mac apps. The source is in [`apps/`](apps/README.md). |
-| **Users** | Admins create users, reset passwords, set admin / auto-approve. |
+| **Users** | Admins add users or invite them with a sign-up link that expires, reset passwords, set admin / auto-approve. |
 
 Trove itself is one container. Install with Docker Compose (`docker-compose.yml`) or Portainer
 (`portainer-stack.yml`, which pulls `ghcr.io/slinky34/trove`, built by `.github/workflows/build.yaml`).
@@ -83,6 +83,15 @@ id -u && id -g
 ```
 
 Getting this wrong is the usual reason a scan finds nothing.
+
+### Adding people
+
+Under **Settings → Users**, either:
+
+- **Add a user** with a username and a first password. They have to choose their own when they sign in with it.
+- **Invite with a link**: whoever opens it picks their own username and password. You set how long the link works
+  (an hour to a year) and what the account may see and do. Each link makes one account, and can be withdrawn.
+  Set `TROVE_EXTERNAL_URL` so the link points at an address they can reach.
 
 ### Forgot a password
 

@@ -34,6 +34,8 @@ class TokenPair(BaseModel):
     refresh_token: str
     token_type: str = "bearer"
     expires_in: int
+    # Nothing else works until PUT /me/password has set a password of their own.
+    must_change_password: bool = False
 
 
 class RefreshRequest(BaseModel):
@@ -47,6 +49,7 @@ class UserOut(ORMModel):
     display_name: str | None
     is_admin: bool
     is_active: bool
+    must_change_password: bool = False
     created_at: dt.datetime
     oidc_subject: str | None = Field(default=None, exclude=True)
 

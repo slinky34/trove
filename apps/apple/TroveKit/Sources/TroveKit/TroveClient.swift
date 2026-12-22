@@ -4,6 +4,8 @@ import Foundation
 public enum Credential: Codable, Sendable, Equatable {
     case tokens(TokenPair, expires: Date)
     case apiKey(String)
+
+    var needsOwnPassword: Bool { if case .tokens(let p, _) = self { p.mustChangePassword == true } else { false } }
 }
 
 public enum TroveError: LocalizedError, Equatable {
@@ -142,6 +144,7 @@ public final class TroveClient: Sendable {
 
     private struct Login: Encodable { let username: String; let password: String }
     private struct Refresh: Encodable { let refreshToken: String }
+    private struct NewPassword: Encodable { let newPassword: String }
     private struct Exchange: Encodable { let code: String; let verifier: String }
     private struct Status: Decodable { let setupRequired: Bool }
 
@@ -156,6 +159,14 @@ public final class TroveClient: Sendable {
 
     public static func signIn(_ base: URL, username: String, password: String, session: URLSession = makeSession()) async throws -> Credential {
         try await tokens(session, post(url(base, "/auth/login"), Login(username: username, password: password)))
+    }
+
+    /// Replaces the password someone was given, with the sign-in that password got them.
+    static func choosePassword(_ base: URL, _ credential: Credential, _ password: String, session: URLSession = makeSession()) async throws -> Credential {
+        guard case .tokens(let pair, _) = credential else { throw TroveError.signedOut }
+        var r = post(url(base, "/me/password"), NewPassword(newPassword: password), method: "PUT")
+        r.setValue("Bearer \(pair.accessToken)", forHTTPHeaderField: "Authorization")
+        return try await tokens(session, r)
     }
 
     /// A key is checked by using it.

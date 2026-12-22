@@ -17,6 +17,8 @@ public struct TokenPair: Codable, Sendable, Equatable {
     public var accessToken: String
     public var refreshToken: String
     public var expiresIn: Int
+    /// They signed in with a password an admin set, and must choose their own. Trove 0.38 and later.
+    public var mustChangePassword: Bool?
 }
 
 public struct Library: Codable, Sendable, Identifiable, Hashable {

@@ -198,6 +198,10 @@ class TroveClient(val base: HttpUrl, @Volatile private var credential: Credentia
             runCatching { decode<SsoConfig>(run(plain, Request.Builder().url(url(base, "/auth/oidc/config")).build())) }.getOrDefault(SsoConfig())
         }
         suspend fun signIn(base: HttpUrl, username: String, password: String) = withContext(Dispatchers.IO) { credential(decode(run(plain, post(url(base, "/auth/login"), TroveJson.encodeToString(Login(username, password)))))) }
+        /** Replaces the password someone was given, with the sign-in that password got them. */
+        suspend fun choosePassword(base: HttpUrl, given: Credential, password: String) = withContext(Dispatchers.IO) {
+            credential(decode(run(plain, post(url(base, "/me/password"), buildJsonObject { put("new_password", password) }.toString(), "PUT").newBuilder().header("Authorization", "Bearer ${given.pair!!.accessToken}").build())))
+        }
         /** A key is checked by using it. */
         suspend fun signIn(base: HttpUrl, key: String) = withContext(Dispatchers.IO) {
             decode<User>(run(plain, Request.Builder().url(url(base, "/auth/me")).header("Authorization", "Bearer $key").build())); Credential(apiKey = key)

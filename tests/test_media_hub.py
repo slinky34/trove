@@ -14,6 +14,7 @@ from pathlib import Path
 import httpx
 import pytest
 
+from tests.conftest import own_password
 from trove.models import Item, Library, MediaFile, MediaType
 from trove.scanner import LibraryScanner
 
@@ -403,10 +404,7 @@ async def test_non_admin_request_waits_for_approval(client, monkeypatch):
         json={"username": "bob", "password": "bob-password-1"},
     )
     assert made.status_code == 201
-    login = await client.post(
-        "/api/v1/auth/login", json={"username": "bob", "password": "bob-password-1"}
-    )
-    bob = login.json()["access_token"]
+    bob = await own_password(client, "bob", "bob-password-1")
     r = await client.post(
         "/api/v1/requests", headers=_auth(bob), json={"kind": "book", "title": "Dune"}
     )
@@ -1148,9 +1146,7 @@ async def _second_user(client, admin_token, username="bob"):
                           json={"username": username, "password": "correct-horse-battery"})
     assert r.status_code == 201, r.text
     uid = r.json()["id"]
-    r = await client.post("/api/v1/auth/login", json={"username": username, "password": "correct-horse-battery"})
-    assert r.status_code == 200, r.text
-    return uid, r.json()["access_token"]
+    return uid, await own_password(client, username, "correct-horse-battery")
 
 
 async def test_library_access_and_permissions(client, session, make_epub, tmp_path):
@@ -1437,7 +1433,7 @@ async def test_blocked_tags_hide_items_everywhere(full_client, session, make_epu
     assert (await client.get("/api/v1/items", headers=_auth(admin))).json()["total"] == 1
 
     # OPDS honours it too.
-    cred = base64.b64encode(b"bob:correct-horse-battery").decode()
+    cred = base64.b64encode(b"bob:picked-by-myself").decode()
     feed = await client.get("/opds/recent", headers={"Authorization": f"Basic {cred}"})
     assert feed.status_code == 200 and "Tagged" not in feed.text
     acred = base64.b64encode(b"alice:correct-horse-battery").decode()
@@ -2416,8 +2412,7 @@ async def test_sideloaded_file_can_be_matched_and_linked(client, session, make_e
     # Another (non-admin) account can't repoint or remove her link.
     await client.post("/api/v1/users", headers=_auth(token),
                       json={"username": "bob", "password": "correct-horse-battery"})
-    bob = (await client.post("/api/v1/auth/login",
-                             json={"username": "bob", "password": "correct-horse-battery"})).json()["access_token"]
+    bob = await own_password(client, "bob", "correct-horse-battery")
     r = await client.post("/api/v1/koreader/link", json={"hash": "a" * 32, "item_id": items["Who’s Your Daddy"]["id"]},
                           headers=_auth(bob))
     assert r.status_code == 403, r.text

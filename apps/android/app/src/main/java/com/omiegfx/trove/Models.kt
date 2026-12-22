@@ -28,7 +28,9 @@ enum class ReaderKind { AUDIO, COMIC, EPUB, PDF }
 @Serializable data class User(val id: Int, val username: String, val displayName: String? = null, val isAdmin: Boolean = false) {
     val name get() = displayName?.takeIf { it.isNotEmpty() } ?: username
 }
-@Serializable data class TokenPair(val accessToken: String, val refreshToken: String, val expiresIn: Long)
+@Serializable data class TokenPair(val accessToken: String, val refreshToken: String, val expiresIn: Long,
+    /** They signed in with a password an admin set, and must choose their own. Trove 0.38 and later. */
+    val mustChangePassword: Boolean = false)
 @Serializable data class Library(val id: Int, val name: String, val mediaType: MediaType, val enabled: Boolean = true, val itemCount: Int = 0,
     /** Personal libraries: whose it is, whether that's you, and whether everyone sees it. Trove 0.38 and later. */
     val owner: String? = null, val mine: Boolean = false, val shared: Boolean = false)

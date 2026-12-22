@@ -12,6 +12,7 @@ from trove.api.v1 import (
     drive,
     feeds,
     fonts,
+    invites,
     items,
     koreader,
     libraries,
@@ -41,6 +42,7 @@ api_router.include_router(metadata.router)
 api_router.include_router(devices.router)
 api_router.include_router(media.router)
 api_router.include_router(users.router)
+api_router.include_router(invites.router)
 api_router.include_router(podcasts.router)
 api_router.include_router(requests.router)
 api_router.include_router(koreader.router)
