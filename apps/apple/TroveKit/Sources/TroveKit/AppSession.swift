@@ -98,6 +98,7 @@ public final class AppSession {
         do {
             user = try await client.me()
             offline = false
+            downloads.carryOn(client)
             await outbox.flush(with: client)
         } catch TroveError.signedOut { expire() } catch let e as TroveError {
             if case .http(401, _) = e { expire() } else { offline = true }
@@ -117,6 +118,7 @@ public final class AppSession {
 
     private func leave() {
         if let base = client?.baseURL { store(base, nil) }
+        downloads.pause()
         player.attach(client: nil, outbox: nil, downloads: nil)
         client = nil; user = nil; phase = .signedOut
     }

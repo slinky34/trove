@@ -17,11 +17,33 @@ public final class Downloads: NSObject {
     }
     public enum State: Equatable, Sendable { case none, waiting, running(Double), done, failed(String) }
 
+    /// Something asked for: enough to name it in a list, and to carry on after the app was closed.
+    public struct Ask: Codable, Sendable, Identifiable, Hashable {
+        public let id: Int, title: String, detail: String, media: MediaType, series: Int?
+        public init(_ i: Item) { id = i.id; title = i.cardTitle; detail = i.cardDetail; media = i.mediaType; series = i.comicSeriesId }
+        public init(_ e: SeriesEntry, of s: SeriesDetail) {
+            id = e.id; media = e.mediaType
+            // A book in a series is its own title; a chapter belongs to its story.
+            if e.mediaType == .comic { title = s.name; detail = e.label; series = s.id } else { title = e.title; detail = s.name; series = nil }
+        }
+    }
+    /// One file of a download: a track, a page or the book itself.
+    public struct Part: Sendable, Hashable { public let name: String, size: Int64 }
+    /// What's being fetched right now: which part, and how much of it is here.
+    public struct Work: Sendable, Hashable { public var parts: [Part], at: Int, fraction: Double }
+
     public private(set) var saved: [Int: Manifest] = [:]
     public private(set) var active: [Int: State] = [:]
+    /// Everything not finished yet, in the order it was asked for.
+    public private(set) var asks: [Ask] = []
+    public private(set) var work: [Int: Work] = [:]
 
     private let root: URL
     private var jobs: [Int: Task<Void, Never>] = [:]
+    private var client: TroveClient?
+    /// Stopped by the connection, so worth another go by itself.
+    private var dropped: Set<Int> = []
+    private var list: URL { root.appending(path: "waiting.json") }
 
     public init(root: URL) {
         self.root = root
@@ -36,6 +58,8 @@ public final class Downloads: NSObject {
                   let m = try? JSONDecoder().decode(Manifest.self, from: data) else { continue }
             saved[m.id] = m
         }
+        asks = ((try? JSONDecoder().decode([Ask].self, from: Data(contentsOf: list))) ?? []).filter { saved[$0.id] == nil }
+        for a in asks { active[a.id] = .waiting }
     }
 
     public func state(_ id: Int) -> State { active[id] ?? (saved[id] != nil ? .done : .none) }
@@ -49,30 +73,64 @@ public final class Downloads: NSObject {
 
     private func folder(_ id: Int) -> URL { root.appending(path: String(id), directoryHint: .isDirectory) }
 
-    public func start(_ item: Item, client: TroveClient) {
-        guard jobs[item.id] == nil, saved[item.id] == nil else { return }
-        active[item.id] = .waiting
-        jobs[item.id] = Task {
-            do {
-                try await fetch(item, client)
-                active[item.id] = nil
-            } catch is CancellationError {
-                active[item.id] = nil
-                try? FileManager.default.removeItem(at: folder(item.id))
-            } catch {
-                active[item.id] = .failed(error.localizedDescription)
-                try? FileManager.default.removeItem(at: folder(item.id))
+    public func start(_ item: Item, client: TroveClient) { start([Ask(item)], client: client) }
+
+    /// Two at a time, in the order they were asked for. The rest wait.
+    public func start(_ more: [Ask], client: TroveClient) {
+        self.client = client
+        for a in more where saved[a.id] == nil {
+            if case .failed = state(a.id) {} else if asks.contains(where: { $0.id == a.id }) { continue }
+            asks.removeAll { $0.id == a.id }
+            asks.append(a); active[a.id] = .waiting; dropped.remove(a.id)
+        }
+        note(); next()
+    }
+
+    /// Goes on with what was left when the app was closed or the connection went.
+    public func carryOn(_ client: TroveClient) {
+        self.client = client
+        for id in dropped { active[id] = .waiting }
+        dropped = []
+        next()
+    }
+
+    /// Stops the work but keeps the list.
+    func pause() { client = nil; for j in jobs.values { j.cancel() } }
+
+    private func note() { try? JSONEncoder().encode(asks).write(to: list, options: .atomic) }
+
+    private func next() {
+        guard let client else { return }
+        for a in asks where jobs.count < 2 && jobs[a.id] == nil && active[a.id] == .waiting {
+            active[a.id] = .running(0)
+            jobs[a.id] = Task {
+                var problem: String?
+                do { try await fetch(a.id, client); asks.removeAll { $0.id == a.id }; active[a.id] = nil } catch {
+                    try? FileManager.default.removeItem(at: folder(a.id))
+                    if !Task.isCancelled, !(error is CancellationError) {
+                        problem = error.localizedDescription
+                        if case TroveError.offline = error { dropped.insert(a.id) }
+                    }
+                }
+                jobs[a.id] = nil; work[a.id] = nil
+                // Asked for again while it was being cancelled: it waits its turn like any other.
+                if asks.contains(where: { $0.id == a.id }) { active[a.id] = problem.map { .failed($0) } ?? .waiting }
+                note(); next()
             }
-            jobs[item.id] = nil
         }
     }
 
-    public func cancel(_ id: Int) { jobs[id]?.cancel(); if jobs[id] == nil { active[id] = nil } }
+    public func cancel(_ id: Int) { cancel([id]) }
+    public func cancel(_ ids: [Int]) {
+        asks.removeAll { ids.contains($0.id) }
+        for id in ids { active[id] = nil; work[id] = nil; dropped.remove(id); jobs[id]?.cancel() }
+        note(); next()
+    }
 
-    public func remove(_ id: Int) {
-        cancel(id)
-        saved[id] = nil
-        try? FileManager.default.removeItem(at: folder(id))
+    public func remove(_ id: Int) { remove([id]) }
+    public func remove(_ ids: [Int]) {
+        cancel(ids)
+        for id in ids { saved[id] = nil; try? FileManager.default.removeItem(at: folder(id)) }
     }
 
     /// A download has to open where you are now with no connection, not where you were when you made it.
@@ -85,15 +143,15 @@ public final class Downloads: NSObject {
         try? JSONEncoder().encode(m).write(to: folder(id).appending(path: "manifest.json"), options: .atomic)
     }
 
-    public func removeAll() { for id in Array(saved.keys) + Array(jobs.keys) { remove(id) } }
+    public func removeAll() { remove(Array(saved.keys) + asks.map(\.id)) }
 
-    private func fetch(_ summary: Item, _ client: TroveClient) async throws {
-        let item = try await client.item(summary.id)
+    private func fetch(_ id: Int, _ client: TroveClient) async throws {
+        let item = try await client.item(id)
         let dir = folder(item.id)
         try? FileManager.default.removeItem(at: dir)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         var m = Manifest(item: item, files: [:], bytes: 0, savedAt: Date())
-        var parts: [(key: Int, url: URL, name: String, size: Int64)] = []
+        var parts: [(key: Int, url: URL, name: String, size: Int64, label: String)] = []
 
         switch item.readerKind {
         case .audio:
@@ -104,17 +162,17 @@ public final class Downloads: NSObject {
             m.audio = audio
             for t in audio.tracks {
                 let size = item.files?.first { $0.sequence == t.sequence && !$0.missing }?.sizeBytes ?? 0
-                parts.append((t.sequence, client.fileURL(item.id, sequence: t.sequence), "track-\(t.sequence).\(Self.safe(t.fmt))", size))
+                parts.append((t.sequence, client.fileURL(item.id, sequence: t.sequence), "track-\(t.sequence).\(Self.safe(t.fmt))", size, audio.tracks.count == 1 ? "Audio file" : "Part \(parts.count + 1)"))
             }
         case .comic:
             // Kept as pages, so any archive type opens the same way.
             let n = try await client.pageCount(item.id)
             m.pageCount = n
-            for p in 0..<n { parts.append((p, client.pageURL(item.id, p), "page-\(p)", 0)) }
+            for p in 0..<n { parts.append((p, client.pageURL(item.id, p), "page-\(p)", 0, "Page \(p + 1)")) }
         case .epub, .pdf:
             let fmt = item.readerKind == .epub ? item.ebookFormat ?? "epub" : "pdf"
             let size = item.files?.first { $0.fmt == fmt && !$0.missing }?.sizeBytes ?? 0
-            parts.append((0, client.fileURL(item.id, format: fmt), "book.\(fmt)", size))
+            parts.append((0, client.fileURL(item.id, format: fmt), "book.\(fmt)", size, "\(fmt.uppercased()) file"))
         case nil:
             throw TroveError.http(415, "This format can't be opened in the app.")
         }
@@ -122,23 +180,28 @@ public final class Downloads: NSObject {
         let known = parts.allSatisfy { $0.size > 0 }
         let total = Double(known ? parts.reduce(0) { $0 + $1.size } : Int64(parts.count))
         var done = 0.0
-        active[item.id] = .running(0)
-        for part in parts {
+        try Task.checkCancellation()
+        work[id] = Work(parts: parts.map { Part(name: $0.label, size: $0.size) }, at: 0, fraction: 0)
+        for (i, part) in parts.enumerated() {
             try Task.checkCancellation()
             let base = done, weight = known ? Double(part.size) : 1
+            work[id]?.at = i; work[id]?.fraction = 0
             let target = dir.appending(path: part.name)
             m.bytes += try await transfer(part.url, to: target, client) { [weak self] f in
                 Task { @MainActor in
-                    guard case .running = self?.active[item.id] else { return }
+                    guard case .running = self?.active[item.id], self?.work[id]?.at == i else { return }
+                    self?.work[id]?.fraction = f
                     self?.active[item.id] = .running(min(1, (base + weight * f) / max(total, 1)))
                 }
             }
             m.files[part.key] = part.name
             done += weight
+            active[id] = .running(min(1, done / max(total, 1)))
         }
         if item.hasCover, let art = try? await client.data("/items/\(item.id)/cover", ["w": "800"]) {
             try? art.write(to: dir.appending(path: "cover.jpg"))
         }
+        try Task.checkCancellation()
         // The manifest goes last: a folder without one is an unfinished download.
         try JSONEncoder().encode(m).write(to: dir.appending(path: "manifest.json"), options: .atomic)
         saved[item.id] = m
