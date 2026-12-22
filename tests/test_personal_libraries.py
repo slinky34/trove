@@ -213,8 +213,11 @@ async def test_owner_can_edit_and_delete_their_own(app, people, session, make_ep
     _, ana, _ = people
     lib = await _make(ana)
     data = make_epub(filename="s.epub", title="Old", author="A B").read_bytes()
-    for name in ("one.epub", "one.epub", "two.epub"):
-        assert (await _upload(ana, lib, name, data)).status_code == 201
+    other = make_epub(filename="o.epub", title="Other", author="A B").read_bytes()
+    for name, body in (("one.epub", data), ("one.epub", other), ("two.epub", data)):
+        assert (await _upload(ana, lib, name, body)).status_code == 201
+    # The very same file again, as when a folder is sent twice, isn't kept twice.
+    assert (await _upload(ana, lib, "one.epub", data)).json()["name"] == "one.epub"
     base = tmp_path / "people" / "ana" / "Mine"
     assert sorted(p.name for p in base.rglob("*.epub")) == ["one (2).epub", "one.epub", "two.epub"]
     items = (await ana.get("/items?limit=50"))["items"]

@@ -181,6 +181,7 @@ class Session(val app: Application) {
     var wanted by mutableStateOf<Int?>(null)
     /** Goes up when libraries or what's in them change here, so lists load again. */
     var changes by mutableIntStateOf(0)
+    var uploadProblem by mutableStateOf<String?>(null)
     var driveProblem by mutableStateOf<String?>(null)
     suspend fun beginDrive(): String { val v = TroveClient.newVerifier(); vault.save("drive", v); return client!!.connectDrive(v).also(::log) }
     fun finishDrive(code: String?, error: String?) {

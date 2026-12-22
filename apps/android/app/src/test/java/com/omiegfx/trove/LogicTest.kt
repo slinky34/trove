@@ -21,6 +21,19 @@ class LogicTest {
         assertTrue(TroveClient.unreadable("\n<!doctype html><html>").contains("update"))
         assertFalse(TroveClient.unreadable("{\"a\": 1}").contains("update"))
     }
+    private class Case(val type: MediaType, val chosen: String, val files: List<String>, val want: List<String>)
+    @Test fun folderPlan() {
+        for (c in listOf(
+            Case(MediaType.COMIC, "One Piece", listOf("Ch 1.cbz", "Ch 2.cbz"), listOf("One Piece|Ch 1.cbz", "One Piece|Ch 2.cbz")),
+            Case(MediaType.COMIC, "Manga", listOf("Scorched/1.cbz", "BL City/1.cbz", "loose.cbz"), listOf("Scorched|1.cbz", "BL City|1.cbz", "|loose.cbz")),
+            Case(MediaType.COMIC, "Manga", listOf("Scorched/Volume 1/1.cbz", "Scorched/Volume 2/1.cbz", "Scorched/Volume 2/9.cbz"), listOf("Scorched|Volume 01 - 1.cbz", "Scorched|Volume 02 - 1.cbz", "Scorched|9.cbz")),
+            Case(MediaType.AUDIOBOOK, "Audio", listOf("Ann/Dusk/CD 1/01.mp3", "Ann/Dusk/CD 2/01.mp3", "Ben/Whole.m4b"), listOf("Dusk|CD 01 - 01.mp3", "Dusk|CD 02 - 01.mp3", "|Whole.m4b")),
+            Case(MediaType.AUDIOBOOK, "Audio", listOf("Ann/Book 1/a.mp3", "Ben/Book 1/a.mp3"), listOf("Ann - Book 1|a.mp3", "Ben - Book 1|a.mp3")),
+            Case(MediaType.BOOK, "Books", listOf("Ann/Dusk.epub"), listOf("|Dusk.epub")),
+        )) assertEquals(c.want, FolderPlan.places(c.files.map { it.split("/") }, c.chosen, c.type).map { it.group + "|" + it.name })
+        assertEquals(listOf(FolderPlan.Place("Mine", "1.cbz")), FolderPlan.places(listOf(listOf("a", "1.cbz")), "x", MediaType.COMIC, "Mine"))
+        assertTrue(FolderPlan.accepts("A.EPUB", MediaType.BOOK)); assertFalse(FolderPlan.accepts("._A.epub", MediaType.BOOK)); assertFalse(FolderPlan.accepts("readme.txt", MediaType.BOOK)); assertFalse(FolderPlan.accepts("mp3", MediaType.AUDIOBOOK))
+    }
     @Test fun readerRules() {
         for ((m, p) in listOf("GET" to "/items/7", "GET" to "/items/7/pages", "PUT" to "/progress/7", "POST" to "/items/7/highlights", "DELETE" to "/bookmarks/3", "GET" to "/fonts")) assertTrue(p, ReaderRules.allows(m, p))
         for ((m, p) in listOf("DELETE" to "/items/7", "GET" to "/auth/me", "GET" to "/items/7/../../auth/me", "GET" to "/items/7?x=1", "POST" to "/progress/7", "GET" to "/items/99999999999", "GET" to "//evil.example")) assertFalse(p, ReaderRules.allows(m, p))
