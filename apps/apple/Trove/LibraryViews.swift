@@ -25,10 +25,93 @@ struct LibrariesView: View {
     }
 }
 
-/// Every title in a library, a page at a time.
+/// Comics open as their series, the way Trove's web pages do; everything else as titles.
 struct LibraryView: View {
+    let library: Library
+    @AppStorage("library.comics.each") private var each = false
+    var body: some View {
+        if library.mediaType == .comic, !each { SeriesLibraryView(library: library, each: $each) }
+        else { TitlesView(library: library, each: library.mediaType == .comic ? $each : nil) }
+    }
+}
+
+private struct ShowAs: View {
+    @Binding var each: Bool
+    var body: some View { Picker("Show as", selection: $each) { Text("Series").tag(false); Text("All chapters").tag(true) } }
+}
+
+struct SeriesLibraryView: View {
+    @Environment(AppSession.self) private var session
+    @Environment(Router.self) private var router
+    let library: Library
+    @Binding var each: Bool
+    @State private var rows: [SeriesCard] = []
+    @State private var total: Int?
+    @State private var loading = false
+    @State private var problem: String?
+    @AppStorage("library.series.sort") private var sort = "name"
+    @State private var read = ""
+    @State private var generation = 0
+
+    var body: some View {
+        ScrollView {
+            CoverGrid { ForEach(rows) { s in SeriesCardView(series: s).onAppear { if s.id == rows.last?.id { Task { await more() } } } } }.padding()
+            if loading, !rows.isEmpty { ProgressView().padding() }
+        }
+        .overlay {
+            if rows.isEmpty {
+                if let problem { Problem(message: problem) { Task { await reload() } } }
+                else if total == nil { ProgressView() }
+                else { ContentUnavailableView("No series match", systemImage: library.mediaType.symbol) }
+            }
+        }
+        .navigationTitle(library.name)
+        .toolbar {
+            Menu("Sort and filter", systemImage: "line.3.horizontal.decrease.circle") {
+                ShowAs(each: $each)
+                Picker("Sort", selection: $sort) { Text("A to Z").tag("name"); Text("Recently added").tag("added"); Text("Recently updated").tag("updated") }
+                Picker("Show", selection: $read) { Text("Everything").tag(""); Text("Unread").tag("unread"); Text("In progress").tag("reading"); Text("Read").tag("read") }
+            }
+        }
+        .refreshable { await reload() }
+        .task(id: "\(sort)|\(read)") { await reload() }
+        // Counts change once a chapter has been read; keep the place in the list.
+        .onChange(of: router.closed) { Task { await recount() } }
+    }
+
+    private func reload() async {
+        generation += 1
+        rows = []; total = nil; problem = nil; loading = false
+        await more()
+    }
+    private func recount() async {
+        guard !rows.isEmpty, let client = session.client else { return }
+        let mine = generation
+        if let page = try? await client.series(library: library.id, sort: sort, read: read.isEmpty ? nil : read, limit: min(500, max(60, rows.count))), mine == generation, rows.count <= 500 {
+            rows = page.items; total = page.total
+        }
+    }
+    private func more() async {
+        guard !loading, let client = session.client else { return }
+        if let total, rows.count >= total { return }
+        loading = true
+        let mine = generation
+        do {
+            let page = try await client.series(library: library.id, sort: sort, read: read.isEmpty ? nil : read, offset: rows.count)
+            guard mine == generation else { return }
+            let have = Set(rows.map(\.id)), new = page.items.filter { !have.contains($0.id) }
+            rows += new
+            total = new.isEmpty ? rows.count : page.total
+        } catch is CancellationError {} catch { if mine == generation { problem = error.localizedDescription; total = total ?? rows.count } }
+        if mine == generation { loading = false }
+    }
+}
+
+/// Every title in a library, a page at a time.
+struct TitlesView: View {
     @Environment(AppSession.self) private var session
     let library: Library
+    var each: Binding<Bool>?
     @State private var items: [Item] = []
     @State private var total: Int?
     @State private var loading = false
@@ -57,6 +140,7 @@ struct LibraryView: View {
         .navigationTitle(library.name)
         .toolbar {
             Menu("Sort and filter", systemImage: "line.3.horizontal.decrease.circle") {
+                if let each { ShowAs(each: each) }
                 Picker("Sort", selection: $sort) { Text("Title").tag("title"); Text("Recently updated").tag("updated"); Text("Recently added").tag("added"); Text("Published").tag("published") }
                 Picker("Show", selection: $status) { Text("Everything").tag(""); Text("In progress").tag("reading"); Text("Not started").tag("unread"); Text("Finished").tag("finished"); Text("Want to read").tag("want_to_read") }
             }
@@ -78,7 +162,7 @@ struct LibraryView: View {
         loading = true
         let mine = generation
         do {
-            let page = try await client.items(library: library.id, sort: sort, order: sort == "title" ? "asc" : "desc", status: status.isEmpty ? nil : status, offset: items.count)
+            let page = try await client.items(library: library.id, sort: sort, order: sort == "title" ? "asc" : "desc", status: status.isEmpty ? nil : status, collapse: each == nil, offset: items.count)
             guard mine == generation else { return }
             let have = Set(items.map(\.id))
             let new = page.items.filter { !have.contains($0.id) }
@@ -219,9 +303,10 @@ struct DownloadsView: View {
             ForEach(saved) { m in
                 Button { router.open(m.item, session) } label: {
                     HStack(spacing: 12) {
-                        Cover(url: Cover.url(m.item, session), title: m.item.title, ratio: m.item.mediaType.coverRatio, radius: 5).frame(width: 44)
+                        Cover(url: Cover.url(m.item, session), title: m.item.cardTitle, ratio: m.item.mediaType.coverRatio, radius: 5).frame(width: 44)
                         VStack(alignment: .leading) {
-                            Text(m.item.title).lineLimit(2)
+                            Text(m.item.cardTitle).lineLimit(2)
+                            if m.item.comicSeriesId != nil { Text(m.item.cardDetail).font(.subheadline).foregroundStyle(.secondary).lineLimit(1) }
                             Text(m.bytes.formatted(.byteCount(style: .file))).font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer()

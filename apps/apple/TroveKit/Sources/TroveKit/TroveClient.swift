@@ -294,8 +294,8 @@ public final class TroveClient: Sendable {
     public func continueItems(limit: Int = 20) async throws -> [Item] { try await get("/dashboard/continue", ["limit": "\(limit)"]) }
     public func newChapters() async throws -> [Item] { try await get("/dashboard/new-chapters") }
     public func wantToRead() async throws -> [Item] { try await get("/want-to-read") }
-    public func series(library: Int? = nil, q: String? = nil, sort: String = "name", offset: Int = 0, limit: Int = 60) async throws -> SeriesPage {
-        try await get("/series", ["library_id": library.map(String.init), "q": q, "sort": sort, "offset": "\(offset)", "limit": "\(limit)"])
+    public func series(library: Int? = nil, q: String? = nil, sort: String = "name", read: String? = nil, offset: Int = 0, limit: Int = 60) async throws -> SeriesPage {
+        try await get("/series", ["library_id": library.map(String.init), "q": q, "sort": sort, "read": read, "offset": "\(offset)", "limit": "\(limit)"])
     }
     public func seriesDetail(_ id: Int) async throws -> SeriesDetail { try await get("/series/\(id)") }
     public func shelves() async throws -> [Shelf] { try await get("/shelves") }
@@ -347,7 +347,7 @@ public final class TroveClient: Sendable {
     // MARK: Media addresses
 
     public func coverURL(_ id: Int, width: Int = 400) -> URL { url("/items/\(id)/cover", ["w": "\(width)"]) }
-    public func seriesCoverURL(_ id: Int) -> URL { url("/series/\(id)/cover") }
+    public func seriesCoverURL(_ id: Int, width: Int = 600) -> URL { url("/series/\(id)/cover", ["w": "\(width)"]) }
     public func pageURL(_ id: Int, _ page: Int) -> URL { url("/items/\(id)/pages/\(page)") }
     public func fileURL(_ id: Int, format: String? = nil, sequence: Int? = nil) -> URL {
         url("/items/\(id)/file", ["fmt": format, "sequence": sequence.map(String.init)])

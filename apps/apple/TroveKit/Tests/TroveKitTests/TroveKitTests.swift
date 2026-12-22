@@ -31,6 +31,20 @@ final class TroveKitTests: XCTestCase {
     }
     func temp() -> URL { FileManager.default.temporaryDirectory.appending(path: UUID().uuidString) }
 
+    /// A chapter with no cover of its own still shows as its story, with the chapter under it.
+    func testComicCards() async throws {
+        let c = client()
+        Stub.answer = { _ in (200, #"{"total":2,"items":[{"id":3,"library_id":1,"media_type":"comic","title":"Chapter 7","series_id":2,"series_name":"Tidal City","authors":["A"],"narrators":[],"formats":[],"has_cover":false},{"id":4,"library_id":1,"media_type":"comic","title":"Chapter 1","series_id":2,"series_name":"Tidal City","series_item_count":9,"authors":[],"narrators":[],"formats":[],"has_cover":false}]}"#) }
+        let items = try await c.items(library: 1).items
+        XCTAssertEqual(items.map(\.cardTitle), ["Tidal City", "Tidal City"])
+        XCTAssertEqual(items.map(\.cardDetail), ["Chapter 7", "9 chapters"])
+        XCTAssertEqual(items.map(\.comicSeriesId), [2, 2])
+        Stub.answer = { _ in (200, #"{"total":1,"items":[{"id":2,"library_id":1,"name":"Tidal City","status":null,"item_count":9,"read_count":4,"unread_count":5,"percent":44.4,"has_cover":true}]}"#) }
+        let page = try await c.series(library: 1, read: "reading")
+        XCTAssertEqual(page.items.first?.unread, 5)
+        XCTAssertTrue(Stub.seen.last!.url!.query!.contains("read=reading"))
+    }
+
     func testAddresses() {
         XCTAssertEqual(TroveClient.parseAddress("192.168.0.5:11881")?.absoluteString, "http://192.168.0.5:11881")
         XCTAssertEqual(TroveClient.parseAddress(" trove.example.com/ ")?.absoluteString, "https://trove.example.com")

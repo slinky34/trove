@@ -76,6 +76,14 @@ public struct Item: Codable, Sendable, Identifiable, Hashable {
     public let editions: [Edition]?
 
     public var isSeriesCard: Bool { mediaType == .comic && seriesId != nil && (seriesItemCount ?? 0) > 0 }
+    /// The series a comic belongs to. Comics are shown as their story, never as a loose chapter.
+    public var comicSeriesId: Int? { mediaType == .comic ? seriesId : nil }
+    /// What a card says: for a comic, the story, with the chapter under it.
+    public var cardTitle: String { comicSeriesId != nil ? seriesName ?? title : title }
+    public var cardDetail: String {
+        if isSeriesCard, let n = seriesItemCount { return n == 1 ? "1 chapter" : "\(n) chapters" }
+        return comicSeriesId != nil && seriesName != nil ? title : byline
+    }
     public var byline: String {
         if !authors.isEmpty { return authors.prefix(2).joined(separator: ", ") }
         return seriesName ?? ""
@@ -146,6 +154,8 @@ public struct SeriesCard: Codable, Sendable, Identifiable, Hashable {
     public let readCount: Int
     public let percent: Double
     public let hasCover: Bool
+    public let status: String?
+    public var unread: Int { max(0, itemCount - readCount) }
 }
 public struct SeriesPage: Codable, Sendable { public let total: Int; public let items: [SeriesCard] }
 
@@ -167,8 +177,8 @@ public struct SeriesEntry: Codable, Sendable, Identifiable, Hashable {
         guard let number else { return title }
         let n = number.formatted(.number.precision(.fractionLength(0...2)).grouping(.never))
         switch kind {
-        case "volume": return mediaType == .comic ? "Vol. \(n)" : "Book \(n)"
-        case "chapter": return "Ch. \(n)"
+        case "volume": return mediaType == .comic ? "Volume \(n)" : "Book \(n)"
+        case "chapter": return "Chapter \(n)"
         default: return title
         }
     }

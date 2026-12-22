@@ -5,12 +5,12 @@ struct TVCard: View {
     @Environment(AppSession.self) private var session
     let item: Item
     var width: CGFloat = 230
-    private var title: String { item.isSeriesCard ? item.seriesName ?? item.title : item.title }
-    private var detail: String { item.isSeriesCard ? item.seriesItemCount.map { $0 == 1 ? "1 chapter" : "\($0) chapters" } ?? "" : item.byline }
+    private var title: String { item.cardTitle }
+    private var detail: String { item.cardDetail }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            NavigationLink(value: item.isSeriesCard ? TVRoute.series(item.seriesId!) : .item(item.id)) {
+            NavigationLink(value: item.comicSeriesId.map(TVRoute.series) ?? .item(item.id)) {
                 Cover(url: Cover.url(item, session), title: title, ratio: item.mediaType.coverRatio, radius: 12)
                     .frame(width: width)
                     .overlay(alignment: .bottom) {
