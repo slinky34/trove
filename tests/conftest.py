@@ -214,3 +214,12 @@ async def full_client(session):
         transport=httpx.ASGITransport(app=app), base_url="http://test"
     ) as c:
         yield c
+
+
+async def own_password(client, username, given, own="picked-by-myself"):
+    """Sign in as someone an admin added and do the password change that comes first. Returns their token."""
+    r = await client.post("/api/v1/auth/login", json={"username": username, "password": given})
+    r = await client.put("/api/v1/me/password", json={"new_password": own},
+                         headers={"Authorization": f"Bearer {r.json()['access_token']}"})
+    assert r.status_code == 200, r.text
+    return r.json()["access_token"]

@@ -23,7 +23,15 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from trove.db import get_session
-from trove.models import KoreaderAlias, KosyncDocument, MediaFile, ReadingProgress, ReadStatus, User
+from trove.models import (
+    Item,
+    KoreaderAlias,
+    KosyncDocument,
+    MediaFile,
+    ReadingProgress,
+    ReadStatus,
+    User,
+)
 from trove.security import verify_password
 
 router = APIRouter(prefix="/kosync", tags=["kosync"], include_in_schema=False)
@@ -51,6 +59,15 @@ async def kosync_user(
     x_auth_user: str | None = Header(default=None),
     x_auth_key: str | None = Header(default=None),
     session: AsyncSession = Depends(get_session),
+) -> User | None:
+    from trove.api.access import bind_viewer
+
+    user = await _kosync_user(x_auth_user, x_auth_key, session)
+    return await bind_viewer(session, user) if user is not None else None
+
+
+async def _kosync_user(
+    x_auth_user: str | None, x_auth_key: str | None, session: AsyncSession
 ) -> User | None:
     if not x_auth_user or not x_auth_key:
         return None
@@ -196,7 +213,9 @@ async def item_for_hash(session: AsyncSession, document: str) -> int | None:
         select(MediaFile.item_id).where(MediaFile.koreader_hash == document).limit(1)
     )
     if item_id is None:
-        item_id = await session.scalar(select(KoreaderAlias.item_id).where(KoreaderAlias.hash == document))
+        item_id = await session.scalar(select(KoreaderAlias.item_id)
+                                       .join(Item, Item.id == KoreaderAlias.item_id)
+                                       .where(KoreaderAlias.hash == document))
     return item_id
 
 

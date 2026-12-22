@@ -27,11 +27,14 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 
 def _issue(user: User) -> TokenPair:
+    from trove.api.v1.users import must_choose_password
+
     settings = get_settings()
     return TokenPair(
         access_token=create_token(user.id, "access", user.token_version or 0),
         refresh_token=create_token(user.id, "refresh", user.token_version or 0),
         expires_in=settings.access_token_ttl_minutes * 60,
+        must_change_password=must_choose_password(user),
     )
 
 
@@ -159,5 +162,9 @@ async def status_(session: AsyncSession = Depends(get_session)) -> dict:
 
 
 @router.get("/me", response_model=UserOut)
-async def me(user: User = Depends(current_user)) -> User:
-    return user
+async def me(user: User = Depends(current_user)) -> UserOut:
+    from trove.api.v1.users import must_choose_password
+
+    out = UserOut.model_validate(user)
+    out.must_change_password = must_choose_password(user)
+    return out

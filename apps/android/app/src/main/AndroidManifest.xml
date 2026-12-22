@@ -17,18 +17,19 @@
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTask"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|uiMode"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|uiMode|density"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- Single sign-on comes back here. -->
+            <!-- Single sign-on and Google Drive come back here. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="trove" android:host="sso" />
+                <data android:scheme="trove" android:host="drive" />
             </intent-filter>
         </activity>
         <service
@@ -48,6 +49,46 @@
             android:authorities="${applicationId}.covers"
             android:exported="false"
             android:grantUriPermissions="true" />
+        <!-- Home-screen widgets. -->
+        <receiver
+            android:name=".ContinueWidgetReceiver"
+            android:label="@string/widget_continue"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_continue" />
+        </receiver>
+        <receiver
+            android:name=".ChaptersWidgetReceiver"
+            android:label="@string/widget_chapters"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_chapters" />
+        </receiver>
+        <!-- The same two for the cover screen of a Galaxy Z Flip. -->
+        <receiver
+            android:name=".ContinueCoverReceiver"
+            android:label="@string/widget_continue"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_continue_cover" />
+            <meta-data android:name="com.samsung.android.appwidget.provider" android:resource="@xml/samsung_cover_screen" />
+        </receiver>
+        <receiver
+            android:name=".ChaptersCoverReceiver"
+            android:label="@string/widget_chapters"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_chapters_cover" />
+            <meta-data android:name="com.samsung.android.appwidget.provider" android:resource="@xml/samsung_cover_screen" />
+        </receiver>
         <meta-data android:name="com.google.android.gms.car.application" android:resource="@xml/automotive_app_desc" />
     </application>
 </manifest>

@@ -2,6 +2,12 @@ import XCTest
 @testable import TroveKit
 
 /// Answers requests from a closure, so nothing here touches a network.
+final class MemoryVault: Vault, @unchecked Sendable {
+    private var kept: [String: Data] = [:]
+    func read(_ key: String) -> Data? { kept[key] }
+    func write(_ data: Data?, _ key: String) { kept[key] = data }
+}
+
 final class Stub: URLProtocol {
     nonisolated(unsafe) static var answer: (URLRequest) -> (Int, String) = { _ in (200, "{}") }
     static let lock = NSLock()
@@ -209,6 +215,85 @@ final class TroveKitTests: XCTestCase {
 
     func testProgressStaysInRange() { XCTAssertEqual(ProgressUpdate(percent: 100.04).percent, 100); XCTAssertEqual(ProgressUpdate(percent: -1).percent, 0) }
     func testFormatsCannotShapeAPath() { XCTAssertEqual(Downloads.safe("../../x"), "x"); XCTAssertEqual(Downloads.safe("//"), "bin") }
+
+    @MainActor func testOwnPasswordFirst() async throws {
+        nonisolated(unsafe) var sent: [URLRequest] = []; nonisolated(unsafe) var bodies: [String] = []
+        let base = URL(string: "http://trove.test")!
+        Stub.answer = { r in
+            sent.append(r); bodies.append(String(decoding: Self.body(r), as: UTF8.self))
+            if r.url!.path.hasSuffix("/me/password") { return (200, #"{"access_token":"mine","refresh_token":"r2","expires_in":900,"must_change_password":false}"#) }
+            return (200, #"{"access_token":"given","refresh_token":"r","expires_in":900,"must_change_password":true}"#)
+        }
+        let net = Stub.session()
+        let c = try await TroveClient.signIn(base, username: "ana", password: "given-to-her", session: net)
+        let vault = MemoryVault(); let s = AppSession(vault: vault, home: temp())
+        await s.start(); await s.signIn(base, c)
+        // Not in yet, and the half-finished sign-in isn't kept.
+        XCTAssertTrue(s.choosing); XCTAssertNil(s.client); XCTAssertNil(vault.read("server"))
+        let mine = try await TroveClient.choosePassword(base, c, "her-own-words", session: net)
+        XCTAssertEqual(sent.last!.httpMethod, "PUT"); XCTAssertEqual(bodies.last, #"{"new_password":"her-own-words"}"#)
+        XCTAssertEqual(sent.last!.value(forHTTPHeaderField: "Authorization"), "Bearer given")
+        XCTAssertFalse(mine.needsOwnPassword)
+        s.stopChoosing(); XCTAssertFalse(s.choosing)
+    }
+
+    func testMyLibraries() async throws {
+        let c = client(); nonisolated(unsafe) var sent: [URLRequest] = []; nonisolated(unsafe) var bodies: [String] = []
+        Stub.answer = { r in
+            sent.append(r); bodies.append(String(decoding: Self.body(r), as: UTF8.self))
+            if r.url!.path.hasSuffix("/drive/connect") { return (200, #"{"url":"https://accounts.example/auth?x=1"}"#) }
+            return (200, #"{"allowed":true,"used_bytes":5,"limit_bytes":null,"libraries":[{"id":3,"name":"Mine","media_type":"comic","icon":null,"shared":false,"item_count":2,"size_bytes":5,"scanning":false,"last_scan_at":null,"drive":{"folder_id":"f","folder_name":"Comics","watch":true,"last_sync_at":"2026-12-22T04:00:00.123456","last_error":null,"syncing":true}}]}"#)
+        }
+        let l = try await c.myLibraries().libraries[0]
+        XCTAssertTrue(l.busy); XCTAssertNotNil(l.drive?.lastSyncAt)
+        try await c.updateLibrary(3, shared: true)
+        XCTAssertEqual(bodies.last, #"{"shared":true}"#)
+        // Names go in headers, so anything but plain letters is escaped, line breaks included.
+        let dir = temp(); try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let file = dir.appending(path: "Café & 1+1.cbz"); try Data("x".utf8).write(to: file)
+        try await c.upload(file, to: 3, group: "A\nB: c") { _ in }
+        XCTAssertEqual(sent.last!.value(forHTTPHeaderField: "X-Filename"), "Caf%C3%A9%20%26%201%2B1.cbz")
+        XCTAssertEqual(sent.last!.value(forHTTPHeaderField: "X-Group"), "A%0AB%3A%20c")
+        XCTAssertEqual(sent.last!.value(forHTTPHeaderField: "Authorization"), "Bearer old")
+        // Connecting Drive: only the public half goes first, the secret with the code.
+        let a = try await c.connectDrive()
+        XCTAssertEqual(a.url.host, "accounts.example"); XCTAssertFalse(bodies.last!.contains(a.verifier))
+        try await c.finishDrive(a, callback: URL(string: "trove://drive?code=abc")!)
+        XCTAssertTrue(bodies.last!.contains(a.verifier) && bodies.last!.contains("abc"))
+        do { try await c.finishDrive(a, callback: URL(string: "trove://drive?error=No")!); XCTFail() } catch { XCTAssertEqual(error.localizedDescription, "No") }
+        XCTAssertFalse(DriveEntry.top[0].usable); XCTAssertTrue(DriveEntry(id: "f", name: "x").usable)
+    }
+
+    /// Widgets use the app's sign-in, keep their last answer for when the server's away, and drop it on signing out.
+    @MainActor func testWidgets() async throws {
+        let vault = MemoryVault(), cache = temp()
+        try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
+        let net = Stub.session()
+        func load(_ limit: Int = 4) async -> WidgetFeed.Answer { await WidgetFeed.going.load(limit: limit, vault: vault, session: net, cache: cache) }
+        var answer = await load(); XCTAssertEqual(answer, .signedOut)
+
+        Stub.answer = { r in
+            r.url!.path.hasSuffix("/dashboard/continue") ? (200, #"[{"id":7,"library_id":1,"media_type":"comic","title":"Chapter 3","series_id":2,"series_name":"Tidal City","authors":[],"narrators":[],"formats":["cbz"],"has_cover":true,"progress":{"status":"reading","percent":40}},{"id":8,"library_id":1,"media_type":"book","title":"Orbit","authors":["Mae"],"narrators":[],"formats":["epub"],"has_cover":false}]"#)
+                : r.url!.path.hasSuffix("/cover") ? (200, "art") : (200, #"{"id":1,"username":"a","is_admin":false}"#)
+        }
+        let app = AppSession(vault: vault, home: temp())
+        await app.signIn(base, .apiKey("k"))
+        let both: [WidgetFeed.Book] = [.init(id: 7, title: "Tidal City", detail: "Chapter 3", percent: 40, cover: Data("art".utf8)), .init(id: 8, title: "Orbit", detail: "Mae")]
+        answer = await load(); XCTAssertEqual(answer, .books(both))
+        Stub.answer = { _ in (0, "") }
+        answer = await load(1); XCTAssertEqual(answer, .books([both[0]]))
+        app.signOut(removeDownloads: false)
+        answer = await load(); XCTAssertEqual(answer, .signedOut)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: cache.path), [])
+
+        XCTAssertEqual(WidgetFeed.opened(both[0].link), 7)
+        XCTAssertNil(WidgetFeed.opened(URL(string: "trove://sso?code=7")!))
+    }
+
+    func testOlderServer() {
+        XCTAssertTrue(TroveClient.unreadable(Data("\n<!doctype html><html>".utf8)).contains("update"))
+        XCTAssertFalse(TroveClient.unreadable(Data("{\"a\": 1}".utf8)).contains("update"))
+    }
 
     func testSSOChallengeMatchesVerifier() throws {
         let a = TroveClient.ssoAttempt(base)

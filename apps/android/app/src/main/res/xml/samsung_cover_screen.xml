@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- sub_screen is Samsung's name for the Flip's cover screen. -->
+<samsung-appwidget-provider display="sub_screen" />

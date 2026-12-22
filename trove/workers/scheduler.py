@@ -146,6 +146,12 @@ async def _bookdrop() -> None:
     await bookdrop.scheduled()
 
 
+async def _drive() -> None:
+    from trove import drive
+
+    await drive.sync_watched()
+
+
 async def _backup() -> None:
     from trove import tools
 
@@ -156,6 +162,7 @@ def start(app_state) -> None:
     settings = get_settings()
     app_state.scheduler_tasks = [
         asyncio.create_task(_every(1, _bookdrop, "bookdrop", 45)),
+        asyncio.create_task(_every(settings.drive_check_minutes, _drive, "Google Drive folders", 150)),
         asyncio.create_task(_every(30, _backup, "backup", 600)),
         asyncio.create_task(_manga_worker()),
         asyncio.create_task(

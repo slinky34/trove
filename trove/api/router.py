@@ -9,13 +9,16 @@ from trove.api.v1 import (
     authors,
     bookmarks,
     devices,
+    drive,
     feeds,
     fonts,
+    invites,
     items,
     koreader,
     libraries,
     media,
     metadata,
+    mylibraries,
     oidc,
     podcasts,
     progress,
@@ -39,6 +42,7 @@ api_router.include_router(metadata.router)
 api_router.include_router(devices.router)
 api_router.include_router(media.router)
 api_router.include_router(users.router)
+api_router.include_router(invites.router)
 api_router.include_router(podcasts.router)
 api_router.include_router(requests.router)
 api_router.include_router(koreader.router)
@@ -54,3 +58,5 @@ api_router.include_router(activity.router)
 api_router.include_router(tracking.router)
 api_router.include_router(audiobooks.router)
 api_router.include_router(fonts.router)
+api_router.include_router(mylibraries.router)
+api_router.include_router(drive.router)

@@ -28,6 +28,7 @@ import {
   UploadCloud,
   Users,
   Highlighter,
+  FolderHeart,
 } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -57,6 +58,7 @@ import Dashboard from "./pages/Dashboard";
 import ItemDetailPage from "./pages/ItemDetail";
 import LibraryPage from "./pages/Library";
 import LoginPage from "./pages/Login";
+import { ChoosePasswordPage, JoinPage } from "./pages/Welcome";
 import PdfReader from "./pages/PdfReader";
 import PodcastsPage from "./pages/Podcasts";
 import HighlightsPage from "./pages/Highlights";
@@ -64,6 +66,7 @@ import ReaderPage from "./pages/Reader";
 import RequestsPage from "./pages/Requests";
 import { AuthorPage, AuthorsPage, SeriesBrowsePage, ShelfPage, WantToReadPage } from "./pages/Collections";
 import SeriesPage from "./pages/Series";
+import MyLibrariesPage from "./pages/MyLibraries";
 import UploadPage from "./pages/Upload";
 import SettingsPage from "./pages/Settings";
 import StatsPage from "./pages/Stats";
@@ -88,6 +91,7 @@ export default function App() {
   const [libraries, setLibraries] = useState<Library[]>([]);
   const [ready, setReady] = useState(false);
   const navigate = useNavigate();
+  const { pathname } = useLocation();
 
   async function load() {
     if (!auth.access) {
@@ -95,7 +99,8 @@ export default function App() {
       return;
     }
     try {
-      const [me, libs] = await Promise.all([api.me(), api.libraries()]);
+      const me = await api.me();
+      const libs = me.must_change_password ? [] : await api.libraries();
       setUser(me);
       setLibraries(libs);
     } catch {
@@ -122,6 +127,17 @@ export default function App() {
   }, [navigate]);
 
   if (!ready) return <div className="centered muted">Loading…</div>;
+
+  const invite = pathname.match(/^\/invite\/([^/]+)/)?.[1];
+  if (invite) {
+    const leave = () => navigate("/", { replace: true });
+    return <JoinPage token={invite} signedInAs={user?.username} onLeave={leave}
+      onJoined={async () => { setUser(null); await load(); leave(); }} />;
+  }
+
+  if (user?.must_change_password) {
+    return <ChoosePasswordPage user={user} onDone={load} onSignOut={() => { auth.clear(); setUser(null); }} />;
+  }
 
   if (!user) {
     return (
@@ -208,9 +224,9 @@ function Shell({
                 id="libraries"
                 label="Libraries"
                 rail={rail}
-                action={user.is_admin ? (
+                action={user.is_admin || perms.own_libraries ? (
                   <button className="icon ghost section-add" title="Add a library" aria-label="Add a library"
-                    onClick={(e) => { e.stopPropagation(); navigate("/settings?tab=libraries&add=1"); }}>
+                    onClick={(e) => { e.stopPropagation(); navigate(user.is_admin ? "/settings?tab=libraries&add=1" : "/my-libraries"); }}>
                     <Plus size={14} />
                   </button>
                 ) : undefined}
@@ -230,9 +246,12 @@ function Shell({
                       />
                     )),
                 )}
+                {(perms.own_libraries || libraries.some((l) => l.mine)) && (
+                  <NavItem to="/my-libraries" icon={FolderHeart} label="My libraries" />
+                )}
                 {libraries.length === 0 && (
                   <p className="muted small nav-hint">
-                    No libraries yet. {user.is_admin ? "Add one in Settings." : "Ask an admin to add one."}
+                    No libraries yet. {user.is_admin ? "Add one in Settings." : "Make your own under My libraries."}
                   </p>
                 )}
               </NavSection>
@@ -273,6 +292,7 @@ function Shell({
                   <Route path="/series/:seriesId" element={<SeriesPage user={user} />} />
                   <Route path="/shelf/:shelfId" element={<ShelfPage user={user} />} />
                   <Route path="/want-to-read" element={<WantToReadPage />} />
+                  <Route path="/my-libraries" element={<MyLibrariesPage onChanged={reload} />} />
                   <Route path="/upload" element={<UploadPage />} />
                   <Route path="/authors" element={<AuthorsPage user={user} />} />
                   <Route path="/series-all" element={<SeriesBrowsePage />} />

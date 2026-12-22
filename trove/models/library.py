@@ -12,6 +12,7 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    UniqueConstraint,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -48,6 +49,13 @@ class Library(Base, TimestampMixin):
     last_scan_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
     # This library's own Bookdrop folder: anything put there imports into this library.
     bookdrop_path: Mapped[str | None] = mapped_column(String(1024))
+    # Whose personal library this is (null = the server's own). Only the owner sees
+    # it until they share it; see trove/api/access.py. Deleting the account takes the
+    # library with it, so its contents never turn into a server library.
+    owner_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    shared: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 
     scans: Mapped[list[ScanJob]] = relationship(
         back_populates="library", cascade="all, delete-orphan"
@@ -76,3 +84,38 @@ class ScanJob(Base, TimestampMixin):
     message: Mapped[str | None] = mapped_column(Text)
 
     library: Mapped[Library] = relationship(back_populates="scans")
+
+
+class DriveFolder(Base, TimestampMixin):
+    """A Google Drive folder a personal library is filled from."""
+
+    __tablename__ = "drive_folders"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    library_id: Mapped[int] = mapped_column(
+        ForeignKey("libraries.id", ondelete="CASCADE"), unique=True, nullable=False
+    )
+    folder_id: Mapped[str] = mapped_column(String(256), nullable=False)
+    folder_name: Mapped[str] = mapped_column(String(512), nullable=False)
+    # Look for new files every few minutes; off = only when asked.
+    watch: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    last_sync_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    last_error: Mapped[str | None] = mapped_column(Text)
+
+
+class DriveFile(Base):
+    """A Drive file already copied into a library, so it is fetched once, a newer
+    version replaces it, and one deleted from Trove stays deleted."""
+
+    __tablename__ = "drive_files"
+    __table_args__ = (UniqueConstraint("library_id", "file_id"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    library_id: Mapped[int] = mapped_column(
+        ForeignKey("libraries.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    file_id: Mapped[str] = mapped_column(String(256), nullable=False)
+    # Drive's MD5 of the content that was copied.
+    checksum: Mapped[str] = mapped_column(String(64), nullable=False)
+    # Relative to the library's folder.
+    path: Mapped[str] = mapped_column(String(1024), nullable=False)

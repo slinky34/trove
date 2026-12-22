@@ -34,6 +34,8 @@ class TokenPair(BaseModel):
     refresh_token: str
     token_type: str = "bearer"
     expires_in: int
+    # Nothing else works until PUT /me/password has set a password of their own.
+    must_change_password: bool = False
 
 
 class RefreshRequest(BaseModel):
@@ -47,6 +49,7 @@ class UserOut(ORMModel):
     display_name: str | None
     is_admin: bool
     is_active: bool
+    must_change_password: bool = False
     created_at: dt.datetime
     oidc_subject: str | None = Field(default=None, exclude=True)
 
@@ -90,6 +93,10 @@ class LibraryOut(ORMModel):
     last_scan_at: dt.datetime | None
     item_count: int = 0
     scanning: bool = False
+    # Personal libraries: whose it is, whether that's you, and whether everyone sees it.
+    owner: str | None = None
+    mine: bool = False
+    shared: bool = False
 
 
 class ScanJobOut(ORMModel):
@@ -209,6 +216,8 @@ class ItemDetail(ItemOut):
     enclosure_url: str | None = None
     editions: list[dict] = []
     custom_fields: dict[str, str] = {}
+    # In a library of your own: you may edit it, and delete it with its files.
+    mine: bool = False
 
 
 class ItemUpdate(BaseModel):

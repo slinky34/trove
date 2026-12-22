@@ -1,6 +1,6 @@
 """Writes Trove.xcodeproj. Run after changing build settings: python3 Tools/make_project.py"""
 import os, sys
-VERSION, BUILD = "1.2.0", "7"
+VERSION, BUILD = "1.5.0", "12"
 os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 n = [0]
 def uid():
@@ -39,28 +39,47 @@ tv = {"PRODUCT_NAME": "Trove", "PRODUCT_MODULE_NAME": "TroveTV", "PRODUCT_BUNDLE
       "INFOPLIST_KEY_UILaunchScreen_Generation": "YES", "INFOPLIST_KEY_UIApplicationSceneManifest_Generation": "YES", "INFOPLIST_KEY_UIUserInterfaceStyle": "Automatic",
       "LD_RUNPATH_SEARCH_PATHS": "@executable_path/Frameworks"}
 
+widgets = {"PRODUCT_NAME": "TroveWidgets", "PRODUCT_BUNDLE_IDENTIFIER": "com.omiegfx.trove.widgets", "INFOPLIST_FILE": "Config/TroveWidgets-Info.plist", "SDKROOT": "auto",
+           "SUPPORTED_PLATFORMS": "iphoneos iphonesimulator macosx", "SUPPORTS_MACCATALYST": "NO", "SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD": "NO", "TARGETED_DEVICE_FAMILY": "1,2",
+           "ENABLE_HARDENED_RUNTIME": "YES", "SKIP_INSTALL": "YES", "APPLICATION_EXTENSION_API_ONLY": "YES", "ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME": "",
+           # The app's own keychain group, so a widget can use its sign-in.
+           "CODE_SIGN_ENTITLEMENTS": "Config/TroveWidgets-iOS.entitlements", "CODE_SIGN_ENTITLEMENTS[sdk=macosx*]": "Config/TroveWidgets-macOS.entitlements",
+           "LD_RUNPATH_SEARCH_PATHS": "@executable_path/Frameworks @executable_path/../../Frameworks",
+           "LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]": "@executable_path/../Frameworks @executable_path/../../../../Frameworks"}
+
 pkg = obj("XCLocalSwiftPackageReference", "relativePath = TroveKit;")
 kitref = obj("PBXFileReference", 'lastKnownFileType = wrapper; path = TroveKit; sourceTree = "<group>";')
 shared = obj("PBXFileSystemSynchronizedRootGroup", 'path = Shared; sourceTree = "<group>";')
 config = obj("PBXFileSystemSynchronizedRootGroup", 'path = Config; sourceTree = "<group>";')
 targets, products, groups = [], [], []
-for name, folder, conf in (("Trove", "Trove", app), ("TroveTV", "TroveTV", tv)):
+rootid, embed = uid(), None
+for name, folder, conf in (("TroveWidgets", "TroveWidgets", widgets), ("Trove", "Trove", app), ("TroveTV", "TroveTV", tv)):
+    ext = name == "TroveWidgets"
     if not any(f.endswith(".swift") for f in os.listdir(folder)): continue
     group = obj("PBXFileSystemSynchronizedRootGroup", f'path = {folder}; sourceTree = "<group>";')
-    product = obj("PBXFileReference", f'explicitFileType = wrapper.application; includeInIndex = 0; path = {name}.app; sourceTree = BUILT_PRODUCTS_DIR;')
+    product = obj("PBXFileReference", f'explicitFileType = {'"wrapper.app-extension"' if ext else "wrapper.application"}; includeInIndex = 0; path = {name}.{"appex" if ext else "app"}; sourceTree = BUILT_PRODUCTS_DIR;')
     dep = obj("XCSwiftPackageProductDependency", "productName = TroveKit;")
     bf = obj("PBXBuildFile", f"productRef = {dep};")
     phases = [obj("PBXSourcesBuildPhase", "buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0;"),
               obj("PBXFrameworksBuildPhase", f"buildActionMask = 2147483647; files = ({bf}, ); runOnlyForDeploymentPostprocessing = 0;"),
               obj("PBXResourcesBuildPhase", "buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0;")]
-    targets.append((name, obj("PBXNativeTarget", f'name = {name}; productName = {name}; productType = "com.apple.product-type.application"; productReference = {product}; buildConfigurationList = {configs(conf, conf)}; buildPhases = {lst(phases)}; buildRules = (); dependencies = (); fileSystemSynchronizedGroups = {lst([group, shared])}; packageProductDependencies = ({dep}, );')))
+    deps = []
+    if name == "Trove":
+        product_ref, target_ref = embed
+        f = obj("PBXBuildFile", f"fileRef = {product_ref}; settings = {{ATTRIBUTES = (RemoveHeadersOnCopy, ); }};")
+        phases.append(obj("PBXCopyFilesBuildPhase", f'name = "Embed Widgets"; buildActionMask = 2147483647; dstPath = ""; dstSubfolderSpec = 13; files = ({f}, ); runOnlyForDeploymentPostprocessing = 0;'))
+        proxy = obj("PBXContainerItemProxy", f"containerPortal = {rootid}; proxyType = 1; remoteGlobalIDString = {target_ref}; remoteInfo = TroveWidgets;")
+        deps = [obj("PBXTargetDependency", f"target = {target_ref}; targetProxy = {proxy};")]
+    targets.append((name, obj("PBXNativeTarget", f'name = {name}; productName = {name}; productType = "com.apple.product-type.{"app-extension" if ext else "application"}"; productReference = {product}; buildConfigurationList = {configs(conf, conf)}; buildPhases = {lst(phases)}; buildRules = (); dependencies = {lst(deps)}; fileSystemSynchronizedGroups = {lst([group] if ext else [group, shared])}; packageProductDependencies = ({dep}, );')))
+    if ext: embed = product, targets[-1][1]
     products.append(product); groups.append(group)
 pg = obj("PBXGroup", f'name = Products; children = {lst(products)}; sourceTree = "<group>";')
 main = obj("PBXGroup", f'children = {lst(groups + [shared, kitref, config, pg])}; sourceTree = "<group>";')
-root = obj("PBXProject", f'attributes = {{BuildIndependentTargetsInParallel = 1; LastUpgradeCheck = 2730; }}; buildConfigurationList = {configs(debug, release)}; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base, ); mainGroup = {main}; packageReferences = ({pkg}, ); preferredProjectObjectVersion = 77; productRefGroup = {pg}; projectDirPath = ""; projectRoot = ""; targets = {lst(t for _, t in targets)};')
+root = obj("PBXProject", f'attributes = {{BuildIndependentTargetsInParallel = 1; LastUpgradeCheck = 2730; }}; buildConfigurationList = {configs(debug, release)}; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base, ); mainGroup = {main}; packageReferences = ({pkg}, ); preferredProjectObjectVersion = 77; productRefGroup = {pg}; projectDirPath = ""; projectRoot = ""; targets = {lst(t for _, t in targets)};', rootid)
 os.makedirs("Trove.xcodeproj/xcshareddata/xcschemes", exist_ok=True)
 open("Trove.xcodeproj/project.pbxproj", "w").write("// !$*UTF8*$!\n{\n\tarchiveVersion = 1;\n\tclasses = {};\n\tobjectVersion = 77;\n\tobjects = {\n" + "\n".join(objs) + f"\n\t}};\n\trootObject = {root};\n}}\n")
 for name, t in targets:
+    if name == "TroveWidgets": continue
     ref = f'<BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="{t}" BuildableName="{name}.app" BlueprintName="{name}" ReferencedContainer="container:Trove.xcodeproj"/>'
     open(f"Trove.xcodeproj/xcshareddata/xcschemes/{name}.xcscheme", "w").write(f'''<?xml version="1.0" encoding="UTF-8"?>
 <Scheme LastUpgradeVersion="2730" version="1.7">

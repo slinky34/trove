@@ -68,6 +68,11 @@ DEFAULTS: dict[str, Any] = {
     # browser Cookie header from a signed-in, age-verified account.
     "lezhin_cookie": "",
     "mrblue_cookie": "",
+    # Google Drive for personal libraries: an OAuth client of the server's own.
+    "google_client_id": "",
+    "google_client_secret": "",
+    # The most one person's libraries may hold, in GB (0 = no limit).
+    "own_library_limit_gb": 0,
     # Email (send to Kindle / Kobo / any e-reader address)
     "smtp_host": "",
     "smtp_port": "",
@@ -92,7 +97,7 @@ DEFAULTS: dict[str, Any] = {
     "notify_imports": False,
 }
 
-SECRETS = {"lezhin_cookie", "mrblue_cookie", "annas_key", "prowlarr_api_key", "qbittorrent_password", "sabnzbd_api_key", "smtp_password", "notify_urls"}
+SECRETS = {"google_client_secret", "lezhin_cookie", "mrblue_cookie", "annas_key", "prowlarr_api_key", "qbittorrent_password", "sabnzbd_api_key", "smtp_password", "notify_urls"}
 
 
 async def _row(session: AsyncSession) -> ProviderConnection | None:
@@ -151,7 +156,7 @@ async def manga_library(session: AsyncSession, create: bool = True):
     if library is not None and library.media_type == MediaType.COMIC:
         return library
     comics = list((await session.execute(
-        select(Library).where(Library.media_type == MediaType.COMIC).order_by(Library.id)
+        select(Library).where(Library.media_type == MediaType.COMIC, Library.owner_id.is_(None)).order_by(Library.id)
     )).scalars())
     library = next((lib for lib in comics if Path(lib.path).name.lower() in ("manga", "manhwa")), None)
     if library is None and len(comics) == 1:

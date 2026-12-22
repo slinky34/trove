@@ -106,6 +106,9 @@ struct SettingsView: View {
             if session.client != nil {
                 Section { NavigationLink("Tracking", value: Route.tracking) } footer: { Text("Keep MangaUpdates, AniList, Hardcover and others up to date as you read.") }
             }
+            if session.client != nil {
+                Section { NavigationLink("My libraries", value: Route.mine) } footer: { Text("Add your own books, comics and audiobooks, from this device or Google Drive.") }
+            }
             Section("Downloads") {
                 NavigationLink(value: Route.downloads) { LabeledContent("On this device", value: session.downloads.totalBytes.formatted(.byteCount(style: .file))) }
             }

@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
@@ -20,6 +21,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
@@ -209,10 +212,14 @@ class Session(val app: Application) {
         client = TroveClient(base, c, { vault.save("sign-in", TroveJson.encodeToString(it)) }) { scope.launch { signOut(false, "Your sign-in has ended. Sign in again to carry on.") } }
         phase = Phase.READY
     }
+    /** Signed in with a password an admin set: nothing opens until they choose their own. */
+    var choosing by mutableStateOf<Pair<HttpUrl, Credential>?>(null)
+    suspend fun choosePassword(password: String) { val (base, given) = choosing ?: return; val mine = TroveClient.choosePassword(base, given, password); choosing = null; signIn(base, mine) }
     fun signIn(base: HttpUrl, c: Credential) {
+        if (c.pair?.mustChangePassword == true) { choosing = base to c; notice = null; return }
         prefs.edit().putString("server", base.toString()).apply()
         vault.save("sign-in", TroveJson.encodeToString(c)); notice = null
-        open(base, c); refresh()
+        open(base, c); refresh(); scope.launch { Feed.changed(app) }
     }
     fun refresh(): Job = scope.launch {
         val c = client ?: return@launch
@@ -222,7 +229,7 @@ class Session(val app: Application) {
         val base = client?.base ?: return
         player.close(); downloads.stop()
         vault.remove("sign-in"); prefs.edit().remove("user").apply()
-        client = null; user = null; notice = why; phase = Phase.SIGNED_OUT
+        client = null; user = null; notice = why; phase = Phase.SIGNED_OUT; scope.launch { Feed.changed(app) }
         scope.launch(Dispatchers.IO) { File(app.cacheDir, "covers").deleteRecursively(); if (removeDownloads) folder(base).deleteRecursively() }
     }
     /** Where to open: the server's place, or a newer one from this phone still waiting to be sent. */
@@ -235,10 +242,24 @@ class Session(val app: Application) {
     }
 
     // Single sign-on: the browser comes back through MainActivity.
-    fun beginSso(base: HttpUrl): String { val v = TroveClient.newVerifier(); vault.save("sso", "$base $v"); return TroveClient.ssoUrl(base, v).also {
-        // For testing without a browser. It holds only the public half of the check.
-        if (app.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) android.util.Log.d("TroveSso", it)
-    } }
+    fun beginSso(base: HttpUrl): String { val v = TroveClient.newVerifier(); vault.save("sso", "$base $v"); return TroveClient.ssoUrl(base, v).also(::log) }
+    /** For testing without a browser. The address holds only the public half of the check. */
+    private fun log(url: String) { if (app.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) android.util.Log.d("TroveSso", url) }
+    /** A book picked from a widget, waiting for the app to be ready. */
+    var wanted by mutableStateOf<Int?>(null)
+    /** Goes up when libraries or what's in them change here, so lists load again. */
+    var changes by mutableIntStateOf(0)
+    var driveProblem by mutableStateOf<String?>(null)
+    suspend fun beginDrive(): String { val v = TroveClient.newVerifier(); vault.save("drive", v); return client!!.connectDrive(v).also(::log) }
+    fun finishDrive(code: String?, error: String?) {
+        val verifier = vault.load("drive") ?: return
+        vault.remove("drive")
+        if (code == null) { driveProblem = error ?: "Connecting was cancelled."; return }
+        scope.launch {
+            // The app may have been started by this link, before it was signed in.
+            try { snapshotFlow { client }.filterNotNull().first().finishDrive(code, verifier); changes++ } catch (e: TroveError) { driveProblem = e.message }
+        }
+    }
     fun finishSso(code: String?, error: String?) {
         val (server, verifier) = vault.load("sso")?.split(' ') ?: return
         vault.remove("sso")

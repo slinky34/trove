@@ -4,7 +4,7 @@ import { type FormEvent, useEffect, useState } from "react";
 import { OPEN_PANEL, PanelFold } from "../components/Fold";
 import FolderPicker from "../components/FolderPicker";
 import SavedToast from "../components/SavedToast";
-import { ApiError, api, type Library, type MediaType, type Provider, type User } from "../lib/api";
+import { ApiError, api, localTime, type Library, type MediaType, type Provider, type User } from "../lib/api";
 import {
   AccountPanel,
   BackupsPanel,
@@ -23,6 +23,7 @@ import {
   UsersPanel,
 } from "./SettingsExtra";
 import SsoPanel from "./SsoPanel";
+import PersonalLibrariesPanel from "./PersonalLibrariesPanel";
 
 
 type Tab = "libraries" | "sources" | "services" | "users" | "devices" | "account" | "system";
@@ -45,12 +46,13 @@ const SETTINGS_INDEX: { tab: Tab; panel?: string; title: string; words: string }
   { tab: "devices", panel: "send-to-device", title: "Send to device (email)", words: "send kindle email device" },
   { tab: "devices", panel: "kobo-devices", title: "Kobo devices (store sync)", words: "kobo store sync nickel device" },
   { tab: "libraries", panel: "libraries", title: "Libraries", words: "library libraries folder scan bookdrop add rename emoji" },
+  { tab: "libraries", panel: "personal-libraries", title: "Personal libraries & Google Drive", words: "personal private own user libraries google drive client storage limit" },
   { tab: "sources", panel: "sources", title: "Sources & publisher sign-ins", words: "sources cookie lezhin tappytoon manta mangadex sign-in download folder" },
   { tab: "sources", panel: "official-chapter-order", title: "Official chapter order", words: "chapter order official side stories bonus" },
   { tab: "sources", panel: "manga-extensions", title: "Manga extensions", words: "extensions suwayomi manga source repo" },
   { tab: "services", panel: "music-services", title: "Music services", words: "music lidarr spotify services" },
   { tab: "users", panel: "single-sign-on", title: "Single sign-on (SSO)", words: "sso single sign-on oidc openid authentik authelia pocket id latchkey keycloak proxy login" },
-  { tab: "users", panel: "users", title: "Users & access", words: "users access invite admin libraries permissions" },
+  { tab: "users", panel: "users", title: "Users & access", words: "users access invite link sign up magic password admin libraries permissions" },
   { tab: "system", panel: "move-in-from-another-app", title: "Import from another app", words: "import calibre audiobookshelf kavita bookorbit move" },
   { tab: "system", panel: "email-send-to-device", title: "Email server (SMTP)", words: "email smtp mail server" },
   { tab: "system", panel: "notifications", title: "Notifications", words: "notifications discord ntfy webhook alerts" },
@@ -140,6 +142,7 @@ export default function SettingsPage({
             <>
               <QuickSetup onChanged={onLibrariesChanged} />
               <Libraries onChanged={onLibrariesChanged} />
+              <PersonalLibrariesPanel onChanged={onLibrariesChanged} />
             </>
           )}
           {tab === "sources" && (
@@ -334,7 +337,8 @@ function Libraries({ onChanged }: { onChanged: () => void }) {
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const refresh = () => api.libraries().then(setLibraries).catch(() => undefined);
+  // People's own libraries have a panel of their own below.
+  const refresh = () => api.libraries().then((all) => setLibraries(all.filter((l) => !l.owner))).catch(() => undefined);
   useEffect(() => {
     void refresh();
   }, []);
@@ -436,7 +440,7 @@ function Libraries({ onChanged }: { onChanged: () => void }) {
             <code>{library.path}</code>
             <span className="muted small">
               {library.item_count} items ·{" "}
-              {library.last_scan_at ? `scanned ${new Date(library.last_scan_at).toLocaleString()}` : "never scanned"}
+              {library.last_scan_at ? `scanned ${localTime(library.last_scan_at)}` : "never scanned"}
             </span>
             <span style={{ flex: 1 }} />
             {library.media_type !== "podcast" && (
@@ -849,7 +853,7 @@ function KoboDevices() {
             <strong style={{ minWidth: 140 }}>{device.name}</strong>
             <span className="muted">
               {device.last_sync_at
-                ? `last synced ${new Date(device.last_sync_at).toLocaleString()}`
+                ? `last synced ${localTime(device.last_sync_at)}`
                 : "never synced"}
             </span>
             <button

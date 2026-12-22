@@ -10,8 +10,9 @@ struct LibrariesView: View {
         List {
             Section("Libraries") {
                 ForEach(libraries) { l in
-                    NavigationLink(value: Route.library(l)) { LabeledContent { Text("\(l.itemCount)") } label: { Label(l.name, systemImage: l.mediaType.symbol) } }
+                    NavigationLink(value: Route.library(l)) { LabeledContent { Text("\(l.itemCount)") } label: { Label { Text(l.name); if let o = l.owner { Text(l.mine == true ? (l.shared == true ? "Yours, shared" : "Only you") : "Shared by \(o)").font(.caption).foregroundStyle(.secondary) } } icon: { Image(systemName: l.mediaType.symbol) } } }
                 }
+                if session.client != nil { NavigationLink(value: Route.mine) { Label("My libraries", systemImage: "folder.badge.person.crop") } }
             }
             if !shelves.isEmpty {
                 Section("Shelves") {
@@ -77,12 +78,14 @@ struct SeriesLibraryView: View {
         .task(id: "\(sort)|\(read)") { await reload() }
         // Counts change once a chapter has been read; keep the place in the list.
         .onChange(of: router.closed) { Task { await recount() } }
+        .onChange(of: router.changes) { Task { await reload() } }
     }
 
     private func reload() async {
         generation += 1
         rows = []; total = nil; problem = nil; loading = false
-        await more()
+        // On its own, so that a screen being put together again can't stop it halfway and leave the page loading for good.
+        await Task { await more() }.value
     }
     private func recount() async {
         guard !rows.isEmpty, let client = session.client else { return }
@@ -110,6 +113,7 @@ struct SeriesLibraryView: View {
 /// Every title in a library, a page at a time.
 struct TitlesView: View {
     @Environment(AppSession.self) private var session
+    @Environment(Router.self) private var router
     let library: Library
     var each: Binding<Bool>?
     @State private var items: [Item] = []
@@ -147,12 +151,14 @@ struct TitlesView: View {
         }
         .refreshable { await reload() }
         .task(id: sort + status) { await reload() }
+        .onChange(of: router.changes) { Task { await reload() } }
     }
 
     private func reload() async {
         generation += 1
         items = []; total = nil; problem = nil; loading = false
-        await more()
+        // On its own, so that a screen being put together again can't stop it halfway and leave the page loading for good.
+        await Task { await more() }.value
     }
 
     private func more() async {
@@ -191,7 +197,8 @@ struct ShelfView: View {
 
 struct SearchView: View {
     @Environment(AppSession.self) private var session
-    @State private var text = ""
+    @Environment(Router.self) private var router
+    private var text: String { router.search }
     @State private var results: [Item]?
     @State private var problem: String?
 
@@ -204,10 +211,10 @@ struct SearchView: View {
             }
             .navigationTitle("Search")
             #if os(iOS)
-            .searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always), prompt: "Titles, authors, series")
+            .searchable(text: Bindable(router).search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Titles, authors, series")
             .textInputAutocapitalization(.never)
             #else
-            .searchable(text: $text, prompt: "Titles, authors, series")
+            .searchable(text: Bindable(router).search, prompt: "Titles, authors, series")
             #endif
             .autocorrectionDisabled()
             .task(id: text) {
@@ -223,6 +230,8 @@ struct SearchView: View {
 
 struct PodcastsView: View {
     @Environment(AppSession.self) private var session
+    /// One library's shows, or all of them.
+    var library: Library?
     @State private var feeds: [PodcastFeed]?
     @State private var problem: String?
     var body: some View {
@@ -243,8 +252,8 @@ struct PodcastsView: View {
             if let problem { Problem(message: problem) } else if feeds == nil { ProgressView() }
             else if feeds?.isEmpty == true { ContentUnavailableView("No podcasts yet", systemImage: "mic", description: Text("An admin can add them on your Trove server.")) }
         }
-        .navigationTitle("Podcasts")
-        .task { do { feeds = try await session.client?.podcasts() } catch { problem = error.localizedDescription } }
+        .navigationTitle(library?.name ?? "Podcasts")
+        .task { do { feeds = try await session.client?.podcasts(library: library?.id) } catch { problem = error.localizedDescription } }
     }
 }
 

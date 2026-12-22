@@ -28,14 +28,14 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 
 val Ruby = Color(0xFFFA2D48)
-private val Dark = darkColorScheme(primary = Color(0xFFFF5268), onPrimary = Color.White, primaryContainer = Color(0xFF5A1020), onPrimaryContainer = Color(0xFFFFDADF), secondaryContainer = Color(0xFF3B1A22), onSecondaryContainer = Color(0xFFFFDADF),
+internal val Dark = darkColorScheme(primary = Color(0xFFFF5268), onPrimary = Color.White, primaryContainer = Color(0xFF5A1020), onPrimaryContainer = Color(0xFFFFDADF), secondaryContainer = Color(0xFF3B1A22), onSecondaryContainer = Color(0xFFFFDADF),
     background = Color(0xFF0A0D13), surface = Color(0xFF0A0D13), surfaceContainer = Color(0xFF131823), surfaceContainerHigh = Color(0xFF1A2030), surfaceContainerHighest = Color(0xFF222A3B), onBackground = Color(0xFFE9ECF2), onSurface = Color(0xFFE9ECF2), onSurfaceVariant = Color(0xFF9AA3B5))
-private val Light = lightColorScheme(primary = Color(0xFFD81E3A), onPrimary = Color.White, primaryContainer = Color(0xFFFFDADF), onPrimaryContainer = Color(0xFF410010), secondaryContainer = Color(0xFFFFE1E5), onSecondaryContainer = Color(0xFF410010),
+internal val Light = lightColorScheme(primary = Color(0xFFD81E3A), onPrimary = Color.White, primaryContainer = Color(0xFFFFDADF), onPrimaryContainer = Color(0xFF410010), secondaryContainer = Color(0xFFFFE1E5), onSecondaryContainer = Color(0xFF410010),
     background = Color.White, surface = Color.White, surfaceContainer = Color(0xFFF5F5F8), surfaceContainerHigh = Color(0xFFEFEFF3), surfaceContainerHighest = Color(0xFFE6E6EB))
 
 sealed interface Screen {
-    data object Home : Screen; data object Libraries : Screen; data object Search : Screen; data object Requests : Screen; data object Settings : Screen; data object Downloads : Screen; data object Tracking : Screen
-    data class LibraryItems(val library: Library) : Screen; data class ShelfItems(val shelf: Shelf) : Screen; data class Detail(val id: Int) : Screen; data class Series(val id: Int) : Screen; data class Podcast(val feed: PodcastFeed) : Screen
+    data object Home : Screen; data object Libraries : Screen; data object Search : Screen; data object Requests : Screen; data object Settings : Screen; data object Downloads : Screen; data object Tracking : Screen; data object MyLibraries : Screen
+    data class MyLibraryDetail(val id: Int) : Screen; data class LibraryItems(val library: Library) : Screen; data class ShelfItems(val shelf: Shelf) : Screen; data class Detail(val id: Int) : Screen; data class Series(val id: Int) : Screen; data class Podcast(val feed: PodcastFeed) : Screen
 }
 private enum class Tab(val label: String, val icon: ImageVector, val root: Screen) {
     HOME("Home", Icons.Filled.Home, Screen.Home), LIBRARY("Library", Icons.Filled.LibraryBooks, Screen.Libraries), SEARCH("Search", Icons.Filled.Search, Screen.Search),
@@ -76,7 +76,14 @@ class MainActivity : ComponentActivity() {
     }
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); handle(intent) }
     override fun onStart() { super.onStart(); session.refresh() }
-    private fun handle(i: Intent?) { val u = i?.data ?: return; if (u.scheme == "trove" && u.host == "sso") { session.finishSso(u.getQueryParameter("code"), u.getQueryParameter("error")); i.data = null } }
+    private fun handle(i: Intent?) {
+        val u = i?.data ?: return; if (u.scheme != "trove") return
+        // A book picked from a widget.
+        if (u.host == "open") { session.wanted = u.lastPathSegment?.toIntOrNull(); i.data = null; return }
+        val code = u.getQueryParameter("code"); val error = u.getQueryParameter("error")
+        when (u.host) { "sso" -> session.finishSso(code, error); "drive" -> session.finishDrive(code, error); else -> return }
+        i.data = null
+    }
 }
 
 @Composable private fun Main(askNotifications: () -> Unit) {
@@ -84,7 +91,17 @@ class MainActivity : ComponentActivity() {
     var asked by remember { mutableStateOf(false) }
     // Asked for when something first plays, since that's what the notification is for.
     LaunchedEffect(nav.player) { if (nav.player && !asked) { asked = true; askNotifications() } }
-    CompositionLocalProvider(LocalNav provides nav) {
+    LaunchedEffect(session.wanted) {
+        val id = session.wanted ?: return@LaunchedEffect
+        val item = try { session.client?.item(id) } catch (e: TroveError) { session.downloads.saved[id]?.item }
+        session.wanted = null
+        if (item?.readerKind != null) { if (item.readerKind == ReaderKind.AUDIO) nav.reading = null else nav.player = false; nav.open(item) }
+        // Its page says what's wrong, and has a way to try again.
+        else { nav.reading = null; nav.player = false; nav.go(Screen.Detail(id)) }
+    }
+    // The widgets on the home screen show your new place.
+    LaunchedEffect(session.saves) { if (session.saves > 0) Feed.changed(session.app) }
+    CompositionLocalProvider(LocalNav provides nav, LocalFold provides currentFold()) {
         BackHandler(!nav.atHome && nav.reading == null && !nav.player) { nav.back() }
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val wide = maxWidth >= 640.dp
@@ -106,6 +123,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable private fun ScreenFor(s: Screen) = when (s) {
-    Screen.Home -> HomeScreen(); Screen.Libraries -> LibrariesScreen(); Screen.Search -> SearchScreen(); Screen.Requests -> RequestsScreen(); Screen.Settings -> SettingsScreen(); Screen.Downloads -> DownloadsScreen(); Screen.Tracking -> TrackingScreen()
+    Screen.Home -> HomeScreen(); Screen.Libraries -> LibrariesScreen(); Screen.Search -> SearchScreen(); Screen.Requests -> RequestsScreen(); Screen.Settings -> SettingsScreen(); Screen.Downloads -> DownloadsScreen(); Screen.Tracking -> TrackingScreen(); Screen.MyLibraries -> MyLibrariesScreen()
+    is Screen.MyLibraryDetail -> MyLibraryScreen(s.id)
     is Screen.LibraryItems -> LibraryScreen(s.library); is Screen.ShelfItems -> ShelfScreen(s.shelf); is Screen.Detail -> ItemScreen(s.id); is Screen.Series -> SeriesScreen(s.id); is Screen.Podcast -> PodcastScreen(s.feed)
 }

@@ -59,11 +59,11 @@ def _challenge() -> HTTPException:
 
 async def opds_user(request: Request, session: AsyncSession = Depends(get_session)) -> User:
     user = await _opds_user(request, session)
-    from trove.api.access import permissions
+    from trove.api.access import bind_viewer, permissions
 
     if not permissions(user).get("opds"):
         raise HTTPException(403, "OPDS access is turned off for this account")
-    return user
+    return await bind_viewer(session, user)
 
 
 async def _opds_user(request: Request, session: AsyncSession) -> User:
@@ -100,6 +100,8 @@ async def _opds_user(request: Request, session: AsyncSession) -> User:
     if user is None or not user.is_active or not verify_password(password, user.password_hash):
         _auth_cache.pop(header, None)
         ratelimit.failed(*keys)
+        raise _challenge()
+    if user.must_change_password:  # a password someone else set: signing in to Trove comes first
         raise _challenge()
     ratelimit.succeeded(*keys)
     _auth_cache[header] = (user.id, now, user.password_hash)

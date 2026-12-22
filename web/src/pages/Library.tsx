@@ -173,6 +173,8 @@ export default function LibraryPage({
     <>
       <div className="toolbar">
         <h2>{readingOnly ? "In progress" : (library?.name ?? (libraryId ? "Library" : "Browse all"))}</h2>
+        {library?.mine && <Link to="/my-libraries" className="chip chip-link">{library.shared ? "Yours, shared with everyone" : "Only you"}</Link>}
+        {library?.owner && !library.mine && <span className="chip">Shared by {library.owner}</span>}
         {!readingOnly && (
           <>
             <input

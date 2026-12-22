@@ -28,6 +28,12 @@ function modeKey(item: ItemDetail) {
   return item.series_id ? `trove.comicmode.series.${item.series_id}` : "trove.comicmode";
 }
 
+/** Room for two pages side by side. Some folding phones are a little taller than wide when open. */
+const openWide = () => window.innerWidth >= 600 && window.innerWidth > window.innerHeight * 0.85;
+
+/** Set by the app around the page, on a phone that folds. */
+const folds = () => document.documentElement.classList.contains("foldable");
+
 export default function ComicReader() {
   const { itemId } = useParams();
   const id = Number(itemId);
@@ -46,7 +52,17 @@ export default function ComicReader() {
   const [mode, setMode] = useState<Mode>("ltr");
   const [fit, setFit] = useState<Fit>(() => (localStorage.getItem("trove.comicfit") as Fit) || "height");
   const [chrome, setChrome] = useState(true);
-  const [double, setDouble] = useState(() => localStorage.getItem("trove.comicdouble") === "1");
+  // A folding phone (its app says so) shows one page folded and two when it's open wide,
+  // unless you've asked for one. Everywhere else it's one page until you ask for two.
+  const [foldable, setFoldable] = useState(folds);
+  const [open, setOpen] = useState(openWide);
+  const [asked, setAsked] = useState(() => localStorage.getItem("trove.comicdouble"));
+  const double = foldable ? open && asked !== "0" : asked === "1";
+  useEffect(() => {
+    const look = () => { setOpen(openWide()); setFoldable(folds()); };
+    window.addEventListener("resize", look);
+    return () => window.removeEventListener("resize", look);
+  }, []);
   // How you move through a chapter: edge taps turn a page (paged) or scroll a screen
   // (vertical); scrolling means the wheel, trackpad and finger swipes turn pages.
   type Controls = "both" | "tap" | "scroll";
@@ -294,10 +310,9 @@ export default function ComicReader() {
   }
 
   function toggleDouble() {
-    setDouble((d) => {
-      localStorage.setItem("trove.comicdouble", d ? "0" : "1");
-      return !d;
-    });
+    const next = double ? "0" : "1";
+    localStorage.setItem("trove.comicdouble", next);
+    setAsked(next);
   }
 
   const markWide = (i: number) => (e: React.SyntheticEvent<HTMLImageElement>) => {
@@ -513,7 +528,7 @@ export default function ComicReader() {
             <option value="rtl">Right to left (manga)</option>
             <option value="webtoon">Vertical (webtoon)</option>
           </select>
-          {mode !== "webtoon" && (
+          {mode !== "webtoon" && (!foldable || open) && (
             <button className={double ? "primary" : ""} onClick={toggleDouble} title="Two-page spreads">
               {double ? "Two pages" : "One page"}
             </button>

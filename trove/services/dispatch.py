@@ -18,7 +18,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from trove.models import Item, MediaRequest, MediaType, Series
+from trove.models import Item, Library, MediaRequest, MediaType, Series
 from trove.services.music import Deemix, Lidarr, deezer_search, similar
 from trove.services.registry import ServiceError, ServiceNotConnected, ServiceStore
 from trove.sources import books, mangadex
@@ -242,6 +242,13 @@ def _close(a: str, b: str) -> float:
     return SequenceMatcher(None, a.lower(), b.lower()).ratio()
 
 
+def _for_requester(user_id: int):
+    """In a library the person who asked can see: not somebody else's private one."""
+    libs = Library.__table__
+    return Item.library_id.not_in(select(libs.c.id).where(
+        libs.c.owner_id.is_not(None), libs.c.owner_id != user_id, libs.c.shared.is_(False)))
+
+
 async def _in_library(session: AsyncSession, req: MediaRequest) -> bool:
     media_type = _MEDIA_FOR_KIND.get(req.kind)
     if media_type is None:
@@ -250,12 +257,12 @@ async def _in_library(session: AsyncSession, req: MediaRequest) -> bool:
         rows = await session.execute(
             select(Series.name)
             .join(Item, Item.series_id == Series.id)
-            .where(Item.media_type == media_type)
+            .where(Item.media_type == media_type, _for_requester(req.user_id))
             .distinct()
         )
         return any(_close(name, req.title) > 0.85 for name in rows.scalars())
     words = [w for w in req.title.split() if len(w) > 3][:2] or [req.title[:20]]
-    stmt = select(Item.title).where(Item.media_type == media_type)
+    stmt = select(Item.title).where(Item.media_type == media_type, _for_requester(req.user_id))
     for w in words:
         stmt = stmt.where(Item.title.ilike(f"%{w}%"))
     rows = await session.execute(stmt.limit(50))

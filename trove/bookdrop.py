@@ -74,7 +74,7 @@ def _zip_is_comic(path: Path) -> bool:
         with zipfile.ZipFile(path) as zf:
             names = [n.lower() for n in zf.namelist()]
         return sum(n.endswith((".jpg", ".jpeg", ".png", ".webp")) for n in names) >= 3
-    except zipfile.BadZipFile:
+    except (zipfile.BadZipFile, OSError):
         return False
 
 
@@ -120,7 +120,8 @@ def destination(lib_root: Path, kind: str, src: Path, meta: dict[str, Any]) -> P
     author = safe(meta.get("author") or "Unknown Author")
     title = safe(meta.get("title") or src.stem)
     if kind == "audiobook":
-        return lib_root / author / title
+        folder = lib_root / author / title
+        return folder / src.name if src.is_file() else folder
     if kind == "comic":
         return lib_root / safe(meta.get("series") or title) / src.name
     ext = ".kepub.epub" if src.name.lower().endswith(".kepub.epub") else src.suffix.lower()

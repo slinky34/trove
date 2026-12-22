@@ -62,7 +62,7 @@ final class WebReaderModel: NSObject, WKScriptMessageHandler {
         switch m.type {
         case "loaded":
             let path = (kind == .comic ? "/comic/" : "/read/") + String(page.current)
-            run("TroveApp.start(\(ReaderPage.json(["path": path, "settings": Self.settings()])))")
+            run("TroveApp.start(\(ReaderPage.json(["path": path, "settings": Self.settings(), "foldable": foldable])))")
         case "api":
             guard let n = m.n, let method = m.method, let path = m.path else { return }
             Task {
@@ -81,6 +81,9 @@ final class WebReaderModel: NSObject, WKScriptMessageHandler {
         default: break
         }
     }
+
+    /// Known once the phone has been seen open, and it stays one when it's closed again.
+    @ObservationIgnored var foldable = false { didSet { if foldable, !oldValue { run("window.TroveApp && TroveApp.foldable()") } } }
 
     /// What the page remembers (theme, font, reading direction…). Choices made in earlier versions carry over.
     private static func settings() -> [String: String] {
@@ -189,6 +192,7 @@ struct WebReader: View {
                 }
             }
         }
+        .background { GeometryReader { g in let folds = Fold.exists(g); Color.clear.onChange(of: [folds, model != nil], initial: true) { if folds { model?.foldable = true } } } }
         .preferredColorScheme(book.kind == .comic ? .dark : nil)
         .task { if model == nil { model = WebReaderModel(session: session, book: book) } }
         .onChange(of: model?.left) { _, path in

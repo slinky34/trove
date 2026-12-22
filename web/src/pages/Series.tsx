@@ -133,6 +133,16 @@ export default function SeriesPage({ user }: { user: User }) {
     }
   }
 
+  async function removeMine() {
+    if (!s || !confirm(`Delete “${s.name}” from your library, with everything in it? The files are deleted from the server too.`)) return;
+    try {
+      await api.deleteMySeries(s.id);
+      navigate(`/library/${s.library_id}`, { replace: true });
+    } catch (err) {
+      setNote(err instanceof ApiError ? err.message : "Couldn't delete it");
+    }
+  }
+
   return (
     <>
       <div className="series-hero">
@@ -179,13 +189,14 @@ export default function SeriesPage({ user }: { user: User }) {
                 <Download size={16} /> Download ZIP
               </a>
             )}
-            {(s.can_upload || user.is_admin) && (
+            {(s.can_upload || user.is_admin || s.mine) && (
               <MoreMenu>
                 {(close) => (
                   <>
                     {s.can_upload && <button onClick={() => { close(); setDialog("upload"); }}><Upload size={16} /> Upload chapters</button>}
-                    {user.is_admin && <button onClick={() => { close(); setDialog("find"); }}><Search size={16} /> Find metadata</button>}
-                    {user.is_admin && <button onClick={() => { close(); setDialog("edit"); }}><Pencil size={16} /> Edit details</button>}
+                    {(user.is_admin || s.mine) && <button onClick={() => { close(); setDialog("find"); }}><Search size={16} /> Find metadata</button>}
+                    {(user.is_admin || s.mine) && <button onClick={() => { close(); setDialog("edit"); }}><Pencil size={16} /> Edit details</button>}
+                    {s.mine && <button className="danger" onClick={() => { close(); void removeMine(); }}><Trash2 size={16} /> Delete from my library</button>}
                     {user.is_admin && <button onClick={() => { close(); setEditing(true); }}><ListOrdered size={16} /> {books ? "Edit order" : "Edit chapters"}</button>}
                   </>
                 )}

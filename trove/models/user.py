@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, false
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from trove.crypto import EncryptedText
@@ -36,6 +36,8 @@ class User(Base, TimestampMixin):
     permissions: Mapped[str | None] = mapped_column(Text)
     # Bumped on password change/reset: tokens carry it, older ones stop working.
     token_version: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
+    # Someone else set the password (an admin): they pick their own before anything else works.
+    must_change_password: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false(), nullable=False)
     # OpenID Connect `sub` (issuer-scoped) for single sign-on users.
     oidc_subject: Mapped[str | None] = mapped_column(String(255), unique=True, index=True)
 
@@ -45,6 +47,19 @@ class User(Base, TimestampMixin):
     kobo_devices: Mapped[list[KoboDevice]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
     )
+
+
+class Invite(Base, TimestampMixin):
+    """A sign-up link for one person. Used or withdrawn links are deleted."""
+
+    __tablename__ = "invites"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    note: Mapped[str | None] = mapped_column(String(128))
+    # JSON of the Users → Access choices the new account starts with.
+    access: Mapped[str | None] = mapped_column(Text)
+    expires_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
 class UserIntegration(Base, TimestampMixin):

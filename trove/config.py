@@ -78,6 +78,20 @@ class Settings(BaseSettings):
     # internal services through Trove (SSRF).
     allow_private_urls: bool = False
 
+    # Where people's personal libraries live, one folder each. Empty means
+    # /library/personal-libraries, or `libraries` in the data directory when /library isn't
+    # there or can't be written to.
+    user_libraries_path: str = ""
+
+    # --- Google Drive (personal libraries) -------------------------------
+    # The client id and secret are saved in Settings, not here.
+    google_auth_url: str = "https://accounts.google.com/o/oauth2/v2/auth"
+    google_token_url: str = "https://oauth2.googleapis.com/token"
+    google_revoke_url: str = "https://oauth2.googleapis.com/revoke"
+    google_drive_url: str = "https://www.googleapis.com/drive/v3"
+    # How often to look for new files in the Drive folders people watch; 0 = never.
+    drive_check_minutes: int = 10
+
     # --- Scanning ---------------------------------------------------------
     scan_on_startup: bool = True
     scan_interval_minutes: int = 360  # 0 disables periodic rescans

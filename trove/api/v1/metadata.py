@@ -16,7 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from trove.api.deps import current_admin, current_user, metadata_editor
+from trove.api.deps import current_admin, current_user, item_editor
 from trove.db import get_session
 from trove.metadata import EnrichmentService, HardcoverClient, ProviderError, ProviderUnavailable
 from trove.metadata.providers import (
@@ -277,7 +277,7 @@ async def autofill_item(
     author: str | None = Query(default=None, max_length=200),
     providers: str | None = None,
     session: AsyncSession = Depends(get_session),
-    user: User = Depends(metadata_editor),
+    user: User = Depends(item_editor),
 ) -> dict:
     """BookOrbit's Auto-fill: take the best match from each chosen source, in
     order, and use it only to fill fields the book is missing."""
@@ -319,7 +319,7 @@ async def apply_match(
     item_id: int,
     payload: ApplyMatchRequest,
     session: AsyncSession = Depends(get_session),
-    user: User = Depends(metadata_editor),
+    user: User = Depends(item_editor),
 ) -> MatchOut:
     """Apply a specific provider record the user picked.
 
@@ -356,7 +356,7 @@ async def apply_match(
 async def refresh_item(
     item_id: int,
     session: AsyncSession = Depends(get_session),
-    user: User = Depends(metadata_editor),
+    user: User = Depends(item_editor),
 ) -> MatchOut | None:
     """Re-pull metadata: from the record it was matched to, else a fresh match."""
     item = await _load_item(session, item_id)
@@ -405,7 +405,8 @@ async def enrich_in_background(library_id: int, refresh: bool = False) -> None:
     try:
         async with session_scope() as session:
             lib = await session.get(Library, library_id)
-            with activity.task("metadata", "Fetching metadata", lib.name if lib else None) as t:
+            with activity.task("metadata", "Fetching metadata",
+                               await activity.label(session, library_id, lib.name if lib else None)) as t:
                 t["cancellable"] = True
                 applied = await EnrichmentService(session).enrich_library(
                     library_id, None, limit=5000, refresh=refresh, task=t

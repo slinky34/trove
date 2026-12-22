@@ -291,7 +291,8 @@ async def _convert_bg(item_id: int, to: str) -> None:
             return
         files = [(f.fmt, Path(f.path)) for f in item.files if not f.missing]
         author = next((c.author.name for c in item.credits if c.role in ("author", "writer")), None)
-        with activity.task("convert", f"Converting to {to.upper()}", item.title):
+        with activity.task("convert", f"Converting to {to.upper()}",
+                           await activity.label(session, item.library_id, item.title)):
             try:
                 made = await convert.convert(files, to, item.title, author)
             except convert.ConvertError as exc:

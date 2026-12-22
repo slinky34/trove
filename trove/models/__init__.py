@@ -11,7 +11,7 @@ from trove.models.catalog import (
     Tag,
     item_tags,
 )
-from trove.models.library import Library, ScanJob
+from trove.models.library import DriveFile, DriveFolder, Library, ScanJob
 from trove.models.progress import (
     Bookmark,
     Collection,
@@ -31,7 +31,7 @@ from trove.models.requests import (
     PodcastFeed,
     SourceFollow,
 )
-from trove.models.user import ApiKey, KoboDevice, TrackingExclusion, User, UserIntegration
+from trove.models.user import ApiKey, Invite, KoboDevice, TrackingExclusion, User, UserIntegration
 
 __all__ = [
     "ListeningSession",
@@ -41,6 +41,7 @@ __all__ = [
     "Bookmark",
     "Collection",
     "CollectionEntry",
+    "Invite",
     "Item",
     "ItemCredit",
     "KoboDevice",
@@ -59,6 +60,8 @@ __all__ = [
     "ReadingDay",
     "ReadingProgress",
     "ScanJob",
+    "DriveFile",
+    "DriveFolder",
     "ScanStatus",
     "Series",
     "SeriesLink",

@@ -5,6 +5,7 @@ from __future__ import annotations
 import jwt
 from fastapi import Depends, Header, HTTPException, Query, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from trove.db import get_session
@@ -25,6 +26,21 @@ READ_ONLY_ERROR = HTTPException(status.HTTP_403_FORBIDDEN, "This API key is read
 SAFE_METHODS = ("GET", "HEAD", "OPTIONS")
 
 
+# What still works for someone who has to choose their own password first.
+BEFORE_PASSWORD_CHANGE = ("/auth/me", "/me/password")
+
+
+def own_password_first(request: Request, user: User) -> None:
+    """Stop someone still on the password an admin gave them. API keys aren't affected."""
+    if not user.must_change_password or request.url.path.endswith(BEFORE_PASSWORD_CHANGE):
+        return
+    from trove.api.v1.users import must_choose_password
+
+    if must_choose_password(user):
+        raise HTTPException(status.HTTP_403_FORBIDDEN,
+                            "Choose your own password first: open Trove in a browser and sign in.")
+
+
 async def current_user(
     request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
@@ -32,6 +48,7 @@ async def current_user(
     x_api_key: str | None = Header(default=None),
 ) -> User:
     from trove import apikeys
+    from trove.api.access import bind_viewer
 
     # Personal API keys (Settings → Account), as "Bearer trove_…" or X-Api-Key.
     key = x_api_key or (credentials.credentials if credentials else None)
@@ -41,7 +58,7 @@ async def current_user(
             raise CREDENTIALS_ERROR
         if getattr(user, "_key_read_only", False) and request.method not in SAFE_METHODS:
             raise READ_ONLY_ERROR
-        return user
+        return await bind_viewer(session, user)
     if credentials is None or not credentials.credentials:
         raise CREDENTIALS_ERROR
     try:
@@ -58,7 +75,8 @@ async def current_user(
     user = await session.get(User, int(payload["sub"]))
     if user is None or not user.is_active or int(payload.get("ver", 0)) != (user.token_version or 0):
         raise CREDENTIALS_ERROR
-    return user
+    own_password_first(request, user)
+    return await bind_viewer(session, user)
 
 
 async def current_user_or_query_token(
@@ -84,6 +102,7 @@ async def current_user_or_query_token(
     if not access_token:
         raise CREDENTIALS_ERROR
     from trove import apikeys
+    from trove.api.access import bind_viewer
 
     if apikeys.is_key(access_token):
         user = await apikeys.user_for(session, access_token)
@@ -91,7 +110,7 @@ async def current_user_or_query_token(
             raise CREDENTIALS_ERROR
         if getattr(user, "_key_read_only", False) and request.method not in SAFE_METHODS:
             raise READ_ONLY_ERROR
-        return user
+        return await bind_viewer(session, user)
     try:
         payload = decode_token(access_token, expect="access")
     except jwt.PyJWTError as exc:
@@ -99,7 +118,8 @@ async def current_user_or_query_token(
     user = await session.get(User, int(payload["sub"]))
     if user is None or not user.is_active or int(payload.get("ver", 0)) != (user.token_version or 0):
         raise CREDENTIALS_ERROR
-    return user
+    own_password_first(request, user)
+    return await bind_viewer(session, user)
 
 
 async def current_session_user(
@@ -140,4 +160,33 @@ async def metadata_editor(user: User = Depends(current_user)) -> User:
     from trove.api.access import require
 
     require(user, "edit_metadata")
+    return user
+
+
+async def item_editor(item_id: int, session: AsyncSession = Depends(get_session),
+                      user: User = Depends(current_user)) -> User:
+    """Like `metadata_editor`, plus anyone for the items in their own library."""
+    from trove.api.access import owns_library, require
+    from trove.models import Item
+
+    # The id only: a loaded Item would sit in the session without what the endpoint loads with it.
+    library_id = await session.scalar(select(Item.library_id).where(Item.id == item_id))
+    if library_id is None:
+        raise HTTPException(404, "Item not found")
+    if not owns_library(user, library_id):
+        require(user, "edit_metadata")
+    return user
+
+
+async def series_editor(series_id: int, session: AsyncSession = Depends(get_session),
+                        user: User = Depends(current_user)) -> User:
+    """Admins, and anyone for the series in their own library."""
+    from trove.api.access import owns_library
+    from trove.models import Series
+
+    library_id = await session.scalar(select(Series.library_id).where(Series.id == series_id))
+    if library_id is None:
+        raise HTTPException(404, "Series not found")
+    if not owns_library(user, library_id):
+        return await current_admin(user)
     return user

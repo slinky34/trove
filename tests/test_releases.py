@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime as dt
 import uuid
 
+from tests.conftest import own_password
 from trove.models import Item, Library, MediaType, Series
 from trove.scanner.service import _keep_finer_date
 from trove.sources.mangadex import parse_release
@@ -180,7 +181,7 @@ async def test_chapter_upload_permission_and_library_limit(client, session, tmp_
     r = await client.post("/api/v1/users", headers={"Authorization": f"Bearer {admin}"},
                           json={"username": "bob", "password": "correct-horse-battery"})
     bob_id = r.json()["id"]
-    bob = (await client.post("/api/v1/auth/login", json={"username": "bob", "password": "correct-horse-battery"})).json()["access_token"]
+    bob = await own_password(client, "bob", "correct-horse-battery")
     page = [("files", ("1.jpg", b"\xff\xd8x", "image/jpeg"))]
 
     async def upload(series_id):

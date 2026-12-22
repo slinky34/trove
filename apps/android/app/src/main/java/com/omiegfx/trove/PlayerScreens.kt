@@ -43,29 +43,58 @@ import kotlinx.coroutines.launch
     val p = session.player; var drag by remember { mutableStateOf<Float?>(null) }; var chapters by remember { mutableStateOf(false) }; var speed by remember { mutableStateOf(false) }; var sleep by remember { mutableStateOf(false) }; var marks by remember { mutableStateOf(false) }
     BackHandler(onBack = close)
     val item = p.item; if (item == null) { LaunchedEffect(Unit) { close() }; return }
-    Surface(Modifier.fillMaxSize()) { Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp), Arrangement.spacedBy(14.dp), Alignment.CenterHorizontally) {
-        Row(Modifier.fillMaxWidth()) { IconButton(close) { Icon(Icons.Filled.KeyboardArrowDown, "Close") } }
-        Cover(coverOf(item), item.title, 1f, Modifier.widthIn(max = 340.dp).fillMaxWidth(), 16.dp)
-        Text(item.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 2)
-        Text(item.byline, color = Muted); p.chapter?.let { Text(it.title, color = MaterialTheme.colorScheme.primary, maxLines = 1) }
-        p.error?.let { Text(it, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center) }
-        Column(Modifier.widthIn(max = 520.dp)) {
-            val at = drag?.toDouble() ?: p.position
-            Slider(at.toFloat().coerceIn(0f, maxOf(1f, p.duration.toFloat())), { drag = it }, Modifier.semantics { contentDescription = "Position, ${clock(at)} of ${clock(p.duration)}" }, valueRange = 0f..maxOf(1f, p.duration.toFloat()), onValueChangeFinished = { drag?.let { p.seek(it.toDouble()) }; drag = null })
-            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) { Text(clock(at), color = Muted); Text("-" + clock((p.duration - at) / p.rate), color = Muted) }
+    val words: @Composable (small: Boolean) -> Unit = { small ->
+            Text(item.title, style = if (small) MaterialTheme.typography.titleMedium else MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, textAlign = if (small) TextAlign.Start else TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(item.byline, color = Muted, maxLines = 1, overflow = TextOverflow.Ellipsis); p.chapter?.let { Text(it.title, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            p.error?.let { Text(it, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center) }
+    }
+    val buttons: @Composable () -> Unit = {
+            Column(Modifier.widthIn(max = 520.dp)) {
+                val at = drag?.toDouble() ?: p.position
+                Slider(at.toFloat().coerceIn(0f, maxOf(1f, p.duration.toFloat())), { drag = it }, Modifier.semantics { contentDescription = "Position, ${clock(at)} of ${clock(p.duration)}" }, valueRange = 0f..maxOf(1f, p.duration.toFloat()), onValueChangeFinished = { drag?.let { p.seek(it.toDouble()) }; drag = null })
+                Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) { Text(clock(at), color = Muted); Text("-" + clock((p.duration - at) / p.rate), color = Muted) }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton({ p.previousChapter() }) { Icon(Icons.Filled.SkipPrevious, "Previous chapter") }; IconButton({ p.skip(-15.0) }) { Icon(Icons.Filled.Replay, "Back 15 seconds", Modifier.size(32.dp)) }
+                PlayPause(52); IconButton({ p.skip(30.0) }) { Icon(Icons.Filled.Forward30, "Forward 30 seconds", Modifier.size(32.dp)) }; IconButton({ p.nextChapter() }, enabled = p.timeline?.nextChapter(p.position) != null) { Icon(Icons.Filled.SkipNext, "Next chapter") }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box { TextButton({ speed = true }, Modifier.semantics { contentDescription = "Speed, ${p.rate} times" }) { Text("${p.rate.toString().removeSuffix(".0")}×") }
+                    DropdownMenu(speed, { speed = false }) { listOf(.75f, 1f, 1.1f, 1.25f, 1.5f, 1.75f, 2f, 2.5f, 3f).forEach { r -> DropdownMenuItem({ Text("${r.toString().removeSuffix(".0")}×") }, { p.speed(r); speed = false }) } } }
+                Box { TextButton({ sleep = true }) { Icon(Icons.Outlined.Bedtime, null); Text(when (p.sleep) { Player.Sleep.OFF -> " Sleep"; Player.Sleep.CHAPTER -> " End of chapter"; Player.Sleep.TIMED -> { p.position; " " + clock((p.sleepAt - System.currentTimeMillis()) / 1000.0) } }) }
+                    DropdownMenu(sleep, { sleep = false }) { listOf(5, 15, 30, 45, 60).forEach { m -> DropdownMenuItem({ Text("$m minutes") }, { p.sleepIn(m); sleep = false }) }
+                        if (p.chapter != null) DropdownMenuItem({ Text("End of chapter") }, { p.sleepAtChapterEnd(); sleep = false }); if (p.sleep != Player.Sleep.OFF) DropdownMenuItem({ Text("Turn off") }, { p.sleepIn(null); sleep = false }) } }
+                if ((p.timeline?.chapters?.size ?: 0) > 1) TextButton({ chapters = true }) { Icon(Icons.AutoMirrored.Filled.List, null); Text(" Chapters") }
+                IconButton({ marks = true }, enabled = p.timeline != null) { Icon(Icons.Outlined.BookmarkBorder, "Bookmarks") }
+            }
+    }
+    val down: @Composable () -> Unit = { IconButton(close) { Icon(Icons.Filled.KeyboardArrowDown, "Close") } }
+    val bend = LocalFold.current
+    Surface(Modifier.fillMaxSize()) { BoxWithConstraints {
+        val tall = maxHeight
+        // Shut, a phone can go on reporting its fold for a while. The cover screen has no room for two halves.
+        val fold = bend?.takeIf { (if (it.across) maxHeight else maxWidth) >= 560.dp }
+        if (fold != null || (maxWidth > maxHeight * .85f && maxWidth >= 560.dp)) Halves(first = {
+            // Stood half open on a table, the cover is on the upright half and the controls lie flat.
+            BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Start + if (fold?.across == true) WindowInsetsSides.End else WindowInsetsSides.Bottom)).padding(24.dp), Alignment.Center) {
+                Cover(coverOf(item), item.title, 1f, Modifier.width(minOf(maxWidth, maxHeight, 460.dp)), 16.dp)
+            }
+            Box(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Start)).padding(8.dp)) { down() }
+        }, second = {
+            Column(Modifier.align(Alignment.Center).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.End + if (fold?.across == true) WindowInsetsSides.Start else WindowInsetsSides.Top)).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 12.dp), Arrangement.spacedBy(10.dp), Alignment.CenterHorizontally) { words(false); buttons() }
+        })
+        // A Flip's cover screen: the art shrinks so that everything you press is in view.
+        else if (maxHeight < 560.dp) Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp), Arrangement.spacedBy(4.dp), Alignment.CenterHorizontally) {
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                down(); Cover(coverOf(item), item.title, 1f, Modifier.width(64.dp), 8.dp); Column(Modifier.weight(1f)) { words(true) }
+            }
+            buttons()
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton({ p.previousChapter() }) { Icon(Icons.Filled.SkipPrevious, "Previous chapter") }; IconButton({ p.skip(-15.0) }) { Icon(Icons.Filled.Replay, "Back 15 seconds", Modifier.size(32.dp)) }
-            PlayPause(52); IconButton({ p.skip(30.0) }) { Icon(Icons.Filled.Forward30, "Forward 30 seconds", Modifier.size(32.dp)) }; IconButton({ p.nextChapter() }, enabled = p.timeline?.nextChapter(p.position) != null) { Icon(Icons.Filled.SkipNext, "Next chapter") }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box { TextButton({ speed = true }, Modifier.semantics { contentDescription = "Speed, ${p.rate} times" }) { Text("${p.rate.toString().removeSuffix(".0")}×") }
-                DropdownMenu(speed, { speed = false }) { listOf(.75f, 1f, 1.1f, 1.25f, 1.5f, 1.75f, 2f, 2.5f, 3f).forEach { r -> DropdownMenuItem({ Text("${r.toString().removeSuffix(".0")}×") }, { p.speed(r); speed = false }) } } }
-            Box { TextButton({ sleep = true }) { Icon(Icons.Outlined.Bedtime, null); Text(when (p.sleep) { Player.Sleep.OFF -> " Sleep"; Player.Sleep.CHAPTER -> " End of chapter"; Player.Sleep.TIMED -> { p.position; " " + clock((p.sleepAt - System.currentTimeMillis()) / 1000.0) } }) }
-                DropdownMenu(sleep, { sleep = false }) { listOf(5, 15, 30, 45, 60).forEach { m -> DropdownMenuItem({ Text("$m minutes") }, { p.sleepIn(m); sleep = false }) }
-                    if (p.chapter != null) DropdownMenuItem({ Text("End of chapter") }, { p.sleepAtChapterEnd(); sleep = false }); if (p.sleep != Player.Sleep.OFF) DropdownMenuItem({ Text("Turn off") }, { p.sleepIn(null); sleep = false }) } }
-            if ((p.timeline?.chapters?.size ?: 0) > 1) TextButton({ chapters = true }) { Icon(Icons.AutoMirrored.Filled.List, null); Text(" Chapters") }
-            IconButton({ marks = true }, enabled = p.timeline != null) { Icon(Icons.Outlined.BookmarkBorder, "Bookmarks") }
+        else Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp), Arrangement.spacedBy(14.dp), Alignment.CenterHorizontally) {
+            Row(Modifier.fillMaxWidth()) { down() }
+            // The art gives way on a short screen, for the same reason.
+            Cover(coverOf(item), item.title, 1f, Modifier.widthIn(max = minOf(340.dp, tall * .42f, tall - 525.dp).coerceAtLeast(tall * .24f)).fillMaxWidth(), 16.dp)
+            words(false); buttons()
         }
     } }
     if (marks) BookmarkSheet(item) { marks = false }

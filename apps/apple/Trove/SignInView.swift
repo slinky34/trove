@@ -6,6 +6,9 @@ struct SignInView: View {
     @Environment(AppSession.self) private var session
     @Environment(\.webAuthenticationSession) private var web
     @AppStorage("server.address") private var address = ""
+    /// Where Return goes next.
+    private enum Box { case password, again }
+    @FocusState private var box: Box?
     @State private var server: URL?
     @State private var sso: SSOConfig?
     @State private var useKey = false
@@ -13,6 +16,8 @@ struct SignInView: View {
     @State private var secret = ""
     @State private var busy = false
     @State private var problem: String?
+    @State private var fresh = ""
+    @State private var again = ""
 
     var body: some View {
         Form {
@@ -27,7 +32,15 @@ struct SignInView: View {
             }
             .listRowBackground(Color.clear)
 
-            if let server {
+            if session.choosing {
+                Section {
+                    SecureField("New password", text: $fresh).textContentType(.newPassword).submitLabel(.next).onSubmit { box = .again }
+                    SecureField("Same password again", text: $again).textContentType(.newPassword).focused($box, equals: .again).onSubmit { Task { await choose() } }
+                    Button { Task { await choose() } } label: { action("Save and continue") }
+                        .disabled(busy || fresh.count < 8 || again.isEmpty).keyboardShortcut(.defaultAction)
+                    Button("Cancel") { session.stopChoosing(); fresh = ""; again = ""; problem = nil }
+                } header: { Text("Choose your own password") } footer: { Text("The one you were given is temporary. Use at least 8 characters.") }
+            } else if let server {
                 Section {
                     LabeledContent("Server", value: server.host.map { $0 + (server.port.map { ":\($0)" } ?? "") } ?? "")
                     Button("Use a different server") { self.server = nil; problem = nil }
@@ -42,11 +55,11 @@ struct SignInView: View {
                     if useKey {
                         SecureField("API key (trove_…)", text: $secret).onSubmit { Task { await signIn(server) } }
                     } else {
-                        TextField("Username", text: $username).textContentType(.username).autocorrectionDisabled()
+                        TextField("Username", text: $username).textContentType(.username).autocorrectionDisabled().submitLabel(.next).onSubmit { box = .password }
                             #if os(iOS)
                             .textInputAutocapitalization(.never)
                             #endif
-                        SecureField("Password", text: $secret).textContentType(.password).onSubmit { Task { await signIn(server) } }
+                        SecureField("Password", text: $secret).textContentType(.password).focused($box, equals: .password).onSubmit { Task { await signIn(server) } }
                     }
                     Button { Task { await signIn(server) } } label: { action("Sign in") }
                         .disabled(busy || secret.isEmpty || (!useKey && username.isEmpty)).keyboardShortcut(.defaultAction)
@@ -95,6 +108,14 @@ struct SignInView: View {
                 : try await TroveClient.signIn(server, username: username, password: secret)
             secret = ""
             await session.signIn(server, credential)
+        }
+    }
+
+    private func choose() async {
+        await attempt {
+            guard fresh == again else { throw TroveError.http(400, "The two passwords aren't the same.") }
+            try await session.choosePassword(fresh)
+            fresh = ""; again = ""
         }
     }
 

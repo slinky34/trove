@@ -8,11 +8,26 @@ Apps for a Trove server: books, audiobooks, podcasts and comics. They have their
 | `android/` | Android phones and tablets | `./gradlew :app:assembleDebug` (see `env.sh`) |
 | `desktop/` | Windows and Linux: the server's own web app in a window | `npm ci && npm run dist` |
 | `reader/www/` | The web app's own book and comic readers, packed for the Apple and Android apps. Built, not edited: after changing `Reader.tsx`, `ComicReader.tsx` or `readerApp.tsx` in `web/src`, run `npm run build:readers` in `web/` (it also copies them to `apple/Trove/Reader/`) | |
-| `testserver/` | A throwaway Trove on 127.0.0.1:11999 with made-up media | `testserver/run.sh` |
+| `testserver/` | A throwaway Trove on 127.0.0.1:11999 with made-up media, and a pretend Google Drive that is a folder on disk | `testserver/run.sh` |
 
-Server settings, libraries and users are managed on Trove's web pages, not in the apps.
+Server settings, server libraries and users are managed on Trove's web pages, not in the apps.
+Libraries of your own (Settings → My libraries) need Trove 0.38 or newer. Sign-up links open in a browser; the account then signs in to the apps. On Windows and Linux, connect Google Drive once from an ordinary browser.
 Apple TV has audiobooks, podcasts and comics; tvOS can't show EPUBs or PDFs.
 Single sign-on in the phone, tablet and Mac apps needs Trove 0.37 or newer. The Windows and Linux app uses the web sign-in, so any version works.
+
+## Widgets
+
+**Continue** and **New chapters**, for the home screens of iPhone, iPad, Mac and Android, and the iPhone's Lock Screen.
+Tapping a book opens it at your place. On Apple devices they're an extension of their own (`apple/TroveWidgets`,
+`TroveKit/WidgetFeed.swift`) that reads the app's sign-in from its keychain group; on Android they're in `Widgets.kt`.
+They ask the server for news every half hour or so, and right after you stop reading.
+
+## Folding phones
+
+- Comics show one page on a folded phone and two facing pages on an open one, unless you picked one page while it was open.
+- Half open, the player and the series page split at the fold, so nothing sits across it.
+- iPhone Duo: `Trove/Folding.swift` asks iOS 27.1 where the fold is. `Spot` in `TroveApp.swift` keeps your place while the tabs and the sidebar swap; the window may be rebuilt when the phone opens, so it lives in the router.
+- Galaxy Fold and Flip: `Folding.kt`, from Jetpack WindowManager. The Flip's cover screen has its own two widgets.
 
 ## Tests
 

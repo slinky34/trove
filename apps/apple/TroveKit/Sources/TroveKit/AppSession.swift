@@ -16,9 +16,13 @@ public final class AppSession {
     public let player = AudioPlayer()
     public private(set) var outbox: ProgressOutbox
 
+    /// Signed in with a password an admin set: nothing opens until they choose their own.
+    public private(set) var choosing = false
+    private var waiting: (base: URL, credential: Credential)?
+
     private let vault: Vault
     private let home: URL
-    private static let key = "server"
+    private nonisolated static let key = "server"
 
     public init(vault: Vault = KeychainVault(), home: URL? = nil) {
         self.vault = vault
@@ -35,17 +39,30 @@ public final class AppSession {
 
     public func start() async {
         guard phase == .starting else { return }
-        if let data = vault.read(Self.key), let s = try? JSONDecoder().decode(Saved.self, from: data) {
-            open(s.base, s.credential)
+        if let (base, credential) = Self.saved(in: vault) {
+            open(base, credential)
             await refresh()
         } else { phase = .signedOut }
     }
 
     public func signIn(_ base: URL, _ credential: Credential) async {
+        if credential.needsOwnPassword { waiting = (base, credential); choosing = true; notice = nil; return }
         store(base, credential)
         notice = nil
         open(base, credential)
         await refresh()
+    }
+
+    public func choosePassword(_ password: String, session: URLSession = TroveClient.makeSession()) async throws {
+        guard let w = waiting else { return }
+        let mine = try await TroveClient.choosePassword(w.base, w.credential, password, session: session)
+        stopChoosing()
+        await signIn(w.base, mine)
+    }
+    public func stopChoosing() { waiting = nil; choosing = false }
+
+    nonisolated static func saved(in vault: Vault) -> (URL, Credential)? {
+        vault.read(key).flatMap { try? JSONDecoder().decode(Saved.self, from: $0) }.map { ($0.base, $0.credential) }
     }
 
     private func store(_ base: URL, _ credential: Credential?) {
