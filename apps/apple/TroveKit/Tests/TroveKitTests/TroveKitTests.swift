@@ -214,6 +214,23 @@ final class TroveKitTests: XCTestCase {
     }
 
     func testProgressStaysInRange() { XCTAssertEqual(ProgressUpdate(percent: 100.04).percent, 100); XCTAssertEqual(ProgressUpdate(percent: -1).percent, 0) }
+    @MainActor func testDownloadsWaitTheirTurnAndCarryOn() async throws {
+        let root = temp(), c = client()
+        func item(_ id: Int) -> String { #"{"id":\#(id),"libraryId":1,"mediaType":"comic","title":"Chapter \#(id)","seriesId":4,"seriesName":"Story","authors":[],"narrators":[],"hasCover":false,"formats":["cbz"]}"# }
+        let asks = try (1...4).map { Downloads.Ask(try TroveJSON.decoder.decode(Item.self, from: Data(item($0).utf8))) }
+        XCTAssertEqual(asks[0].title, "Story"); XCTAssertEqual(asks[0].detail, "Chapter 1"); XCTAssertEqual(asks[0].series, 4)
+        Stub.answer = { _ in (500, "{}") }
+        let d = Downloads(root: root); d.start(asks, client: c); d.start(asks, client: c)
+        XCTAssertEqual(d.asks.map(\.id), [1, 2, 3, 4])
+        XCTAssertEqual(d.state(1), .running(0)); XCTAssertEqual(d.state(2), .running(0)); XCTAssertEqual(d.state(3), .waiting)
+        d.cancel(3); XCTAssertEqual(d.state(3), .none)
+        for _ in 0..<200 where [1, 2, 4].contains(where: { if case .failed = d.state($0) { false } else { true } }) { try await Task.sleep(for: .milliseconds(10)) }
+        if case .failed = d.state(4) {} else { XCTFail("the last one never had its turn") }
+        // Closed and opened again: the ones not finished are still listed, and one put back in the list goes last.
+        let again = Downloads(root: root); XCTAssertEqual(again.asks.map(\.id), [1, 2, 4]); XCTAssertEqual(again.state(1), .waiting)
+        again.remove([1, 2, 4]); XCTAssertTrue(Downloads(root: root).asks.isEmpty)
+    }
+
     func testFormatsCannotShapeAPath() { XCTAssertEqual(Downloads.safe("../../x"), "x"); XCTAssertEqual(Downloads.safe("//"), "bin") }
 
     @MainActor func testOwnPasswordFirst() async throws {

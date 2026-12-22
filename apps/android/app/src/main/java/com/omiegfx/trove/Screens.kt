@@ -321,24 +321,15 @@ private var lastHome: Pair<TroveClient, HomeData>? = null
     }
 }
 
-@Composable fun DownloadsScreen() {
-    val nav = LocalNav.current; val d = session.downloads; val context = LocalContext.current
-    Page("Downloads") { LazyColumn(Modifier.fillMaxSize()) {
-        items(d.active.keys.sorted()) { id -> val s = d.state(id)
-            ListItem({ Text(if (s is Downloads.State.Failed) s.message else "Downloading…") }, supportingContent = { if (s is Downloads.State.Running) LinearProgressIndicator({ s.fraction }, Modifier.fillMaxWidth()) }, trailingContent = { IconButton({ d.remove(id) }) { Icon(Icons.Filled.Close, "Cancel") } }) }
-        items(d.saved.values.sortedBy { it.item.title }, key = { it.item.id }) { m ->
-            ListItem({ Text(m.item.cardTitle, maxLines = 2) }, Modifier.clickable { nav.open(m.item) }, supportingContent = { Text((if (m.item.comicSeriesId != null) m.item.cardDetail + " · " else "") + Formatter.formatShortFileSize(context, m.bytes)) }, leadingContent = { Cover(coverOf(m.item), m.item.title, m.item.mediaType.coverRatio, Modifier.width(44.dp), 5.dp) }, trailingContent = { IconButton({ d.remove(m.item.id) }) { Icon(Icons.Outlined.Delete, "Remove ${m.item.title}") } }) }
-        if (d.saved.isEmpty() && d.active.isEmpty()) item { Empty("No downloads", "Download a book, audiobook or chapter to open it without a connection.") }
-    } }
-}
-
 // MARK: One title
 
 @Composable fun DownloadButton(item: Item) {
-    val d = session.downloads; var ask by remember { mutableStateOf(false) }
+    val d = session.downloads; var ask by remember { mutableStateOf(false) }; val nav = LocalNav.current
+    fun look() = nav.go(Screen.DownloadParts(item.id, item.title))
     when (val s = d.state(item.id)) {
         Downloads.State.None, is Downloads.State.Failed -> FilledTonalIconButton({ d.start(item, session.client!!) }, enabled = item.readerKind != null) { if (s is Downloads.State.Failed) Icon(Icons.Filled.Refresh, "Download failed. ${s.message} Try again") else Icon(Icons.Outlined.Download, "Download") }
-        is Downloads.State.Running -> FilledTonalIconButton({ d.remove(item.id) }) { CircularProgressIndicator({ s.fraction }, Modifier.size(22.dp).semantics { contentDescription = "Cancel download" }) }
+        Downloads.State.Waiting -> FilledTonalIconButton({ look() }) { Icon(Icons.Outlined.Schedule, "Waiting to download. See details") }
+        is Downloads.State.Running -> FilledTonalIconButton({ look() }) { CircularProgressIndicator({ s.fraction }, Modifier.size(22.dp).semantics { contentDescription = "Downloading. See details" }) }
         Downloads.State.Done -> FilledTonalIconButton({ ask = true }) { Icon(Icons.Filled.DownloadDone, "Downloaded") }
     }
     if (ask) AlertDialog({ ask = false }, { TextButton({ d.remove(item.id); ask = false }) { Text("Remove") } }, dismissButton = { TextButton({ ask = false }) { Text("Cancel") } }, title = { Text("Remove this download?") }, text = { Text("It stays on your server.") })
@@ -404,15 +395,35 @@ private var lastHome: Pair<TroveClient, HomeData>? = null
 
 @Composable fun SeriesScreen(id: Int) {
     val nav = LocalNav.current; val scope = rememberCoroutineScope(); var menu by remember { mutableStateOf(false) }; val prefs = LocalContext.current.getSharedPreferences("trove", 0); var newest by remember { mutableStateOf(prefs.getBoolean("newestFirst", false)) }; var deleting by remember { mutableStateOf(false) }; var failed by remember { mutableStateOf<String?>(null) }
+    val d = session.downloads; var saving by remember { mutableStateOf(false) }
+    /** Chapters ticked to download, or null when not choosing. */
+    var picked by remember { mutableStateOf<Set<Int>?>(null) }
     val (s, problem, again) = load(id, session.saves) { session.client!!.series(id) }
     fun act(work: suspend (TroveClient) -> Unit) { menu = false; scope.launch { try { work(session.client!!); again() } catch (e: TroveError) { failed = e.message } } }
     fun open(i: Int) { scope.launch { try { nav.open(session.downloads.saved[i]?.item ?: session.client!!.item(i)) } catch (e: TroveError) { failed = e.message } } }
-    Page(s?.name ?: "", { Box { IconButton({ menu = true }) { Icon(Icons.Filled.MoreVert, "Options") }
+    // Not here, not on the way, or worth another try.
+    fun wants(e: SeriesEntry) = d.state(e.id).let { it == Downloads.State.None || it is Downloads.State.Failed }
+    fun fetch(list: List<SeriesEntry>) { saving = false; picked = null; val c = session.client; if (s != null && c != null) d.start(list.map { Downloads.Ask.of(it, s) }, c) }
+    val left = s?.readingOrder?.filter(::wants).orEmpty(); val unread = left.filter { !it.read }; val things = if (s?.mediaType == MediaType.COMIC) "chapters" else "books"
+    androidx.activity.compose.BackHandler(picked != null) { picked = null }
+    Page(picked?.let { "${it.size} chosen" } ?: s?.name ?: "", { val now = picked
+        if (now != null) {
+            TextButton({ picked = if (now.size == left.size) emptySet() else left.map { it.id }.toSet() }) { Text(if (now.size == left.size) "None" else "All") }
+            TextButton({ fetch(left.filter { it.id in now }) }, enabled = now.isNotEmpty()) { Text("Download") }
+            IconButton({ picked = null }) { Icon(Icons.Filled.Close, "Stop choosing") }
+        } else { if (s != null) Box { IconButton({ saving = true }) { Icon(Icons.Outlined.Download, "Download $things") }
+            DropdownMenu(saving, { saving = false }) {
+                DropdownMenuItem({ Text("All $things (${left.size})") }, { fetch(left) }, enabled = left.isNotEmpty())
+                DropdownMenuItem({ Text("All unread (${unread.size})") }, { fetch(unread) }, enabled = unread.isNotEmpty())
+                DropdownMenuItem({ Text("Next 5 unread") }, { fetch(unread.take(5)) }, enabled = unread.isNotEmpty())
+                DropdownMenuItem({ Text("Choose $things…") }, { saving = false; picked = emptySet() }, enabled = left.isNotEmpty())
+                if (s.mediaType == MediaType.COMIC && d.asks.any { it.series == id } || d.saved.values.any { it.item.comicSeriesId == id }) DropdownMenuItem({ Text("See downloads") }, { saving = false; nav.go(Screen.DownloadedSeries(id, s.name)) })
+            } }
+          Box { IconButton({ menu = true }) { Icon(Icons.Filled.MoreVert, "Options") }
         DropdownMenu(menu, { menu = false }) {
             DropdownMenuItem({ Text("Mark all as read") }, { act { it.markSeries(id, true) } }); DropdownMenuItem({ Text("Mark all as unread") }, { act { it.markSeries(id, false) } })
-            DropdownMenuItem({ Text("Download next 5 unread") }, { act { c -> s?.readingOrder?.filter { !it.read && session.downloads.state(it.id) == Downloads.State.None }?.take(5)?.forEach { session.downloads.start(c.item(it.id), c) } } })
             if (s?.mine == true) DropdownMenuItem({ Text("Delete from my library", color = MaterialTheme.colorScheme.error) }, { menu = false; deleting = true })
-        } } }) {
+        } } } }) {
         if (s != null) BoxWithConstraints { val open = maxWidth >= 600.dp
           val about: LazyListScope.() -> Unit = {
             item { Row(Modifier.padding(16.dp), Arrangement.spacedBy(16.dp)) {
@@ -432,10 +443,11 @@ private var lastHome: Pair<TroveClient, HomeData>? = null
                     Text(title, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleMedium)
                     if (list.size > 1) TextButton({ newest = !newest; prefs.edit().putBoolean("newestFirst", newest).apply() }) { Icon(if (newest) Icons.Filled.ArrowUpward else Icons.Filled.ArrowDownward, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(if (newest) "Newest first" else "Oldest first") }
                 } }
-                items(if (newest) list.reversed() else list, key = { it.id }) { e -> ListItem({ Text(e.label, fontWeight = if (e.read) FontWeight.Normal else FontWeight.SemiBold) }, Modifier.clickable { open(e.id) },
+                items(if (newest) list.reversed() else list, key = { it.id }) { e -> ListItem({ Text(e.label, fontWeight = if (e.read) FontWeight.Normal else FontWeight.SemiBold) }, Modifier.clickable { val now = picked; if (now == null) open(e.id) else if (wants(e)) picked = if (e.id in now) now - e.id else now + e.id },
                     supportingContent = (e.officialTitle ?: e.title.takeIf { it != e.label })?.let { { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
-                    trailingContent = { Row(verticalAlignment = Alignment.CenterVertically) { if (session.downloads.state(e.id) == Downloads.State.Done) Icon(Icons.Filled.DownloadDone, "Downloaded", tint = Muted); val p = e.progress?.percent ?: 0.0
-                        if (!e.read && p > 0) Text("${p.toInt()}%", color = Ruby); IconButton({ act { it.markSeries(id, !e.read, listOf(e.id)) } }) { Icon(if (e.read) Icons.Filled.CheckCircle else Icons.Outlined.Circle, if (e.read) "Read. Mark as unread" else "Mark as read", tint = Muted) } } }) }
+                    leadingContent = picked?.let { now -> { if (wants(e)) Checkbox(e.id in now, { on -> picked = if (on) now + e.id else now - e.id }) else Box(Modifier.size(48.dp), Alignment.Center) { DownloadMark(e.id) } } },
+                    trailingContent = if (picked != null) null else { { Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) { DownloadMark(e.id); val p = e.progress?.percent ?: 0.0
+                        if (!e.read && p > 0) Text("${p.toInt()}%", color = Ruby); IconButton({ act { it.markSeries(id, !e.read, listOf(e.id)) } }) { Icon(if (e.read) Icons.Filled.CheckCircle else Icons.Outlined.Circle, if (e.read) "Read. Mark as unread" else "Mark as read", tint = Muted) } } } }) }
             } }
           }
           // Opened out, the story is on one side and its chapters on the other.

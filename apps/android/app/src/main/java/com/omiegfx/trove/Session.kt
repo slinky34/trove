@@ -114,74 +114,6 @@ fun ReadProgress.with(u: ProgressUpdate, at: Long): ReadProgress {
         status = u.status ?: if (percent >= 97) "finished" else if (percent > 0) "reading" else status, lastReadAt = Instant.ofEpochMilli(at).toString())
 }
 
-/** Books kept on the phone: a folder each, comics as single pages, usable once the manifest is written. */
-class Downloads(private val root: File, private val scope: CoroutineScope) {
-    @Serializable data class Manifest(val item: Item, val audio: AudioInfo? = null, val pageCount: Int? = null, val files: Map<Int, String>, val cover: Boolean, val bytes: Long)
-    sealed interface State { data object None : State; data class Running(val fraction: Float) : State; data object Done : State; data class Failed(val message: String) : State }
-    val saved = mutableStateMapOf<Int, Manifest>()
-    val active = mutableStateMapOf<Int, State>()
-    private val jobs = HashMap<Int, Job>()
-    private val slots = Semaphore(2)
-    private val writing = Mutex()
-
-    init { root.listFiles()?.forEach { d -> runCatching { TroveJson.decodeFromString<Manifest>(File(d, "manifest.json").readText()) }.getOrNull()?.let { saved[it.item.id] = it } } }
-
-    private fun dir(id: Int) = File(root, "$id")
-    fun state(id: Int): State = if (id in saved) State.Done else active[id] ?: State.None
-    fun file(id: Int, n: Int = 0): File? = saved[id]?.files?.get(n)?.let { File(dir(id), it) }
-    fun cover(id: Int): File? = saved[id]?.takeIf { it.cover }?.let { File(dir(id), "cover") }
-    val total get() = saved.values.sumOf { it.bytes }
-
-    fun start(item: Item, client: TroveClient) {
-        if (item.id in saved || jobs[item.id]?.isActive == true) return
-        active[item.id] = State.Running(0f)
-        jobs[item.id] = scope.launch {
-            try {
-                val m = slots.withPermit { fetch(item.id, client) }
-                saved[item.id] = m; active.remove(item.id)
-            } catch (e: CancellationException) { withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) { dir(item.id).deleteRecursively() }; throw e
-            } catch (e: IOException) { withContext(Dispatchers.IO) { dir(item.id).deleteRecursively() }; active[item.id] = State.Failed(e.message ?: "The download stopped.") }
-        }
-    }
-    private suspend fun fetch(id: Int, client: TroveClient): Manifest = withContext(Dispatchers.IO) {
-        val item = client.item(id); val dir = dir(id).apply { deleteRecursively(); mkdirs() }; val files = HashMap<Int, String>()
-        fun progress(f: Float) { scope.launch { if (jobs[id]?.isActive == true && id !in saved) active[id] = State.Running(f) } }
-        suspend fun get(url: String, to: File, part: (Float) -> Unit = {}) {
-            client.http.newCall(Request.Builder().url(url).build()).execute().use { r ->
-                if (!r.isSuccessful) throw TroveError(r.code, "The server answered with an error (${r.code}).")
-                val size = r.body.contentLength(); var done = 0L; var told = 0L
-                r.body.byteStream().use { i -> to.outputStream().use { o ->
-                    val buf = ByteArray(1 shl 16)
-                    while (true) { ensureActive(); val n = i.read(buf); if (n < 0) break; o.write(buf, 0, n); done += n; if (size > 0 && done - told > 1 shl 18) { told = done; part(done.toFloat() / size) } }
-                } }
-                if (size >= 0 && done != size) throw TroveError(0, "The connection dropped.")
-            }
-        }
-        var audio: AudioInfo? = null; var pages: Int? = null
-        when (item.readerKind) {
-            ReaderKind.AUDIO -> { val a = client.audio(id); audio = a
-                val from = if (a.tracks.isEmpty()) listOf(0 to (a.remoteUrl ?: throw TroveError(404, "There's no audio to download."))) else a.tracks.map { it.sequence to client.file(id, sequence = it.sequence) }
-                from.forEachIndexed { i, (n, u) -> get(u, File(dir, "audio-$n")) { f -> progress((i + f) / from.size) }; files[n] = "audio-$n"; progress((i + 1f) / from.size) } }
-            ReaderKind.COMIC -> { val n = client.pageCount(id); if (n == 0) throw TroveError(404, "This chapter has no pages."); pages = n
-                for (p in 0 until n) { get(client.page(id, p), File(dir, "page-$p")); files[p] = "page-$p"; progress((p + 1f) / n) } }
-            ReaderKind.EPUB, ReaderKind.PDF -> { val f = if (item.readerKind == ReaderKind.EPUB) item.ebookFormat ?: "epub" else "pdf"; get(client.file(id, f), File(dir, "book.$f"), ::progress); files[0] = "book.$f" }
-            null -> throw TroveError(415, "The app can't open this kind of file.")
-        }
-        val cover = item.hasCover && try { get(client.cover(id), File(dir, "cover")); true } catch (e: IOException) { false }
-        val m = Manifest(item, audio, pages, files, cover, dir.listFiles()!!.sumOf { it.length() })
-        File(dir, "manifest.json").writeText(TroveJson.encodeToString(m)); m
-    }
-    /** A download has to open where you are now with no connection, not where you were when you made it. */
-    fun keep(id: Int, place: (ReadProgress) -> ReadProgress) {
-        val m = saved[id] ?: return; val next = place(m.item.progress ?: ReadProgress())
-        if (next == m.item.progress) return
-        saved[id] = m.copy(item = m.item.copy(progress = next))
-        scope.launch(Dispatchers.IO) { writing.withLock { saved[id]?.let { now -> runCatching { val t = File(dir(id), "manifest.tmp"); t.writeText(TroveJson.encodeToString(now)); t.renameTo(File(dir(id), "manifest.json")) } } } }
-    }
-    fun remove(id: Int) { jobs.remove(id)?.cancel(); active.remove(id); if (saved.remove(id) != null) scope.launch(Dispatchers.IO) { dir(id).deleteRecursively() } }
-    fun stop() { jobs.values.forEach { it.cancel() }; jobs.clear(); active.clear() }
-}
-
 class Session(val app: Application) {
     enum class Phase { STARTING, SIGNED_OUT, READY }
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -223,7 +155,7 @@ class Session(val app: Application) {
     }
     fun refresh(): Job = scope.launch {
         val c = client ?: return@launch
-        try { val u = c.me(); user = u; offline = false; prefs.edit().putString("user", TroveJson.encodeToString(u)).apply(); outbox.flush(c) } catch (e: TroveError) { if (e.temporary) offline = true }
+        try { val u = c.me(); user = u; offline = false; prefs.edit().putString("user", TroveJson.encodeToString(u)).apply(); downloads.carryOn(c); outbox.flush(c) } catch (e: TroveError) { if (e.temporary) offline = true }
     }
     fun signOut(removeDownloads: Boolean, why: String? = null) {
         val base = client?.base ?: return

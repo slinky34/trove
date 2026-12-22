@@ -157,8 +157,8 @@ struct DownloadButton: View {
         Group {
             switch d.state(item.id) {
             case .none: Button("Download", systemImage: "arrow.down.circle") { start() }
-            case .waiting: Button { d.cancel(item.id) } label: { ProgressView().controlSize(.small) }.accessibilityLabel("Cancel download")
-            case .running(let f): Button { d.cancel(item.id) } label: { ProgressView(value: f).progressViewStyle(.circular).controlSize(.small) }.accessibilityLabel("Cancel download, \(Int(f * 100))% done")
+            case .waiting: NavigationLink(value: Route.parts(item.id, item.title)) { Image(systemName: "clock") }.accessibilityLabel("Waiting to download. See details")
+            case .running(let f): NavigationLink(value: Route.parts(item.id, item.title)) { ProgressView(value: f).progressViewStyle(.circular).controlSize(.small) }.accessibilityLabel("Downloading, \(Int(f * 100))% done. See details")
             case .done: Button("Downloaded", systemImage: "checkmark.circle.fill") { confirm = true }
             case .failed(let m): Button("Download failed. \(m) Try again", systemImage: "exclamationmark.arrow.circlepath") { d.cancel(item.id); start() }.help(m)
             }
@@ -202,6 +202,8 @@ struct SeriesView: View {
     @AppStorage("series.newestFirst") private var newest = false
     @State private var deleting = false
     @State private var actionProblem: String?
+    /// Chapters ticked to download, or nil when not choosing.
+    @State private var picked: Set<Int>?
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -211,16 +213,31 @@ struct SeriesView: View {
             else { list(about: true, parts: true) }
         }
         .overlay { if series == nil { if let problem { Problem(message: problem) { Task { await load() } } } else { ProgressView() } } }
-        .navigationTitle(series?.name ?? "")
+        .navigationTitle(picked.map { "\($0.count) chosen" } ?? series?.name ?? "")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .toolbar {
+            if let now = picked {
+                Button(now.count == left.count ? "None" : "All") { picked = now.count == left.count ? [] : Set(left.map(\.id)) }
+                Button("Download") { fetch(left.filter { now.contains($0.id) }) }.disabled(now.isEmpty)
+                Button("Cancel") { picked = nil }
+            } else {
+            if let s = series {
+                let unread = left.filter { !$0.read }, things = s.mediaType == .comic ? "chapters" : "books"
+                Menu("Download \(things)", systemImage: "arrow.down.circle") {
+                    Button("All \(things) (\(left.count))") { fetch(left) }.disabled(left.isEmpty)
+                    Button("All unread (\(unread.count))") { fetch(unread) }.disabled(unread.isEmpty)
+                    Button("Next 5 unread") { fetch(Array(unread.prefix(5))) }.disabled(unread.isEmpty)
+                    Button("Choose \(things)…") { picked = [] }.disabled(left.isEmpty)
+                    if session.downloads.asks.contains(where: { $0.series == id }) || !session.downloads.chapters(of: id).isEmpty { Divider(); NavigationLink("See downloads", value: Route.downloaded(id, s.name)) }
+                }
+            }
             Menu("Options", systemImage: "ellipsis.circle") {
                 Button("Mark all as read", systemImage: "checkmark.circle") { mark(true, nil) }
                 Button("Mark all as unread", systemImage: "circle") { mark(false, nil) }
-                Button("Download next 5 unread", systemImage: "arrow.down.circle") { downloadNext() }
                 if series?.mine == true { Divider(); Button("Delete from my library", systemImage: "trash", role: .destructive) { deleting = true } }
+            }
             }
         }
         .confirmationDialog("Delete “\(series?.name ?? "")” and everything in it?", isPresented: $deleting, titleVisibility: .visible) {
@@ -276,20 +293,23 @@ struct SeriesView: View {
         if !entries.isEmpty {
             Section {
                 ForEach(newest ? entries.reversed() : entries) { e in
-                    Button { open(e.id) } label: {
+                    Button { tap(e) } label: {
                         HStack {
+                            if let now = picked, wants(e) { Image(systemName: now.contains(e.id) ? "checkmark.circle.fill" : "circle").foregroundStyle(now.contains(e.id) ? Theme.accent : .secondary) }
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(e.label).fontWeight(e.read ? .regular : .semibold)
                                 if let t = e.officialTitle ?? (e.title != e.label ? e.title : nil) { Text(t).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
                             }
                             Spacer()
-                            if session.downloads.state(e.id) == .done { Image(systemName: "arrow.down.circle.fill").foregroundStyle(.secondary).accessibilityLabel("Downloaded") }
+                            DownloadMark(id: e.id)
                             if e.read { Image(systemName: "checkmark").foregroundStyle(.secondary).accessibilityLabel("Read") }
                             else if let p = e.progress?.percent, p > 0 { Text("\(Int(p))%").font(.caption).foregroundStyle(Theme.accent) }
                         }.contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .accessibilityAddTraits(picked?.contains(e.id) == true ? .isSelected : [])
                     .contextMenu {
+                        if wants(e) { Button("Download", systemImage: "arrow.down.circle") { fetch([e]) } }
                         NavigationLink("Details", value: Route.item(e.id))
                         Button(e.read ? "Mark as unread" : "Mark as read") { mark(!e.read, [e.id]) }
                     }
@@ -314,9 +334,15 @@ struct SeriesView: View {
         Task { if let i = session.downloads.saved[item]?.item { router.open(i, session) } else if let i = try? await session.client?.item(item) { router.open(i, session) } }
     }
     private func mark(_ read: Bool, _ items: [Int]?) { Task { try? await session.client?.markSeries(id, read: read, items: items); await load() } }
-    private func downloadNext() {
-        guard let s = series, let client = session.client else { return }
-        let next = s.readingOrder.filter { !$0.read && session.downloads.state($0.id) == .none }.prefix(5).map(\.id)
-        Task { for i in next { if let item = try? await client.item(i) { session.downloads.start(item, client: client) } } }
+    /// Not here, not on the way, or worth another try.
+    private func wants(_ e: SeriesEntry) -> Bool { switch session.downloads.state(e.id) { case .none, .failed: true; default: false } }
+    private var left: [SeriesEntry] { series?.readingOrder.filter(wants) ?? [] }
+    private func fetch(_ list: [SeriesEntry]) {
+        picked = nil
+        if let s = series, let c = session.client { session.downloads.start(list.map { Downloads.Ask($0, of: s) }, client: c) }
+    }
+    private func tap(_ e: SeriesEntry) {
+        guard let now = picked else { return open(e.id) }
+        if wants(e) { picked = now.symmetricDifference([e.id]) }
     }
 }
