@@ -188,6 +188,7 @@ public struct SeriesEntry: Codable, Sendable, Identifiable, Hashable {
 
 public struct SeriesDetail: Codable, Sendable, Identifiable {
     public let id: Int
+    public let libraryId: Int?
     public let name: String
     public let mediaType: MediaType?
     public let description: String?
@@ -228,7 +229,38 @@ public struct Bookmark: Codable, Sendable, Identifiable, Hashable {
     public let locator: String
     public let title: String?
     public let percent: Double?
+    /// The moment it marks, for a bookmark in a recording ("audio:640").
+    public var seconds: Double? { locator.hasPrefix("audio:") ? Double(locator.dropFirst(6)) : nil }
 }
+
+/// An outside reading list (MangaUpdates, AniList, Hardcover…) the server keeps up to date for you.
+public struct Tracker: Codable, Sendable, Identifiable, Hashable {
+    public let provider: String
+    public let label: String
+    public let note: String
+    public let media: [String]
+    public let fields: [String]
+    public let connected: Bool
+    public let username: String?
+    public let sync: Bool
+    /// The libraries it's kept to. Nil is every library.
+    public let libraryIds: [Int]?
+    public let lastSyncAt: Date?
+    public let lastError: String?
+    public var id: String { provider }
+
+    public func handles(_ type: MediaType) -> Bool { connected && sync && media.contains(type.rawValue) }
+    public func covers(_ library: Int?) -> Bool { libraryIds == nil || library == nil || libraryIds!.contains(library!) }
+}
+
+public struct TrackingState: Codable, Sendable, Hashable {
+    public let excluded: Bool
+    /// The whole series is kept out, so one book of it can't be switched on.
+    public let bySeries: Bool?
+    public init(excluded: Bool, bySeries: Bool? = nil) { self.excluded = excluded; self.bySeries = bySeries }
+}
+
+public struct SyncResult: Codable, Sendable { public let checked, sent, skipped, failed: Int }
 
 public struct PageCount: Codable, Sendable { public let count: Int }
 

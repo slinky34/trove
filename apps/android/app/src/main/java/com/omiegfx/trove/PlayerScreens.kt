@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -22,6 +23,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 
 @Composable fun MiniPlayer(modifier: Modifier = Modifier, open: () -> Unit) {
     val p = session.player; val item = p.item ?: return
@@ -38,7 +40,7 @@ import androidx.compose.ui.unit.dp
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable fun PlayerScreen(close: () -> Unit) {
-    val p = session.player; var drag by remember { mutableStateOf<Float?>(null) }; var chapters by remember { mutableStateOf(false) }; var speed by remember { mutableStateOf(false) }; var sleep by remember { mutableStateOf(false) }
+    val p = session.player; var drag by remember { mutableStateOf<Float?>(null) }; var chapters by remember { mutableStateOf(false) }; var speed by remember { mutableStateOf(false) }; var sleep by remember { mutableStateOf(false) }; var marks by remember { mutableStateOf(false) }
     BackHandler(onBack = close)
     val item = p.item; if (item == null) { LaunchedEffect(Unit) { close() }; return }
     Surface(Modifier.fillMaxSize()) { Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp), Arrangement.spacedBy(14.dp), Alignment.CenterHorizontally) {
@@ -63,12 +65,29 @@ import androidx.compose.ui.unit.dp
                 DropdownMenu(sleep, { sleep = false }) { listOf(5, 15, 30, 45, 60).forEach { m -> DropdownMenuItem({ Text("$m minutes") }, { p.sleepIn(m); sleep = false }) }
                     if (p.chapter != null) DropdownMenuItem({ Text("End of chapter") }, { p.sleepAtChapterEnd(); sleep = false }); if (p.sleep != Player.Sleep.OFF) DropdownMenuItem({ Text("Turn off") }, { p.sleepIn(null); sleep = false }) } }
             if ((p.timeline?.chapters?.size ?: 0) > 1) TextButton({ chapters = true }) { Icon(Icons.AutoMirrored.Filled.List, null); Text(" Chapters") }
+            IconButton({ marks = true }, enabled = p.timeline != null) { Icon(Icons.Outlined.BookmarkBorder, "Bookmarks") }
         }
     } }
+    if (marks) BookmarkSheet(item) { marks = false }
     if (chapters) ModalBottomSheet({ chapters = false }) {
         val now = p.timeline?.chapterIndex(p.position) ?: 0
         LazyColumn(state = rememberLazyListState(maxOf(0, now - 3))) { itemsIndexed(p.timeline?.chapters ?: emptyList()) { i, c ->
             ListItem({ Text(c.title, fontWeight = if (i == now) FontWeight.Bold else FontWeight.Normal, color = if (i == now) MaterialTheme.colorScheme.primary else Color_unspecified) }, Modifier.clickable { p.seek(c.start); p.resume(); chapters = false }, trailingContent = { Text(clock(c.start)) }) } }
     }
+}
+
+/** Bookmarks in what's playing, the same ones as in the web player. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable private fun BookmarkSheet(item: Item, close: () -> Unit) {
+    val p = session.player; val scope = rememberCoroutineScope(); var failed by remember { mutableStateOf<String?>(null) }
+    val (marks, problem, again) = load(item.id) { session.client!!.bookmarks(item.id).filter { it.seconds != null }.sortedBy { it.seconds } }
+    fun change(work: suspend (TroveClient) -> Unit) { scope.launch { try { work(session.client!!); failed = null; again() } catch (e: TroveError) { failed = e.message } } }
+    ModalBottomSheet(close) { LazyColumn {
+        item { ListItem({ Text("Bookmark ${clock(p.position)}", color = MaterialTheme.colorScheme.primary) }, Modifier.clickable { val at = p.position.toLong()
+            change { it.addBookmark(item.id, NewBookmark("audio:$at", (p.chapter?.let { c -> "${c.title} · " } ?: "") + clock(at.toDouble()), if (p.duration > 0) (at / p.duration * 100).coerceIn(0.0, 100.0) else null)) } }, leadingContent = { Icon(Icons.Outlined.BookmarkAdd, null) }) }
+        (failed ?: problem)?.let { item { Text(it, Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.error) } }
+        items(marks ?: emptyList(), key = { it.id }) { m -> ListItem({ Text(m.title ?: "Bookmark") }, Modifier.clickable { p.seek(m.seconds!!); p.resume(); close() }, supportingContent = { Text(clock(m.seconds!!)) },
+            trailingContent = { IconButton({ change { it.deleteBookmark(m.id) } }) { Icon(Icons.Outlined.Delete, "Delete") } }) }
+    } }
 }
 private val Color_unspecified = androidx.compose.ui.graphics.Color.Unspecified

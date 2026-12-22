@@ -223,7 +223,7 @@ class Session(val app: Application) {
         player.close(); downloads.stop()
         vault.remove("sign-in"); prefs.edit().remove("user").apply()
         client = null; user = null; notice = why; phase = Phase.SIGNED_OUT
-        if (removeDownloads) scope.launch(Dispatchers.IO) { folder(base).deleteRecursively() }
+        scope.launch(Dispatchers.IO) { File(app.cacheDir, "covers").deleteRecursively(); if (removeDownloads) folder(base).deleteRecursively() }
     }
     /** Where to open: the server's place, or a newer one from this phone still waiting to be sent. */
     fun place(id: Int, server: ReadProgress?): ReadProgress = outbox.resume(id, server).also { p -> downloads.keep(id) { p } }

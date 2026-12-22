@@ -45,6 +45,7 @@ struct PlayerView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var dragging: Double?
     @State private var showChapters = false
+    @State private var showMarks = false
 
     var body: some View {
         let p = session.player
@@ -93,6 +94,7 @@ struct PlayerView: View {
                         }
                     }
                     if (p.timeline?.chapters.count ?? 0) > 1 || !p.queue.isEmpty { Button("Chapters", systemImage: "list.bullet") { showChapters = true } }
+                    Button("Bookmarks", systemImage: "bookmark") { showMarks = true }.labelStyle(.iconOnly).disabled(p.timeline == nil)
                 }.fixedSize()
             } else { ContentUnavailableView("Nothing playing", systemImage: "headphones") }
             Spacer(minLength: 0)
@@ -102,6 +104,7 @@ struct PlayerView: View {
         .frame(width: 460, height: 700)
         #endif
         .sheet(isPresented: $showChapters) { ChapterList().environment(session) }
+        .sheet(isPresented: $showMarks) { BookmarkList().environment(session) }
     }
 }
 
@@ -130,6 +133,54 @@ struct ChapterList: View {
         #if os(macOS)
         .frame(width: 420, height: 520)
         #endif
+    }
+}
+
+/// Bookmarks in what's playing, the same ones as in the web player.
+struct BookmarkList: View {
+    @Environment(AppSession.self) private var session
+    @Environment(\.dismiss) private var dismiss
+    @State private var marks: [Bookmark]?
+    @State private var problem: String?
+    var body: some View {
+        let p = session.player
+        NavigationStack {
+            List {
+                Section { Button("Bookmark \(clock(p.position))", systemImage: "bookmark") { add() } } footer: { if let problem { Text(problem).foregroundStyle(.red) } }
+                ForEach(marks ?? []) { m in
+                    HStack {
+                        Button { p.seek(m.seconds ?? 0); p.resume(); dismiss() } label: {
+                            HStack { Text(m.title ?? "Bookmark"); Spacer(); Text(clock(m.seconds ?? 0)).monospacedDigit().foregroundStyle(.secondary) }.contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                        Button("Delete", systemImage: "trash") { change { try await $0.deleteBookmark(m.id) } }.labelStyle(.iconOnly).buttonStyle(.borderless).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .overlay { if marks == nil, problem == nil { ProgressView() } }
+            .navigationTitle("Bookmarks")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+        .task { await load() }
+        #if os(macOS)
+        .frame(width: 420, height: 520)
+        #endif
+    }
+    private func add() {
+        let p = session.player, at = p.position.rounded(.down)
+        guard let id = p.item?.id else { return }
+        let title = (p.chapter.map { "\($0.title) · " } ?? "") + clock(at), percent = p.duration > 0 ? at / p.duration * 100 : nil
+        change { _ = try await $0.addBookmark(id, locator: "audio:\(Int(at))", title: title, percent: percent) }
+    }
+    private func change(_ work: @escaping (TroveClient) async throws -> Void) {
+        guard let client = session.client else { return }
+        Task { do { try await work(client); problem = nil; await load() } catch { problem = error.localizedDescription } }
+    }
+    private func load() async {
+        guard let client = session.client, let id = session.player.item?.id else { return }
+        do { marks = try await client.bookmarks(id).filter { $0.seconds != nil }.sorted { $0.seconds! < $1.seconds! } } catch is CancellationError {} catch { problem = error.localizedDescription }
     }
 }
 

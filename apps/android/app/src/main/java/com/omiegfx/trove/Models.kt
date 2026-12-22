@@ -99,11 +99,30 @@ fun List<Item>.onePerStory(): List<Item> { val seen = HashSet<Int>(); return fil
     }
 }
 @Serializable data class SeriesDetail(
-    val id: Int, val name: String, val mediaType: MediaType? = null, val description: String? = null, val writers: List<String> = emptyList(),
+    val id: Int, val libraryId: Int? = null, val name: String, val mediaType: MediaType? = null, val description: String? = null, val writers: List<String> = emptyList(),
     val genres: List<String> = emptyList(), val itemCount: Int = 0, val readCount: Int = 0, val hasCover: Boolean = false,
     val continueItemId: Int? = null, val continueLabel: String? = null, val volumes: List<SeriesEntry> = emptyList(),
     val chapters: List<SeriesEntry> = emptyList(), val specials: List<SeriesEntry> = emptyList(),
 ) { val readingOrder get() = volumes + chapters + specials }
+
+@Serializable data class Bookmark(val id: Int, val itemId: Int, val locator: String, val title: String? = null, val percent: Double? = null) {
+    /** The moment it marks, for a bookmark in a recording ("audio:640"). */
+    val seconds get() = if (locator.startsWith("audio:")) locator.drop(6).toDoubleOrNull() else null
+}
+@Serializable data class NewBookmark(val locator: String, val title: String?, val percent: Double?)
+
+/** An outside reading list (MangaUpdates, AniList, Hardcover…) the server keeps up to date for you. No libraryIds is every library. */
+@Serializable data class Tracker(
+    val provider: String, val label: String, val note: String = "", val media: List<String> = emptyList(), val fields: List<String> = emptyList(),
+    val connected: Boolean = false, val username: String? = null, val sync: Boolean = false, val libraryIds: List<Int>? = null,
+    val lastSyncAt: String? = null, val lastError: String? = null,
+) {
+    fun handles(type: MediaType) = connected && sync && type.name.lowercase() in media
+    fun covers(library: Int?) = libraryIds == null || library == null || library in libraryIds
+}
+/** bySeries: the whole series is kept out, so one book of it can't be switched on. */
+@Serializable data class TrackingState(val excluded: Boolean, val bySeries: Boolean = false)
+@Serializable data class SyncResult(val checked: Int = 0, val sent: Int = 0, val skipped: Int = 0, val failed: Int = 0)
 
 @Serializable data class PodcastFeed(val id: Int, val seriesId: Int? = null, val title: String? = null, val description: String? = null, val imageUrl: String? = null, val episodes: Int = 0)
 @Serializable data class Shelf(val id: Int, val name: String, val count: Int = 0)

@@ -15,6 +15,24 @@
 	<array>
 		<string>audio</string>
 	</array>
+	<!-- The car's own screen. The phone's windows are SwiftUI's. -->
+	<key>UIApplicationSceneManifest</key>
+	<dict>
+		<key>UIApplicationSupportsMultipleScenes</key>
+		<true/>
+		<key>UISceneConfigurations</key>
+		<dict>
+			<key>CPTemplateApplicationSceneSessionRoleApplication</key>
+			<array>
+				<dict>
+					<key>UISceneConfigurationName</key>
+					<string>CarPlay</string>
+					<key>UISceneDelegateClassName</key>
+					<string>$(PRODUCT_MODULE_NAME).CarScene</string>
+				</dict>
+			</array>
+		</dict>
+	</dict>
 	<!-- Single sign-on hands back to trove:// -->
 	<key>CFBundleURLTypes</key>
 	<array>

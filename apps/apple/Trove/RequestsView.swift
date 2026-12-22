@@ -103,6 +103,9 @@ struct SettingsView: View {
                 LabeledContent("Server", value: session.client?.baseURL.absoluteString ?? "")
                 LabeledContent("Connection", value: session.offline ? "Can't reach the server" : "Connected")
             }
+            if session.client != nil {
+                Section { NavigationLink("Tracking", value: Route.tracking) } footer: { Text("Keep MangaUpdates, AniList, Hardcover and others up to date as you read.") }
+            }
             Section("Downloads") {
                 NavigationLink(value: Route.downloads) { LabeledContent("On this device", value: session.downloads.totalBytes.formatted(.byteCount(style: .file))) }
             }
