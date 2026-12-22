@@ -205,30 +205,11 @@ struct SeriesView: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        List {
-            if let s = series {
-                VStack(alignment: .leading, spacing: 14) {
-                    HStack(alignment: .top, spacing: 18) {
-                        Cover(url: s.hasCover ? session.client?.seriesCoverURL(id) : nil, title: s.name, ratio: (s.mediaType ?? .comic).coverRatio, radius: 12).frame(width: 130)
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(s.name).font(.title2.bold())
-                            if !s.writers.isEmpty { Text(s.writers.prefix(3).joined(separator: ", ")).foregroundStyle(.secondary) }
-                            Text("\(s.readCount) of \(s.itemCount) read").font(.subheadline).foregroundStyle(.secondary)
-                            if !s.genres.isEmpty { Text(s.genres.prefix(5).joined(separator: " · ")).font(.caption).foregroundStyle(.secondary) }
-                            if let next = s.continueItemId {
-                                Button { open(next) } label: { Text(s.readCount == 0 && !s.readingOrder.contains { ($0.progress?.percent ?? 0) > 0 } ? "Start \(s.continueLabel ?? "")" : "Continue \(s.continueLabel ?? "")").bold() }.buttonStyle(.borderedProminent)
-                            }
-                        }
-                    }
-                    TrackingToggle(what: .series(id), media: s.mediaType ?? .comic, library: s.libraryId)
-                    if let d = s.description, !d.isEmpty { Blurb(text: plain(d)) }
-                }.listRowSeparator(.hidden)
-                section(s.mediaType == .comic ? "Volumes" : "Books", s.volumes)
-                section("Chapters", s.chapters)
-                section("Extras", s.specials)
-            }
+        GeometryReader { g in
+            // Opened out, the story is on one side and its chapters on the other.
+            if series != nil, g.size.width >= 600 { Halves(share: 0.42) { list(about: true, parts: false).padding(.trailing, 20) } second: { list(about: false, parts: true) } }
+            else { list(about: true, parts: true) }
         }
-        .listStyle(.plain)
         .overlay { if series == nil { if let problem { Problem(message: problem) { Task { await load() } } } else { ProgressView() } } }
         .navigationTitle(series?.name ?? "")
         #if os(iOS)
@@ -247,6 +228,41 @@ struct SeriesView: View {
         } message: { Text("The files are deleted from the server too, and can't be brought back.") }
         .alert("That didn't work", isPresented: .init(get: { actionProblem != nil }, set: { if !$0 { actionProblem = nil } })) {} message: { Text(actionProblem ?? "") }
         .task(id: router.closed) { await load() }
+    }
+
+    private func list(about: Bool, parts: Bool) -> some View {
+        List {
+            if let s = series, about {
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack(alignment: .top, spacing: 18) {
+                        Cover(url: s.hasCover ? session.client?.seriesCoverURL(id) : nil, title: s.name, ratio: (s.mediaType ?? .comic).coverRatio, radius: 12).frame(width: 130)
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(s.name).font(.title2.bold())
+                            if !s.writers.isEmpty { Text(s.writers.prefix(3).joined(separator: ", ")).foregroundStyle(.secondary) }
+                            Text("\(s.readCount) of \(s.itemCount) read").font(.subheadline).foregroundStyle(.secondary)
+                            if !s.genres.isEmpty { Text(s.genres.prefix(5).joined(separator: " · ")).font(.caption).foregroundStyle(.secondary) }
+                            if parts { start(s) }
+                        }
+                    }
+                    // Beside its chapters the column is narrow, so the button gets a line of its own.
+                    if !parts { start(s) }
+                    TrackingToggle(what: .series(id), media: s.mediaType ?? .comic, library: s.libraryId)
+                    if let d = s.description, !d.isEmpty { Blurb(text: plain(d)) }
+                }.listRowSeparator(.hidden)
+            }
+            if let s = series, parts {
+                section(s.mediaType == .comic ? "Volumes" : "Books", s.volumes)
+                section("Chapters", s.chapters)
+                section("Extras", s.specials)
+            }
+        }
+        .listStyle(.plain)
+    }
+
+    @ViewBuilder private func start(_ s: SeriesDetail) -> some View {
+        if let next = s.continueItemId {
+            Button { open(next) } label: { Text(s.readCount == 0 && !s.readingOrder.contains { ($0.progress?.percent ?? 0) > 0 } ? "Start \(s.continueLabel ?? "")" : "Continue \(s.continueLabel ?? "")").bold() }.buttonStyle(.borderedProminent)
+        }
     }
 
     private func remove() {

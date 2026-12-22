@@ -146,10 +146,13 @@ private class ReaderSettings {
     var paper by remember { mutableStateOf<Color?>(null) }; var web by remember { mutableStateOf<WebView?>(null) }; var round by remember { mutableIntStateOf(0) }; var loaded by remember { mutableIntStateOf(0) }
     val back = paper ?: if (comic) Color.Black else MaterialTheme.colorScheme.background
     fun run(js: String) { web?.evaluateJavascript("void ($js)", null) }
+    // Folded shut, a phone may not say that it folds until it's opened.
+    val folds = foldable(session.app)
+    LaunchedEffect(folds, loaded) { if (folds && loaded > 0) run("window.TroveApp && TroveApp.foldable && TroveApp.foldable()") }
     fun hear(text: String) {
         val m = runCatching { Json { ignoreUnknownKeys = true; coerceInputValues = true }.decodeFromString<Told>(text) }.getOrNull() ?: return
         when (m.type) {
-            "loaded" -> { loaded++; run("TroveApp.start(${buildJsonObject { put("path", (if (kind == ReaderKind.COMIC) "/comic/" else "/read/") + page.current); put("settings", settings.all()) }})") }
+            "loaded" -> { loaded++; run("TroveApp.start(${buildJsonObject { put("path", (if (kind == ReaderKind.COMIC) "/comic/" else "/read/") + page.current); put("settings", settings.all()); put("foldable", foldable(session.app)) }})") }
             "api" -> session.scope.launch { val (status, body) = page.answer(m.method, m.path, m.body); run("TroveApp.answer(${m.n}, $status, ${JsonPrimitive(body)})") }
             "setting" -> settings.set(m.key, m.value)
             "bars" -> { ready = true; bars = m.shown; comic = m.comic; paper = runCatching { Color(android.graphics.Color.parseColor(m.paper)) }.getOrNull() }
@@ -182,7 +185,9 @@ private class ReaderSettings {
 /** The reader's top bar follows the phone's light or dark setting, and is always dark for comics; the clock has to show up on it. */
 @Composable private fun BarColours(comic: Boolean) {
     val view = LocalView.current; val window = (view.context as android.app.Activity).window; val night = isSystemInDarkTheme()
-    DisposableEffect(comic, night) {
+    // Folding or turning the phone puts Android's own colours back, so they're set again each time.
+    val shape = androidx.compose.ui.platform.LocalConfiguration.current
+    DisposableEffect(comic, night, shape) {
         val c = WindowCompat.getInsetsController(window, view); c.isAppearanceLightStatusBars = !night && !comic; c.isAppearanceLightNavigationBars = !night && !comic
         onDispose { c.isAppearanceLightStatusBars = !night; c.isAppearanceLightNavigationBars = !night }
     }

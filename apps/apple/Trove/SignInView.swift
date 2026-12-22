@@ -6,6 +6,9 @@ struct SignInView: View {
     @Environment(AppSession.self) private var session
     @Environment(\.webAuthenticationSession) private var web
     @AppStorage("server.address") private var address = ""
+    /// Where Return goes next.
+    private enum Box { case password, again }
+    @FocusState private var box: Box?
     @State private var server: URL?
     @State private var sso: SSOConfig?
     @State private var useKey = false
@@ -31,8 +34,8 @@ struct SignInView: View {
 
             if session.choosing {
                 Section {
-                    SecureField("New password", text: $fresh).textContentType(.newPassword)
-                    SecureField("Same password again", text: $again).textContentType(.newPassword).onSubmit { Task { await choose() } }
+                    SecureField("New password", text: $fresh).textContentType(.newPassword).submitLabel(.next).onSubmit { box = .again }
+                    SecureField("Same password again", text: $again).textContentType(.newPassword).focused($box, equals: .again).onSubmit { Task { await choose() } }
                     Button { Task { await choose() } } label: { action("Save and continue") }
                         .disabled(busy || fresh.count < 8 || again.isEmpty).keyboardShortcut(.defaultAction)
                     Button("Cancel") { session.stopChoosing(); fresh = ""; again = ""; problem = nil }
@@ -52,11 +55,11 @@ struct SignInView: View {
                     if useKey {
                         SecureField("API key (trove_…)", text: $secret).onSubmit { Task { await signIn(server) } }
                     } else {
-                        TextField("Username", text: $username).textContentType(.username).autocorrectionDisabled()
+                        TextField("Username", text: $username).textContentType(.username).autocorrectionDisabled().submitLabel(.next).onSubmit { box = .password }
                             #if os(iOS)
                             .textInputAutocapitalization(.never)
                             #endif
-                        SecureField("Password", text: $secret).textContentType(.password).onSubmit { Task { await signIn(server) } }
+                        SecureField("Password", text: $secret).textContentType(.password).focused($box, equals: .password).onSubmit { Task { await signIn(server) } }
                     }
                     Button { Task { await signIn(server) } } label: { action("Sign in") }
                         .disabled(busy || secret.isEmpty || (!useKey && username.isEmpty)).keyboardShortcut(.defaultAction)

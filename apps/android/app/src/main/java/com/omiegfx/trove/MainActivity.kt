@@ -101,7 +101,7 @@ class MainActivity : ComponentActivity() {
     }
     // The widgets on the home screen show your new place.
     LaunchedEffect(session.saves) { if (session.saves > 0) Feed.changed(session.app) }
-    CompositionLocalProvider(LocalNav provides nav) {
+    CompositionLocalProvider(LocalNav provides nav, LocalFold provides currentFold()) {
         BackHandler(!nav.atHome && nav.reading == null && !nav.player) { nav.back() }
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val wide = maxWidth >= 640.dp

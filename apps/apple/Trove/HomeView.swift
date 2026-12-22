@@ -5,6 +5,8 @@ struct HomeView: View {
     @Environment(AppSession.self) private var session
     @Environment(Router.self) private var router
     let libraries: [Library]
+    /// The server has been asked for its libraries, so having none means there are none.
+    let known: Bool
     @State private var going: [Item] = []
     @State private var fresh: [Item] = []
     @State private var wanted: [Item] = []
@@ -37,7 +39,7 @@ struct HomeView: View {
         }
         .navigationTitle("Home")
         .refreshable { await session.refresh(); await load() }
-        .task(id: "\(libraries.map(\.id))\(router.closed)\(session.offline)") { await load() }
+        .task(id: "\(libraries.map(\.id))\(router.closed)\(session.offline)\(known)") { await load() }
     }
 
     private func load() async {
@@ -50,6 +52,6 @@ struct HomeView: View {
             for l in libraries { g.addTask { (l.id, try? await client.items(library: l.id, sort: "updated", order: "desc", limit: 20).items) } }
             for await (id, items) in g { if let items { recent[id] = items } }
         }
-        loaded = true
+        if known, !Task.isCancelled { loaded = true }
     }
 }

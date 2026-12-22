@@ -84,7 +84,8 @@ struct SeriesLibraryView: View {
     private func reload() async {
         generation += 1
         rows = []; total = nil; problem = nil; loading = false
-        await more()
+        // On its own, so that a screen being put together again can't stop it halfway and leave the page loading for good.
+        await Task { await more() }.value
     }
     private func recount() async {
         guard !rows.isEmpty, let client = session.client else { return }
@@ -156,7 +157,8 @@ struct TitlesView: View {
     private func reload() async {
         generation += 1
         items = []; total = nil; problem = nil; loading = false
-        await more()
+        // On its own, so that a screen being put together again can't stop it halfway and leave the page loading for good.
+        await Task { await more() }.value
     }
 
     private func more() async {
@@ -195,7 +197,8 @@ struct ShelfView: View {
 
 struct SearchView: View {
     @Environment(AppSession.self) private var session
-    @State private var text = ""
+    @Environment(Router.self) private var router
+    private var text: String { router.search }
     @State private var results: [Item]?
     @State private var problem: String?
 
@@ -208,10 +211,10 @@ struct SearchView: View {
             }
             .navigationTitle("Search")
             #if os(iOS)
-            .searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always), prompt: "Titles, authors, series")
+            .searchable(text: Bindable(router).search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Titles, authors, series")
             .textInputAutocapitalization(.never)
             #else
-            .searchable(text: $text, prompt: "Titles, authors, series")
+            .searchable(text: Bindable(router).search, prompt: "Titles, authors, series")
             #endif
             .autocorrectionDisabled()
             .task(id: text) {
@@ -227,6 +230,8 @@ struct SearchView: View {
 
 struct PodcastsView: View {
     @Environment(AppSession.self) private var session
+    /// One library's shows, or all of them.
+    var library: Library?
     @State private var feeds: [PodcastFeed]?
     @State private var problem: String?
     var body: some View {
@@ -247,8 +252,8 @@ struct PodcastsView: View {
             if let problem { Problem(message: problem) } else if feeds == nil { ProgressView() }
             else if feeds?.isEmpty == true { ContentUnavailableView("No podcasts yet", systemImage: "mic", description: Text("An admin can add them on your Trove server.")) }
         }
-        .navigationTitle("Podcasts")
-        .task { do { feeds = try await session.client?.podcasts() } catch { problem = error.localizedDescription } }
+        .navigationTitle(library?.name ?? "Podcasts")
+        .task { do { feeds = try await session.client?.podcasts(library: library?.id) } catch { problem = error.localizedDescription } }
     }
 }
 

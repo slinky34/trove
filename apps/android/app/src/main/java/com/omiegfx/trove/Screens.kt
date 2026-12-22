@@ -60,8 +60,8 @@ private fun number(d: Double) = if (d % 1.0 == 0.0) d.toLong().toString() else d
 val Muted @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
 
 /** Loads something for a screen, again whenever a key changes, keeping what's there meanwhile. */
-@Composable fun <T> load(vararg keys: Any?, block: suspend () -> T): Triple<T?, String?, () -> Unit> {
-    var value by remember { mutableStateOf<T?>(null) }; var problem by remember { mutableStateOf<String?>(null) }; var again by remember { mutableIntStateOf(0) }
+@Composable fun <T> load(vararg keys: Any?, first: T? = null, block: suspend () -> T): Triple<T?, String?, () -> Unit> {
+    var value by remember { mutableStateOf(first) }; var problem by remember { mutableStateOf<String?>(null) }; var again by remember { mutableIntStateOf(0) }
     LaunchedEffect(*keys, again) { try { value = block(); problem = null } catch (e: TroveError) { problem = e.message } }
     return Triple(value, problem) { again++ }
 }
@@ -174,14 +174,17 @@ private fun LazyListScope.shelf(title: String, list: List<Item>, all: (() -> Uni
 // MARK: Browsing
 
 private class HomeData(val going: List<Item>, val fresh: List<Item>, val wanted: List<Item>, val recent: List<Pair<Library, List<Item>>>)
+/** What Home showed last, so coming back to it doesn't start from an empty screen. */
+private var lastHome: Pair<TroveClient, HomeData>? = null
+
 @Composable fun HomeScreen() {
     val nav = LocalNav.current; val scope = rememberCoroutineScope(); var pulling by remember { mutableStateOf(false) }
-    val (data, problem, again) = load(session.saves, session.offline) {
+    val (data, problem, again) = load(session.saves, session.offline, first = lastHome?.takeIf { it.first === session.client }?.second) {
         val c = session.client!!
         coroutineScope {
             val a = async { c.continueItems() }; val b = async { c.newChapters() }; val w = async { c.wantToRead() }
             val r = c.libraries().filter { it.enabled }.map { l -> async { l to c.items(library = l.id, sort = "updated", order = "desc", limit = 20).items } }
-            HomeData(a.await(), b.await(), w.await(), r.map { it.await() })
+            HomeData(a.await(), b.await(), w.await(), r.map { it.await() }).also { lastHome = c to it }
         }
     }
     Page("Home") {
@@ -218,7 +221,7 @@ private class HomeData(val going: List<Item>, val fresh: List<Item>, val wanted:
     ListItem({ Text(title) }, Modifier.clickable(onClick = tap), supportingContent = under?.let { { Text(it) } }, leadingContent = { Icon(icon, null) }, trailingContent = { Text(detail, color = Muted) })
 
 @Composable fun LibraryScreen(library: Library) {
-    if (library.mediaType == MediaType.PODCAST) { PodcastsScreen(library.name); return }
+    if (library.mediaType == MediaType.PODCAST) { PodcastsScreen(library); return }
     // Comics open as their series, the way Trove's web pages do.
     val comic = library.mediaType == MediaType.COMIC; var each by rememberSaveable { mutableStateOf(false) }
     if (comic && !each) { SeriesLibraryScreen(library) { each = true }; return }
@@ -298,10 +301,10 @@ private class HomeData(val going: List<Item>, val fresh: List<Item>, val wanted:
     } }
 }
 
-@Composable fun PodcastsScreen(title: String) {
-    val nav = LocalNav.current; val (feeds, p, r) = load { session.client!!.podcasts() }
-    Page(title) {
-        if (feeds?.isEmpty() == true) Empty("No podcasts yet", "An admin can add them on your Trove server.")
+@Composable fun PodcastsScreen(library: Library) {
+    val nav = LocalNav.current; val (feeds, p, r) = load(session.changes) { session.client!!.podcasts(library.id) }
+    Page(library.name) {
+        if (feeds?.isEmpty() == true) Empty("No podcasts yet", if (library.mine) "Add some files and they show up here." else "An admin can add them on your Trove server.")
         LazyVerticalGrid(GridCells.Adaptive(130.dp), contentPadding = PaddingValues(16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
             items(feeds ?: emptyList()) { f -> Column(Modifier.clickable { nav.go(Screen.Podcast(f)) }) { Cover(f.imageUrl, f.title ?: "Podcast", 1f); Text(f.title ?: "Podcast", Modifier.padding(top = 6.dp), maxLines = 2); Text("${f.episodes} episodes", style = MaterialTheme.typography.bodySmall, color = Muted) } }
         }
@@ -350,9 +353,10 @@ private class HomeData(val going: List<Item>, val fresh: List<Item>, val wanted:
     val (similar, _, _) = load(id) { session.client!!.similar(id) }
     fun act(work: suspend (TroveClient) -> Unit) { menu = false; scope.launch { try { work(session.client!!); again() } catch (e: TroveError) { failed = e.message } } }
     Page(item?.title ?: "") {
-        if (item != null) LazyColumn(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+        if (item != null) BoxWithConstraints { val open = maxWidth >= 600.dp
+          val about: @Composable () -> Unit = { LazyColumn(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
             item { Column(Modifier.widthIn(max = 760.dp).fillMaxWidth().padding(16.dp), Arrangement.spacedBy(10.dp)) {
-                Cover(coverOf(item), item.title, item.mediaType.coverRatio, Modifier.width(210.dp).align(Alignment.CenterHorizontally), 14.dp)
+                if (!open) Cover(coverOf(item), item.title, item.mediaType.coverRatio, Modifier.width(210.dp).align(Alignment.CenterHorizontally), 14.dp)
                 Text(item.title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                 item.subtitle?.takeIf { it.isNotEmpty() }?.let { Text(it, color = Muted) }
                 if (item.authors.isNotEmpty()) Text("by " + item.authors.joinToString(", "), color = Muted)
@@ -379,6 +383,9 @@ private class HomeData(val going: List<Item>, val fresh: List<Item>, val wanted:
                     "Format" to item.formats.joinToString(", ") { it.uppercase() }, "Size" to size.takeIf { it > 0 }?.let { Formatter.formatShortFileSize(context, it) }).filter { !it.second.isNullOrEmpty() }.forEach { (k, v) -> Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) { Text(k); Text(v!!, color = Muted) } }
             } }
             shelf("More like this", similar ?: emptyList())
+          } }
+          // Opened out, the cover has a side of its own.
+          if (open) Halves(share = .4f, first = { Box(Modifier.fillMaxSize().padding(20.dp), Alignment.TopCenter) { Cover(coverOf(item), item.title, item.mediaType.coverRatio, Modifier.widthIn(max = 340.dp).fillMaxWidth(), 14.dp) } }, second = { about() }) else about()
         }
         Waiting(item, problem, again)
     }
@@ -406,7 +413,8 @@ private class HomeData(val going: List<Item>, val fresh: List<Item>, val wanted:
             DropdownMenuItem({ Text("Download next 5 unread") }, { act { c -> s?.readingOrder?.filter { !it.read && session.downloads.state(it.id) == Downloads.State.None }?.take(5)?.forEach { session.downloads.start(c.item(it.id), c) } } })
             if (s?.mine == true) DropdownMenuItem({ Text("Delete from my library", color = MaterialTheme.colorScheme.error) }, { menu = false; deleting = true })
         } } }) {
-        if (s != null) LazyColumn(Modifier.fillMaxSize()) {
+        if (s != null) BoxWithConstraints { val open = maxWidth >= 600.dp
+          val about: LazyListScope.() -> Unit = {
             item { Row(Modifier.padding(16.dp), Arrangement.spacedBy(16.dp)) {
                 Cover(if (s.hasCover) session.client?.seriesCover(id) else null, s.name, (s.mediaType ?: MediaType.COMIC).coverRatio, Modifier.width(120.dp), 12.dp)
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -417,6 +425,8 @@ private class HomeData(val going: List<Item>, val fresh: List<Item>, val wanted:
             } }
             item { TrackingToggle("series/$id", s.mediaType ?: MediaType.COMIC, s.libraryId, Modifier.padding(horizontal = 16.dp)) }
             s.description?.takeIf { it.isNotEmpty() }?.let { item { Blurb(plain(it), Modifier.padding(horizontal = 16.dp)) } }
+          }
+          val parts: LazyListScope.() -> Unit = {
             listOf((if (s.mediaType == MediaType.COMIC) "Volumes" else "Books") to s.volumes, "Chapters" to s.chapters, "Extras" to s.specials).forEach { (title, list) -> if (list.isNotEmpty()) {
                 item { Row(Modifier.fillMaxWidth().padding(16.dp, 10.dp, 4.dp, 0.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(title, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleMedium)
@@ -427,6 +437,10 @@ private class HomeData(val going: List<Item>, val fresh: List<Item>, val wanted:
                     trailingContent = { Row(verticalAlignment = Alignment.CenterVertically) { if (session.downloads.state(e.id) == Downloads.State.Done) Icon(Icons.Filled.DownloadDone, "Downloaded", tint = Muted); val p = e.progress?.percent ?: 0.0
                         if (!e.read && p > 0) Text("${p.toInt()}%", color = Ruby); IconButton({ act { it.markSeries(id, !e.read, listOf(e.id)) } }) { Icon(if (e.read) Icons.Filled.CheckCircle else Icons.Outlined.Circle, if (e.read) "Read. Mark as unread" else "Mark as read", tint = Muted) } } }) }
             } }
+          }
+          // Opened out, the story is on one side and its chapters on the other.
+          if (open) Halves(share = .42f, first = { LazyColumn(Modifier.fillMaxSize(), content = about) }, second = { LazyColumn(Modifier.fillMaxSize(), content = parts) })
+          else LazyColumn(Modifier.fillMaxSize()) { about(); parts() }
         }
         Waiting(s, problem, again)
     }

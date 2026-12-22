@@ -88,7 +88,14 @@ class TroveClient(val base: HttpUrl, @Volatile private var credential: Credentia
     suspend fun series(id: Int): SeriesDetail = get("/series/$id")
     suspend fun shelves(): List<Shelf> = get("/shelves")
     suspend fun shelfItems(id: Int): ItemPage = get("/shelves/$id/items", "limit" to 200)
-    suspend fun podcasts(): List<PodcastFeed> = get("/podcasts/feeds")
+    /** The shows in your podcast libraries. Trove's own list has only the ones it follows by feed, not files you added yourself. */
+    suspend fun podcasts(library: Int? = null): List<PodcastFeed> {
+        val feeds: List<PodcastFeed> = get("/podcasts/feeds")
+        val from = library?.let { listOf(it) } ?: libraries().filter { it.enabled && it.mediaType == MediaType.PODCAST }.map { it.id }
+        val shows = ArrayList<SeriesCard>()
+        for (l in from) { var at = 0; while (at < 2000) { val p = seriesList(l, "name", null, at, 200); shows += p.items; at += p.items.size; if (p.items.isEmpty() || at >= p.total) break } }
+        return shows.distinctBy { it.id }.map { s -> feeds.firstOrNull { it.seriesId == s.id }?.copy(episodes = s.itemCount) ?: PodcastFeed(-s.id, s.id, s.name, imageUrl = if (s.hasCover) seriesCover(s.id) else null, episodes = s.itemCount) }.sortedBy { it.title?.lowercase() }
+    }
     suspend fun audio(id: Int): AudioInfo = get("/items/$id/audio")
     suspend fun pageCount(id: Int): Int = get<PageCount>("/items/$id/pages").count
     suspend fun markSeries(id: Int, read: Boolean, items: List<Int>? = null) { send("POST", "/series/$id/read", ReadBody(read, items)) }

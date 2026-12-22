@@ -123,6 +123,9 @@ class ContinueWidget : BooksWidget(Feed.GOING)
 class ChaptersWidget : BooksWidget(Feed.CHAPTERS)
 class ContinueWidgetReceiver : GlanceAppWidgetReceiver() { override val glanceAppWidget = ContinueWidget() }
 class ChaptersWidgetReceiver : GlanceAppWidgetReceiver() { override val glanceAppWidget = ChaptersWidget() }
+/** The same widgets on a Galaxy Z Flip's cover screen, which only takes ones made for it. */
+class ContinueCoverReceiver : GlanceAppWidgetReceiver() { override val glanceAppWidget = ContinueWidget() }
+class ChaptersCoverReceiver : GlanceAppWidgetReceiver() { override val glanceAppWidget = ChaptersWidget() }
 
 private val Colors = ColorProviders(light = Light, dark = Dark)
 private val SMALL = DpSize(110.dp, 110.dp); private val WIDE = DpSize(230.dp, 110.dp); private val TALL = DpSize(230.dp, 230.dp)

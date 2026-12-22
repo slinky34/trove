@@ -28,6 +28,8 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 - In a library of your own you can edit and delete anything without the "Edit metadata" permission.
 - New permission "Have private libraries of their own" (on by default) under Users → Access, and a storage limit per person under Settings → Libraries.
 - Personal files are kept in `personal-libraries/` inside `/library`, or in the data folder if `/library` can't be written to. `TROVE_USER_LIBRARIES_PATH` moves them.
+- Fixed the comic reader's top bar running off narrow screens, which left its last buttons out of reach. It takes a second row now.
+- Fixed two-page comics losing the outer edge of each page on squarer screens. Both pages fit side by side now.
 - Fixed "last sync" and "scanned" times in Settings being shown in UTC on SQLite servers.
 - Fixed single-file audiobooks dropped into the Bookdrop being saved without their file extension.
 

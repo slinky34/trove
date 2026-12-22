@@ -592,7 +592,8 @@ details.panel[open] summary::before { transform: rotate(90deg); }
 }
 .comic-bar select option { color: #111; background: #fff; }
 .comic-bar input[type="range"] { accent-color: var(--accent); touch-action: none; }
-.comic header.comic-bar { top: 0; }
+/* A second row rather than buttons past the edge, where they can't be reached. */
+.comic header.comic-bar { top: 0; flex-wrap: wrap; row-gap: 8px; }
 .comic footer.comic-bar { bottom: 0; }
 .comic-bar .spacer { flex: 1; }
 .comic-bar button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
@@ -778,6 +779,9 @@ html[data-theme="light"] a.button { color: var(--text); }
 
 .comic-spread { display: flex; justify-content: center; align-items: center; height: 100%; gap: 0; }
 .comic-spread img { max-height: 100vh; max-width: 50vw; object-fit: contain; }
+/* Half the screen each, whichever way pages are fitted, or a squarer screen cuts off the outer edges. */
+.comic-stage.fit-height .comic-spread img { max-width: 50vw; }
+.comic-stage.fit-width .comic-spread img { width: 50vw; max-height: none; }
 .reader-shell { position: fixed; inset: 0; background: var(--bg); }
 .reader-bar {
   position: absolute; top: 0; left: 0; right: 0; height: 52px; display: flex; align-items: center; gap: 10px;

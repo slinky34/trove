@@ -7,3 +7,8 @@ html.in-app a[href="/highlights"], html.in-app a[href^="/highlights?"] { display
 html.in-app .reader.bars-hidden .viewport-wrap { padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
 /* iPhones zoom the whole page in when a smaller field is tapped, and leave it there. */
 html.in-app input:not([type="range"]), html.in-app textarea { font-size: 16px; }
+/* The camera and the clock can be at one side only, as on an open iPhone Duo or a phone on its side. */
+html.in-app .reader header, html.in-app .reader footer, html.in-app .reader-bar, html.in-app .comic .comic-bar {
+  padding-left: max(14px, env(safe-area-inset-left)); padding-right: max(14px, env(safe-area-inset-right));
+}
+html.in-app .reader .viewport-wrap { padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }

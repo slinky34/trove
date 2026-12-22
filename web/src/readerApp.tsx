@@ -6,8 +6,9 @@
  * to the app, and the book, page images and fonts come from the app at the usual addresses.
  *
  * Page -> app: {type: "loaded" | "api" | "setting" | "bars" | "leave", ...}
- * App -> page: TroveApp.start({path, settings}), TroveApp.answer(n, status, body),
+ * App -> page: TroveApp.start({path, settings, foldable}), TroveApp.answer(n, status, body),
  *              TroveApp.insets(top, bottom) where the page can't tell the safe areas itself,
+ *              TroveApp.foldable() on a phone that turns out to fold,
  *              TroveApp.keyboard(height) when the keyboard covers the page,
  *              TroveApp.leave() for the phone's own Back, so the place is saved first
  */
@@ -122,9 +123,10 @@ if (window === window.top) {
   const root = document.getElementById("root")!;
   let started = false;
   host.TroveApp = {
-    start({ path, settings }: { path: string; settings: Record<string, string> }) {
+    start({ path, settings, foldable }: { path: string; settings: Record<string, string>; foldable?: boolean }) {
       if (started) return;
       started = true;
+      document.documentElement.classList.toggle("foldable", !!foldable);
       keepSettings(settings);
       followTheme();
       watchBars(root);
@@ -133,6 +135,10 @@ if (window === window.top) {
     insets(top: number, bottom: number) {
       document.documentElement.style.setProperty("--safe-top", `${top}px`);
       document.documentElement.style.setProperty("--safe-bottom", `${bottom}px`);
+    },
+    foldable() {
+      document.documentElement.classList.add("foldable");
+      window.dispatchEvent(new Event("resize"));
     },
     /** Lifts the box being typed in above the keyboard. Shrinking the page instead would lay the whole book out again. */
     keyboard(height: number) {

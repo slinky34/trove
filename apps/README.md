@@ -22,6 +22,13 @@ Tapping a book opens it at your place. On Apple devices they're an extension of 
 `TroveKit/WidgetFeed.swift`) that reads the app's sign-in from its keychain group; on Android they're in `Widgets.kt`.
 They ask the server for news every half hour or so, and right after you stop reading.
 
+## Folding phones
+
+- Comics show one page on a folded phone and two facing pages on an open one, unless you picked one page while it was open.
+- Half open, the player and the series page split at the fold, so nothing sits across it.
+- iPhone Duo: `Trove/Folding.swift` asks iOS 27.1 where the fold is. `Spot` in `TroveApp.swift` keeps your place while the tabs and the sidebar swap; the window may be rebuilt when the phone opens, so it lives in the router.
+- Galaxy Fold and Flip: `Folding.kt`, from Jetpack WindowManager. The Flip's cover screen has its own two widgets.
+
 ## Tests
 
 - `cd apple/TroveKit && swift test`

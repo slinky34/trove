@@ -70,6 +70,9 @@ final class Router {
     }
     /// Goes up when libraries or what's in them change here, so lists load again.
     var changes = 0
+    /// What was last searched for, kept when the screen is folded.
+    var search = ""
+    var spot = Spot()
 
     /// A book picked from a widget, waiting for the sign-in to be ready.
     var wanted: Int?
@@ -121,7 +124,52 @@ struct RootView: View {
         .sheet(isPresented: $router.showPlayer) { PlayerView().environment(session).environment(router) }
         .task(id: [router.wanted ?? 0, session.phase == .ready ? 1 : 0]) { await router.openWanted(session) }
         .onChange(of: router.showPlayer) { _, open in if !open { router.saved(session.player.saveNow()) } }
-        .onChange(of: session.phase) { _, now in if now != .ready { router.reading = nil; router.showPlayer = false } }
+        .onChange(of: session.phase) { _, now in if now != .ready { router.reading = nil; router.showPlayer = false; router.search = ""; router.spot = Spot() } }
+    }
+}
+
+/// Where you are, kept while the screen changes between tabs (a phone, or a folded one) and the sidebar.
+struct Spot: Equatable {
+    enum Tab: Hashable { case home, library, search, requests, settings }
+    var tab = Tab.home
+    var place: Place? = .home
+    var paths: [Tab: [Route]] = [:]
+    var path: [Route] = []
+    /// Which of the two is showing. The other one may still report changes while it goes away: those don't count.
+    var compact: Bool?
+
+    /// The sidebar's place for what the tabs show.
+    mutating func open() {
+        path = paths[tab] ?? []
+        switch tab {
+        case .home: place = .home
+        case .search: place = .search
+        case .requests: place = .requests
+        case .settings: place = .settings
+        case .library:
+            switch path.first {
+            case .library(let l)?: place = l.mediaType == .podcast ? .podcasts : .library(l)
+            case .podcasts?: place = .podcasts
+            case .downloads?: place = .downloads
+            case .mine?: place = .mine
+            default: place = .home; return
+            }
+            path.removeFirst()
+        }
+    }
+
+    /// The tab, and the way into it, for what the sidebar shows.
+    mutating func close() {
+        switch place ?? .home {
+        case .home: tab = .home; paths[.home] = path
+        case .search: tab = .search; paths[.search] = path
+        case .requests: tab = .requests; paths[.requests] = path
+        case .settings: tab = .settings; paths[.settings] = path
+        case .library(let l): tab = .library; paths[.library] = [.library(l)] + path
+        case .podcasts: tab = .library; paths[.library] = [.podcasts] + path
+        case .downloads: tab = .library; paths[.library] = [.downloads] + path
+        case .mine: tab = .library; paths[.library] = [.mine] + path
+        }
     }
 }
 
@@ -132,7 +180,7 @@ struct MainView: View {
     #endif
     @Environment(Router.self) private var router
     @State private var libraries: [Library] = []
-    @State private var place: Place? = .home
+    @State private var asked = false
 
     private var compact: Bool {
         #if os(iOS)
@@ -143,30 +191,33 @@ struct MainView: View {
     }
 
     var body: some View {
-        Group { if compact { tabs } else { split } }
-            .task(id: [session.offline ? 1 : 0, router.changes]) { if let l = try? await session.client?.libraries() { libraries = l.filter(\.enabled) } }
+        Group { if router.spot.compact ?? compact { tabs } else { split } }
+            .onChange(of: compact, initial: true) { _, now in
+                if let was = router.spot.compact, was != now { if now { router.spot.close() } else { router.spot.open() } }
+                router.spot.compact = now
+            }
+            .task(id: [session.offline ? 1 : 0, router.changes]) { if let l = try? await session.client?.libraries() { libraries = l.filter(\.enabled) }; if !Task.isCancelled { asked = true } }
     }
 
-    private func stack(_ root: some View) -> some View {
-        NavigationStack { root.navigationDestination(for: Route.self) { RouteView(route: $0) } }
+    private func stack(_ path: Binding<[Route]>, _ root: some View) -> some View {
+        NavigationStack(path: path) { root.navigationDestination(for: Route.self) { RouteView(route: $0) } }
     }
+
+    private func path(_ t: Spot.Tab) -> Binding<[Route]> { Binding { router.spot.paths[t] ?? [] } set: { if router.spot.compact != false { router.spot.paths[t] = $0 } } }
 
     private var tabs: some View {
-        TabView {
-            Group {
-                stack(HomeView(libraries: libraries)).tabItem { Label("Home", systemImage: "house") }
-                stack(LibrariesView(libraries: libraries)).tabItem { Label("Library", systemImage: "books.vertical") }
-                stack(SearchView()).tabItem { Label("Search", systemImage: "magnifyingglass") }
-                stack(RequestsView()).tabItem { Label("Requests", systemImage: "plus.bubble") }
-                stack(SettingsView()).tabItem { Label("Settings", systemImage: "gearshape") }
-            }
-            .safeAreaInset(edge: .bottom, spacing: 0) { MiniPlayer() }
+        TabView(selection: Binding { router.spot.tab } set: { if router.spot.compact != false { router.spot.tab = $0 } }) {
+            stack(path(.home), HomeView(libraries: libraries, known: asked)).safeAreaInset(edge: .bottom, spacing: 0) { MiniPlayer() }.tabItem { Label("Home", systemImage: "house") }.tag(Spot.Tab.home)
+            stack(path(.library), LibrariesView(libraries: libraries)).safeAreaInset(edge: .bottom, spacing: 0) { MiniPlayer() }.tabItem { Label("Library", systemImage: "books.vertical") }.tag(Spot.Tab.library)
+            stack(path(.search), SearchView()).safeAreaInset(edge: .bottom, spacing: 0) { MiniPlayer() }.tabItem { Label("Search", systemImage: "magnifyingglass") }.tag(Spot.Tab.search)
+            stack(path(.requests), RequestsView()).safeAreaInset(edge: .bottom, spacing: 0) { MiniPlayer() }.tabItem { Label("Requests", systemImage: "plus.bubble") }.tag(Spot.Tab.requests)
+            stack(path(.settings), SettingsView()).safeAreaInset(edge: .bottom, spacing: 0) { MiniPlayer() }.tabItem { Label("Settings", systemImage: "gearshape") }.tag(Spot.Tab.settings)
         }
     }
 
     private var split: some View {
         NavigationSplitView {
-            List(selection: $place) {
+            List(selection: Binding { router.spot.place } set: { if router.spot.compact != true, let to = $0, to != router.spot.place { router.spot.place = to; router.spot.path = [] } }) {
                 Label("Home", systemImage: "house").tag(Place.home)
                 Label("Search", systemImage: "magnifyingglass").tag(Place.search)
                 Section("Libraries") {
@@ -184,9 +235,9 @@ struct MainView: View {
             .navigationTitle("Trove")
             .navigationSplitViewColumnWidth(min: 190, ideal: 220)
         } detail: {
-            stack(Group {
-                switch place ?? .home {
-                case .home: HomeView(libraries: libraries)
+            stack(Binding { router.spot.path } set: { if router.spot.compact != true { router.spot.path = $0 } }, Group {
+                switch router.spot.place ?? .home {
+                case .home: HomeView(libraries: libraries, known: asked)
                 case .library(let l): LibraryView(library: l)
                 case .podcasts: PodcastsView()
                 case .search: SearchView()
@@ -196,7 +247,7 @@ struct MainView: View {
                 case .settings: SettingsView()
                 }
             })
-            .id(place)
+            .id(router.spot.place)
             .safeAreaInset(edge: .bottom, spacing: 0) { MiniPlayer() }
         }
     }
@@ -209,7 +260,7 @@ struct RouteView: View {
         case .item(let id): ItemView(id: id)
         case .series(let id): SeriesView(id: id)
         case .podcast(let f): PodcastView(feed: f)
-        case .library(let l): if l.mediaType == .podcast { PodcastsView() } else { LibraryView(library: l) }
+        case .library(let l): if l.mediaType == .podcast { PodcastsView(library: l) } else { LibraryView(library: l) }
         case .shelf(let s): ShelfView(shelf: s)
         case .libraries: LibrariesView(libraries: [])
         case .podcasts: PodcastsView()

@@ -330,7 +330,29 @@ public final class TroveClient: Sendable {
     public func seriesDetail(_ id: Int) async throws -> SeriesDetail { try await get("/series/\(id)") }
     public func shelves() async throws -> [Shelf] { try await get("/shelves") }
     public func shelfItems(_ id: Int) async throws -> ItemPage { try await get("/shelves/\(id)/items", ["limit": "200"]) }
-    public func podcasts() async throws -> [PodcastFeed] { try await get("/podcasts/feeds") }
+    /// The shows in your podcast libraries. Trove's own list has only the ones it follows by feed, not files you added yourself.
+    public func podcasts(library: Int? = nil) async throws -> [PodcastFeed] {
+        let feeds: [PodcastFeed] = try await get("/podcasts/feeds")
+        var from = [Int]()
+        if let library { from = [library] } else { from = try await libraries().filter { $0.enabled && $0.mediaType == .podcast }.map(\.id) }
+        var shows = [SeriesCard]()
+        for l in from {
+            var at = 0
+            while at < 2000 {
+                let p = try await series(library: l, offset: at, limit: 200)
+                shows += p.items; at += p.items.count
+                if p.items.isEmpty || at >= p.total { break }
+            }
+        }
+        var seen = Set<Int>()
+        var all = [PodcastFeed]()
+        for s in shows where seen.insert(s.id).inserted {
+            let f: PodcastFeed? = feeds.first { $0.seriesId == s.id }
+            let cover: String? = s.hasCover ? seriesCoverURL(s.id).absoluteString : nil
+            all.append(PodcastFeed(id: f?.id ?? -s.id, seriesId: s.id, title: f?.title ?? s.name, author: f?.author, description: f?.description, imageUrl: f?.imageUrl ?? cover, episodes: s.itemCount))
+        }
+        return all.sorted { a, b in (a.title ?? "").localizedStandardCompare(b.title ?? "") == .orderedAscending }
+    }
     public func audio(_ id: Int) async throws -> AudioInfo { try await get("/items/\(id)/audio") }
     public func pageCount(_ id: Int) async throws -> Int { (try await get("/items/\(id)/pages") as PageCount).count }
 

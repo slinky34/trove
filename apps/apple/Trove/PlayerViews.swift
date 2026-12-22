@@ -48,63 +48,85 @@ struct PlayerView: View {
     @State private var showMarks = false
 
     var body: some View {
-        let p = session.player
-        VStack(spacing: 20) {
-            HStack {
-                Button("Close", systemImage: "chevron.down") { dismiss() }.labelStyle(.iconOnly).font(.title3.bold()).keyboardShortcut(.cancelAction)
-                Spacer()
-                #if os(iOS)
-                AirPlay().frame(width: 34, height: 34)
-                #endif
-            }.buttonStyle(.plain)
-            if let item = p.item {
-                Cover(url: Cover.url(item, session), title: item.title, ratio: 1, radius: 16, maxPixels: 1000).frame(maxWidth: 340).shadow(color: .black.opacity(0.4), radius: 24, y: 12)
-                VStack(spacing: 4) {
-                    Text(item.title).font(.title2.bold()).lineLimit(2).multilineTextAlignment(.center)
-                    Text(item.byline).foregroundStyle(.secondary).lineLimit(1)
-                    if let c = p.chapter { Text(c.title).font(.subheadline).foregroundStyle(Theme.accent).lineLimit(1) }
-                    if let e = p.error { Text(e).font(.footnote).foregroundStyle(.red).multilineTextAlignment(.center) }
+        GeometryReader { g in
+            let size = g.size, fold = Fold.active(g)
+            if let item = session.player.item, fold != nil || (size.width >= 560 && size.width > size.height * 0.85) {
+                // Stood half open on a table, the cover is on the upright half and the controls lie flat.
+                Halves {
+                    VStack(spacing: 12) { top; Spacer(minLength: 0); art(item).frame(maxWidth: 460); Spacer(minLength: 0) }.padding(24)
+                } second: {
+                    ViewThatFits(in: .vertical) { VStack(spacing: 20) { controls(item) }; ScrollView { VStack(spacing: 14) { controls(item) } } }.padding(24).frame(maxHeight: .infinity)
                 }
-                VStack(spacing: 2) {
-                    Slider(value: .init(get: { dragging ?? p.position }, set: { dragging = $0 }), in: 0...max(1, p.duration)) { editing in
-                        if !editing, let d = dragging { p.seek(d); dragging = nil }
-                    }.accessibilityLabel("Position").accessibilityValue("\(clock(p.position)) of \(clock(p.duration))")
-                    HStack { Text(clock(dragging ?? p.position)); Spacer(); Text("-" + clock((p.duration - (dragging ?? p.position)) / Double(p.rate))) }.font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+            } else {
+                VStack(spacing: 20) {
+                    top
+                    if let item = session.player.item { art(item).frame(maxWidth: min(340, max(120, size.height * 0.42))); controls(item) }
+                    else { ContentUnavailableView("Nothing playing", systemImage: "headphones") }
+                    Spacer(minLength: 0)
                 }
-                HStack(spacing: 30) {
-                    Button("Previous chapter", systemImage: "backward.end.fill") { p.previousChapter() }.disabled((p.timeline?.chapters.count ?? 0) < 2)
-                    Button("Back 15 seconds", systemImage: "gobackward.15") { p.skip(-15) }.font(.title)
-                    PlayButton().font(.system(size: 46)).frame(width: 60, height: 60)
-                    Button("Forward 30 seconds", systemImage: "goforward.30") { p.skip(30) }.font(.title)
-                    Button("Next chapter", systemImage: "forward.end.fill") { p.nextChapter() }.disabled(p.timeline?.nextChapter(from: p.position) == nil)
-                }.labelStyle(.iconOnly).buttonStyle(.plain).font(.title3)
-                HStack(spacing: 22) {
-                    Menu("\(p.rate.formatted())×") {
-                        ForEach([0.75, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3] as [Float], id: \.self) { r in Button { p.rate = r } label: { if r == p.rate { Label("\(r.formatted())×", systemImage: "checkmark") } else { Text("\(r.formatted())×") } } }
-                    }.accessibilityLabel("Speed, \(p.rate.formatted()) times")
-                    Menu {
-                        ForEach([5, 15, 30, 45, 60], id: \.self) { m in Button("\(m) minutes") { p.setSleep(minutes: m) } }
-                        if p.chapter != nil { Button("End of chapter") { p.sleepAtChapterEnd() } }
-                        if p.sleep != .off { Button("Turn off", role: .destructive) { p.setSleep(minutes: nil) } }
-                    } label: {
-                        switch p.sleep {
-                        case .off: Label("Sleep", systemImage: "moon")
-                        case .at(let d): Label { Text(d, style: .timer).monospacedDigit() } icon: { Image(systemName: "moon.fill") }
-                        case .endOfChapter: Label("End of chapter", systemImage: "moon.fill")
-                        }
-                    }
-                    if (p.timeline?.chapters.count ?? 0) > 1 || !p.queue.isEmpty { Button("Chapters", systemImage: "list.bullet") { showChapters = true } }
-                    Button("Bookmarks", systemImage: "bookmark") { showMarks = true }.labelStyle(.iconOnly).disabled(p.timeline == nil)
-                }.fixedSize()
-            } else { ContentUnavailableView("Nothing playing", systemImage: "headphones") }
-            Spacer(minLength: 0)
+                .padding(24).frame(width: size.width)
+            }
         }
-        .padding(24)
         #if os(macOS)
         .frame(width: 460, height: 700)
         #endif
         .sheet(isPresented: $showChapters) { ChapterList().environment(session) }
         .sheet(isPresented: $showMarks) { BookmarkList().environment(session) }
+    }
+
+    private var top: some View {
+        HStack {
+            Button("Close", systemImage: "chevron.down") { dismiss() }.labelStyle(.iconOnly).font(.title3.bold()).keyboardShortcut(.cancelAction)
+            Spacer()
+            #if os(iOS)
+            AirPlay().frame(width: 34, height: 34)
+            #endif
+        }.buttonStyle(.plain)
+    }
+
+    private func art(_ item: Item) -> some View {
+        Cover(url: Cover.url(item, session), title: item.title, ratio: 1, radius: 16, maxPixels: 1000).shadow(color: .black.opacity(0.4), radius: 24, y: 12)
+    }
+
+    @ViewBuilder private func controls(_ item: Item) -> some View {
+        let p = session.player
+        VStack(spacing: 4) {
+            Text(item.title).font(.title2.bold()).lineLimit(2).multilineTextAlignment(.center)
+            Text(item.byline).foregroundStyle(.secondary).lineLimit(1)
+            if let c = p.chapter { Text(c.title).font(.subheadline).foregroundStyle(Theme.accent).lineLimit(1) }
+            if let e = p.error { Text(e).font(.footnote).foregroundStyle(.red).multilineTextAlignment(.center) }
+        }
+        VStack(spacing: 2) {
+            Slider(value: .init(get: { dragging ?? p.position }, set: { dragging = $0 }), in: 0...max(1, p.duration)) { editing in
+                if !editing, let d = dragging { p.seek(d); dragging = nil }
+            }.accessibilityLabel("Position").accessibilityValue("\(clock(p.position)) of \(clock(p.duration))")
+            HStack { Text(clock(dragging ?? p.position)); Spacer(); Text("-" + clock((p.duration - (dragging ?? p.position)) / Double(p.rate))) }.font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+        }
+        HStack(spacing: 30) {
+            Button("Previous chapter", systemImage: "backward.end.fill") { p.previousChapter() }.disabled((p.timeline?.chapters.count ?? 0) < 2)
+            Button("Back 15 seconds", systemImage: "gobackward.15") { p.skip(-15) }.font(.title)
+            PlayButton().font(.system(size: 46)).frame(width: 60, height: 60)
+            Button("Forward 30 seconds", systemImage: "goforward.30") { p.skip(30) }.font(.title)
+            Button("Next chapter", systemImage: "forward.end.fill") { p.nextChapter() }.disabled(p.timeline?.nextChapter(from: p.position) == nil)
+        }.labelStyle(.iconOnly).buttonStyle(.plain).font(.title3)
+        HStack(spacing: 22) {
+            Menu("\(p.rate.formatted())×") {
+                ForEach([0.75, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3] as [Float], id: \.self) { r in Button { p.rate = r } label: { if r == p.rate { Label("\(r.formatted())×", systemImage: "checkmark") } else { Text("\(r.formatted())×") } } }
+            }.accessibilityLabel("Speed, \(p.rate.formatted()) times")
+            Menu {
+                ForEach([5, 15, 30, 45, 60], id: \.self) { m in Button("\(m) minutes") { p.setSleep(minutes: m) } }
+                if p.chapter != nil { Button("End of chapter") { p.sleepAtChapterEnd() } }
+                if p.sleep != .off { Button("Turn off", role: .destructive) { p.setSleep(minutes: nil) } }
+            } label: {
+                switch p.sleep {
+                case .off: Label("Sleep", systemImage: "moon")
+                case .at(let d): Label { Text(d, style: .timer).monospacedDigit() } icon: { Image(systemName: "moon.fill") }
+                case .endOfChapter: Label("End of chapter", systemImage: "moon.fill")
+                }
+            }
+            if (p.timeline?.chapters.count ?? 0) > 1 || !p.queue.isEmpty { Button("Chapters", systemImage: "list.bullet") { showChapters = true } }
+            Button("Bookmarks", systemImage: "bookmark") { showMarks = true }.labelStyle(.iconOnly).disabled(p.timeline == nil)
+        }.fixedSize()
     }
 }
 
