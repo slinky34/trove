@@ -66,9 +66,16 @@ async def list_libraries(
             )
         ).all()
     )
+    names = dict((await session.execute(
+        select(User.id, func.coalesce(User.display_name, User.username))
+        .where(User.id.in_([lib.owner_id for lib in libraries if lib.owner_id]))
+    )).all()) if any(lib.owner_id for lib in libraries) else {}
     return [
         LibraryOut.model_validate(lib).model_copy(
-            update={"item_count": counts.get(lib.id, 0), "scanning": lib.id in ACTIVE_SCANS}
+            update={"item_count": counts.get(lib.id, 0), "scanning": lib.id in ACTIVE_SCANS,
+                    "owner": names.get(lib.owner_id), "mine": lib.owner_id == user.id,
+                    # Where a personal library sits on the server is nobody's business.
+                    **({"path": ""} if lib.owner_id else {})}
         )
         for lib in libraries
     ]
@@ -97,6 +104,11 @@ async def create_library(
         )
 
     resolved = str(path.resolve())
+    from trove import userlibs
+
+    people = userlibs.root().resolve()
+    if Path(resolved) == people or people in Path(resolved).parents:
+        raise HTTPException(400, "That folder holds people's personal libraries. Pick another one.")
     clash = await session.scalar(select(Library).where(Library.path == resolved))
     if clash is not None:
         raise HTTPException(
@@ -319,8 +331,13 @@ async def list_scans(
     library_id: int,
     limit: int = Query(default=10, ge=1, le=50),
     session: AsyncSession = Depends(get_session),
-    _: User = Depends(current_user),
+    user: User = Depends(current_user),
 ) -> list[ScanJobOut]:
+    from trove.api.access import allowed_libraries
+
+    allowed = allowed_libraries(user)
+    if allowed is not None and library_id not in allowed:
+        return []
     rows = await session.execute(
         select(ScanJob)
         .where(ScanJob.library_id == library_id)

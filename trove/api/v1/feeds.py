@@ -67,7 +67,9 @@ async def _feed_user(session: AsyncSession, token: str, item_id: int) -> User:
     user = await session.get(User, int(data.get("u") or 0))
     if user is None or not user.is_active or data.get("n") != _nonce(user):
         raise HTTPException(404, "Feed not found")
-    return user
+    from trove.api.access import bind_viewer
+
+    return await bind_viewer(session, user)
 
 
 def _base() -> str:

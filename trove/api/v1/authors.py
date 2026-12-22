@@ -31,7 +31,8 @@ async def list_authors(
     _: User = Depends(current_user),
 ) -> dict[str, Any]:
     count = func.count(func.distinct(ItemCredit.item_id)).label("n")
-    stmt = select(Author, count).join(ItemCredit, ItemCredit.author_id == Author.id).group_by(Author.id)
+    stmt = select(Author, count).join(ItemCredit, ItemCredit.author_id == Author.id).join(
+        Item, Item.id == ItemCredit.item_id).group_by(Author.id)
     if q:
         stmt = stmt.where(Author.name.ilike(f"%{q.strip()}%"))
     if role:

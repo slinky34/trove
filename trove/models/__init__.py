@@ -11,7 +11,7 @@ from trove.models.catalog import (
     Tag,
     item_tags,
 )
-from trove.models.library import Library, ScanJob
+from trove.models.library import DriveFile, DriveFolder, Library, ScanJob
 from trove.models.progress import (
     Bookmark,
     Collection,
@@ -59,6 +59,8 @@ __all__ = [
     "ReadingDay",
     "ReadingProgress",
     "ScanJob",
+    "DriveFile",
+    "DriveFolder",
     "ScanStatus",
     "Series",
     "SeriesLink",

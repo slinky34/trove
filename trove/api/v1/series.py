@@ -28,7 +28,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from trove.api.deps import current_admin, current_user, current_user_or_query_token
+from trove.api.deps import current_admin, current_user, current_user_or_query_token, series_editor
 from trove.api.v1.items import _progress_map, _to_out
 from trove.covers import cover_path, store_cover
 from trove.db import get_session
@@ -286,7 +286,7 @@ async def genres(library_id: int | None = None, session: AsyncSession = Depends(
 async def series_detail(series_id: int, session: AsyncSession = Depends(get_session),
                         user: User = Depends(current_user)) -> dict:
     s = await session.get(Series, series_id)
-    from trove.api.access import allowed_libraries
+    from trove.api.access import allowed_libraries, owns_library
 
     allowed = allowed_libraries(user)
     if s is None or (allowed is not None and s.library_id not in allowed):
@@ -362,6 +362,7 @@ async def series_detail(series_id: int, session: AsyncSession = Depends(get_sess
         continue_label = f"Book {_num(nxt['number'])}" if nxt["number"] is not None else nxt["title"]
     return {
         "media_type": media,
+        "mine": owns_library(user, s.library_id),
         "can_upload": media == "comic" and can_upload_chapters(user, s.library_id, everyone),
         "follow": {
             "id": follow.id, "download_mode": follow.download_mode, "source": follow.source,
@@ -499,7 +500,7 @@ class SeriesPatch(BaseModel):
 
 @router.patch("/{series_id}")
 async def update_series(series_id: int, body: SeriesPatch, session: AsyncSession = Depends(get_session),
-                        user: User = Depends(current_admin)) -> dict:
+                        user: User = Depends(series_editor)) -> dict:
     s = await session.get(Series, series_id)
     if s is None:
         raise HTTPException(404)
@@ -515,7 +516,7 @@ async def update_series(series_id: int, body: SeriesPatch, session: AsyncSession
 
 @router.post("/{series_id}/cover")
 async def set_series_cover(series_id: int, request: Request, session: AsyncSession = Depends(get_session),
-                           _: User = Depends(current_admin)) -> dict:
+                           _: User = Depends(series_editor)) -> dict:
     """Replace the series cover: an uploaded image (raw body) or {"url": "..."}."""
     from trove.metadata.service import fetch_image
 
@@ -576,7 +577,7 @@ class SeriesApply(BaseModel):
 
 @router.post("/{series_id}/apply")
 async def series_apply(series_id: int, body: SeriesApply, session: AsyncSession = Depends(get_session),
-                       user: User = Depends(current_admin)) -> dict:
+                       user: User = Depends(series_editor)) -> dict:
     """Apply a provider record to the series and its files (writers, genres)."""
     from trove.metadata import EnrichmentService
     from trove.metadata.service import fetch_image

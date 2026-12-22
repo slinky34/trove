@@ -17,7 +17,7 @@ from trove.api.deps import (
     Pagination,
     current_user,
     current_user_or_query_token,
-    metadata_editor,
+    item_editor,
 )
 from trove.covers import cover_path
 from trove.db import get_session
@@ -230,7 +230,7 @@ async def get_item(
     user: User = Depends(current_user),
 ) -> ItemDetail:
     item = await session.get(Item, item_id, options=list(_DETAIL_LOADERS), populate_existing=True)
-    from trove.api.access import check_item_async
+    from trove.api.access import check_item_async, owns_library
 
     await check_item_async(session, user, item)
     progress = await _progress_map(session, user.id, [item.id])
@@ -251,6 +251,7 @@ async def get_item(
         volume_number=item.volume_number,
         editions=await _editions(session, user, item),
         custom_fields=_custom(item),
+        mine=owns_library(user, item.library_id),
     )
 
 
@@ -375,7 +376,7 @@ async def update_item(
     item_id: int,
     payload: ItemUpdate,
     session: AsyncSession = Depends(get_session),
-    user: User = Depends(metadata_editor),
+    user: User = Depends(item_editor),
 ) -> ItemDetail:
     item = await session.get(Item, item_id, options=list(_DETAIL_LOADERS), populate_existing=True)
     if item is None:
@@ -477,7 +478,7 @@ async def set_cover(
     item_id: int,
     request: Request,
     session: AsyncSession = Depends(get_session),
-    user: User = Depends(metadata_editor),
+    user: User = Depends(item_editor),
 ) -> dict:
     """Replace the cover: an uploaded image (raw body) or {"url": "..."}."""
     from trove.covers import store_cover

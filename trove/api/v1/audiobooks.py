@@ -143,7 +143,8 @@ async def _merge(item_id: int) -> None:
                 chapters.append({"title": f"Part {i + 1}", "start": start})
                 start += f.duration_seconds or 0
         duration = item.duration_seconds or sum(f.duration_seconds or 0 for f in item.files)
-        with activity.task("audio", "Merging into M4B", item.title):
+        with activity.task("audio", "Merging into M4B",
+                           await activity.label(session, item.library_id, item.title)):
             try:
                 target = await audiotools.merge_to_m4b(parts, _meta(item), chapters, duration, _cover(item))
             except audiotools.AudioToolError as exc:

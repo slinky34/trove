@@ -201,7 +201,8 @@ async def calibre_web(session: AsyncSession, user_id: int, fields: dict[str, str
     if not app_db.is_file():
         raise ImportError_(f"No app.db at {app_db}. Mount Calibre-Web's config folder and give the path to app.db.")
     # Calibre book ids → Trove items, through the Trove library that reads the same Calibre library.
-    libs = (await session.execute(select(Library).where(Library.media_type == MediaType.BOOK))).scalars().all()
+    libs = (await session.execute(select(Library).where(
+        Library.media_type == MediaType.BOOK, Library.owner_id.is_(None)))).scalars().all()
     by_calibre_id: dict[int, int] = {}
     matcher = await Matcher(session).load()
     for lib in libs:

@@ -70,6 +70,8 @@ export interface ItemDetail extends Item {
   chapters: Chapter[];
   enclosure_url: string | null;
   custom_fields?: Record<string, string>;
+  /** In a library of your own. */
+  mine?: boolean;
   /** The same book in another form (ebook ↔ audiobook). */
   editions?: { id: number; media_type: MediaType; title: string; formats: string[]; narrators: string[] }[];
   chapter_kind: "volume" | "chapter" | "special" | null;
@@ -401,6 +403,8 @@ export interface SeriesDetail extends SeriesCard {
   missing?: { volumes: string[]; chapters: string[] };
   /** This user may upload chapters into this series. */
   can_upload?: boolean;
+  /** In a library of your own. */
+  mine?: boolean;
   description: string | null;
   writers: string[];
   artists: string[];
@@ -562,6 +566,61 @@ export interface Library {
   last_scan_at: string | null;
   item_count: number;
   scanning?: boolean;
+  /** Personal libraries: whose it is, whether that's you, and whether everyone sees it. */
+  owner?: string | null;
+  mine?: boolean;
+  shared?: boolean;
+}
+
+export type OwnType = "book" | "comic" | "audiobook";
+
+/** One of your own libraries (My libraries). */
+export interface MyLibrary {
+  id: number;
+  name: string;
+  media_type: OwnType;
+  icon: string | null;
+  shared: boolean;
+  item_count: number;
+  size_bytes: number;
+  scanning: boolean;
+  drive: {
+    folder_id: string;
+    folder_name: string;
+    watch: boolean;
+    last_sync_at: string | null;
+    last_error: string | null;
+    syncing: boolean;
+  } | null;
+}
+
+export interface MyLibraries {
+  allowed: boolean;
+  libraries: MyLibrary[];
+  used_bytes: number;
+  limit_bytes: number | null;
+}
+
+export interface DriveStatus {
+  /** The server has a Google client set up. */
+  available: boolean;
+  connected: boolean;
+  account: string | null;
+  error: string | null;
+  check_minutes: number;
+  /** Admins only: what to register with Google, and why this address wouldn't work. */
+  redirect_uri?: string;
+  problem?: string | null;
+}
+
+export interface PersonalLibrary {
+  id: number;
+  name: string;
+  owner: string;
+  media_type: OwnType;
+  shared: boolean;
+  item_count: number;
+  size_bytes: number;
 }
 
 export interface Paged<T> {
@@ -692,6 +751,32 @@ export async function request<T>(
 
 /** Fired after any setting is changed on the server (PUT/PATCH), so pages can say "Saved". */
 export const SAVED_EVENT = "trove:saved";
+
+/** Send one file as the request body. XHR rather than fetch, for upload progress. */
+async function sendFile(path: string, file: File, headers: Record<string, string>, onProgress: (sent: number) => void) {
+  // A long queue can outlive the sign-in, and XHR can't renew it by itself.
+  await request("/me/permissions");
+  return new Promise<{ name: string; size: number }>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", `/api/v1${path}`);
+    xhr.setRequestHeader("Authorization", `Bearer ${auth.access ?? ""}`);
+    xhr.setRequestHeader("X-Filename", encodeURIComponent(file.name));
+    for (const [k, v] of Object.entries(headers)) xhr.setRequestHeader(k, v);
+    xhr.upload.onprogress = (e) => onProgress(e.loaded);
+    xhr.onload = () => {
+      let body: { detail?: string } = {};
+      try {
+        body = JSON.parse(xhr.responseText);
+      } catch {
+        /* not JSON */
+      }
+      if (xhr.status >= 200 && xhr.status < 300) resolve(body as { name: string; size: number });
+      else reject(new ApiError(xhr.status, body.detail || xhr.statusText || "Upload failed"));
+    };
+    xhr.onerror = () => reject(new ApiError(0, "The upload was cut off"));
+    xhr.send(file);
+  });
+}
 
 function qs(params: Record<string, string | number | boolean | undefined | null>): string {
   const query = new URLSearchParams();
@@ -976,6 +1061,28 @@ export const api = {
       body: JSON.stringify({ names, overrides }),
     }),
   deleteBookdrop: (key: string) => request<void>(`/bookdrop/${key.split("/").map(encodeURIComponent).join("/")}`, { method: "DELETE" }),
+  myLibraries: () => request<MyLibraries>("/my/libraries"),
+  createMyLibrary: (body: { name: string; media_type: OwnType; shared: boolean }) =>
+    request<MyLibrary>("/my/libraries", { method: "POST", body: JSON.stringify(body) }),
+  updateMyLibrary: (id: number, body: { name?: string; icon?: string | null; shared?: boolean }) =>
+    request<MyLibrary>(`/my/libraries/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
+  deleteMyLibrary: (id: number) => request<void>(`/my/libraries/${id}`, { method: "DELETE" }),
+  uploadToMyLibrary: (id: number, file: File, group: string, onProgress: (sent: number) => void) =>
+    sendFile(`/my/libraries/${id}/upload`, file, group ? { "X-Group": encodeURIComponent(group) } : {}, onProgress),
+  deleteMyItem: (id: number) => request<void>(`/my/items/${id}`, { method: "DELETE" }),
+  deleteMySeries: (id: number) => request<void>(`/my/series/${id}`, { method: "DELETE" }),
+  drive: () => request<DriveStatus>("/drive"),
+  driveConnect: () => request<{ url: string }>("/drive/connect", { method: "POST", body: "{}" }),
+  driveDisconnect: () => request<void>("/drive", { method: "DELETE" }),
+  driveFolders: (parent: string) => request<{ id: string; name: string }[]>(`/drive/folders?${qs({ parent })}`),
+  setDriveFolder: (id: number, folder_id: string) =>
+    request<MyLibrary>(`/my/libraries/${id}/drive`, { method: "PUT", body: JSON.stringify({ folder_id }) }),
+  watchDriveFolder: (id: number, watch: boolean) =>
+    request<MyLibrary>(`/my/libraries/${id}/drive`, { method: "PATCH", body: JSON.stringify({ watch }) }),
+  syncDriveFolder: (id: number) => request<{ syncing: boolean }>(`/my/libraries/${id}/drive/sync`, { method: "POST" }),
+  removeDriveFolder: (id: number) => request<void>(`/my/libraries/${id}/drive`, { method: "DELETE" }),
+  personalLibraries: () => request<PersonalLibrary[]>("/personal-libraries"),
+  deletePersonalLibrary: (id: number) => request<void>(`/personal-libraries/${id}`, { method: "DELETE" }),
   uploadToBookdrop: (file: File, onProgress?: (sent: number) => void, libraryId?: number | null) =>
     new Promise<{ name: string; size: number; queued: boolean }>((resolve, reject) => {
       // XHR rather than fetch: upload progress events.

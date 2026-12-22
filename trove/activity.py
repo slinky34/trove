@@ -37,6 +37,16 @@ def task(kind: str, title: str, detail: str | None = None) -> Iterator[dict[str,
         del _recent[20:]
 
 
+async def label(session, library_id: int | None, name: str | None) -> str | None:
+    """What to call something in a task: admins see tasks, but not private libraries."""
+    from trove.models import Library
+
+    library = await session.get(Library, library_id) if library_id else None
+    if library is not None and library.owner_id is not None and not library.shared:
+        return "In a personal library"
+    return name
+
+
 class Cancelled(Exception):
     """Raised inside a task whose Cancel button was pressed."""
 

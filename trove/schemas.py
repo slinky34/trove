@@ -90,6 +90,10 @@ class LibraryOut(ORMModel):
     last_scan_at: dt.datetime | None
     item_count: int = 0
     scanning: bool = False
+    # Personal libraries: whose it is, whether that's you, and whether everyone sees it.
+    owner: str | None = None
+    mine: bool = False
+    shared: bool = False
 
 
 class ScanJobOut(ORMModel):
@@ -209,6 +213,8 @@ class ItemDetail(ItemOut):
     enclosure_url: str | None = None
     editions: list[dict] = []
     custom_fields: dict[str, str] = {}
+    # In a library of your own: you may edit it, and delete it with its files.
+    mine: bool = False
 
 
 class ItemUpdate(BaseModel):

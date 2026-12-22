@@ -59,11 +59,11 @@ def _challenge() -> HTTPException:
 
 async def opds_user(request: Request, session: AsyncSession = Depends(get_session)) -> User:
     user = await _opds_user(request, session)
-    from trove.api.access import permissions
+    from trove.api.access import bind_viewer, permissions
 
     if not permissions(user).get("opds"):
         raise HTTPException(403, "OPDS access is turned off for this account")
-    return user
+    return await bind_viewer(session, user)
 
 
 async def _opds_user(request: Request, session: AsyncSession) -> User:

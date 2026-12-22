@@ -73,6 +73,18 @@ def walk(
         yield from _walk_flat(root, exts)
 
 
+def _subdirs(here: str, names: list[str], people: str) -> list[str]:
+    """Folders to go into. Never the one holding people's personal libraries: a server
+    library mounted above it would otherwise show everyone their private files."""
+    return [d for d in names if _keep_dir(d) and os.path.join(here, d) != people]
+
+
+def _people_root() -> str:
+    from trove.userlibs import root
+
+    return str(root().resolve())
+
+
 # Which file is read for metadata when one book has several formats.
 BOOK_PREFERENCE = (".epub", ".kepub", ".azw3", ".mobi", ".azw", ".fb2", ".pdf", ".docx", ".rtf", ".txt", ".djvu", ".cbz")
 
@@ -80,8 +92,9 @@ BOOK_PREFERENCE = (".epub", ".kepub", ".azw3", ".mobi", ".azw", ".fb2", ".pdf", 
 def _walk_books(root: Path, exts: set[str]) -> Iterator[Candidate]:
     """Like Calibre: `Title.epub`, `Title.kepub.epub` and `Title.pdf` side by side
     are one book with three formats, not three books."""
+    people = _people_root()
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
-        dirnames[:] = [d for d in dirnames if _keep_dir(d)]
+        dirnames[:] = _subdirs(dirpath, dirnames, people)
         here = Path(dirpath)
         sidecar = _find_sidecar_cover(here, filenames)
         groups: dict[str, list[Path]] = {}
@@ -100,8 +113,9 @@ def _walk_books(root: Path, exts: set[str]) -> Iterator[Candidate]:
 
 
 def _walk_flat(root: Path, exts: set[str]) -> Iterator[Candidate]:
+    people = _people_root()
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
-        dirnames[:] = [d for d in dirnames if _keep_dir(d)]
+        dirnames[:] = _subdirs(dirpath, dirnames, people)
         here = Path(dirpath)
         sidecar = _find_sidecar_cover(here, filenames)
         for name in sorted(filenames):
@@ -119,8 +133,9 @@ def _walk_grouped(root: Path, exts: set[str]) -> Iterator[Candidate]:
     A single loose file in the library root is still an item — that is the common
     case for a standalone .m4b.
     """
+    people = _people_root()
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
-        dirnames[:] = [d for d in dirnames if _keep_dir(d)]
+        dirnames[:] = _subdirs(dirpath, dirnames, people)
         here = Path(dirpath)
         audio = sorted(
             here / n for n in filenames if _keep_file(n) and _suffix_of(here / n) in exts

@@ -23,6 +23,7 @@ import {
   UsersPanel,
 } from "./SettingsExtra";
 import SsoPanel from "./SsoPanel";
+import PersonalLibrariesPanel from "./PersonalLibrariesPanel";
 
 
 type Tab = "libraries" | "sources" | "services" | "users" | "devices" | "account" | "system";
@@ -45,6 +46,7 @@ const SETTINGS_INDEX: { tab: Tab; panel?: string; title: string; words: string }
   { tab: "devices", panel: "send-to-device", title: "Send to device (email)", words: "send kindle email device" },
   { tab: "devices", panel: "kobo-devices", title: "Kobo devices (store sync)", words: "kobo store sync nickel device" },
   { tab: "libraries", panel: "libraries", title: "Libraries", words: "library libraries folder scan bookdrop add rename emoji" },
+  { tab: "libraries", panel: "personal-libraries", title: "Personal libraries & Google Drive", words: "personal private own user libraries google drive client storage limit" },
   { tab: "sources", panel: "sources", title: "Sources & publisher sign-ins", words: "sources cookie lezhin tappytoon manta mangadex sign-in download folder" },
   { tab: "sources", panel: "official-chapter-order", title: "Official chapter order", words: "chapter order official side stories bonus" },
   { tab: "sources", panel: "manga-extensions", title: "Manga extensions", words: "extensions suwayomi manga source repo" },
@@ -140,6 +142,7 @@ export default function SettingsPage({
             <>
               <QuickSetup onChanged={onLibrariesChanged} />
               <Libraries onChanged={onLibrariesChanged} />
+              <PersonalLibrariesPanel onChanged={onLibrariesChanged} />
             </>
           )}
           {tab === "sources" && (
@@ -334,7 +337,8 @@ function Libraries({ onChanged }: { onChanged: () => void }) {
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const refresh = () => api.libraries().then(setLibraries).catch(() => undefined);
+  // People's own libraries have a panel of their own below.
+  const refresh = () => api.libraries().then((all) => setLibraries(all.filter((l) => !l.owner))).catch(() => undefined);
   useEffect(() => {
     void refresh();
   }, []);

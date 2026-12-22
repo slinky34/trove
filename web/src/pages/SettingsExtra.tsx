@@ -264,7 +264,8 @@ export function UsersPanel({ me }: { me: User }) {
 
 const PERM_GROUPS: { title: string; perms: [string, string][] }[] = [
   { title: "Library & books", perms: [["download", "Download books"], ["upload", "Upload books (Bookdrop)"],
-    ["upload_chapters", "Upload chapters to comic series"], ["edit_metadata", "Edit metadata and covers"]] },
+    ["upload_chapters", "Upload chapters to comic series"], ["edit_metadata", "Edit metadata and covers"],
+    ["own_libraries", "Have private libraries of their own"]] },
   { title: "Requests", perms: [["request", "Request books, audiobooks and manga"]] },
   { title: "Devices & access", perms: [["kobo", "Kobo sync"], ["koreader", "KOReader sync"], ["opds", "OPDS access"],
     ["api_keys", "Create API keys"]] },
@@ -273,7 +274,7 @@ const PERM_GROUPS: { title: string; perms: [string, string][] }[] = [
 ];
 const PERM_LABEL: Record<string, string> = Object.fromEntries(PERM_GROUPS.flatMap((g) => g.perms));
 const STANDARD_PERMS: Record<string, boolean> = {
-  download: true, upload: false, upload_chapters: false, edit_metadata: false, request: true,
+  download: true, upload: false, upload_chapters: false, edit_metadata: false, own_libraries: true, request: true,
   kobo: true, koreader: true, opds: true, api_keys: true, tracking: true, send_email: true,
 };
 

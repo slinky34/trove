@@ -1,6 +1,6 @@
-import { BookOpen, Clock, Headphones, Download, Lock, Pencil, Play, RefreshCw, Search, Send, FileOutput, Tablet, ListPlus, Rss, ListOrdered } from "lucide-react";
+import { BookOpen, Clock, Headphones, Download, Lock, Pencil, Play, RefreshCw, Search, Send, FileOutput, Tablet, ListPlus, Rss, ListOrdered, Trash2 } from "lucide-react";
 import { Fragment, useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 
 import { isAudio } from "../components/ItemCard";
 import { EditMetadataDialog, FindMetadataDialog } from "../components/MetadataDialogs";
@@ -42,6 +42,18 @@ export default function ItemDetailPage({ user }: { user: User }) {
     api.myPermissions().then((p) => setCanEdit(Boolean(p.permissions.edit_metadata))).catch(() => undefined);
   }, [user.is_admin]);
   const reload = () => setVersion((v) => v + 1);
+  const navigate = useNavigate();
+  const mayEdit = canEdit || Boolean(item?.mine);
+
+  async function removeMine() {
+    if (!item || !confirm(`Delete “${item.title}” from your library? Its file is deleted from the server too.`)) return;
+    try {
+      await api.deleteMyItem(item.id);
+      navigate(`/library/${item.library_id}`, { replace: true });
+    } catch (err) {
+      setNote(err instanceof ApiError ? err.message : "Couldn't delete it");
+    }
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -263,9 +275,10 @@ export default function ItemDetailPage({ user }: { user: User }) {
                 <Tablet size={16} /> Send to Kobo
               </button>
             )}
-            {canEdit && <button onClick={() => setDialog("edit")}><Pencil size={16} /> Edit</button>}
-            {canEdit && <button onClick={() => setDialog("find")}><Search size={16} /> Find metadata</button>}
-            {canEdit && <button className="icon" title="Refresh metadata from its source" onClick={() => void refresh()}><RefreshCw size={16} /></button>}
+            {mayEdit && <button onClick={() => setDialog("edit")}><Pencil size={16} /> Edit</button>}
+            {mayEdit && <button onClick={() => setDialog("find")}><Search size={16} /> Find metadata</button>}
+            {mayEdit && <button className="icon" title="Refresh metadata from its source" onClick={() => void refresh()}><RefreshCw size={16} /></button>}
+            {item.mine && <button className="icon danger" title="Delete from your library" aria-label="Delete from your library" onClick={() => void removeMine()}><Trash2 size={16} /></button>}
           </div>
           <TrackingToggle itemId={item.id} media={item.media_type} libraryId={item.library_id} />
           {item.media_type === "audiobook" && <AudioTools item={item} isAdmin={user.is_admin} onChanged={() => setVersion((v) => v + 1)} />}
