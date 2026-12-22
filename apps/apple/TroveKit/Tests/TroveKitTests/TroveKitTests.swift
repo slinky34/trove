@@ -290,6 +290,11 @@ final class TroveKitTests: XCTestCase {
         XCTAssertNil(WidgetFeed.opened(URL(string: "trove://sso?code=7")!))
     }
 
+    func testOlderServer() {
+        XCTAssertTrue(TroveClient.unreadable(Data("\n<!doctype html><html>".utf8)).contains("update"))
+        XCTAssertFalse(TroveClient.unreadable(Data("{\"a\": 1}".utf8)).contains("update"))
+    }
+
     func testSSOChallengeMatchesVerifier() throws {
         let a = TroveClient.ssoAttempt(base)
         let ch = URLComponents(url: a.url, resolvingAgainstBaseURL: false)!.queryItems!.first { $0.name == "app_challenge" }!.value!

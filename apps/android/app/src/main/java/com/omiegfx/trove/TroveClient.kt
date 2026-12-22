@@ -191,7 +191,9 @@ class TroveClient(val base: HttpUrl, @Volatile private var credential: Credentia
                 else -> null
             }
         }.getOrNull()
-        private inline fun <reified T> decode(s: String): T = try { TroveJson.decodeFromString(s) } catch (e: SerializationException) { throw TroveError(200, "The server's answer wasn't what the app expected.") }
+        private inline fun <reified T> decode(s: String): T = try { TroveJson.decodeFromString(s) } catch (e: SerializationException) { throw TroveError(200, unreadable(s)) }
+        /** An older server answers a page it doesn't have with its website. */
+        fun unreadable(s: String) = if (s.trimStart().startsWith("<")) "Your Trove server doesn't know this page. It may need an update." else "The server's answer wasn't what the app expected."
 
         @Serializable private data class Login(val username: String, val password: String)
         @Serializable private data class Exchange(val code: String, val verifier: String)

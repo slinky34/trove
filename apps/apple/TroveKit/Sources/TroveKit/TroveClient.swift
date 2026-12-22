@@ -270,10 +270,16 @@ public final class TroveClient: Sendable {
         return "The server answered with an error (\(code))."
     }
 
+    /// An older server answers a page it doesn't have with its website.
+    static func unreadable(_ data: Data) -> String {
+        let first = data.first { !($0 == 32 || (9...13).contains($0)) }
+        return first == UInt8(ascii: "<") ? "Your Trove server doesn't know this page. It may need an update." : "The server's answer wasn't what the app expected."
+    }
+
     static func send<T: Decodable>(_ session: URLSession, _ request: URLRequest) async throws -> T {
         let data = try await raw(session, request)
         do { return try TroveJSON.decoder.decode(T.self, from: data) } catch {
-            throw TroveError.http(200, "The server's answer wasn't what the app expected.")
+            throw TroveError.http(200, Self.unreadable(data))
         }
     }
 
@@ -299,7 +305,7 @@ public final class TroveClient: Sendable {
     }
     private func decode<T: Decodable>(_ data: Data) throws -> T {
         do { return try TroveJSON.decoder.decode(T.self, from: data) } catch {
-            throw TroveError.http(200, "The server's answer wasn't what the app expected.")
+            throw TroveError.http(200, Self.unreadable(data))
         }
     }
 

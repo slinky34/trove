@@ -17,6 +17,10 @@ class LogicTest {
         assertEquals("https://example.com/trove/api/v1/items?q=a%2Bb%20c", TroveClient.url(a("example.com/trove").let { TroveClient.parseAddress(it!!)!! }, "/items", "q" to "a+b c", "n" to null).toString())
     }
     /** The reader page can ask only for what reading needs. */
+    @Test fun olderServer() {
+        assertTrue(TroveClient.unreadable("\n<!doctype html><html>").contains("update"))
+        assertFalse(TroveClient.unreadable("{\"a\": 1}").contains("update"))
+    }
     @Test fun readerRules() {
         for ((m, p) in listOf("GET" to "/items/7", "GET" to "/items/7/pages", "PUT" to "/progress/7", "POST" to "/items/7/highlights", "DELETE" to "/bookmarks/3", "GET" to "/fonts")) assertTrue(p, ReaderRules.allows(m, p))
         for ((m, p) in listOf("DELETE" to "/items/7", "GET" to "/auth/me", "GET" to "/items/7/../../auth/me", "GET" to "/items/7?x=1", "POST" to "/progress/7", "GET" to "/items/99999999999", "GET" to "//evil.example")) assertFalse(p, ReaderRules.allows(m, p))
