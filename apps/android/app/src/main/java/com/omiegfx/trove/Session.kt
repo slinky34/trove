@@ -83,7 +83,9 @@ class Outbox(private val file: File) {
     private var pending: Map<Int, Entry> = runCatching { TroveJson.decodeFromString<Map<Int, Entry>>(file.readText()) }.getOrDefault(emptyMap())
 
     private fun put(next: Map<Int, Entry>) { pending = next; file.parentFile?.mkdirs(); val t = File(file.path + ".tmp"); t.writeText(TroveJson.encodeToString(next)); t.renameTo(file) }
-    suspend fun save(id: Int, update: ProgressUpdate, client: TroveClient) = withContext(Dispatchers.IO) { lock.withLock { put(pending + (id to Entry(update, System.currentTimeMillis()))) }; send(id, client, false) }
+    /** Saving has two halves: written down at once, then sent. */
+    suspend fun keep(id: Int, update: ProgressUpdate, at: Long) = withContext(Dispatchers.IO) { lock.withLock { if ((pending[id]?.at ?: 0) <= at) put(pending + (id to Entry(update, at))) } }
+    suspend fun post(id: Int, client: TroveClient) = withContext(Dispatchers.IO) { send(id, client, false) }
     suspend fun flush(client: TroveClient) = withContext(Dispatchers.IO) { pending.keys.toList().forEach { send(it, client, true) } }
     private suspend fun send(id: Int, client: TroveClient, check: Boolean) {
         val e = pending[id] ?: return
@@ -159,7 +161,7 @@ class Downloads(private val root: File, private val scope: CoroutineScope) {
                 from.forEachIndexed { i, (n, u) -> get(u, File(dir, "audio-$n")) { f -> progress((i + f) / from.size) }; files[n] = "audio-$n"; progress((i + 1f) / from.size) } }
             ReaderKind.COMIC -> { val n = client.pageCount(id); if (n == 0) throw TroveError(404, "This chapter has no pages."); pages = n
                 for (p in 0 until n) { get(client.page(id, p), File(dir, "page-$p")); files[p] = "page-$p"; progress((p + 1f) / n) } }
-            ReaderKind.EPUB, ReaderKind.PDF -> { val f = if (item.readerKind == ReaderKind.EPUB) "epub" else "pdf"; get(client.file(id, f), File(dir, "book.$f"), ::progress); files[0] = "book.$f" }
+            ReaderKind.EPUB, ReaderKind.PDF -> { val f = if (item.readerKind == ReaderKind.EPUB) item.ebookFormat ?: "epub" else "pdf"; get(client.file(id, f), File(dir, "book.$f"), ::progress); files[0] = "book.$f" }
             null -> throw TroveError(415, "The app can't open this kind of file.")
         }
         val cover = item.hasCover && try { get(client.cover(id), File(dir, "cover")); true } catch (e: IOException) { false }
@@ -225,7 +227,12 @@ class Session(val app: Application) {
     }
     /** Where to open: the server's place, or a newer one from this phone still waiting to be sent. */
     fun place(id: Int, server: ReadProgress?): ReadProgress = outbox.resume(id, server).also { p -> downloads.keep(id) { p } }
-    fun save(id: Int, u: ProgressUpdate, quiet: Boolean = false) { val c = client ?: return; downloads.keep(id) { it.with(u, System.currentTimeMillis()) }; scope.launch { outbox.save(id, u, c); if (!quiet) saves++ } }
+    /** Pass the save before as `after` and this one is sent once that has gone, so an older place can't land last. */
+    fun save(id: Int, u: ProgressUpdate, quiet: Boolean = false, after: Job? = null): Job? {
+        val c = client ?: return null; val box = outbox; val at = System.currentTimeMillis()
+        downloads.keep(id) { it.with(u, at) }
+        return scope.launch { box.keep(id, u, at); after?.join(); box.post(id, c); if (!quiet) saves++ }
+    }
 
     // Single sign-on: the browser comes back through MainActivity.
     fun beginSso(base: HttpUrl): String { val v = TroveClient.newVerifier(); vault.save("sso", "$base $v"); return TroveClient.ssoUrl(base, v).also {

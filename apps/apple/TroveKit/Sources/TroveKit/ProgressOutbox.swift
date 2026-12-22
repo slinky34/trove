@@ -23,11 +23,17 @@ public actor ProgressOutbox {
     public var count: Int { pending.count }
 
     public func save(_ id: Int, _ update: ProgressUpdate, with client: TroveClient, at: Date = Date()) async {
+        await keep(id, update, at: at)
+        await post(id, with: client)
+    }
+    /// The two halves of `save`, for a reader that saves often: written down at once, sent in turn.
+    public func keep(_ id: Int, _ update: ProgressUpdate, at: Date) async {
+        if let now = pending[id], now.at > at { return }
         pending[id] = Entry(update: update, at: at)
         persist()
         await noted?(id) { $0.with(update, at: at) }
-        await send(id, client, checkServer: false)
     }
+    public func post(_ id: Int, with client: TroveClient) async { await send(id, client, checkServer: false) }
 
     public func flush(with client: TroveClient) async {
         guard !sending else { return }

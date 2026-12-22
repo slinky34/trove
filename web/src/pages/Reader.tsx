@@ -259,9 +259,9 @@ export default function ReaderPage() {
 
   /** Write a position immediately, bypassing the debounce. */
   const flush = useCallback(
-    (cfi: string) => {
+    (cfi: string, value?: number) => {
       void api
-        .setProgress(id, { locator: cfi, status: "reading", source: "web" })
+        .setProgress(id, { locator: cfi, percent: value, status: "reading", source: "web" })
         .catch(() => {
           /* nothing useful to do while unmounting */
         });
@@ -301,6 +301,11 @@ export default function ReaderPage() {
     let openingCfi: string | null = null;
     let settled = false;
     let jumping = false;
+    /** The last percentage worked out, and the place it belongs to. */
+    let known: { cfi: string; value: number } | null = null;
+    const flushLast = () => {
+      if (lastCfi && lastCfi !== openingCfi) flush(lastCfi, known?.cfi === lastCfi ? known.value : undefined);
+    };
 
     (async () => {
       try {
@@ -342,6 +347,10 @@ export default function ReaderPage() {
           height: "100%",
           flow: "scrolled",
           manager: "continuous",
+          // In the apps only: WebKit can ignore our listeners in a frame that may not run
+          // scripts, which loses taps and selections. A book's own scripts stay blocked there
+          // by reader.html's Content-Security-Policy, which its frames inherit.
+          allowScriptedContent: document.documentElement.classList.contains("in-app"),
         });
         localRendition = rendition;
         renditionRef.current = rendition;
@@ -390,7 +399,7 @@ export default function ReaderPage() {
           setBars((b) => !b);
         });
 
-        const record = (cfi: string, immediate = false) => {
+        const record = (cfi: string, atEnd = false) => {
           // percentageFromCfi throws (rather than returning null) before
           // locations are generated. Thrown inside the "relocated" handler it is
           // swallowed by epub.js's emitter, so the save below would never run
@@ -402,8 +411,10 @@ export default function ReaderPage() {
           } catch {
             value = undefined;
           }
-          if (value !== undefined) setPercent(value);
-          save(cfi, value, immediate);
+          // The place is the top of the screen, which never gets to 100% by itself.
+          if (atEnd && value !== undefined) value = 100;
+          if (value !== undefined) { setPercent(value); known = { cfi, value }; }
+          save(cfi, value);
         };
 
         // display() resolves only once the rendered iframe fires `load`, which a
@@ -420,7 +431,7 @@ export default function ReaderPage() {
           lastCfi = location.start.cfi;
           setHere({ start: location.start.cfi, end: (location as unknown as { end?: { cfi?: string } }).end?.cfi ?? location.start.cfi });
           if (jumping) openingCfi = location.start.cfi;
-          else record(location.start.cfi);
+          else record(location.start.cfi, (location as unknown as { atEnd?: boolean }).atEnd);
           setChapter(chapterFor((location.start as unknown as { href?: string }).href));
         });
 
@@ -467,9 +478,9 @@ export default function ReaderPage() {
             const cfi = await locate();
             if (cfi && cfi !== lastCfi) {
               lastCfi = cfi;
-              const loc = (await Promise.resolve(rendition.currentLocation())) as unknown as { end?: { cfi?: string } };
+              const loc = (await Promise.resolve(rendition.currentLocation())) as unknown as { end?: { cfi?: string }; atEnd?: boolean };
               setHere({ start: cfi, end: loc?.end?.cfi ?? cfi });
-              record(cfi);
+              record(cfi, loc?.atEnd);
             }
           } catch {
             /* transient: the view may be mid-render */
@@ -506,12 +517,17 @@ export default function ReaderPage() {
       }
     })();
 
+    // Put away mid-page: save now, the timers may not run again.
+    const onHide = () => { if (document.hidden) flushLast(); };
+    document.addEventListener("visibilitychange", onHide);
+
     return () => {
       cancelled = true;
+      document.removeEventListener("visibilitychange", onHide);
       window.clearInterval(poll);
       // Flush the last known position immediately — a debounced save would be
       // cancelled by the unmount and the final page of a session would be lost.
-      if (lastCfi && lastCfi !== openingCfi) flush(lastCfi);
+      flushLast();
       window.clearTimeout(saveTimer.current);
       localRendition?.destroy();
       localBook?.destroy();

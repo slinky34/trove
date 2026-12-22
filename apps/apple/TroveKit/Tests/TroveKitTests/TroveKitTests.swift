@@ -164,6 +164,26 @@ final class TroveKitTests: XCTestCase {
         XCTAssertEqual(Downloads(root: root).saved[7]?.item.progress?.page, 1)
     }
 
+    /// The reader page can ask only for what reading needs.
+    func testReaderPageRules() {
+        for (m, p) in [("GET", "/items/7"), ("GET", "/items/7/pages"), ("PUT", "/progress/7"), ("POST", "/items/7/highlights"), ("DELETE", "/bookmarks/3"), ("GET", "/fonts")] { XCTAssertTrue(ReaderPage.allows(m, p), p) }
+        for (m, p) in [("DELETE", "/items/7"), ("GET", "/auth/me"), ("GET", "/items/7/../../auth/me"), ("GET", "/items/7?x=1"), ("POST", "/progress/7"), ("GET", "//evil.example")] { XCTAssertFalse(ReaderPage.allows(m, p), p) }
+        XCTAssertEqual(ReaderPage.type(of: Data("RIFF1234WEBP".utf8)), "image/webp")
+        XCTAssertEqual(ReaderPage.type(of: Data([0xFF, 0xD8, 0xFF])), "image/jpeg")
+        XCTAssertEqual(ReaderPage.type(of: Data()), "application/octet-stream")
+    }
+
+    func testAnOlderPlaceNeverReplacesANewerOne() async {
+        let c = client(), box = ProgressOutbox(file: temp()), now = Date()
+        Stub.answer = { _ in (0, "") }
+        await box.keep(7, ProgressUpdate(percent: 50, page: 5), at: now)
+        await box.keep(7, ProgressUpdate(percent: 40, page: 4), at: now.addingTimeInterval(-1))
+        let page = await box.waiting(7)?.update.page; XCTAssertEqual(page, 5)
+        Stub.answer = { _ in (200, "{}") }
+        await box.post(7, with: c)
+        let n = await box.count; XCTAssertEqual(n, 0)
+    }
+
     func testProgressStaysInRange() { XCTAssertEqual(ProgressUpdate(percent: 100.04).percent, 100); XCTAssertEqual(ProgressUpdate(percent: -1).percent, 0) }
     func testFormatsCannotShapeAPath() { XCTAssertEqual(Downloads.safe("../../x"), "x"); XCTAssertEqual(Downloads.safe("//"), "bin") }
 

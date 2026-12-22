@@ -96,6 +96,9 @@ class TroveClient(val base: HttpUrl, @Volatile private var credential: Credentia
     suspend fun decide(id: Int, approve: Boolean) { send("POST", "/requests/$id/${if (approve) "approve" else "decline"}", JsonObject(emptyMap())) }
     suspend fun withdraw(id: Int) { call(Request.Builder().url(url("/requests/$id")).delete().build()) }
 
+    /** A request the reader page made, passed on as it is. Only for paths `ReaderRules` allows. */
+    suspend fun pass(method: String, path: String, body: String?): String = call(Request.Builder().url(url(path)).method(method, body?.toRequestBody("application/json".toMediaType())).build())
+
     fun cover(id: Int) = url("/items/$id/cover", "w" to 600).toString()
     fun seriesCover(id: Int) = url("/series/$id/cover", "w" to 600).toString()
     fun page(id: Int, page: Int) = url("/items/$id/pages/$page").toString()

@@ -89,11 +89,13 @@ public struct Item: Codable, Sendable, Identifiable, Hashable {
         return seriesName ?? ""
     }
 
+    /// Kobo's own kind of EPUB opens like any other.
+    public var ebookFormat: String? { ["epub", "kepub"].first(where: formats.contains) }
     public var readerKind: ReaderKind? {
         if mediaType.isAudio { return .audio }
         let f = Set(formats)
         if !f.isDisjoint(with: ["cbz", "zip", "cbr", "rar", "cb7", "7z"]) { return .comic }
-        if f.contains("epub") { return .epub }
+        if ebookFormat != nil { return .epub }
         if f.contains("pdf") { return .pdf }
         // A comic chapter with no file is streamed from its source, page by page.
         return mediaType == .comic && f.isEmpty ? .comic : nil

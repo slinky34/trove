@@ -16,8 +16,8 @@ android {
         applicationId = "com.omiegfx.trove"
         minSdk = 29
         targetSdk = 37
-        versionCode = 3
-        versionName = "1.0.2"
+        versionCode = 4
+        versionName = "1.1.0"
     }
     signingConfigs {
         if (signing.getProperty("storeFile") != null) create("release") {
@@ -37,7 +37,7 @@ android {
     }
     buildFeatures { compose = true; buildConfig = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
-    // The EPUB page is shared with the Apple apps.
+    // The book and comic readers are the web app's own, packed by `npm run build:readers` in web/.
     sourceSets["main"].assets.directories.add("../../reader/www")
 }
 

@@ -66,10 +66,12 @@ enum class ReaderKind { AUDIO, COMIC, EPUB, PDF }
     val cardTitle get() = if (comicSeriesId != null) seriesName ?: title else title
     val cardDetail get() = when { isSeriesCard -> if (seriesItemCount == 1) "1 chapter" else "$seriesItemCount chapters"; comicSeriesId != null && seriesName != null -> title; else -> byline }
     val byline get() = if (authors.isNotEmpty()) authors.take(2).joinToString(", ") else seriesName ?: ""
+    /** Kobo's own kind of EPUB opens like any other. */
+    val ebookFormat get() = listOf("epub", "kepub").firstOrNull { it in formats }
     val readerKind: ReaderKind? get() = when {
         mediaType.isAudio -> ReaderKind.AUDIO
         formats.any { it in setOf("cbz", "zip", "cbr", "rar", "cb7", "7z") } -> ReaderKind.COMIC
-        "epub" in formats -> ReaderKind.EPUB
+        ebookFormat != null -> ReaderKind.EPUB
         "pdf" in formats -> ReaderKind.PDF
         // A comic chapter with no file is streamed from its source, page by page.
         mediaType == MediaType.COMIC && formats.isEmpty() -> ReaderKind.COMIC

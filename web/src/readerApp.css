@@ -1,0 +1,9 @@
+/* Only inside the phone, tablet and Mac apps. */
+html, body, #root { height: 100%; margin: 0; }
+html.in-app body { overflow: hidden; overscroll-behavior: none; -webkit-text-size-adjust: none; }
+/* The app has no "All highlights" page to go to. */
+html.in-app a[href="/highlights"], html.in-app a[href^="/highlights?"] { display: none; }
+/* Hidden bars leave the page under the notch otherwise. */
+html.in-app .reader.bars-hidden .viewport-wrap { padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
+/* iPhones zoom the whole page in when a smaller field is tapped, and leave it there. */
+html.in-app input:not([type="range"]), html.in-app textarea { font-size: 16px; }

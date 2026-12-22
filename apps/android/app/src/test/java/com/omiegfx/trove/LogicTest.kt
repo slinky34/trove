@@ -15,6 +15,15 @@ class LogicTest {
         assertNull(a("https://me:secret@example.com")); assertNull(a("two words")); assertNull(a(""))
         assertEquals("https://example.com/trove/api/v1/items?q=a%2Bb%20c", TroveClient.url(a("example.com/trove").let { TroveClient.parseAddress(it!!)!! }, "/items", "q" to "a+b c", "n" to null).toString())
     }
+    /** The reader page can ask only for what reading needs. */
+    @Test fun readerRules() {
+        for ((m, p) in listOf("GET" to "/items/7", "GET" to "/items/7/pages", "PUT" to "/progress/7", "POST" to "/items/7/highlights", "DELETE" to "/bookmarks/3", "GET" to "/fonts")) assertTrue(p, ReaderRules.allows(m, p))
+        for ((m, p) in listOf("DELETE" to "/items/7", "GET" to "/auth/me", "GET" to "/items/7/../../auth/me", "GET" to "/items/7?x=1", "POST" to "/progress/7", "GET" to "/items/99999999999", "GET" to "//evil.example")) assertFalse(p, ReaderRules.allows(m, p))
+        for (p in listOf("/items/7/file", "/items/7/pages/12", "/fonts/lora-2/file")) assertTrue(p, ReaderRules.allowsFile(p))
+        for (p in listOf("/items/7", "/fonts/../file", "/fonts/a%2Fb/file", "/items/7/cover")) assertFalse(p, ReaderRules.allowsFile(p))
+        assertEquals("image/webp", ReaderRules.type("RIFF1234WEBP".toByteArray())); assertEquals("image/png", ReaderRules.type("\u0000PNG".toByteArray())); assertEquals("application/octet-stream", ReaderRules.type(ByteArray(0)))
+        assertEquals(ReaderKind.EPUB, Item(1, mediaType = MediaType.BOOK, title = "K", formats = listOf("kepub")).readerKind)
+    }
     @Test fun dates() {
         assertEquals(Instant.parse("2026-12-21T10:00:00.123456Z"), parseDate("2026-12-21T10:00:00.123456"))
         assertEquals(Instant.parse("2026-12-21T08:00:00Z"), parseDate("2026-12-21T10:00:00+02:00"))

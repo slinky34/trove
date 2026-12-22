@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "build:readers": "tsc -b && vite build -c vite.readers.config.ts && cp ../apps/reader/www/* ../apps/apple/Trove/Reader/",
     "preview": "vite preview"
   },
   "dependencies": {

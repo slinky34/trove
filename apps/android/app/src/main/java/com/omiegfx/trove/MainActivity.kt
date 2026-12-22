@@ -99,7 +99,7 @@ class MainActivity : ComponentActivity() {
             if (nav.player) PlayerScreen { nav.player = false }
             nav.reading?.let { (id, kind) ->
                 val close = { nav.reading = null }
-                key(id) { when (kind) { ReaderKind.COMIC -> ComicReader(id, close); ReaderKind.EPUB -> EpubReader(id, close); ReaderKind.PDF -> PdfReader(id, close); ReaderKind.AUDIO -> {} } }
+                key(id) { when (kind) { ReaderKind.COMIC, ReaderKind.EPUB -> WebReader(id, kind, { nav.reading = it to ReaderKind.PDF }, close); ReaderKind.PDF -> PdfReader(id, close); ReaderKind.AUDIO -> {} } }
             }
         }
     }

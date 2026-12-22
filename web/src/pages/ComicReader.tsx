@@ -169,10 +169,14 @@ export default function ComicReader() {
   }, [waiting]);
 
   // Save progress, debounced, whenever the page changes.
+  const saveNow = useRef<() => void>(() => undefined);
   useEffect(() => {
-    if (!item || !count) return;
+    // Moving to another chapter: finish the old one's save, and don't give its page to the new one.
+    if (!item || !count || item.id !== id) { saveNow.current(); return; }
     window.clearTimeout(saveTimer.current);
-    saveTimer.current = window.setTimeout(() => {
+    saveNow.current = () => {
+      window.clearTimeout(saveTimer.current);
+      saveNow.current = () => undefined;
       const percent = count > 1 ? (page / (count - 1)) * 100 : 100;
       void api
         .setProgress(id, {
@@ -182,8 +186,18 @@ export default function ComicReader() {
           source: "web",
         })
         .catch(() => undefined);
-    }, 600);
+    };
+    saveTimer.current = window.setTimeout(() => saveNow.current(), 600);
   }, [page, count, item, id]);
+  // Leaving, or putting the device away, within that moment must not lose the page.
+  useEffect(() => {
+    const onHide = () => { if (document.hidden) saveNow.current(); };
+    document.addEventListener("visibilitychange", onHide);
+    return () => {
+      document.removeEventListener("visibilitychange", onHide);
+      saveNow.current();
+    };
+  }, []);
 
   const isDouble = double && mode !== "webtoon";
   // Pages on screen: the cover and wide (landscape) pages stand alone.
