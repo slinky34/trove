@@ -74,8 +74,7 @@ struct RootView: View {
             if let book = router.reading {
                 Group {
                     switch book.kind {
-                    case .comic: ComicReader(id: book.id)
-                    case .epub: EpubReader(id: book.id)
+                    case .comic, .epub: WebReader(book: book)
                     case .pdf: PdfReader(id: book.id)
                     case .audio: EmptyView()
                     }

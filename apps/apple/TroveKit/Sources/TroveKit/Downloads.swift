@@ -112,7 +112,7 @@ public final class Downloads: NSObject {
             m.pageCount = n
             for p in 0..<n { parts.append((p, client.pageURL(item.id, p), "page-\(p)", 0)) }
         case .epub, .pdf:
-            let fmt = item.readerKind == .epub ? "epub" : "pdf"
+            let fmt = item.readerKind == .epub ? item.ebookFormat ?? "epub" : "pdf"
             let size = item.files?.first { $0.fmt == fmt && !$0.missing }?.sizeBytes ?? 0
             parts.append((0, client.fileURL(item.id, format: fmt), "book.\(fmt)", size))
         case nil:

@@ -264,6 +264,12 @@ public final class TroveClient: Sendable {
     public func data(_ path: String, _ query: [String: String?] = [:]) async throws -> Data {
         try await perform(URLRequest(url: url(path, query)))
     }
+    /// A request the reader page made, passed on as it is. Only for paths `ReaderPage.allows`.
+    func pass(_ method: String, _ path: String, _ body: Data?) async throws -> Data {
+        var r = URLRequest(url: url(path)); r.httpMethod = method
+        if let body { r.httpBody = body; r.setValue("application/json", forHTTPHeaderField: "Content-Type") }
+        return try await perform(r)
+    }
     func call<T: Decodable>(_ method: String, _ path: String, _ body: some Encodable) async throws -> T {
         try decode(try await perform(Self.post(url(path), body, method: method)))
     }
