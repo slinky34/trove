@@ -40,7 +40,7 @@ export default function PersonalLibrariesPanel({ onChanged }: { onChanged: () =>
   }
   return (
     <PanelFold id="personal-libraries" title="Personal libraries & Google Drive" as="form" onSubmit={save}
-      meta={drive ? `${list.length} ${list.length === 1 ? "library" : "libraries"} · Google Drive ${drive.available ? "on" : "off"}` : undefined}>
+      meta={drive ? `${list.length} ${list.length === 1 ? "library" : "libraries"}` : undefined}>
       <p className="muted">
         Everyone can make libraries of their own under My libraries. They're private until shared: here you see how much
         space each one takes, not what's in it. Switch this off for someone in Users, under Access.
