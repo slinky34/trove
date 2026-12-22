@@ -37,7 +37,8 @@ struct TVShelf: View {
             VStack(alignment: .leading, spacing: 10) {
                 Text(title).font(.headline)
                 ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(alignment: .top, spacing: 44) { ForEach(items) { TVCard(item: $0, width: $0.mediaType.isAudio ? 270 : 220) } }.padding(.vertical, 24)
+                    // Not lazy: a lazy row is as tall as its first card, so a square audiobook squashed the covers after it.
+                    HStack(alignment: .top, spacing: 44) { ForEach(items) { TVCard(item: $0, width: $0.mediaType.isAudio ? 270 : 220) } }.padding(.vertical, 24)
                 }.scrollClipDisabled()
             }.focusSection()
         }

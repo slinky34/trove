@@ -108,7 +108,8 @@ struct TVSignIn: View {
                         TextField("Username", text: $username).textContentType(.username).textInputAutocapitalization(.never).autocorrectionDisabled()
                         SecureField("Password", text: $secret).textContentType(.password)
                     }
-                    HStack {
+                    // One above the other: side by side, pressing down from the password skips "Sign in".
+                    VStack(alignment: .leading, spacing: 24) {
                         Button("Sign in") { attempt {
                             let c = useKey ? try await TroveClient.signIn(server, apiKey: secret.trimmingCharacters(in: .whitespacesAndNewlines)) : try await TroveClient.signIn(server, username: username, password: secret)
                             secret = ""

@@ -83,7 +83,8 @@ struct ShelfRow<Trailing: View>: View {
             VStack(alignment: .leading, spacing: 10) {
                 HStack { Text(title).font(.title2.bold()).accessibilityAddTraits(.isHeader); Spacer(); trailing() }.padding(.horizontal)
                 ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(alignment: .top, spacing: 14) { ForEach(items) { ItemCard(item: $0, width: $0.mediaType.isAudio ? 150 : 124) } }.padding(.horizontal)
+                    // Not lazy: a lazy row is as tall as its first card, so a square audiobook squashed the covers after it.
+                    HStack(alignment: .top, spacing: 14) { ForEach(items) { ItemCard(item: $0, width: $0.mediaType.isAudio ? 150 : 124) } }.padding(.horizontal)
                 }
             }
         }
