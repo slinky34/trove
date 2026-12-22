@@ -5,12 +5,12 @@ struct TVCard: View {
     @Environment(AppSession.self) private var session
     let item: Item
     var width: CGFloat = 230
-    private var title: String { item.isSeriesCard ? item.seriesName ?? item.title : item.title }
-    private var detail: String { item.isSeriesCard ? item.seriesItemCount.map { $0 == 1 ? "1 chapter" : "\($0) chapters" } ?? "" : item.byline }
+    private var title: String { item.cardTitle }
+    private var detail: String { item.cardDetail }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            NavigationLink(value: item.isSeriesCard ? TVRoute.series(item.seriesId!) : .item(item.id)) {
+            NavigationLink(value: item.comicSeriesId.map(TVRoute.series) ?? .item(item.id)) {
                 Cover(url: Cover.url(item, session), title: title, ratio: item.mediaType.coverRatio, radius: 12)
                     .frame(width: width)
                     .overlay(alignment: .bottom) {
@@ -37,7 +37,8 @@ struct TVShelf: View {
             VStack(alignment: .leading, spacing: 10) {
                 Text(title).font(.headline)
                 ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(alignment: .top, spacing: 44) { ForEach(items) { TVCard(item: $0, width: $0.mediaType.isAudio ? 270 : 220) } }.padding(.vertical, 24)
+                    // Not lazy: a lazy row is as tall as its first card, so a square audiobook squashed the covers after it.
+                    HStack(alignment: .top, spacing: 44) { ForEach(items) { TVCard(item: $0, width: $0.mediaType.isAudio ? 270 : 220) } }.padding(.vertical, 24)
                 }.scrollClipDisabled()
             }.focusSection()
         }

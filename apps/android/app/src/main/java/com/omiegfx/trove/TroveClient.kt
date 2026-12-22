@@ -76,9 +76,10 @@ class TroveClient(val base: HttpUrl, @Volatile private var credential: Credentia
     suspend fun similar(id: Int): List<Item> = get("/items/$id/similar")
     suspend fun items(library: Int? = null, series: Int? = null, q: String? = null, sort: String = "title", order: String = "asc", status: String? = null, collapse: Boolean = true, offset: Int = 0, limit: Int = 60): ItemPage =
         get("/items", "library_id" to library, "series_id" to series, "q" to q, "sort" to sort, "order" to order, "statuses" to status, "collapse_series" to if (collapse) true else null, "offset" to offset, "limit" to limit)
-    suspend fun continueItems(): List<Item> = get("/dashboard/continue", "limit" to 20)
+    suspend fun continueItems(): List<Item> = get<List<Item>>("/dashboard/continue", "limit" to 100).onePerStory().take(20)
     suspend fun newChapters(): List<Item> = get("/dashboard/new-chapters")
     suspend fun wantToRead(): List<Item> = get("/want-to-read")
+    suspend fun seriesList(library: Int, sort: String, read: String?, offset: Int, limit: Int = 60): SeriesPage = get("/series", "library_id" to library, "sort" to sort, "read" to read, "offset" to offset, "limit" to limit)
     suspend fun series(id: Int): SeriesDetail = get("/series/$id")
     suspend fun shelves(): List<Shelf> = get("/shelves")
     suspend fun shelfItems(id: Int): ItemPage = get("/shelves/$id/items", "limit" to 200)
@@ -96,7 +97,7 @@ class TroveClient(val base: HttpUrl, @Volatile private var credential: Credentia
     suspend fun withdraw(id: Int) { call(Request.Builder().url(url("/requests/$id")).delete().build()) }
 
     fun cover(id: Int) = url("/items/$id/cover", "w" to 600).toString()
-    fun seriesCover(id: Int) = url("/series/$id/cover").toString()
+    fun seriesCover(id: Int) = url("/series/$id/cover", "w" to 600).toString()
     fun page(id: Int, page: Int) = url("/items/$id/pages/$page").toString()
     fun file(id: Int, fmt: String? = null, sequence: Int? = null) = url("/items/$id/file", "fmt" to fmt, "sequence" to sequence).toString()
 

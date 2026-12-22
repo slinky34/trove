@@ -71,7 +71,14 @@ struct RemoteImage<Placeholder: View>: View {
         .task(id: url) {
             image = nil
             guard let url else { return }
-            image = try? await ImageLoader.shared.image(url, client: session.client, maxPixels: maxPixels)
+            // A slow server or a dropped connection shouldn't leave a cover blank for good.
+            for wait in [0, 1, 4] {
+                if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
+                if Task.isCancelled { return }
+                do { image = try await ImageLoader.shared.image(url, client: session.client, maxPixels: maxPixels); return }
+                catch TroveError.http(let code, _) where code == 404 || code == 415 { return }
+                catch {}
+            }
         }
     }
 }
@@ -86,7 +93,9 @@ struct Cover: View {
     var maxPixels = 600
 
     static func url(_ item: Item, _ session: AppSession) -> URL? {
-        session.downloads.cover(item.id) ?? (item.hasCover ? session.client?.coverURL(item.id, width: 600) : nil)
+        // A chapter's own cover is only its first page, and one read online has none: show the story's.
+        if let series = item.comicSeriesId, !session.offline, let client = session.client { return client.seriesCoverURL(series) }
+        return session.downloads.cover(item.id) ?? (item.hasCover ? session.client?.coverURL(item.id, width: 600) : nil)
     }
 
     private var tint: Color {

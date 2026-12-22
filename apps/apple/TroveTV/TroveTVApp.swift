@@ -71,12 +71,16 @@ struct TVMain: View {
     private func stack(_ root: some View) -> some View {
         NavigationStack {
             root.navigationDestination(for: TVRoute.self) { r in
-                switch r {
-                case .item(let id): TVItem(id: id)
-                case .series(let id): TVSeries(id: id)
-                case .podcast(let f): TVPodcast(feed: f)
-                case .library(let l): TVLibrary(library: l)
+                Group {
+                    switch r {
+                    case .item(let id): TVItem(id: id)
+                    case .series(let id): TVSeries(id: id)
+                    case .podcast(let f): TVPodcast(feed: f)
+                    case .library(let l): TVLibrary(library: l)
+                    }
                 }
+                // With the menu showing, focus lands on it while a page loads, and Back then leaves the app.
+                .toolbar(.hidden, for: .tabBar)
             }
         }
     }
@@ -108,7 +112,8 @@ struct TVSignIn: View {
                         TextField("Username", text: $username).textContentType(.username).textInputAutocapitalization(.never).autocorrectionDisabled()
                         SecureField("Password", text: $secret).textContentType(.password)
                     }
-                    HStack {
+                    // One above the other: side by side, pressing down from the password skips "Sign in".
+                    VStack(alignment: .leading, spacing: 24) {
                         Button("Sign in") { attempt {
                             let c = useKey ? try await TroveClient.signIn(server, apiKey: secret.trimmingCharacters(in: .whitespacesAndNewlines)) : try await TroveClient.signIn(server, username: username, password: secret)
                             secret = ""

@@ -23,7 +23,7 @@ check("comics collapse to series", all.items.filter { $0.isSeriesCard }.count ==
 check("search", try await client.items(q: "harbour").items.count == 2)
 let series = try await client.series()
 let detail = try await client.seriesDetail(series.items[0].id)
-check("series order", detail.readingOrder.map(\.label) == ["Ch. 1", "Ch. 2", "Ch. 3", "Ch. 4"])
+check("series order", detail.readingOrder.map(\.label) == ["Chapter 1", "Chapter 2", "Chapter 3", "Chapter 4"])
 let comic = detail.readingOrder[0]
 check("pages", try await client.pageCount(comic.id) == 8)
 check("page image", try await client.data("/items/\(comic.id)/pages/0").starts(with: [0xFF, 0xD8]))

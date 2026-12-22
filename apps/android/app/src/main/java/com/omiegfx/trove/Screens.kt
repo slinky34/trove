@@ -89,13 +89,14 @@ val Muted @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
         if (model != null) AsyncImage(model, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
     }
 }
-fun coverOf(i: Item): Any? = session.downloads.cover(i.id) ?: if (i.hasCover) session.client?.cover(i.id) else null
+// A chapter's own cover is only its first page, and one read online has none: show the story's.
+fun coverOf(i: Item): Any? = i.comicSeriesId?.takeIf { !session.offline }?.let { session.client?.seriesCover(it) } ?: session.downloads.cover(i.id) ?: if (i.hasCover) session.client?.cover(i.id) else null
 
 @Composable fun ItemCard(item: Item, modifier: Modifier = Modifier) {
     val nav = LocalNav.current
-    val title = if (item.isSeriesCard) item.seriesName ?: item.title else item.title
-    val detail = if (item.isSeriesCard) item.seriesItemCount!!.let { if (it == 1) "1 chapter" else "$it chapters" } else item.byline
-    Column(modifier.clickable { nav.go(if (item.isSeriesCard) Screen.Series(item.seriesId!!) else Screen.Detail(item.id)) }.semantics(mergeDescendants = true) { contentDescription = "$title, $detail" }) {
+    val title = item.cardTitle
+    val detail = item.cardDetail
+    Column(modifier.clickable { nav.go(item.comicSeriesId?.let { Screen.Series(it) } ?: Screen.Detail(item.id)) }.semantics(mergeDescendants = true) { contentDescription = "$title, $detail" }) {
         Box {
             Cover(coverOf(item), title, item.mediaType.coverRatio)
             val p = item.progress
@@ -206,6 +207,9 @@ private class HomeData(val going: List<Item>, val fresh: List<Item>, val wanted:
 
 @Composable fun LibraryScreen(library: Library) {
     if (library.mediaType == MediaType.PODCAST) { PodcastsScreen(library.name); return }
+    // Comics open as their series, the way Trove's web pages do.
+    val comic = library.mediaType == MediaType.COMIC; var each by rememberSaveable { mutableStateOf(false) }
+    if (comic && !each) { SeriesLibraryScreen(library) { each = true }; return }
     val scope = rememberCoroutineScope(); var sort by rememberSaveable { mutableStateOf("title") }; var status by rememberSaveable { mutableStateOf("") }; var menu by remember { mutableStateOf(false) }
     var list by remember { mutableStateOf<List<Item>?>(null) }; var total by remember { mutableIntStateOf(Int.MAX_VALUE) }; var busy by remember { mutableStateOf(false) }; var problem by remember { mutableStateOf<String?>(null) }
     suspend fun more(fresh: Boolean) {
@@ -213,7 +217,7 @@ private class HomeData(val going: List<Item>, val fresh: List<Item>, val wanted:
         if (!fresh && (busy || have.size >= total)) return
         busy = true
         try {
-            val p = session.client!!.items(library = library.id, sort = sort, order = if (sort == "title") "asc" else "desc", status = status.ifEmpty { null }, offset = have.size)
+            val p = session.client!!.items(library = library.id, sort = sort, order = if (sort == "title") "asc" else "desc", status = status.ifEmpty { null }, collapse = !comic, offset = have.size)
             val ids = have.mapTo(HashSet()) { it.id }; val new = p.items.filter { it.id !in ids }
             list = have + new; total = if (new.isEmpty()) have.size else p.total; problem = null
         } catch (e: TroveError) { problem = e.message } finally { busy = false }
@@ -221,12 +225,54 @@ private class HomeData(val going: List<Item>, val fresh: List<Item>, val wanted:
     LaunchedEffect(sort, status) { list = null; more(true) }
     Page(library.name, { Box { IconButton({ menu = true }) { Icon(Icons.Filled.FilterList, "Sort and filter") }
         DropdownMenu(menu, { menu = false }) {
+            if (comic) { DropdownMenuItem({ Text("Show as series") }, { each = false; menu = false }); HorizontalDivider() }
             listOf("title" to "Title", "updated" to "Recently updated", "added" to "Recently added", "published" to "Published").forEach { (k, t) -> DropdownMenuItem({ Text(t) }, { sort = k; menu = false }, leadingIcon = { if (sort == k) Icon(Icons.Filled.Check, "Selected") }) }
             HorizontalDivider()
             listOf("" to "Everything", "reading" to "In progress", "unread" to "Not started", "finished" to "Finished", "want_to_read" to "Want to read").forEach { (k, t) -> DropdownMenuItem({ Text(t) }, { status = k; menu = false }, leadingIcon = { if (status == k) Icon(Icons.Filled.Check, "Selected") }) }
         } } }) {
         list?.let { if (it.isEmpty()) Empty("Nothing matches") else CoverGrid(it) { scope.launch { more(false) } } }
         Waiting(list, problem) { scope.launch { more(true) } }
+    }
+}
+@Composable private fun SeriesLibraryScreen(library: Library, all: () -> Unit) {
+    val nav = LocalNav.current; val scope = rememberCoroutineScope(); var sort by rememberSaveable { mutableStateOf("name") }; var read by rememberSaveable { mutableStateOf("") }; var menu by remember { mutableStateOf(false) }
+    var list by remember { mutableStateOf<List<SeriesCard>?>(null) }; var total by remember { mutableIntStateOf(Int.MAX_VALUE) }; var busy by remember { mutableStateOf(false) }; var problem by remember { mutableStateOf<String?>(null) }
+    suspend fun more(fresh: Boolean) {
+        val have = if (fresh) emptyList() else list ?: emptyList()
+        if (!fresh && (busy || have.size >= total)) return
+        busy = true
+        try {
+            val p = session.client!!.seriesList(library.id, sort, read.ifEmpty { null }, have.size)
+            val ids = have.mapTo(HashSet()) { it.id }; val new = p.items.filter { it.id !in ids }
+            list = have + new; total = if (new.isEmpty()) have.size else p.total; problem = null
+        } catch (e: TroveError) { problem = e.message } finally { busy = false }
+    }
+    LaunchedEffect(sort, read) { list = null; more(true) }
+    Page(library.name, { Box { IconButton({ menu = true }) { Icon(Icons.Filled.FilterList, "Sort and filter") }
+        DropdownMenu(menu, { menu = false }) {
+            DropdownMenuItem({ Text("Show all chapters") }, { menu = false; all() }); HorizontalDivider()
+            listOf("name" to "A to Z", "added" to "Recently added", "updated" to "Recently updated").forEach { (k, t) -> DropdownMenuItem({ Text(t) }, { sort = k; menu = false }, leadingIcon = { if (sort == k) Icon(Icons.Filled.Check, "Selected") }) }
+            HorizontalDivider()
+            listOf("" to "Everything", "unread" to "Unread", "reading" to "In progress", "read" to "Read").forEach { (k, t) -> DropdownMenuItem({ Text(t) }, { read = k; menu = false }, leadingIcon = { if (read == k) Icon(Icons.Filled.Check, "Selected") }) }
+        } } }) {
+        list?.let { l -> if (l.isEmpty()) Empty("No series match") else LazyVerticalGrid(GridCells.Adaptive(112.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+            items(l, key = { it.id }) { SeriesTile(it) { nav.go(Screen.Series(it.id)) } }
+            item(span = { GridItemSpan(maxLineSpan) }) { LaunchedEffect(l.size) { more(false) } }
+        } }
+        Waiting(list, problem) { scope.launch { more(true) } }
+    }
+}
+@Composable private fun SeriesTile(s: SeriesCard, tap: () -> Unit) {
+    val detail = (if (s.itemCount == 1) "1 item" else "${s.itemCount} items") + (s.status?.let { " · $it" } ?: "")
+    Column(Modifier.clickable(onClick = tap).semantics(mergeDescendants = true) { contentDescription = "${s.name}, $detail, " + if (s.unread == 0) "all read" else "${s.unread} unread" }) {
+        Box {
+            Cover(if (s.hasCover) session.client?.seriesCover(s.id) else null, s.name, MediaType.COMIC.coverRatio)
+            if (s.percent > 0 && s.percent < 100) LinearProgressIndicator({ (s.percent / 100).toFloat() }, Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(6.dp), color = Ruby, trackColor = Color.Black.copy(.55f), drawStopIndicator = {})
+            if (s.unread > 0) Text("${s.unread}", Modifier.align(Alignment.TopEnd).padding(6.dp).background(Color(0xFFB8123A), RoundedCornerShape(50)).padding(horizontal = 7.dp, vertical = 2.dp), Color.White, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+            else Icon(Icons.Filled.CheckCircle, null, Modifier.align(Alignment.TopEnd).padding(6.dp).background(Color.White, RoundedCornerShape(50)), Ruby)
+        }
+        Text(s.name, Modifier.padding(top = 6.dp), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+        Text(detail, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = Muted)
     }
 }
 @Composable fun ShelfScreen(shelf: Shelf) { val (l, p, r) = load(shelf.id) { session.client!!.shelfItems(shelf.id).items }; Page(shelf.name) { l?.let { if (it.isEmpty()) Empty("This shelf is empty") else CoverGrid(it) }; Waiting(l, p, r) } }
@@ -266,7 +312,7 @@ private class HomeData(val going: List<Item>, val fresh: List<Item>, val wanted:
         items(d.active.keys.sorted()) { id -> val s = d.state(id)
             ListItem({ Text(if (s is Downloads.State.Failed) s.message else "Downloading…") }, supportingContent = { if (s is Downloads.State.Running) LinearProgressIndicator({ s.fraction }, Modifier.fillMaxWidth()) }, trailingContent = { IconButton({ d.remove(id) }) { Icon(Icons.Filled.Close, "Cancel") } }) }
         items(d.saved.values.sortedBy { it.item.title }, key = { it.item.id }) { m ->
-            ListItem({ Text(m.item.title, maxLines = 2) }, Modifier.clickable { nav.open(m.item) }, supportingContent = { Text(Formatter.formatShortFileSize(context, m.bytes)) }, leadingContent = { Cover(coverOf(m.item), m.item.title, m.item.mediaType.coverRatio, Modifier.width(44.dp), 5.dp) }, trailingContent = { IconButton({ d.remove(m.item.id) }) { Icon(Icons.Outlined.Delete, "Remove ${m.item.title}") } }) }
+            ListItem({ Text(m.item.cardTitle, maxLines = 2) }, Modifier.clickable { nav.open(m.item) }, supportingContent = { Text((if (m.item.comicSeriesId != null) m.item.cardDetail + " · " else "") + Formatter.formatShortFileSize(context, m.bytes)) }, leadingContent = { Cover(coverOf(m.item), m.item.title, m.item.mediaType.coverRatio, Modifier.width(44.dp), 5.dp) }, trailingContent = { IconButton({ d.remove(m.item.id) }) { Icon(Icons.Outlined.Delete, "Remove ${m.item.title}") } }) }
         if (d.saved.isEmpty() && d.active.isEmpty()) item { Empty("No downloads", "Download a book, audiobook or chapter to open it without a connection.") }
     } }
 }

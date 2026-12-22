@@ -6,14 +6,11 @@ struct ItemCard: View {
     let item: Item
     var width: CGFloat?
 
-    private var title: String { item.isSeriesCard ? item.seriesName ?? item.title : item.title }
-    private var detail: String {
-        if item.isSeriesCard, let n = item.seriesItemCount { return n == 1 ? "1 chapter" : "\(n) chapters" }
-        return item.byline
-    }
+    private var title: String { item.cardTitle }
+    private var detail: String { item.cardDetail }
 
     var body: some View {
-        NavigationLink(value: item.isSeriesCard ? Route.series(item.seriesId!) : .item(item.id)) {
+        NavigationLink(value: item.comicSeriesId.map(Route.series) ?? .item(item.id)) {
             VStack(alignment: .leading, spacing: 6) {
                 Cover(url: Cover.url(item, session), title: title, ratio: item.mediaType.coverRatio)
                     .overlay(alignment: .bottom) {
@@ -37,6 +34,36 @@ struct ItemCard: View {
     }
 }
 
+/// A whole comic series, with how many chapters are left to read.
+struct SeriesCardView: View {
+    @Environment(AppSession.self) private var session
+    let series: SeriesCard
+    private var detail: String { (series.itemCount == 1 ? "1 item" : "\(series.itemCount) items") + (series.status.map { " · \($0)" } ?? "") }
+
+    var body: some View {
+        NavigationLink(value: Route.series(series.id)) {
+            VStack(alignment: .leading, spacing: 6) {
+                Cover(url: series.hasCover ? session.client?.seriesCoverURL(series.id) : nil, title: series.name, ratio: MediaType.comic.coverRatio)
+                    .overlay(alignment: .bottom) { if series.percent > 0, series.percent < 100 { ProgressBar(value: series.percent / 100).padding(6) } }
+                    .overlay(alignment: .topTrailing) {
+                        if series.unread > 0 {
+                            Text("\(series.unread)").font(.caption2.bold()).monospacedDigit().foregroundStyle(.white).padding(.horizontal, 7).padding(.vertical, 3).background(Theme.accentDeep, in: Capsule()).padding(6)
+                        } else {
+                            Image(systemName: "checkmark.circle.fill").symbolRenderingMode(.palette).foregroundStyle(.white, Theme.accent).padding(6)
+                        }
+                    }
+                Text(series.name).font(.subheadline.weight(.medium)).lineLimit(2).multilineTextAlignment(.leading)
+                Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(series.name), \(detail), \(series.unread == 0 ? "all read" : "\(series.unread) unread")")
+        .accessibilityAddTraits(.isLink)
+    }
+}
+
 struct ProgressBar: View {
     let value: Double
     var body: some View {
@@ -56,7 +83,8 @@ struct ShelfRow<Trailing: View>: View {
             VStack(alignment: .leading, spacing: 10) {
                 HStack { Text(title).font(.title2.bold()).accessibilityAddTraits(.isHeader); Spacer(); trailing() }.padding(.horizontal)
                 ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(alignment: .top, spacing: 14) { ForEach(items) { ItemCard(item: $0, width: $0.mediaType.isAudio ? 150 : 124) } }.padding(.horizontal)
+                    // Not lazy: a lazy row is as tall as its first card, so a square audiobook squashed the covers after it.
+                    HStack(alignment: .top, spacing: 14) { ForEach(items) { ItemCard(item: $0, width: $0.mediaType.isAudio ? 150 : 124) } }.padding(.horizontal)
                 }
             }
         }

@@ -61,6 +61,10 @@ enum class ReaderKind { AUDIO, COMIC, EPUB, PDF }
     val chapters: List<Chapter> = emptyList(), val enclosureUrl: String? = null, val editions: List<Edition> = emptyList(),
 ) {
     val isSeriesCard get() = mediaType == MediaType.COMIC && seriesId != null && (seriesItemCount ?: 0) > 0
+    /** The series a comic belongs to. Comics are shown as their story, never as a loose chapter. */
+    val comicSeriesId get() = if (mediaType == MediaType.COMIC) seriesId else null
+    val cardTitle get() = if (comicSeriesId != null) seriesName ?: title else title
+    val cardDetail get() = when { isSeriesCard -> if (seriesItemCount == 1) "1 chapter" else "$seriesItemCount chapters"; comicSeriesId != null && seriesName != null -> title; else -> byline }
     val byline get() = if (authors.isNotEmpty()) authors.take(2).joinToString(", ") else seriesName ?: ""
     val readerKind: ReaderKind? get() = when {
         mediaType.isAudio -> ReaderKind.AUDIO
@@ -72,18 +76,24 @@ enum class ReaderKind { AUDIO, COMIC, EPUB, PDF }
         else -> null
     }
 }
+/** Trove lists every part-read chapter, last read first: keep a comic once, at the chapter read last. */
+fun List<Item>.onePerStory(): List<Item> { val seen = HashSet<Int>(); return filter { i -> i.comicSeriesId?.let(seen::add) ?: true } }
 @Serializable data class ItemPage(val total: Int, val items: List<Item>)
 @Serializable data class AudioTrack(val sequence: Int, val fmt: String = "", val start: Double, val duration: Double)
 @Serializable data class AudioInfo(val itemId: Int, val duration: Double, val tracks: List<AudioTrack> = emptyList(), val chapters: List<Chapter> = emptyList(), val remoteUrl: String? = null)
 @Serializable data class PageCount(val count: Int)
 
+@Serializable data class SeriesCard(val id: Int, val name: String, val status: String? = null, val itemCount: Int = 0, val readCount: Int = 0, val percent: Double = 0.0, val hasCover: Boolean = false) {
+    val unread get() = (itemCount - readCount).coerceAtLeast(0)
+}
+@Serializable data class SeriesPage(val total: Int, val items: List<SeriesCard>)
 @Serializable data class SeriesEntry(
     val id: Int, val mediaType: MediaType, val title: String, val officialTitle: String? = null, val kind: String = "",
     val number: Double? = null, val read: Boolean = false, val progress: ReadProgress? = null,
 ) {
     val label: String get() {
         val n = number?.let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString().trimEnd('0') } ?: return title
-        return when (kind) { "volume" -> if (mediaType == MediaType.COMIC) "Vol. $n" else "Book $n"; "chapter" -> "Ch. $n"; else -> title }
+        return when (kind) { "volume" -> if (mediaType == MediaType.COMIC) "Volume $n" else "Book $n"; "chapter" -> "Chapter $n"; else -> title }
     }
 }
 @Serializable data class SeriesDetail(
