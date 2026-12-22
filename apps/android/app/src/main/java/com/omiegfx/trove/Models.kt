@@ -76,6 +76,8 @@ enum class ReaderKind { AUDIO, COMIC, EPUB, PDF }
         else -> null
     }
 }
+/** Trove lists every part-read chapter, last read first: keep a comic once, at the chapter read last. */
+fun List<Item>.onePerStory(): List<Item> { val seen = HashSet<Int>(); return filter { i -> i.comicSeriesId?.let(seen::add) ?: true } }
 @Serializable data class ItemPage(val total: Int, val items: List<Item>)
 @Serializable data class AudioTrack(val sequence: Int, val fmt: String = "", val start: Double, val duration: Double)
 @Serializable data class AudioInfo(val itemId: Int, val duration: Double, val tracks: List<AudioTrack> = emptyList(), val chapters: List<Chapter> = emptyList(), val remoteUrl: String? = null)

@@ -28,6 +28,8 @@ class LogicTest {
     }
     @Test fun json() {
         val i = TroveJson.decodeFromString<Item>("""{"id":3,"library_id":1,"media_type":"comic","title":"T","series_id":2,"series_item_count":4,"formats":[],"has_cover":true,"progress":null,"new_field":1}""")
+        val row = listOf(i, i.copy(id = 4), i.copy(id = 5, seriesId = null), i.copy(id = 6, seriesId = null), i.copy(id = 7, mediaType = MediaType.BOOK), i.copy(id = 8, mediaType = MediaType.BOOK))
+        assertEquals(listOf(3, 5, 6, 7, 8), row.onePerStory().map { it.id })
         val c = i.copy(seriesName = "Tidal City", seriesItemCount = null, hasCover = false)
         assertEquals("Tidal City" to "T", c.cardTitle to c.cardDetail); assertEquals(2, c.comicSeriesId); assertEquals("4 chapters", i.cardDetail)
         assertTrue(i.isSeriesCard); assertEquals(ReaderKind.COMIC, i.readerKind)

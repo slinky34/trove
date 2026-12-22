@@ -76,7 +76,7 @@ class TroveClient(val base: HttpUrl, @Volatile private var credential: Credentia
     suspend fun similar(id: Int): List<Item> = get("/items/$id/similar")
     suspend fun items(library: Int? = null, series: Int? = null, q: String? = null, sort: String = "title", order: String = "asc", status: String? = null, collapse: Boolean = true, offset: Int = 0, limit: Int = 60): ItemPage =
         get("/items", "library_id" to library, "series_id" to series, "q" to q, "sort" to sort, "order" to order, "statuses" to status, "collapse_series" to if (collapse) true else null, "offset" to offset, "limit" to limit)
-    suspend fun continueItems(): List<Item> = get("/dashboard/continue", "limit" to 20)
+    suspend fun continueItems(): List<Item> = get<List<Item>>("/dashboard/continue", "limit" to 100).onePerStory().take(20)
     suspend fun newChapters(): List<Item> = get("/dashboard/new-chapters")
     suspend fun wantToRead(): List<Item> = get("/want-to-read")
     suspend fun seriesList(library: Int, sort: String, read: String?, offset: Int, limit: Int = 60): SeriesPage = get("/series", "library_id" to library, "sort" to sort, "read" to read, "offset" to offset, "limit" to limit)

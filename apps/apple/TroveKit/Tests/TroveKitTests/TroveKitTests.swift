@@ -45,6 +45,17 @@ final class TroveKitTests: XCTestCase {
         XCTAssertTrue(Stub.seen.last!.url!.query!.contains("read=reading"))
     }
 
+    func testContinueShowsAStoryOnce() async throws {
+        func item(_ id: Int, _ type: String, _ series: Int?) -> String { #"{"id":\#(id),"library_id":1,"media_type":"\#(type)","title":"T\#(id)","series_id":\#(series.map(String.init) ?? "null"),"series_name":"S","authors":[],"narrators":[],"formats":[],"has_cover":false}"# }
+        let body = "[" + [item(9, "comic", 2), item(7, "comic", 2), item(5, "book", 3), item(4, "book", 3), item(3, "comic", nil), item(2, "comic", nil), item(1, "comic", 6)].joined(separator: ",") + "]"
+        let c = client()
+        Stub.answer = { _ in (200, body) }
+        // The chapter read last stays; books in a series and comics without one are each their own.
+        let all = try await c.continueItems().map(\.id), two = try await c.continueItems(limit: 2).map(\.id)
+        XCTAssertEqual(all, [9, 5, 4, 3, 2, 1])
+        XCTAssertEqual(two, [9, 5])
+    }
+
     func testAddresses() {
         XCTAssertEqual(TroveClient.parseAddress("192.168.0.5:11881")?.absoluteString, "http://192.168.0.5:11881")
         XCTAssertEqual(TroveClient.parseAddress(" trove.example.com/ ")?.absoluteString, "https://trove.example.com")
