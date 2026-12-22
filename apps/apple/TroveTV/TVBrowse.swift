@@ -194,6 +194,7 @@ struct TVSeries: View {
     @Environment(TVRouter.self) private var router
     let id: Int
     @State private var series: SeriesDetail?
+    @AppStorage("series.newestFirst") private var newest = false
     @State private var problem: String?
 
     var body: some View {
@@ -204,10 +205,11 @@ struct TVSeries: View {
                         Cover(url: s.hasCover ? session.client?.seriesCoverURL(id) : nil, title: s.name, ratio: (s.mediaType ?? .comic).coverRatio, radius: 20).frame(width: 400)
                         Text("\(s.readCount) of \(s.itemCount) read").foregroundStyle(.secondary)
                         if let next = s.continueItemId, s.mediaType != .book { Button("Continue \(s.continueLabel ?? "")") { open(next) } }
+                        if s.itemCount > 1 { Button(newest ? "Newest first" : "Oldest first", systemImage: newest ? "arrow.up" : "arrow.down") { newest.toggle() } }
                     }.focusSection()
                     List {
                         Section(s.name) {
-                            ForEach(s.readingOrder) { e in
+                            ForEach(newest ? s.readingOrder.reversed() : s.readingOrder) { e in
                                 Button { open(e.id) } label: {
                                     HStack {
                                         Text(e.label)

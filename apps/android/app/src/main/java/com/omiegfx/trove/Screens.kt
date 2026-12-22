@@ -358,7 +358,7 @@ private class HomeData(val going: List<Item>, val fresh: List<Item>, val wanted:
                 item.editions.forEach { e -> TextButton({ nav.go(Screen.Detail(e.id)) }, contentPadding = PaddingValues(0.dp)) { Text(if (e.mediaType.isAudio) "Listen to the audiobook" else "Read the book") } }
                 TrackingToggle("items/$id", item.mediaType, item.libraryId)
                 if (item.readerKind == null) Text("The app can't open ${item.formats.joinToString(" or ") { it.uppercase() }} files.", color = Muted)
-                item.description?.takeIf { it.isNotEmpty() }?.let { Text(plain(it)) }
+                item.description?.takeIf { it.isNotEmpty() }?.let { Blurb(plain(it)) }
                 if (item.chapters.size > 1) { TextButton({ chapters = !chapters }, contentPadding = PaddingValues(0.dp)) { Text("${item.chapters.size} chapters"); Icon(if (chapters) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, if (chapters) "Hide" else "Show") }
                     if (chapters) item.chapters.forEach { c -> Row(Modifier.fillMaxWidth().clickable { session.player.play(item, c.start); nav.player = true }.padding(vertical = 10.dp)) { Text(c.title, Modifier.weight(1f)); Text(clock(c.start), color = Muted) } } }
                 val size = item.files.filter { !it.missing }.sumOf { it.sizeBytes }
@@ -372,14 +372,22 @@ private class HomeData(val going: List<Item>, val fresh: List<Item>, val wanted:
     failed?.let { AlertDialog({ failed = null }, { TextButton({ failed = null }) { Text("OK") } }, title = { Text("That didn't work") }, text = { Text(it) }) }
 }
 
+/** A description, three lines at first. Tap it for the rest. */
+@Composable private fun Blurb(text: String, modifier: Modifier = Modifier) {
+    var open by rememberSaveable(text) { mutableStateOf(false) }; var more by remember(text) { mutableStateOf(false) }
+    Column(modifier.fillMaxWidth().clickable(enabled = open || more, onClickLabel = if (open) "Show less" else "Show more") { open = !open }) {
+        Text(text, color = Muted, style = MaterialTheme.typography.bodyMedium, maxLines = if (open) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis, onTextLayout = { if (!open) more = it.hasVisualOverflow })
+        if (open || more) Text(if (open) "Less" else "More", Modifier.padding(vertical = 6.dp), color = Ruby, style = MaterialTheme.typography.labelLarge)
+    }
+}
+
 @Composable fun SeriesScreen(id: Int) {
-    val nav = LocalNav.current; val scope = rememberCoroutineScope(); var menu by remember { mutableStateOf(false) }; var newest by rememberSaveable { mutableStateOf(false) }; var failed by remember { mutableStateOf<String?>(null) }
+    val nav = LocalNav.current; val scope = rememberCoroutineScope(); var menu by remember { mutableStateOf(false) }; val prefs = LocalContext.current.getSharedPreferences("trove", 0); var newest by remember { mutableStateOf(prefs.getBoolean("newestFirst", false)) }; var failed by remember { mutableStateOf<String?>(null) }
     val (s, problem, again) = load(id, session.saves) { session.client!!.series(id) }
     fun act(work: suspend (TroveClient) -> Unit) { menu = false; scope.launch { try { work(session.client!!); again() } catch (e: TroveError) { failed = e.message } } }
     fun open(i: Int) { scope.launch { try { nav.open(session.downloads.saved[i]?.item ?: session.client!!.item(i)) } catch (e: TroveError) { failed = e.message } } }
     Page(s?.name ?: "", { Box { IconButton({ menu = true }) { Icon(Icons.Filled.MoreVert, "Options") }
         DropdownMenu(menu, { menu = false }) {
-            DropdownMenuItem({ Text(if (newest) "Oldest first" else "Newest first") }, { newest = !newest; menu = false })
             DropdownMenuItem({ Text("Mark all as read") }, { act { it.markSeries(id, true) } }); DropdownMenuItem({ Text("Mark all as unread") }, { act { it.markSeries(id, false) } })
             DropdownMenuItem({ Text("Download next 5 unread") }, { act { c -> s?.readingOrder?.filter { !it.read && session.downloads.state(it.id) == Downloads.State.None }?.take(5)?.forEach { session.downloads.start(c.item(it.id), c) } } })
         } } }) {
@@ -393,9 +401,12 @@ private class HomeData(val going: List<Item>, val fresh: List<Item>, val wanted:
                 }
             } }
             item { TrackingToggle("series/$id", s.mediaType ?: MediaType.COMIC, s.libraryId, Modifier.padding(horizontal = 16.dp)) }
-            s.description?.takeIf { it.isNotEmpty() }?.let { item { Text(plain(it), Modifier.padding(horizontal = 16.dp), color = Muted) } }
+            s.description?.takeIf { it.isNotEmpty() }?.let { item { Blurb(plain(it), Modifier.padding(horizontal = 16.dp)) } }
             listOf((if (s.mediaType == MediaType.COMIC) "Volumes" else "Books") to s.volumes, "Chapters" to s.chapters, "Extras" to s.specials).forEach { (title, list) -> if (list.isNotEmpty()) {
-                item { Text(title, Modifier.padding(16.dp, 18.dp, 16.dp, 4.dp).semantics { heading() }, style = MaterialTheme.typography.titleMedium) }
+                item { Row(Modifier.fillMaxWidth().padding(16.dp, 10.dp, 4.dp, 0.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(title, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+                    if (list.size > 1) TextButton({ newest = !newest; prefs.edit().putBoolean("newestFirst", newest).apply() }) { Icon(if (newest) Icons.Filled.ArrowUpward else Icons.Filled.ArrowDownward, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(if (newest) "Newest first" else "Oldest first") }
+                } }
                 items(if (newest) list.reversed() else list, key = { it.id }) { e -> ListItem({ Text(e.label, fontWeight = if (e.read) FontWeight.Normal else FontWeight.SemiBold) }, Modifier.clickable { open(e.id) },
                     supportingContent = (e.officialTitle ?: e.title.takeIf { it != e.label })?.let { { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
                     trailingContent = { Row(verticalAlignment = Alignment.CenterVertically) { if (session.downloads.state(e.id) == Downloads.State.Done) Icon(Icons.Filled.DownloadDone, "Downloaded", tint = Muted); val p = e.progress?.percent ?: 0.0

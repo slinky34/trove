@@ -18,7 +18,7 @@ struct ItemView: View {
                         HStack(alignment: .top, spacing: 28) { cover(item).frame(width: 230); info(item).frame(minWidth: 320, maxWidth: .infinity, alignment: .leading) }
                         VStack(alignment: .leading, spacing: 18) { cover(item).frame(maxWidth: 230).frame(maxWidth: .infinity); info(item) }
                     }
-                    if let d = item.description, !d.isEmpty { Text(plain(d)).textSelection(.enabled) }
+                    if let d = item.description, !d.isEmpty { Blurb(text: plain(d)) }
                     if let c = item.chapters, c.count > 1 { chapters(item, c) }
                     facts(item)
                 }
@@ -156,6 +156,30 @@ struct DownloadButton: View {
     private func start() { if let c = session.client { session.downloads.start(item, client: c) } }
 }
 
+/// A description, three lines at first. Tap it, or More, for the rest.
+struct Blurb: View {
+    let text: String
+    @State private var open = false
+    @State private var short: CGFloat = 0
+    @State private var full: CGFloat = 0
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(text).lineLimit(open ? nil : 3)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if !open { short = $0 } }
+                .background(alignment: .top) {
+                    Text(text).fixedSize(horizontal: false, vertical: true).hidden().accessibilityHidden(true)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { full = $0 }
+                }
+                .contentShape(Rectangle())
+                .onTapGesture { if open || full > short + 1 { open.toggle() } }
+            if open || full > short + 1 {
+                Button(open ? "Less" : "More") { open.toggle() }.buttonStyle(.borderless).foregroundStyle(Theme.accent)
+            }
+        }
+        .font(.subheadline).foregroundStyle(.secondary)
+    }
+}
+
 struct SeriesView: View {
     @Environment(AppSession.self) private var session
     @Environment(Router.self) private var router
@@ -181,7 +205,7 @@ struct SeriesView: View {
                         }
                     }
                     TrackingToggle(what: .series(id), media: s.mediaType ?? .comic, library: s.libraryId)
-                    if let d = s.description, !d.isEmpty { Text(plain(d)).font(.subheadline).foregroundStyle(.secondary) }
+                    if let d = s.description, !d.isEmpty { Blurb(text: plain(d)) }
                 }.listRowSeparator(.hidden)
                 section(s.mediaType == .comic ? "Volumes" : "Books", s.volumes)
                 section("Chapters", s.chapters)
@@ -196,7 +220,6 @@ struct SeriesView: View {
         #endif
         .toolbar {
             Menu("Options", systemImage: "ellipsis.circle") {
-                Toggle("Newest first", isOn: $newest)
                 Button("Mark all as read", systemImage: "checkmark.circle") { mark(true, nil) }
                 Button("Mark all as unread", systemImage: "circle") { mark(false, nil) }
                 Button("Download next 5 unread", systemImage: "arrow.down.circle") { downloadNext() }
@@ -207,7 +230,7 @@ struct SeriesView: View {
 
     @ViewBuilder private func section(_ title: String, _ entries: [SeriesEntry]) -> some View {
         if !entries.isEmpty {
-            Section(title) {
+            Section {
                 ForEach(newest ? entries.reversed() : entries) { e in
                     Button { open(e.id) } label: {
                         HStack {
@@ -225,6 +248,15 @@ struct SeriesView: View {
                     .contextMenu {
                         NavigationLink("Details", value: Route.item(e.id))
                         Button(e.read ? "Mark as unread" : "Mark as read") { mark(!e.read, [e.id]) }
+                    }
+                }
+            } header: {
+                HStack {
+                    Text(title)
+                    Spacer()
+                    if entries.count > 1 {
+                        Button { newest.toggle() } label: { Label(newest ? "Newest first" : "Oldest first", systemImage: newest ? "arrow.up" : "arrow.down").font(.subheadline) }
+                            .buttonStyle(.borderless).tint(Theme.accent).accessibilityHint("Changes the order")
                     }
                 }
             }
