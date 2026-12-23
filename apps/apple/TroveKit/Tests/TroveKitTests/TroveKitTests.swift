@@ -359,7 +359,8 @@ final class RemoteTests: XCTestCase {
         let tv = TVRemote()
         let here = try TroveJSON.decoder.decode(TroveClient.Screens.self, from: Data(#"{"version":2,"screens":[{"id":"aaaaaaaa","name":"Den","now":{"kind":"song","title":"T","subtitle":"","chapter":"","item_id":null,"album_id":4,"cover":"c","playing":true,"position":5,"duration":9,"rate":1,"page":null,"pages":null}}]}"#.utf8))
         tv.took(here); tv.pick("bbbbbbbb"); XCTAssertNil(tv.picked)
-        tv.pick("aaaaaaaa"); XCTAssertEqual(tv.screen?.now.albumId, 4)
+        // From before 1.9, with a song on: it is still found, and can be stopped.
+        tv.pick("aaaaaaaa"); XCTAssertEqual(tv.screen?.now.kind, .audio)
         XCTAssertEqual(tv.position(tv.screen!, at: Date().addingTimeInterval(60)), 9)
         tv.took(try TroveJSON.decoder.decode(TroveClient.Screens.self, from: Data(#"{"version":3,"screens":[]}"#.utf8)))
         XCTAssertNil(tv.picked)

@@ -4,7 +4,6 @@
 # Quick start:
 #   1. cp .env.example .env  &&  edit the paths and TROVE_SECRET_KEY
 #   2. docker compose up -d                       # Trove (books, manga, podcasts...)
-#      docker compose --profile music up -d       # + Lidarr and deemix for music requests
 #   3. open http://localhost:11881. The first account you create is the admin.
 #   4. Settings → Libraries → Quick setup: creates books/, audiobooks/, comics/,
 #      manga/ and podcasts/ inside LIBRARY_PATH and adds them all.
@@ -12,8 +11,6 @@
 # Trove fetches books, audiobooks and manga itself (Anna's Archive / Libgen,
 # Prowlarr + qBittorrent/SABnzbd, MangaDex) and files them straight into your
 # libraries, so the folders it downloads into are mounted read-write.
-# Music requests go to Lidarr / deemix, which write to MUSIC_PATH for your
-# music player (Plex/Jukebox).
 
 x-common-env: &common-env
   PUID: "${PUID:-1000}"
@@ -95,41 +92,6 @@ services:
       retries: 3
       start_period: 20s
 
-  # --- request services (optional) ---------------------------------------
-
-  # Albums and artists. In Trove: Settings → Services → Lidarr, URL
-  # http://lidarr:8686 and the API key from Lidarr → Settings → General.
-  # Lidarr also needs an indexer and a download client of your own.
-  lidarr:
-    image: lscr.io/linuxserver/lidarr:latest
-    container_name: lidarr
-    profiles: ["music", "lidarr"]
-    restart: unless-stopped
-    ports:
-      - "${LIDARR_PORT:-8686}:8686"
-    environment:
-      <<: *common-env
-    volumes:
-      - lidarr-config:/config
-      - "${MUSIC_PATH:-./library/music}:/music"
-      - "${DOWNLOADS_PATH:-./library/downloads}:/downloads"
-
-  # Songs and albums from Deezer. In Trove: Settings → Services → deemix,
-  # URL http://deemix:6595 and your Deezer ARL.
-  deemix:
-    image: registry.gitlab.com/bockiii/deemix-docker:latest
-    container_name: deemix
-    profiles: ["music", "deemix"]
-    restart: unless-stopped
-    ports:
-      - "${DEEMIX_PORT:-6595}:6595"
-    environment:
-      <<: *common-env
-      DEEMIX_SINGLE_USER: "true"
-    volumes:
-      - deemix-config:/config
-      - "${MUSIC_PATH:-./library/music}:/downloads"
-
   # Optional. Start with:  docker compose --profile postgres up -d
   # and set TROVE_DATABASE_URL in .env to the value shown in .env.example.
   postgres:
@@ -152,5 +114,3 @@ services:
 volumes:
   trove-data:
   trove-db:
-  lidarr-config:
-  deemix-config:

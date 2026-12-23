@@ -31,10 +31,7 @@ struct TroveApp: App {
         .defaultSize(width: 1180, height: 780)
         .commands {
             CommandMenu("Playback") {
-                let songs = session.songs.active
-                Button((songs ? session.songs.playing : session.player.playing) ? "Pause" : "Play") { if songs { session.songs.toggle() } else { session.player.toggle() } }.keyboardShortcut("p").disabled(!songs && session.player.item == nil)
-                Button("Next Song") { session.songs.next() }.keyboardShortcut(.rightArrow).disabled(!songs || !session.songs.hasNext)
-                Button("Previous Song") { session.songs.previous() }.keyboardShortcut(.leftArrow).disabled(!songs)
+                Button(session.player.playing ? "Pause" : "Play") { session.player.toggle() }.keyboardShortcut("p").disabled(session.player.item == nil)
                 Divider()
                 Button("Forward 30 Seconds") { session.player.skip(30) }.keyboardShortcut(.rightArrow, modifiers: [.command, .shift]).disabled(session.player.item == nil)
                 Button("Back 15 Seconds") { session.player.skip(-15) }.keyboardShortcut(.leftArrow, modifiers: [.command, .shift]).disabled(session.player.item == nil)
@@ -49,14 +46,12 @@ extension AppSession {
     static let shared: AppSession = {
         let s = AppSession()
         s.player.makeArtwork = nowPlayingArtwork
-        s.songs.makeArtwork = nowPlayingArtwork
         return s
     }()
 }
 
-enum Place: Hashable { case home, library(Library), podcasts, music, search, requests, downloads, mine, settings }
-enum Route: Hashable { case item(Int), series(Int), podcast(PodcastFeed), library(Library), shelf(Shelf), libraries, podcasts, downloads, tracking, mine, myLibrary(Int), downloaded(Int, String), parts(Int, String)
-    case requests, artists, albums, playlists, songs(Bool), album(Int), artist(Int), playlist(Int), keptMusic, keptSongs(String), music(String) }
+enum Place: Hashable { case home, library(Library), podcasts, search, requests, downloads, mine, settings }
+enum Route: Hashable { case item(Int), series(Int), podcast(PodcastFeed), library(Library), shelf(Shelf), libraries, podcasts, downloads, tracking, mine, myLibrary(Int), downloaded(Int, String), parts(Int, String) }
 
 struct OpenBook: Equatable, Identifiable { let id: Int; let kind: ReaderKind }
 
@@ -79,19 +74,6 @@ final class Router {
     /// What was last searched for, kept when the screen is folded.
     var search = ""
     var spot = Spot()
-
-    /// Songs waiting for a playlist to be picked.
-    var adding: Songs?
-    /// A line that shows for a moment, to say something was done.
-    private(set) var said: String?
-    @ObservationIgnored private var saying: Task<Void, Never>?
-    func say(_ text: String) { said = text; saying?.cancel(); saying = Task { try? await Task.sleep(for: .seconds(2)); if !Task.isCancelled { said = nil } } }
-    /// Opens a page from anywhere, the player included.
-    func go(_ route: Route) {
-        showPlayer = false
-        // On a phone, the player's pages belong to the Music tab.
-        if spot.compact == true { spot.tab = .music; spot.paths[.music, default: []].append(route) } else { spot.path.append(route) }
-    }
 
     /// A book picked from a widget, waiting for the sign-in to be ready.
     var wanted: Int?
@@ -149,7 +131,7 @@ struct RootView: View {
 
 /// Where you are, kept while the screen changes between tabs (a phone, or a folded one) and the sidebar.
 struct Spot: Equatable {
-    enum Tab: Hashable { case home, library, music, search, requests, settings }
+    enum Tab: Hashable { case home, library, search, requests, settings }
     var tab = Tab.home
     var place: Place? = .home
     var paths: [Tab: [Route]] = [:]
@@ -162,7 +144,6 @@ struct Spot: Equatable {
         path = paths[tab] ?? []
         switch tab {
         case .home: place = .home
-        case .music: place = .music
         case .search: place = .search
         case .requests: place = .requests
         case .settings: place = .settings
@@ -172,7 +153,6 @@ struct Spot: Equatable {
             case .podcasts?: place = .podcasts
             case .downloads?: place = .downloads
             case .mine?: place = .mine
-            case .requests?: place = .requests
             default: place = .home; return
             }
             path.removeFirst()
@@ -180,13 +160,10 @@ struct Spot: Equatable {
     }
 
     /// The tab, and the way into it, for what the sidebar shows.
-    mutating func close(music: Bool) {
+    mutating func close() {
         switch place ?? .home {
         case .home: tab = .home; paths[.home] = path
-        case .music: tab = .music; paths[.music] = path
         case .search: tab = .search; paths[.search] = path
-        // Five tabs fit. With music, requests are found under Library.
-        case .requests where music: tab = .library; paths[.library] = [.requests] + path
         case .requests: tab = .requests; paths[.requests] = path
         case .settings: tab = .settings; paths[.settings] = path
         case .library(let l): tab = .library; paths[.library] = [.library(l)] + path
@@ -217,12 +194,9 @@ struct MainView: View {
     var body: some View {
         Group { if router.spot.compact ?? compact { tabs } else { split } }
             .onChange(of: compact, initial: true) { _, now in
-                if let was = router.spot.compact, was != now { if now { router.spot.close(music: session.hasMusic) } else { router.spot.open() } }
+                if let was = router.spot.compact, was != now { if now { router.spot.close() } else { router.spot.open() } }
                 router.spot.compact = now
             }
-            // Someone's on a tab that isn't there any more.
-            .onChange(of: session.hasMusic) { _, has in if has ? router.spot.tab == .requests : router.spot.tab == .music { router.spot.tab = .home }; if !has, router.spot.place == .music { router.spot.place = .home; router.spot.path = [] } }
-            .modifier(MusicExtras(inPlayer: false))
             .task(id: [session.offline ? 1 : 0, router.changes]) { if let l = try? await session.client?.libraries() { libraries = l.filter(\.enabled) }; if !Task.isCancelled { asked = true } }
     }
 
@@ -243,9 +217,8 @@ struct MainView: View {
         TabView(selection: Binding { router.spot.tab } set: { if router.spot.compact != false { router.spot.tab = $0 } }) {
             stack(path(.home), HomeView(libraries: libraries, known: asked)).safeAreaInset(edge: .bottom, spacing: 0) { MiniPlayer() }.tabItem { Label("Home", systemImage: "house") }.tag(Spot.Tab.home)
             stack(path(.library), LibrariesView(libraries: libraries)).safeAreaInset(edge: .bottom, spacing: 0) { MiniPlayer() }.tabItem { Label("Library", systemImage: "books.vertical") }.tag(Spot.Tab.library)
-            if session.hasMusic { stack(path(.music), MusicView()).safeAreaInset(edge: .bottom, spacing: 0) { MiniPlayer() }.tabItem { Label("Music", systemImage: "music.note") }.tag(Spot.Tab.music) }
             stack(path(.search), SearchView()).safeAreaInset(edge: .bottom, spacing: 0) { MiniPlayer() }.tabItem { Label("Search", systemImage: "magnifyingglass") }.tag(Spot.Tab.search)
-            if !session.hasMusic { stack(path(.requests), RequestsView()).safeAreaInset(edge: .bottom, spacing: 0) { MiniPlayer() }.tabItem { Label("Requests", systemImage: "plus.bubble") }.tag(Spot.Tab.requests) }
+            stack(path(.requests), RequestsView()).safeAreaInset(edge: .bottom, spacing: 0) { MiniPlayer() }.tabItem { Label("Requests", systemImage: "plus.bubble") }.tag(Spot.Tab.requests)
             stack(path(.settings), SettingsView()).safeAreaInset(edge: .bottom, spacing: 0) { MiniPlayer() }.tabItem { Label("Settings", systemImage: "gearshape") }.tag(Spot.Tab.settings)
         }
     }
@@ -254,7 +227,6 @@ struct MainView: View {
         NavigationSplitView {
             List(selection: Binding { router.spot.place } set: { if router.spot.compact != true, let to = $0, to != router.spot.place { router.spot.place = to; router.spot.path = [] } }) {
                 Label("Home", systemImage: "house").tag(Place.home)
-                if session.hasMusic { Label("Music", systemImage: "music.note").tag(Place.music) }
                 Label("Search", systemImage: "magnifyingglass").tag(Place.search)
                 Section("Libraries") {
                     ForEach(libraries) { l in
@@ -276,7 +248,6 @@ struct MainView: View {
                 case .home: HomeView(libraries: libraries, known: asked)
                 case .library(let l): LibraryView(library: l)
                 case .podcasts: PodcastsView()
-                case .music: MusicView()
                 case .search: SearchView()
                 case .requests: RequestsView()
                 case .downloads: DownloadsView()
@@ -306,17 +277,6 @@ struct RouteView: View {
         case .myLibrary(let id): MyLibraryView(id: id)
         case .downloaded(let id, let name): DownloadedSeriesView(id: id, name: name)
         case .parts(let id, let name): DownloadPartsView(id: id, name: name)
-        case .requests: RequestsView()
-        case .artists: ArtistsView()
-        case .albums: AlbumsView()
-        case .playlists: PlaylistsView()
-        case .songs(let loved): SongsView(loved: loved)
-        case .album(let id): AlbumView(id: id)
-        case .artist(let id): ArtistView(id: id)
-        case .playlist(let id): PlaylistView(id: id)
-        case .music(let words): MusicView(words)
-        case .keptMusic: KeptMusicView()
-        case .keptSongs(let key): KeptSongsView(key: key)
         }
     }
 }

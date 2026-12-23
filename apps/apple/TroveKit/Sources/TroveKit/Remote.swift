@@ -3,13 +3,16 @@ import Observation
 
 /// What a TV has on, as the server passes it to the phones and computers of the same account.
 public struct NowOnTV: Codable, Sendable, Equatable {
-    public enum Kind: String, Codable, Sendable { case none, audio, song, comic }
+    public enum Kind: String, Codable, Sendable {
+        case none, audio, comic
+        /// A TV with Trove from before 1.9 can still say it plays a song.
+        public init(from decoder: Decoder) throws { self = Kind(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .audio }
+    }
     public var kind = Kind.none
     public var title = ""
     public var subtitle = ""
     public var chapter = ""
     public var itemId: Int?
-    public var albumId: Int?
     public var cover: String?
     public var playing = false
     public var position = 0.0
@@ -27,23 +30,21 @@ public struct TVScreen: Decodable, Sendable, Identifiable, Equatable {
 }
 
 public struct RemoteCommand: Sendable {
-    public enum Action: String, Codable, Sendable { case open, songs, toggle, play, pause, seek, skip, next, previous, rate, close }
+    public enum Action: String, Codable, Sendable { case open, toggle, play, pause, seek, skip, next, previous, rate, close }
     public var action: Action
     public var value: Double?
     public var itemId: Int?
-    public var songIds: [Int]?
-    public init(_ action: Action, value: Double? = nil, item: Int? = nil, songs: [Int]? = nil) {
-        self.action = action; self.value = value; itemId = item; songIds = songs
+    public init(_ action: Action, value: Double? = nil, item: Int? = nil) {
+        self.action = action; self.value = value; itemId = item
     }
 }
 
-/// A command as the TV gets it: the songs come whole, checked by the server.
+/// A command as the TV gets it.
 struct ReceivedCommand: Decodable, Sendable {
     let id: Int
     let `do`: String
     let value: Double?
     let itemId: Int?
-    let songs: [Song]?
 }
 
 /// A code shown on a TV, waiting for someone signed in elsewhere to approve it.
@@ -59,7 +60,7 @@ extension TroveClient {
     private struct Allow: Encodable { let allow: Bool }
     private struct Here: Encodable { let name: String; let now: NowOnTV }
     private struct Commands: Decodable { let commands: [ReceivedCommand] }
-    private struct Send: Encodable { let `do`: String; let value: Double?; let itemId: Int?; let songIds: [Int]? }
+    private struct Send: Encodable { let `do`: String; let value: Double?; let itemId: Int? }
     struct Screens: Decodable { let version: Int; let screens: [TVScreen] }
 
     // MARK: Signing in a TV
@@ -93,7 +94,7 @@ extension TroveClient {
     }
     func screens(since: Int, wait: Int) async throws -> Screens { try await get("/remote/screens", ["since": "\(since)", "wait": "\(wait)"]) }
     func command(_ screen: String, _ c: RemoteCommand) async throws {
-        try await callVoid("POST", "/remote/screens/\(screen)/commands", Send(do: c.action.rawValue, value: c.value, itemId: c.itemId, songIds: c.songIds))
+        try await callVoid("POST", "/remote/screens/\(screen)/commands", Send(do: c.action.rawValue, value: c.value, itemId: c.itemId))
     }
 }
 
@@ -140,10 +141,7 @@ public final class TVHost {
         if let comic { return comic.now() }
         guard let session else { return NowOnTV() }
         var n = NowOnTV()
-        if session.songs.active, let s = session.songs.song {
-            n.kind = .song; n.title = s.title; n.subtitle = s.artist; n.albumId = s.albumId; n.cover = s.cover
-            n.playing = session.songs.playing; n.position = session.songs.position; n.duration = s.duration
-        } else if let i = session.player.item {
+        if let i = session.player.item {
             let p = session.player
             n.kind = .audio; n.title = i.title; n.subtitle = i.byline; n.chapter = p.chapter?.title ?? ""; n.itemId = i.id
             n.playing = p.playing; n.position = p.position; n.duration = p.duration; n.rate = Double(p.rate)
@@ -154,7 +152,7 @@ public final class TVHost {
     /// Whether the remotes would show something wrong if they weren't told.
     nonisolated static func differs(_ a: NowOnTV, _ b: NowOnTV, after seconds: Double) -> Bool {
         var a = a
-        if a.playing { a.position += seconds * (a.kind == .audio ? a.rate : 1) }
+        if a.playing { a.position += seconds * a.rate }
         let jumped = abs(a.position - b.position) > 2.5
         a.position = b.position
         return jumped || a != b
@@ -190,24 +188,20 @@ public final class TVHost {
 
     func run(_ c: ReceivedCommand) async {
         guard let session else { return }
-        let songs = session.songs, book = session.player
+        let book = session.player
         switch RemoteCommand.Action(rawValue: c.do) {
         case .open:
             guard let id = c.itemId, let item = try? await session.client?.item(id) else { return }
             open?(item, c.value)
-        case .songs:
-            guard let list = c.songs, !list.isEmpty else { return }
-            songs.play(list, at: min(max(0, Int(c.value ?? 0)), list.count - 1))
-            showPlayer?()
-        case .toggle: if comic == nil { songs.active ? songs.toggle() : book.toggle() }
-        case .play: if comic == nil { songs.active ? songs.resume() : book.resume() }
-        case .pause: songs.active ? songs.pause() : book.pause()
-        case .seek: if let v = c.value { songs.active ? songs.seek(v) : book.seek(v) }
-        case .skip: if let v = c.value { songs.active ? songs.seek(songs.position + v) : book.skip(v) }
-        case .next: if let comic { comic.turn(1) } else if songs.active { songs.next() } else { book.nextChapter() }
-        case .previous: if let comic { comic.turn(-1) } else if songs.active { songs.previous() } else { book.previousChapter() }
+        case .toggle: if comic == nil { book.toggle() }
+        case .play: if comic == nil { book.resume() }
+        case .pause: book.pause()
+        case .seek: if let v = c.value { book.seek(v) }
+        case .skip: if let v = c.value { book.skip(v) }
+        case .next: if let comic { comic.turn(1) } else { book.nextChapter() }
+        case .previous: if let comic { comic.turn(-1) } else { book.previousChapter() }
         case .rate: if let v = c.value, (0.5...3).contains(v) { book.rate = Float(v) }
-        case .close: if let comic { comic.close() } else if songs.active { songs.close() } else { book.close() }
+        case .close: if let comic { comic.close() } else { book.close() }
         case nil: break
         }
     }
@@ -231,7 +225,7 @@ public final class TVRemote {
     public var screen: TVScreen? { screens.first { $0.id == picked } }
     public func position(_ s: TVScreen, at date: Date = Date()) -> Double {
         guard s.now.playing else { return s.now.position }
-        let at = s.now.position + max(0, date.timeIntervalSince(heard)) * (s.now.kind == .audio ? s.now.rate : 1)
+        let at = s.now.position + max(0, date.timeIntervalSince(heard)) * s.now.rate
         return s.now.duration > 0 ? min(at, s.now.duration) : at
     }
 
@@ -268,13 +262,7 @@ public final class TVRemote {
         guard let id, screens.contains(where: { $0.id == id }) else { picked = nil; return }
         picked = id
         guard let session else { return }
-        if session.songs.active, session.songs.queue.current != nil {
-            let q = session.songs.queue, from = max(0, q.index - 50), list = q.list[from..<min(q.list.count, from + 500)].map(\.song.id)
-            let at = session.songs.position, on = session.songs.playing
-            session.songs.pause()
-            guard on else { return }
-            Task { if await send(.init(.songs, value: Double(q.index - from), songs: list)) { session.songs.rest(); if at > 5 { await send(.init(.seek, value: at)) } } }
-        } else if let item = session.player.item, session.player.playing {
+        if let item = session.player.item, session.player.playing {
             let at = session.player.position
             session.player.pause()
             Task { if await send(.init(.open, value: at, item: item.id)) { session.player.close() } }
@@ -291,15 +279,6 @@ public final class TVRemote {
     func divert(_ item: Item, at start: Double?) -> Bool {
         guard picked != nil else { return false }
         tap(.init(.open, value: start, item: item.id))
-        return true
-    }
-    func divert(_ songs: [Song], at index: Int, shuffle: Bool) -> Bool {
-        guard picked != nil else { return false }
-        var list = songs, at = index
-        if shuffle { list.shuffle(); at = 0 }
-        let from = max(0, min(at, list.count - 1) - 50)
-        list = Array(list[from..<min(list.count, from + 500)])
-        tap(.init(.songs, value: Double(at - from), songs: list.map(\.id)))
         return true
     }
 }

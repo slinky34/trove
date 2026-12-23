@@ -5,6 +5,9 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 ## Next
 
+- **Music has left Trove**, to become an app of its own: the music library and player, downloads for listening offline, playlists from Plex, Spotify, Apple Music and Deezer, Last.fm, and music requests with Lidarr and deemix. Trove is books, audiobooks, podcasts and comics again. Your music files aren't touched. Playlists, favourites, plays and earlier music requests stay in Trove's database, out of sight, so nothing is lost and going back to 0.41.0 brings them back (the server's Spotify and Last.fm keys may need entering again).
+- The remote for Trove on a TV stays, for audiobooks, podcasts and comics.
+- Apps 1.9.0: music is gone from the iPhone, iPad, Mac, Apple TV and Android apps, CarPlay and Android Auto too. Songs downloaded to a device are cleared from it the first time the new app opens; downloaded books, comics and podcasts stay. Downloads are back as a tab of their own in the car.
 - **Project Gutenberg**: ebook search also finds its free books, which are out of copyright in the USA. There's nothing to set up, and it can be switched off under Settings → Sources → Download sources. A request without a picked file only takes one when the title and author match.
 
 ## 0.41.0

@@ -88,21 +88,6 @@ class LibraryScanner:
         await self.session.commit()
 
         try:
-            if library.media_type == MediaType.MUSIC:
-                from trove.music.scan import MusicScanner, NothingThere
-
-                try:
-                    await MusicScanner(self.session, library, job, stats, CURRENT, CANCEL).run()
-                except NothingThere as exc:
-                    log.warning("scan of library %s stopped: %s", library.name, exc)
-                    job.status, job.message = ScanStatus.FAILED, str(exc)
-                else:
-                    job.status, job.message = ScanStatus.SUCCEEDED, None
-                    if stats.added or stats.updated:
-                        from trove.music.playlists import fill_waiting
-
-                        await fill_waiting(self.session)
-                return stats
             known = await self._known_files(library.id)
             seen: set[str] = set()
             extra = _parse_extension_override(library.extensions)

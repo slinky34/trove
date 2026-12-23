@@ -362,7 +362,7 @@ async def _destination(session: AsyncSession, cfg: dict[str, Any], kind: str) ->
         # Asked for as a plain folder: saved there, never scanned. Not added to the database.
         return Library(name=folder, path=folder)
     if library is None:
-        from trove.services.registry import ServiceNotConnected
+        from trove.services.errors import ServiceNotConnected
 
         raise ServiceNotConnected(
             f"Approved. Pick an {'audiobook' if kind == 'audiobook' else 'ebook'} download library in Settings → Sources."
@@ -425,7 +425,7 @@ async def fetch(
         return
     # A request without a picked file (typed in, or picked from the Open Library
     # catalogue): search the download sources and take the best match.
-    from trove.services.registry import ServiceNotConnected
+    from trove.services.errors import ServiceNotConnected
 
     usable = enabled_sources(cfg, req.kind)
     if not usable:

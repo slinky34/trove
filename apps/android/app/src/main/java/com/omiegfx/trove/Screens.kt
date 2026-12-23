@@ -125,8 +125,7 @@ private fun LazyListScope.shelf(title: String, list: List<Item>, all: (() -> Uni
         }
     }
 }
-@Composable fun CoverGrid(list: List<Item>, top: (@Composable () -> Unit)? = null, end: () -> Unit = {}) = LazyVerticalGrid(GridCells.Adaptive(112.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-    if (top != null) item("top", { GridItemSpan(maxLineSpan) }) { top() }
+@Composable fun CoverGrid(list: List<Item>, end: () -> Unit = {}) = LazyVerticalGrid(GridCells.Adaptive(112.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
     items(list, key = { it.id }) { ItemCard(it) }
     if (list.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { LaunchedEffect(list.size) { end() } }
 }
@@ -145,7 +144,7 @@ private fun LazyListScope.shelf(title: String, list: List<Item>, all: (() -> Uni
         Column(Modifier.widthIn(max = 460.dp).fillMaxWidth(), Arrangement.spacedBy(14.dp), Alignment.CenterHorizontally) {
             Box(Modifier.size(96.dp).clip(RoundedCornerShape(22.dp)).background(Brush.linearGradient(listOf(Color(0xFFFF6A5C), Ruby, Color(0xFFB8123A))))) { Image(painterResource(R.drawable.ic_gem), null, Modifier.fillMaxSize()) }
             Text("Trove", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
-            Text("Your books, audiobooks, comics and music, from your own server.", color = Muted, textAlign = TextAlign.Center)
+            Text("Your books, audiobooks and comics, from your own server.", color = Muted, textAlign = TextAlign.Center)
             val s = server; val done = KeyboardActions(onGo = { if (s == null) find() else enter() })
             if (session.choosing != null) {
                 var fresh by remember { mutableStateOf("") }; var again by remember { mutableStateOf("") }
@@ -216,9 +215,7 @@ private var lastHome: Pair<TroveClient, HomeData>? = null
         LazyColumn(Modifier.fillMaxSize()) {
             items(libs ?: emptyList()) { l -> Line(when (l.mediaType) { MediaType.BOOK -> Icons.Outlined.Book; MediaType.AUDIOBOOK -> Icons.Outlined.Headphones; MediaType.COMIC -> Icons.Outlined.AutoStories; MediaType.PODCAST -> Icons.Outlined.Mic }, l.name, "${l.itemCount}", if (l.owner == null) null else if (!l.mine) "Shared by ${l.owner}" else if (l.shared) "Yours, shared" else "Only you") { nav.go(Screen.LibraryItems(l)) } }
             if (session.user?.ownLibraries != false || libs.orEmpty().any { it.mine }) item { Line(Icons.Outlined.CreateNewFolder, "My libraries", "") { nav.go(Screen.MyLibraries) } }
-            if (session.hasMusic) item { Line(Icons.Outlined.AddComment, "Requests", "") { nav.go(Screen.Requests) } }
             items(shelves ?: emptyList()) { s -> Line(Icons.Outlined.CollectionsBookmark, s.name, "${s.count}") { nav.go(Screen.ShelfItems(s)) } }
-            if (session.hasMusic) item { Line(Icons.Outlined.MusicNote, "Downloaded music", "${session.music.files.size}") { nav.go(Screen.KeptMusic) } }
             item { Line(Icons.Outlined.Download, "Downloads", "${session.downloads.saved.size}") { nav.go(Screen.Downloads) } }
             if (libs == null && problem != null) item { Empty("That didn't load", problem) }
         }
@@ -301,18 +298,12 @@ private var lastHome: Pair<TroveClient, HomeData>? = null
 
 @Composable fun SearchScreen() {
     var q by rememberSaveable { mutableStateOf("") }; var found by remember { mutableStateOf<List<Item>?>(null) }; var problem by remember { mutableStateOf<String?>(null) }
-    var music by remember { mutableStateOf<MusicFound?>(null) }
-    LaunchedEffect(q) { problem = null; if (q.isBlank()) { found = null; music = null; return@LaunchedEffect }; delay(300); val c = session.client ?: return@LaunchedEffect
-        coroutineScope {
-            val songs = async { if (session.hasMusic) try { c.searchMusic(q.trim()) } catch (_: TroveError) { null } else null }
-            try { found = c.items(q = q.trim()).items } catch (e: TroveError) { problem = e.message }
-            music = songs.await()
-        }
+    LaunchedEffect(q) { problem = null; if (q.isBlank()) { found = null; return@LaunchedEffect }; delay(300); val c = session.client ?: return@LaunchedEffect
+        try { found = c.items(q = q.trim()).items } catch (e: TroveError) { problem = e.message }
     }
-    val heard = music?.takeIf { it.artists.isNotEmpty() || it.albums.isNotEmpty() || it.tracks.isNotEmpty() }
     Page("Search") { Column {
         OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp), placeholder = { Text("Titles, authors, series") }, leadingIcon = { Icon(Icons.Filled.Search, null) }, trailingIcon = { if (q.isNotEmpty()) IconButton({ q = "" }) { Icon(Icons.Filled.Close, "Clear") } }, singleLine = true, shape = RoundedCornerShape(50))
-        problem?.let { Empty("That didn't load", it) } ?: found?.let { if (it.isEmpty() && heard == null) Empty("No results for “$q”") else CoverGrid(it, top = heard?.let { m -> { MusicFoundHere(m, q.trim(), it.isNotEmpty()) } }) } ?: Empty("Search your library", "Titles, authors and series.")
+        problem?.let { Empty("That didn't load", it) } ?: found?.let { if (it.isEmpty()) Empty("No results for “$q”") else CoverGrid(it) } ?: Empty("Search your library", "Titles, authors and series.")
     } }
 }
 
@@ -547,7 +538,6 @@ private var lastHome: Pair<TroveClient, HomeData>? = null
         ListItem({ Text("Tracking") }, Modifier.clickable { nav.go(Screen.Tracking) }, supportingContent = { Text("Keep MangaUpdates, AniList, Hardcover and others up to date as you read.") })
         if (session.user?.ownLibraries != false) ListItem({ Text("My libraries") }, Modifier.clickable { nav.go(Screen.MyLibraries) }, supportingContent = { Text("Add your own books, comics and audiobooks, from this device or Google Drive.") })
         ListItem({ Text("Downloads") }, Modifier.clickable { nav.go(Screen.Downloads) }, trailingContent = { Text(Formatter.formatShortFileSize(context, session.downloads.total)) })
-        if (session.hasMusic) ListItem({ Text("Downloaded music") }, Modifier.clickable { nav.go(Screen.KeptMusic) }, trailingContent = { Text(Formatter.formatShortFileSize(context, session.music.total)) })
         ListItem({ Text("Sign in a TV") }, Modifier.clickable { tv = true }, supportingContent = { Text("Approve the code Trove shows on an Apple TV.") })
         ListItem({ Text("Open Trove on the web") }, Modifier.clickable { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(session.client!!.base.toString()))) }, supportingContent = { Text("Libraries, metadata, sources and users are managed there.") })
         ListItem({ Text("Report a problem") }, Modifier.clickable { reporting = true }, supportingContent = { Text("Write what went wrong and send it to whoever invited you.") })

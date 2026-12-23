@@ -18,7 +18,6 @@ import {
 const KINDS: { kind: RequestKind; label: string; hint: string }[] = [
   { kind: "book", label: "Books", hint: "Title, author or ISBN" },
   { kind: "audiobook", label: "Audiobooks", hint: "Title or author" },
-  { kind: "music", label: "Music", hint: "Album, artist or song" },
   { kind: "manga", label: "Manga & comics", hint: "Series title" },
 ];
 
@@ -41,7 +40,8 @@ export default function RequestsPage({ user, libraries, onLibrariesChanged }: {
   onLibrariesChanged: () => Promise<void> | void;
 }) {
   const [params, setParams] = useSearchParams();
-  const tab = (params.get("tab") as Tab | null) ?? "book";
+  const asked = params.get("tab") as Tab | null;
+  const tab: Tab = asked === "podcasts" || KINDS.some((k) => k.kind === asked) ? asked! : "book";
   const kind: RequestKind = tab === "podcasts" ? "book" : tab;
   const setTab = (t: Tab) => setParams(t === "book" ? {} : { tab: t }, { replace: true });
   const [caps, setCaps] = useState<Caps | null>(null);
@@ -97,7 +97,6 @@ export default function RequestsPage({ user, libraries, onLibrariesChanged }: {
 
 function Search({ kind, caps, onRequested }: { kind: RequestKind; caps: Caps | null; onRequested: () => void }) {
   const [q, setQ] = useState("");
-  const [musicType, setMusicType] = useState("album");
   const [results, setResults] = useState<SearchHit[] | null>(null);
   const [source, setSource] = useState<string>("");
   const [busy, setBusy] = useState(false);
@@ -111,7 +110,7 @@ function Search({ kind, caps, onRequested }: { kind: RequestKind; caps: Caps | n
     setBusy(true);
     setError(null);
     try {
-      const r = await api.requestSearch(kind, q, kind === "music" ? musicType : undefined);
+      const r = await api.requestSearch(kind, q);
       setResults(r.results);
       setSource(r.source);
       setError(r.errors?.length ? r.errors.join(" ") : null);
@@ -145,11 +144,9 @@ function Search({ kind, caps, onRequested }: { kind: RequestKind; caps: Caps | n
     <div className="panel">
       {cap && !cap.fulfil && (
         <div className="notice">
-          {kind === "music"
-            ? "Music requests are recorded, but nothing can fetch them until an admin connects Lidarr or deemix (Settings → Services)."
-            : kind === "manga"
-              ? "Manga requests download once an admin picks a manga library in Settings → Sources."
-              : "You can search and request now. Downloads start once an admin sets up a download source and library in Settings → Sources."}
+          {kind === "manga"
+            ? "Manga requests download once an admin picks a manga library in Settings → Sources."
+            : "You can search and request now. Downloads start once an admin sets up a download source and library in Settings → Sources."}
         </div>
       )}
       <form className="row" onSubmit={search}>
@@ -159,16 +156,9 @@ function Search({ kind, caps, onRequested }: { kind: RequestKind; caps: Caps | n
           placeholder={meta.hint}
           required
           style={{ flex: 1, minWidth: 240 }}
-          disabled={cap?.search == null && kind !== "music"}
+          disabled={cap?.search == null}
         />
-        {kind === "music" && (
-          <select value={musicType} onChange={(e) => setMusicType(e.target.value)}>
-            <option value="album">Albums</option>
-            <option value="artist">Artists</option>
-            <option value="track">Songs</option>
-          </select>
-        )}
-        <button className="primary" disabled={busy || (cap?.search == null && kind !== "music")}>
+        <button className="primary" disabled={busy || cap?.search == null}>
           {busy ? "Searching…" : "Search"}
         </button>
       </form>
@@ -182,21 +172,8 @@ function Search({ kind, caps, onRequested }: { kind: RequestKind; caps: Caps | n
               <div key={hit.id} className="hit">
                 {hit.cover ? <img src={hitCover(hit.cover) ?? ""} alt="" loading="lazy" /> : <div className="req-nocover" />}
                 <div className="hit-body">
-                  {kind === "music" && hit.payload.type === "artist" ? (
-                    <Link className="title" to={`/music/artist/${String(hit.payload.id)}`}>{hit.title}</Link>
-                  ) : (
-                    <div className="title">{hit.title}</div>
-                  )}
-                  <div className="muted small">
-                    {kind === "music" && hit.payload.artist_id ? (
-                      <>
-                        <Link to={`/music/artist/${String(hit.payload.artist_id)}`}>{hit.creator}</Link>
-                        {[hit.year, hit.subtitle].filter(Boolean).map((x) => ` · ${x}`).join("")}
-                      </>
-                    ) : (
-                      [hit.creator, hit.year, hit.subtitle].filter(Boolean).join(" · ")
-                    )}
-                  </div>
+                  <div className="title">{hit.title}</div>
+                  <div className="muted small">{[hit.creator, hit.year, hit.subtitle].filter(Boolean).join(" · ")}</div>
                 </div>
                 {done[hit.id] ? (
                   <span className="muted small">{done[hit.id]}</span>

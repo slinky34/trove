@@ -120,3 +120,14 @@ struct OfflineNote: View {
         }
     }
 }
+
+extension View {
+    /// A small title. The Mac has only one kind.
+    func inline() -> some View {
+        #if os(iOS)
+        navigationBarTitleDisplayMode(.inline)
+        #else
+        self
+        #endif
+    }
+}

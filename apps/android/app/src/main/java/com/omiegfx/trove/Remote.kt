@@ -29,13 +29,13 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 
-/** What a TV has on. `kind` is none, audio, song or comic. */
-@Serializable data class NowOnTv(val kind: String = "none", val title: String = "", val subtitle: String = "", val chapter: String = "", val itemId: Int? = null, val albumId: Int? = null, val cover: String? = null,
+/** What a TV has on. `kind` is none, audio or comic; an Apple TV with Trove from before 1.9 can still say song. */
+@Serializable data class NowOnTv(val kind: String = "none", val title: String = "", val subtitle: String = "", val chapter: String = "", val itemId: Int? = null,
     val playing: Boolean = false, val position: Double = 0.0, val duration: Double = 0.0, val rate: Double = 1.0, val page: Int? = null, val pages: Int? = null)
 @Serializable data class TvScreen(val id: String, val name: String, val now: NowOnTv = NowOnTv())
 @Serializable data class TvScreens(val version: Long = 0, val screens: List<TvScreen> = emptyList())
-/** `do`: open, songs, toggle, play, pause, seek, skip, next, previous, rate or close. */
-@Serializable data class TvCommand(val `do`: String, val value: Double? = null, val itemId: Int? = null, val songIds: List<Int>? = null)
+/** `do`: open, toggle, play, pause, seek, skip, next, previous, rate or close. */
+@Serializable data class TvCommand(val `do`: String, val value: Double? = null, val itemId: Int? = null)
 
 /** The Apple TVs that have Trove open, and the one this phone is the remote for. The server passes the messages on. */
 class Remote(private val session: Session) {
@@ -73,11 +73,8 @@ class Remote(private val session: Session) {
     fun pick(id: String?) {
         problem = null; picked = id?.takeIf { i -> screens.any { it.id == i } }
         if (picked == null) return
-        val songs = session.songs; val book = session.player
-        if (songs.active && songs.playing) {
-            val (list, at) = part(songs.queue.list.map { it.song.id }, songs.queue.index); val from = songs.position; songs.pause()
-            session.scope.launch { if (send(TvCommand("songs", at.toDouble(), songIds = list))) { songs.rest(); if (from > 5) send(TvCommand("seek", from)) } }
-        } else if (book.playing) {
+        val book = session.player
+        if (book.playing) {
             val item = book.item ?: return; val from = book.position; book.pause()
             session.scope.launch { if (send(TvCommand("open", from, item.id))) book.close() }
         }
@@ -90,16 +87,8 @@ class Remote(private val session: Session) {
 
     /** Sends it to the picked TV, and says whether there is one. */
     fun divert(item: Item, at: Double?): Boolean { if (picked == null) return false; session.scope.launch { send(TvCommand("open", at, item.id)) }; return true }
-    fun divert(songs: List<Song>, index: Int, shuffle: Boolean): Boolean {
-        if (picked == null) return false
-        val (list, at) = part((if (shuffle) songs.shuffled() else songs).map { it.id }, if (shuffle) 0 else index)
-        session.scope.launch { send(TvCommand("songs", at.toDouble(), songIds = list)) }
-        return true
-    }
 
     companion object {
-        /** As much of a long queue as the server takes, and where the song now is in it. */
-        fun part(ids: List<Int>, index: Int): Pair<List<Int>, Int> { val from = maxOf(0, index - 50); return ids.drop(from).take(500) to index - from }
         fun position(n: NowOnTv, seconds: Double): Double {
             val at = if (n.playing) n.position + maxOf(0.0, seconds) * (if (n.kind == "audio") n.rate else 1.0) else n.position
             return if (n.duration > 0) minOf(at, n.duration) else at
@@ -108,7 +97,7 @@ class Remote(private val session: Session) {
     }
 }
 
-private fun picture(n: NowOnTv): Any? = session.client?.let { c -> if (n.albumId != null && n.cover != null) c.albumCover(n.albumId, n.cover) else n.itemId?.let(c::cover) }
+private fun picture(n: NowOnTv): Any? = session.client?.let { c -> n.itemId?.let(c::cover) }
 
 /** Picks a TV. Shown only while there is one. */
 @Composable fun TvButton() {
@@ -163,11 +152,11 @@ private fun picture(n: NowOnTv): Any? = session.client?.let { c -> if (n.albumId
                 Column { Slider(at.toFloat().coerceIn(0f, top), { drag = it }, Modifier.semantics { contentDescription = "Position, ${clock(at)} of ${clock(n.duration)}" }, valueRange = 0f..top, onValueChangeFinished = { drag?.let { r.tap("seek", it.toDouble()) }; drag = null })
                     Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) { Text(clock(at), color = Muted); Text(clock(n.duration), color = Muted) } }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton({ r.tap("previous") }) { Icon(Icons.Filled.SkipPrevious, if (n.kind == "song") "Previous" else "Previous chapter") }
+                    IconButton({ r.tap("previous") }) { Icon(Icons.Filled.SkipPrevious, "Previous chapter") }
                     IconButton({ r.tap("skip", -15.0) }) { Icon(Icons.Filled.Replay, "Back 15 seconds", Modifier.size(32.dp)) }
                     IconButton({ r.tap("toggle") }, Modifier.size(72.dp)) { Icon(if (n.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (n.playing) "Pause" else "Play", Modifier.size(52.dp)) }
                     IconButton({ r.tap("skip", 30.0) }) { Icon(Icons.Filled.Forward30, "Forward 30 seconds", Modifier.size(32.dp)) }
-                    IconButton({ r.tap("next") }) { Icon(Icons.Filled.SkipNext, if (n.kind == "song") "Next" else "Next chapter") }
+                    IconButton({ r.tap("next") }) { Icon(Icons.Filled.SkipNext, "Next chapter") }
                 }
             }
             if (n.kind == "comic") {

@@ -45,8 +45,6 @@ public final class AudioPlayer {
     /// Turns image data into lock-screen art; the app supplies it so this file needs no UIKit.
     public var makeArtwork: ((Data) -> MPMediaItemArtwork?)?
 
-    /// Something is about to play here, so the music makes way.
-    var willPlay: (() -> Void)?
     /// Takes it to the TV instead, when this device is a TV's remote.
     var divert: ((Item, Double?) -> Bool)?
     /// For the Mac's AirPlay button, which has to be told what it sends.
@@ -100,8 +98,6 @@ public final class AudioPlayer {
             return
         }
         guard let client else { return }
-        willPlay?()
-        SystemPlayer.commands(songs: false)
         save(force: true)
         player.pause()
         generation += 1

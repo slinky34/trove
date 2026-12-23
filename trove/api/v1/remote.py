@@ -14,13 +14,12 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
-from pydantic import BaseModel, Field
-from sqlalchemy import select
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from trove.api.deps import current_user
 from trove.db import get_session
-from trove.models import Track, User
+from trove.models import User
 
 router = APIRouter(prefix="/remote", tags=["remote"])
 
@@ -30,12 +29,11 @@ MOST_SCREENS = 10
 
 
 class Playing(BaseModel):
-    kind: Literal["none", "audio", "song", "comic"] = "none"
+    kind: Literal["none", "audio", "comic"] = "none"
     title: str = Field("", max_length=500)
     subtitle: str = Field("", max_length=500)
     chapter: str = Field("", max_length=500)
     item_id: int | None = None
-    album_id: int | None = None
     cover: str | None = Field(None, max_length=100)
     playing: bool = False
     position: float = 0
@@ -44,6 +42,12 @@ class Playing(BaseModel):
     page: int | None = None
     pages: int | None = None
 
+    @field_validator("kind", mode="before")
+    @classmethod
+    def _no_songs(cls, v: object) -> object:
+        # A TV app from before music left still holds the last song it played, and has to be found to be used.
+        return "none" if v == "song" else v
+
 
 class ScreenIn(BaseModel):
     name: str = Field("Apple TV", max_length=80)
@@ -51,10 +55,9 @@ class ScreenIn(BaseModel):
 
 
 class CommandIn(BaseModel):
-    do: Literal["open", "songs", "toggle", "play", "pause", "seek", "skip", "next", "previous", "rate", "close"]
+    do: Literal["open", "toggle", "play", "pause", "seek", "skip", "next", "previous", "rate", "close"]
     value: float | None = None
     item_id: int | None = None
-    song_ids: list[int] | None = Field(None, max_length=500)
 
 
 @dataclass
@@ -166,35 +169,23 @@ async def screens(since: int = Query(0, ge=0), wait: float = Query(0, ge=0, le=2
     out = []
     for k, s in room.screens.items():
         playing = s.now.model_dump()
-        if s.now.playing and s.now.kind in ("audio", "song"):
+        if s.now.playing and s.now.kind == "audio":
             # Where it has got to since the TV last said.
-            at = s.now.position + (now - s.at) * (s.now.rate if s.now.kind == "audio" else 1)
+            at = s.now.position + (now - s.at) * s.now.rate
             playing["position"] = min(at, s.now.duration) if s.now.duration else at
         out.append({"id": k, "name": s.name, "now": playing})
     return {"version": room.version, "screens": out}
 
 
 @router.post("/screens/{screen_id}/commands", status_code=202)
-async def send(body: CommandIn, screen_id: str = ScreenId, session: AsyncSession = Depends(get_session),
-               user: User = Depends(current_user)) -> dict:
-    from trove.api.v1.music import _here, _tracks
-
+async def send(body: CommandIn, screen_id: str = ScreenId, user: User = Depends(current_user)) -> dict:
     room = _rooms[user.id]
     room.tidy()
     command: dict = {"do": body.do, "value": body.value, "item_id": body.item_id}
-    if body.do == "open" and body.item_id is None or body.do == "songs" and not body.song_ids:
+    if body.do == "open" and body.item_id is None:
         raise HTTPException(422, "Say what to play")
     if body.do in ("seek", "skip", "rate") and body.value is None:
         raise HTTPException(422, "A value is needed")
-    if body.do == "songs":
-        # The songs themselves, checked against what this account may play.
-        found = {t.id: t for t in await session.scalars(select(Track).where(Track.id.in_(body.song_ids), _here(user)))}
-        rows = [found[i] for i in body.song_ids if i in found]
-        if not rows:
-            raise HTTPException(404, "Those songs aren't there any more")
-        start = body.song_ids[int(body.value)] if body.value and 0 <= body.value < len(body.song_ids) else rows[0].id
-        command["songs"] = await _tracks(session, user, rows)
-        command["value"] = next((i for i, t in enumerate(rows) if t.id == start), 0)
     s = room.screens.get(screen_id)
     if s is None:
         raise HTTPException(404, "That TV isn't there any more. Open Trove on it.")

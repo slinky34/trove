@@ -336,7 +336,7 @@ public struct PageCount: Codable, Sendable { public let count: Int }
 // MARK: Requests
 
 public enum RequestKind: String, Codable, Sendable, CaseIterable, Identifiable {
-    case book, audiobook, manga, music
+    case book, audiobook, manga
     public var id: String { rawValue }
 }
 

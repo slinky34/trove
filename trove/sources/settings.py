@@ -76,11 +76,6 @@ DEFAULTS: dict[str, Any] = {
     # Google Drive for personal libraries: an OAuth client of the server's own.
     "google_client_id": "",
     "google_client_secret": "",
-    # Music: a Spotify app (people's own playlists) and a Last.fm API account (sending plays).
-    "spotify_client_id": "",
-    "spotify_client_secret": "",
-    "lastfm_api_key": "",
-    "lastfm_api_secret": "",
     # The most one person's libraries may hold, in GB (0 = no limit).
     "own_library_limit_gb": 0,
     # Email (send to Kindle / Kobo / any e-reader address)
@@ -107,7 +102,7 @@ DEFAULTS: dict[str, Any] = {
     "notify_imports": False,
 }
 
-SECRETS = {"google_client_secret", "spotify_client_secret", "lastfm_api_secret", "lezhin_cookie", "mrblue_cookie", "annas_key", "prowlarr_api_key", "qbittorrent_api_key", "qbittorrent_password", "sabnzbd_api_key", "smtp_password", "notify_urls"}
+SECRETS = {"google_client_secret", "lezhin_cookie", "mrblue_cookie", "annas_key", "prowlarr_api_key", "qbittorrent_api_key", "qbittorrent_password", "sabnzbd_api_key", "smtp_password", "notify_urls"}
 
 
 async def _row(session: AsyncSession) -> ProviderConnection | None:

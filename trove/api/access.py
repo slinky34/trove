@@ -27,16 +27,15 @@ from sqlalchemy import and_, event, exists, func, select
 from sqlalchemy.orm import Session, with_loader_criteria
 
 from trove.models import (
-    Album,
     Item,
     ItemCredit,
     Library,
     MediaFile,
-    MusicArtist,
+    MediaRequest,
+    MediaType,
     ScanJob,
     Series,
     Tag,
-    Track,
     User,
 )
 from trove.models.catalog import item_tags
@@ -76,6 +75,20 @@ async def bind_viewer(session, user: User) -> User:
     return user
 
 
+INCLUDE_RETIRED = {"include_retired": True}
+
+
+@event.listens_for(Session, "do_orm_execute")
+def _hide_music(state) -> None:
+    """Music libraries and requests from before 0.42 are kept, but nothing lists, scans or watches them."""
+    if (not state.is_select or state.is_column_load or state.is_relationship_load
+            or state.execution_options.get("include_retired")):
+        return
+    state.statement = state.statement.options(
+        with_loader_criteria(Library, Library.media_type != MediaType.MUSIC, include_aliases=True),
+        with_loader_criteria(MediaRequest, MediaRequest.kind != "music", include_aliases=True))
+
+
 @event.listens_for(Session, "do_orm_execute")
 def _hide_private(state) -> None:
     hidden = state.session.info.get("hidden_libraries")
@@ -91,9 +104,6 @@ def _hide_private(state) -> None:
         with_loader_criteria(Series, Series.library_id.not_in(hidden), include_aliases=True),
         with_loader_criteria(ScanJob, ScanJob.library_id.not_in(hidden), include_aliases=True),
         with_loader_criteria(MediaFile, MediaFile.item_id.not_in(private_items), include_aliases=True),
-        with_loader_criteria(Track, Track.library_id.not_in(hidden), include_aliases=True),
-        with_loader_criteria(Album, Album.library_id.not_in(hidden), include_aliases=True),
-        with_loader_criteria(MusicArtist, MusicArtist.library_id.not_in(hidden), include_aliases=True),
         with_loader_criteria(ItemCredit, ItemCredit.item_id.not_in(private_items), include_aliases=True),
     )
 
@@ -163,17 +173,6 @@ def library_condition(user: User):
     if tags:
         conds.append(_not_blocked(tags))
     return conds[0] if len(conds) == 1 else and_(*conds)
-
-
-def music_condition(user: User, table):
-    """The same limit for Track, Album or MusicArtist, which have a library but no tags."""
-    libs = Library.__table__
-    conds = [table.library_id.not_in(select(libs.c.id).where(
-        libs.c.owner_id.is_not(None), libs.c.owner_id != user.id, libs.c.shared.is_(False)))]
-    ids = allowed_libraries(user)
-    if ids is not None:
-        conds.append(table.library_id.in_(ids or [-1]))
-    return and_(*conds)
 
 
 def check_item(user: User, item: Item | None) -> Item:

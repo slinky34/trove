@@ -376,16 +376,16 @@ async def test_request_flow_admin_auto_approves_and_dispatches(client, monkeypat
         "/api/v1/requests",
         headers=_auth(token),
         json={
-            "kind": "music",
-            "title": "Blue",
-            "creator": "Joni Mitchell",
-            "payload": {"type": "album", "title": "Blue", "artist": "Joni Mitchell"},
+            "kind": "book",
+            "title": "Kindred",
+            "creator": "Octavia E. Butler",
+            "payload": {"source": "annas"},
         },
     )
     assert r.status_code == 201 and r.json()["status"] == "approved"
     assert fulfilled == [r.json()["id"]]
     dup = await client.post(
-        "/api/v1/requests", headers=_auth(token), json={"kind": "music", "title": "Blue"}
+        "/api/v1/requests", headers=_auth(token), json={"kind": "book", "title": "Kindred"}
     )
     assert dup.status_code == 409
 
@@ -421,7 +421,6 @@ async def test_non_admin_request_waits_for_approval(client, monkeypatch):
 async def test_request_for_something_already_here(client, session, monkeypatch):
     from trove.api.v1 import requests as req_api
     from trove.models import Item, Library, MediaType, Series
-    from trove.models.music import Album, MusicArtist
 
     started = []
 
@@ -433,24 +432,20 @@ async def test_request_for_something_already_here(client, session, monkeypatch):
     await client.post("/api/v1/users", headers=_auth(admin), json={"username": "bob", "password": "bob-password-1"})
     bob = await own_password(client, "bob", "bob-password-1")
     comics = Library(name="Manga", path="/m", media_type=MediaType.COMIC)
-    songs = Library(name="Music", path="/s", media_type=MediaType.MUSIC)
-    session.add_all([comics, songs])
+    session.add(comics)
     await session.flush()
     jinx = Series(library_id=comics.id, name="Jinx", sort_name="Jinx")
-    joni = MusicArtist(library_id=songs.id, key="joni", name="Joni Mitchell", sort_name="Joni Mitchell")
-    session.add_all([jinx, joni])
+    session.add(jinx)
     await session.flush()
     session.add(Item(library_id=comics.id, series_id=jinx.id, media_type=MediaType.COMIC, uuid="j1", title="1", sort_title="1"))
-    session.add(Album(library_id=songs.id, artist_id=joni.id, key="blue", title="Blue", sort_title="Blue"))
     await session.commit()
     ids = {}
-    for kind, title, creator in (("manga", "Jinx", None), ("manga", "Solo", None), ("music", "Blue", "Joni Mitchell"),
-                                 ("music", "Blue ", "Somebody Else"), ("music", "Blue  ", None)):
+    for kind, title, creator in (("manga", "Jinx", None), ("manga", "Solo", None)):
         r = await client.post("/api/v1/requests", headers=_auth(bob), json={"kind": kind, "title": title, "creator": creator})
         assert r.json()["in_library"] is False
         ids[(title, creator)] = r.json()["id"]
     seen = {r["id"]: r["in_library"] for r in (await client.get("/api/v1/requests", headers=_auth(admin))).json()}
-    assert [seen[i] for i in ids.values()] == [True, False, True, False, False]
+    assert [seen[i] for i in ids.values()] == [True, False]
     # Marking it needs an admin, and downloads nothing.
     path = f"/api/v1/requests/{ids[('Jinx', None)]}/status"
     assert (await client.post(path, headers=_auth(bob), json={"status": "available"})).status_code == 403
@@ -470,33 +465,6 @@ async def test_fulfil_without_service_stays_approved_with_note(session):
     await session.commit()
     await fulfil(session, req)
     assert req.status == "approved" and "Quick setup" in req.note
-
-
-async def test_services_store_keeps_secrets_write_only(client, monkeypatch):
-    from trove.services import dispatch
-
-    async def fake_test(name, cfg):
-        return "ok"
-
-    monkeypatch.setattr(dispatch, "test", fake_test)
-    token = await _register(client)
-    r = await client.put(
-        "/api/v1/services/lidarr",
-        headers=_auth(token),
-        json={"values": {"url": "http://lidarr:8686", "api_key": "SECRET"}},
-    )
-    assert r.status_code == 200, r.text
-    assert r.json()["values"]["api_key"] is True and "SECRET" not in r.text
-    # Saving again with a blank secret keeps the stored one.
-    r = await client.put(
-        "/api/v1/services/lidarr",
-        headers=_auth(token),
-        json={"values": {"url": "http://lidarr:8687", "api_key": ""}},
-    )
-    assert r.status_code == 200 and r.json()["values"]["api_key"] is True
-
-
-# -- dashboard / preferences ----------------------------------------------------
 
 
 async def test_preferences_round_trip_and_stats(client):
@@ -773,10 +741,10 @@ async def test_quick_setup_creates_folders_and_defaults(client, tmp_path, monkey
     (root / "books").mkdir()  # an existing folder is reused, not an error
     r = await client.post("/api/v1/libraries/quick-setup", headers=_auth(token), json={"root": str(root)})
     assert r.status_code == 200, r.text
-    assert set(r.json()["created"]) == {"Books", "Audiobooks", "Comics", "Manga & Manhwa", "Podcasts", "Music"}
-    assert all((root / f).is_dir() for f in ("books", "audiobooks", "comics", "manga", "podcasts", "music"))
+    assert set(r.json()["created"]) == {"Books", "Audiobooks", "Comics", "Manga & Manhwa", "Podcasts"}
+    assert all((root / f).is_dir() for f in ("books", "audiobooks", "comics", "manga", "podcasts"))
     again = await client.post("/api/v1/libraries/quick-setup", headers=_auth(token), json={"root": str(root)})
-    assert again.json()["created"] == [] and len(again.json()["existing"]) == 6
+    assert again.json()["created"] == [] and len(again.json()["existing"]) == 5
     cfg = (await client.get("/api/v1/sources/settings", headers=_auth(token))).json()
     assert cfg["book_library_id"] and cfg["manga_library_id"] and cfg["audiobook_library_id"]
     missing = await client.post("/api/v1/libraries/quick-setup", headers=_auth(token),
