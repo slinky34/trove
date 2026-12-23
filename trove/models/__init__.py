@@ -12,6 +12,15 @@ from trove.models.catalog import (
     item_tags,
 )
 from trove.models.library import DriveFile, DriveFolder, Library, ScanJob
+from trove.models.music import (
+    Album,
+    MusicArtist,
+    Play,
+    Playlist,
+    PlaylistEntry,
+    Track,
+    TrackLove,
+)
 from trove.models.progress import (
     Bookmark,
     Collection,
@@ -34,6 +43,13 @@ from trove.models.requests import (
 from trove.models.user import ApiKey, Invite, KoboDevice, TrackingExclusion, User, UserIntegration
 
 __all__ = [
+    "Album",
+    "MusicArtist",
+    "Play",
+    "Playlist",
+    "PlaylistEntry",
+    "Track",
+    "TrackLove",
     "ListeningSession",
     "ApiKey",
     "Author",

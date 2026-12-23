@@ -43,6 +43,8 @@ class MediaType(str, enum.Enum):
     AUDIOBOOK = "audiobook"
     COMIC = "comic"  # covers comics, manga, manhwa, manhua
     PODCAST = "podcast"
+    # Songs live in tables of their own: see models/music.py.
+    MUSIC = "music"
 
 
 class ReadStatus(str, enum.Enum):

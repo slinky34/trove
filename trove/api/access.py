@@ -26,7 +26,19 @@ from fastapi import HTTPException
 from sqlalchemy import and_, event, exists, func, select
 from sqlalchemy.orm import Session, with_loader_criteria
 
-from trove.models import Item, ItemCredit, Library, MediaFile, ScanJob, Series, Tag, User
+from trove.models import (
+    Album,
+    Item,
+    ItemCredit,
+    Library,
+    MediaFile,
+    MusicArtist,
+    ScanJob,
+    Series,
+    Tag,
+    Track,
+    User,
+)
 from trove.models.catalog import item_tags
 
 # What a new (non-admin) account may do unless an admin changes it. Grouped in
@@ -79,6 +91,9 @@ def _hide_private(state) -> None:
         with_loader_criteria(Series, Series.library_id.not_in(hidden), include_aliases=True),
         with_loader_criteria(ScanJob, ScanJob.library_id.not_in(hidden), include_aliases=True),
         with_loader_criteria(MediaFile, MediaFile.item_id.not_in(private_items), include_aliases=True),
+        with_loader_criteria(Track, Track.library_id.not_in(hidden), include_aliases=True),
+        with_loader_criteria(Album, Album.library_id.not_in(hidden), include_aliases=True),
+        with_loader_criteria(MusicArtist, MusicArtist.library_id.not_in(hidden), include_aliases=True),
         with_loader_criteria(ItemCredit, ItemCredit.item_id.not_in(private_items), include_aliases=True),
     )
 
@@ -148,6 +163,17 @@ def library_condition(user: User):
     if tags:
         conds.append(_not_blocked(tags))
     return conds[0] if len(conds) == 1 else and_(*conds)
+
+
+def music_condition(user: User, table):
+    """The same limit for Track, Album or MusicArtist, which have a library but no tags."""
+    libs = Library.__table__
+    conds = [table.library_id.not_in(select(libs.c.id).where(
+        libs.c.owner_id.is_not(None), libs.c.owner_id != user.id, libs.c.shared.is_(False)))]
+    ids = allowed_libraries(user)
+    if ids is not None:
+        conds.append(table.library_id.in_(ids or [-1]))
+    return and_(*conds)
 
 
 def check_item(user: User, item: Item | None) -> Item:

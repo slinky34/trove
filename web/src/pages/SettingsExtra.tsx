@@ -139,7 +139,7 @@ export function UsersPanel({ me }: { me: User }) {
   const refresh = () => api.users().then(setUsers).catch(() => undefined);
   useEffect(() => {
     void refresh();
-    api.libraries().then(setLibs).catch(() => undefined);
+    api.allLibraries().then(setLibs).catch(() => undefined);
     api.sourceSettings().then((c) => setEveryoneChapters(Boolean(c.chapter_upload_everyone))).catch(() => undefined);
   }, []);
 
@@ -913,7 +913,7 @@ function ApiKeysSection() {
   const [libs, setLibs] = useState<number[]>([]);
   const [libraries, setLibraries] = useState<Library[]>([]);
   useEffect(() => {
-    api.libraries().then(setLibraries).catch(() => undefined);
+    api.allLibraries().then(setLibraries).catch(() => undefined);
   }, []);
   const load = () => api.apiKeys().then(setKeys).catch((e) => setErr(msg(e, "Couldn't load keys")));
   useEffect(() => {

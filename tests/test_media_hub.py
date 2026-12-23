@@ -675,10 +675,10 @@ async def test_quick_setup_creates_folders_and_defaults(client, tmp_path, monkey
     (root / "books").mkdir()  # an existing folder is reused, not an error
     r = await client.post("/api/v1/libraries/quick-setup", headers=_auth(token), json={"root": str(root)})
     assert r.status_code == 200, r.text
-    assert set(r.json()["created"]) == {"Books", "Audiobooks", "Comics", "Manga & Manhwa", "Podcasts"}
-    assert all((root / f).is_dir() for f in ("books", "audiobooks", "comics", "manga", "podcasts"))
+    assert set(r.json()["created"]) == {"Books", "Audiobooks", "Comics", "Manga & Manhwa", "Podcasts", "Music"}
+    assert all((root / f).is_dir() for f in ("books", "audiobooks", "comics", "manga", "podcasts", "music"))
     again = await client.post("/api/v1/libraries/quick-setup", headers=_auth(token), json={"root": str(root)})
-    assert again.json()["created"] == [] and len(again.json()["existing"]) == 5
+    assert again.json()["created"] == [] and len(again.json()["existing"]) == 6
     cfg = (await client.get("/api/v1/sources/settings", headers=_auth(token))).json()
     assert cfg["book_library_id"] and cfg["manga_library_id"] and cfg["audiobook_library_id"]
     missing = await client.post("/api/v1/libraries/quick-setup", headers=_auth(token),

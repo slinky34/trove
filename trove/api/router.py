@@ -18,6 +18,8 @@ from trove.api.v1 import (
     libraries,
     media,
     metadata,
+    music,
+    music_links,
     mylibraries,
     oidc,
     podcasts,
@@ -60,3 +62,5 @@ api_router.include_router(audiobooks.router)
 api_router.include_router(fonts.router)
 api_router.include_router(mylibraries.router)
 api_router.include_router(drive.router)
+api_router.include_router(music.router)
+api_router.include_router(music_links.router)

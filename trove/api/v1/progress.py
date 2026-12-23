@@ -50,7 +50,7 @@ async def _record_time(session: AsyncSession, user_id: int, item_id: int,
     gap = (now - last).total_seconds()
     if gap <= 0 or gap > SESSION_GAP:
         return
-    day = now.date()
+    day = now.astimezone().date()  # the server's own day, which is what the statistics call today
     row = await session.scalar(
         select(ReadingDay).where(ReadingDay.user_id == user_id, ReadingDay.item_id == item_id, ReadingDay.day == day)
     )

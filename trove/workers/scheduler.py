@@ -158,6 +158,18 @@ async def _backup() -> None:
     await tools.scheduled_backup()
 
 
+async def _playlists() -> None:
+    from trove.music import bringing
+
+    await bringing.check_followed()
+
+
+async def _plays() -> None:
+    from trove.music import lastfm
+
+    await lastfm.worker()
+
+
 def start(app_state) -> None:
     settings = get_settings()
     app_state.scheduler_tasks = [
@@ -165,6 +177,8 @@ def start(app_state) -> None:
         asyncio.create_task(_every(settings.drive_check_minutes, _drive, "Google Drive folders", 150)),
         asyncio.create_task(_every(30, _backup, "backup", 600)),
         asyncio.create_task(_manga_worker()),
+        asyncio.create_task(_every(30, _playlists, "followed playlists", 200)),
+        asyncio.create_task(_plays()),
         asyncio.create_task(
             _every(settings.manga_update_minutes, _manga_updates, "manga updates", 300)
         ),
