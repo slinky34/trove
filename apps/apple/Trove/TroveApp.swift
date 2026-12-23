@@ -56,7 +56,7 @@ extension AppSession {
 
 enum Place: Hashable { case home, library(Library), podcasts, music, search, requests, downloads, mine, settings }
 enum Route: Hashable { case item(Int), series(Int), podcast(PodcastFeed), library(Library), shelf(Shelf), libraries, podcasts, downloads, tracking, mine, myLibrary(Int), downloaded(Int, String), parts(Int, String)
-    case requests, artists, albums, playlists, songs(Bool), album(Int), artist(Int), playlist(Int) }
+    case requests, artists, albums, playlists, songs(Bool), album(Int), artist(Int), playlist(Int), keptMusic, keptSongs(String), music(String) }
 
 struct OpenBook: Equatable, Identifiable { let id: Int; let kind: ReaderKind }
 
@@ -314,6 +314,9 @@ struct RouteView: View {
         case .album(let id): AlbumView(id: id)
         case .artist(let id): ArtistView(id: id)
         case .playlist(let id): PlaylistView(id: id)
+        case .music(let words): MusicView(words)
+        case .keptMusic: KeptMusicView()
+        case .keptSongs(let key): KeptSongsView(key: key)
         }
     }
 }

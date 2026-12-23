@@ -36,7 +36,7 @@ internal val Light = lightColorScheme(primary = Color(0xFFD81E3A), onPrimary = C
 sealed interface Screen {
     data object Home : Screen; data object Libraries : Screen; data object Search : Screen; data object Requests : Screen; data object Settings : Screen; data object Downloads : Screen; data object Tracking : Screen; data object MyLibraries : Screen
     data class MyLibraryDetail(val id: Int) : Screen; data class DownloadedSeries(val id: Int, val name: String, val media: MediaType = MediaType.COMIC) : Screen; data class DownloadParts(val id: Int, val name: String) : Screen; data class LibraryItems(val library: Library) : Screen; data class ShelfItems(val shelf: Shelf) : Screen; data class Detail(val id: Int) : Screen; data class Series(val id: Int) : Screen; data class Podcast(val feed: PodcastFeed) : Screen
-    data object Music : Screen; data object Artists : Screen; data object Albums : Screen; data object Playlists : Screen; data class SongList(val loved: Boolean) : Screen; data class AlbumDetail(val id: Int) : Screen; data class ArtistPage(val id: Int) : Screen; data class PlaylistPage(val id: Int) : Screen
+    data object Music : Screen; data object Artists : Screen; data object Albums : Screen; data object Playlists : Screen; data class SongList(val loved: Boolean) : Screen; data class AlbumDetail(val id: Int) : Screen; data class ArtistPage(val id: Int) : Screen; data class MusicSearch(val words: String) : Screen; data object KeptMusic : Screen; data class KeptSongs(val key: String) : Screen; data class PlaylistPage(val id: Int) : Screen
 }
 private enum class Tab(val label: String, val icon: ImageVector, val root: Screen) {
     HOME("Home", Icons.Filled.Home, Screen.Home), LIBRARY("Library", Icons.Filled.LibraryBooks, Screen.Libraries), MUSIC("Music", Icons.Filled.MusicNote, Screen.Music), SEARCH("Search", Icons.Filled.Search, Screen.Search),
@@ -134,5 +134,5 @@ class MainActivity : ComponentActivity() {
     is Screen.DownloadedSeries -> DownloadedSeriesScreen(s.id, s.name, s.media); is Screen.DownloadParts -> DownloadPartsScreen(s.id, s.name)
     is Screen.MyLibraryDetail -> MyLibraryScreen(s.id)
     is Screen.LibraryItems -> LibraryScreen(s.library); is Screen.ShelfItems -> ShelfScreen(s.shelf); is Screen.Detail -> ItemScreen(s.id); is Screen.Series -> SeriesScreen(s.id); is Screen.Podcast -> PodcastScreen(s.feed)
-    Screen.Music -> MusicScreen(); Screen.Artists -> ArtistsScreen(); Screen.Albums -> AlbumsScreen(); Screen.Playlists -> PlaylistsScreen(); is Screen.SongList -> SongsScreen(s.loved); is Screen.AlbumDetail -> AlbumScreen(s.id); is Screen.ArtistPage -> ArtistScreen(s.id); is Screen.PlaylistPage -> PlaylistScreen(s.id)
+    Screen.Music -> MusicScreen(); is Screen.MusicSearch -> MusicScreen(s.words); Screen.KeptMusic -> KeptMusicScreen(); is Screen.KeptSongs -> KeptSongsScreen(s.key); Screen.Artists -> ArtistsScreen(); Screen.Albums -> AlbumsScreen(); Screen.Playlists -> PlaylistsScreen(); is Screen.SongList -> SongsScreen(s.loved); is Screen.AlbumDetail -> AlbumScreen(s.id); is Screen.ArtistPage -> ArtistScreen(s.id); is Screen.PlaylistPage -> PlaylistScreen(s.id)
 }

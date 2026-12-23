@@ -6,6 +6,8 @@
   their own come together.
 * A file that moved keeps its favourites and plays: it is recognised by its song, album
   and length.
+* "Coco Jones; COLORS" and "Coco Jones & Leon Thomas" go under Coco Jones, once she is
+  an artist here herself. Each song still says who is on it.
 * Details someone chose or fixed (`locked`) stay when their files are read again.
 * A file that is gone is marked missing and forgotten a month later. A folder that is
   suddenly empty is taken for a drive that isn't connected, and nothing is changed.
@@ -21,14 +23,14 @@ import os
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from sqlalchemy import delete, exists, select
+from sqlalchemy import delete, exists, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from trove.config import get_settings
 from trove.covers import delete_cover, store_cover
 from trove.models import Album, Library, MusicArtist, ScanJob, Track, TrackLove
 from trove.music import tags as songtags
-from trove.music.matching import key, title_key
+from trove.music.matching import first_of, key, title_key
 from trove.scanner.parsers.base import sort_title_for
 from trove.scanner.walker import _find_sidecar_cover, _keep_file, _people_root, _subdirs
 
@@ -187,6 +189,7 @@ class MusicScanner:
                 if library.id in self.cancel:
                     raise ScanCancelled()
         await self._forget([t for t in gone if t.path not in there])
+        await self._join()
         await self._tidy()
 
     async def _read(self, folder: Path, songs: list[Path], known: dict[str, Track]) -> list[tuple]:
@@ -324,6 +327,22 @@ class MusicScanner:
                 t.missing = True
                 self.stats.removed += 1
         await self.session.commit()
+
+    async def _join(self) -> None:
+        """Puts what an artist made together with others under that artist."""
+        s, lib = self.session, self.library.id
+        rows = (await s.execute(select(MusicArtist.id, MusicArtist.name).where(
+            MusicArtist.library_id == lib, MusicArtist.locked.is_(False)))).all()
+        for artist_id, name in rows:
+            if not (first := first_of(name)) or key(first[0]) == key(name) or key(first[0]) in _VARIOUS:
+                continue
+            main = await self._artist(first[0]) if first[1] else self.artists.get(key(first[0])[:512])
+            if main is None or main == artist_id:
+                continue
+            for table in (Album, Track):
+                await s.execute(update(table).where(table.artist_id == artist_id, table.locked.is_(False))
+                                .values(artist_id=main).execution_options(synchronize_session=False))
+        await s.commit()
 
     async def _tidy(self) -> None:
         """Drop songs gone for a month that nobody marked, then empty albums and artists."""

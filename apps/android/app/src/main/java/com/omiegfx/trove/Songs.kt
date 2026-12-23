@@ -170,9 +170,7 @@ class Songs(private val session: Session) {
     @Serializable private data class Kept(val queue: Queue, val position: Double = 0.0, val repeat: Int = 0)
 
     private fun media(s: Song): MediaItem {
-        // Phones play these as they are. The server converts the rest.
-        val to = when { s.fmt in PLAYS -> null; s.lossless -> "flac"; else -> "mp3" }
-        return MediaItem.Builder().setMediaId(CarId.song(s.id)).setUri(Uri.parse(session.client?.songFile(s.id, to) ?: "")).setMediaMetadata(MediaMetadata.Builder().setTitle(s.title).setArtist(s.artist).setAlbumTitle(s.album)
+        return MediaItem.Builder().setMediaId(CarId.song(s.id)).setUri(session.music.file(s.id)?.let(Uri::fromFile) ?: Uri.parse(session.client?.songFile(s.id, converted(s)) ?: "")).setMediaMetadata(MediaMetadata.Builder().setTitle(s.title).setArtist(s.artist).setAlbumTitle(s.album)
             .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC).setArtworkUri(s.cover?.let { Covers.album(s.albumId, it) }).build()).build()
     }
 
@@ -257,7 +255,7 @@ class Songs(private val session: Session) {
         if (retries++ < 2) { session.scope.launch { delay(1200L * retries); if (loaded && queue.current != null && exo.playerError != null) { exo.seekTo(at); exo.prepare() } }; return }
         retries = 0; val name = song?.title
         // One bad file doesn't end the music. Several in a row mean something else is wrong.
-        if (skipped++ < 2 && hasNext && !session.offline) { val n = queue.index + 1; exo.seekTo(if (n < queue.list.size) n else 0, 0); exo.prepare(); error = "Couldn't play “$name”." }
+        if (skipped++ < 2 && hasNext && (!session.offline || queue.list.getOrNull(queue.index + 1)?.song?.id?.let(session.music::file) != null)) { val n = queue.index + 1; exo.seekTo(if (n < queue.list.size) n else 0, 0); exo.prepare(); error = "Couldn't play “$name”." }
         else { exo.pause(); error = "Playback stopped. Check your connection and try again." }
     }
     private fun save() {
@@ -281,7 +279,11 @@ class Songs(private val session: Session) {
     /** Signed out: nothing of it is for the next person. */
     fun leave() { val kept = listOf("music.json", "plays.json").map { File(file?.parentFile, it) }; file = null; heard = null; rest(); kept.forEach { it.delete() }; queue = Queue(); position = 0.0; error = null; marked.clear() }
 
-    companion object { val PLAYS = setOf("mp3", "m4a", "aac", "flac", "ogg", "oga", "opus", "wav") }
+    companion object {
+        private val PLAYS = setOf("mp3", "m4a", "aac", "flac", "ogg", "oga", "opus", "wav")
+        /** Phones play these as they are. The server converts the rest to this. */
+        fun converted(s: Song) = when { s.fmt in PLAYS -> null; s.lossless -> "flac"; else -> "mp3" }
+    }
 }
 
 @OptIn(UnstableApi::class)

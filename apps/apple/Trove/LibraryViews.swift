@@ -203,13 +203,26 @@ struct SearchView: View {
     @Environment(Router.self) private var router
     private var text: String { router.search }
     @State private var results: [Item]?
+    @State private var music: MusicFound?
     @State private var problem: String?
 
     var body: some View {
-        ScrollView { CoverGrid { ForEach(results ?? []) { ItemCard(item: $0) } }.padding() }
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 22) {
+                if let m = music, !m.isEmpty {
+                    let songs = Array(m.tracks.prefix(5))
+                    Button { router.go(.music(text.trimmingCharacters(in: .whitespaces))) } label: { HStack { Text("Music").font(.title2.bold()); Image(systemName: "chevron.right").font(.subheadline.bold()).foregroundStyle(.secondary) } }.buttonStyle(.plain).accessibilityAddTraits(.isHeader)
+                    if !m.artists.isEmpty { ScrollView(.horizontal, showsIndicators: false) { HStack(alignment: .top, spacing: 14) { ForEach(m.artists.prefix(8)) { ArtistCard(artist: $0, width: 96) } } } }
+                    if !m.albums.isEmpty { ScrollView(.horizontal, showsIndicators: false) { HStack(alignment: .top, spacing: 14) { ForEach(m.albums.prefix(8)) { AlbumCard(album: $0, width: 124) } } } }
+                    ForEach(Array(songs.enumerated()), id: \.element.id) { i, s in SongRow(song: s, under: "\(s.artist) · \(s.album)") { session.songs.play(songs, at: i) } }
+                    if results?.isEmpty == false { Text("Books, comics and podcasts").font(.title2.bold()).accessibilityAddTraits(.isHeader) }
+                }
+                CoverGrid { ForEach(results ?? []) { ItemCard(item: $0) } }
+            }.padding()
+        }
             .overlay {
                 if let problem { Problem(message: problem) }
-                else if results?.isEmpty == true { ContentUnavailableView.search(text: text) }
+                else if results?.isEmpty == true, music?.isEmpty != false { ContentUnavailableView.search(text: text) }
                 else if results == nil { ContentUnavailableView("Search your library", systemImage: "magnifyingglass", description: Text("Titles, authors and series.")) }
             }
             .navigationTitle("Search")
@@ -223,10 +236,13 @@ struct SearchView: View {
             .task(id: text) {
                 let q = text.trimmingCharacters(in: .whitespaces)
                 problem = nil
-                guard !q.isEmpty else { results = nil; return }
+                guard !q.isEmpty else { results = nil; music = nil; return }
                 try? await Task.sleep(for: .milliseconds(300))
                 guard !Task.isCancelled else { return }
+                async let songs = session.hasMusic ? session.client?.searchMusic(q) : nil
                 do { results = try await session.client?.items(q: q).items } catch is CancellationError {} catch { if !Task.isCancelled { problem = error.localizedDescription } }
+                let heard = try? await songs
+                if !Task.isCancelled { music = heard ?? nil }
             }
     }
 }

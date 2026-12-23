@@ -113,5 +113,13 @@ class RemoteTest {
         org.junit.Assert.assertEquals(106.0, Remote.position(n, 3.0), 0.01); org.junit.Assert.assertEquals(110.0, Remote.position(n, 30.0), 0.01)
         org.junit.Assert.assertEquals(100.0, Remote.position(n.copy(playing = false), 30.0), 0.01)
     }
+    @org.junit.Test fun `an older server is told from a newer one`() {
+        for (v in listOf("0.40.3", "0.9", "0.40.99")) org.junit.Assert.assertTrue(v, TroveClient.older(v))
+        for (v in listOf("0.41.0", "0.41", "v0.41.2", "1.0")) org.junit.Assert.assertFalse(v, TroveClient.older(v))
+    }
+    @org.junit.Test fun `a problem report doesn't say who or where`() {
+        val r = report(" It stopped. ", null, "samsung SM-F741U", 36, "360 x 748 dp")
+        org.junit.Assert.assertTrue(r.startsWith("What happened:\nIt stopped.\n")); org.junit.Assert.assertTrue("Trove server: not reached" in r); org.junit.Assert.assertFalse("http" in r)
+    }
     @org.junit.Test fun `a code can be typed any way`() = org.junit.Assert.assertEquals("AB2CD3", Remote.tidy(" ab2-cd3x"))
 }

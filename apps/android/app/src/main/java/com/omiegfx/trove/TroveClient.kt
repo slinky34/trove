@@ -75,16 +75,21 @@ class TroveClient(val base: HttpUrl, @Volatile private var credential: Credentia
     private suspend inline fun <reified T> send(method: String, path: String, body: T): String = call(post(url(path), TroveJson.encodeToString(body), method))
     private suspend fun call(r: Request): String = runInterruptible(Dispatchers.IO) { run(http, r) }
 
+    /** The server's own version, like "0.41.0". */
+    suspend fun version(): String = get<JsonObject>("/version").let { (it["version"] as? JsonPrimitive)?.content ?: "" }
+    /** What's chosen on the website too, like the style of Home. */
+    suspend fun preferences(): JsonObject = get("/me/preferences")
+    suspend fun setHomeStyle(style: String) { send("PUT", "/me/preferences", JsonObject(preferences() + ("home_style" to JsonPrimitive(style)))) }
     suspend fun me(): User = get("/auth/me")
     suspend fun libraries(): List<Library> = get("/libraries")
     suspend fun item(id: Int): Item = get("/items/$id")
     suspend fun similar(id: Int): List<Item> = get("/items/$id/similar")
     suspend fun items(library: Int? = null, series: Int? = null, q: String? = null, sort: String = "title", order: String = "asc", status: String? = null, collapse: Boolean = true, offset: Int = 0, limit: Int = 60): ItemPage =
         get("/items", "library_id" to library, "series_id" to series, "q" to q, "sort" to sort, "order" to order, "statuses" to status, "collapse_series" to if (collapse) true else null, "offset" to offset, "limit" to limit)
-    suspend fun continueItems(): List<Item> = get<List<Item>>("/dashboard/continue", "limit" to 100).onePerStory().take(20)
+    suspend fun continueItems(most: Int = 20): List<Item> = get<List<Item>>("/dashboard/continue", "limit" to 100).onePerStory().take(most)
     suspend fun newChapters(): List<Item> = get("/dashboard/new-chapters")
     suspend fun wantToRead(): List<Item> = get("/want-to-read")
-    suspend fun seriesList(library: Int, sort: String, read: String?, offset: Int, limit: Int = 60): SeriesPage = get("/series", "library_id" to library, "sort" to sort, "read" to read, "offset" to offset, "limit" to limit)
+    suspend fun seriesList(library: Int?, sort: String, read: String?, offset: Int, limit: Int = 60): SeriesPage = get("/series", "library_id" to library, "sort" to sort, "read" to read, "offset" to offset, "limit" to limit)
     suspend fun series(id: Int): SeriesDetail = get("/series/$id")
     suspend fun shelves(): List<Shelf> = get("/shelves")
     suspend fun shelfItems(id: Int): ItemPage = get("/shelves/$id/items", "limit" to 200)
@@ -167,7 +172,7 @@ class TroveClient(val base: HttpUrl, @Volatile private var credential: Credentia
     suspend fun addToPlaylist(id: Int, songs: List<Int>) { send("POST", "/music/playlists/$id/tracks", mapOf("track_ids" to songs)) }
     suspend fun removeFromPlaylist(id: Int, entry: Int) = delete("/music/playlists/$id/entries/$entry")
     suspend fun orderPlaylist(id: Int, entries: List<Int>) { send("PUT", "/music/playlists/$id/order", mapOf("entry_ids" to entries)) }
-    fun songFile(id: Int, to: String? = null) = url("/music/tracks/$id/stream", "as" to to).toString()
+    fun songFile(id: Int, to: String? = null, download: Boolean = false) = url("/music/tracks/$id/stream", "as" to to, "download" to if (download) true else null).toString()
     fun albumCover(id: Int, cover: String) = url("/music/albums/$id/cover", "w" to 600, "v" to cover).toString()
     /** The website's page for joining Plex, Spotify and Last.fm. */
     fun website(page: String) = base.toString().trimEnd('/') + "/#" + page
@@ -193,6 +198,15 @@ class TroveClient(val base: HttpUrl, @Volatile private var credential: Credentia
     fun file(id: Int, fmt: String? = null, sequence: Int? = null) = url("/items/$id/file", "fmt" to fmt, "sequence" to sequence).toString()
 
     companion object {
+        /** What the newest parts of this app need. */
+        const val NEEDS = "0.41.0"
+        const val UPDATE = "This needs a newer Trove server. Update your server, then try again."
+        fun older(version: String, than: String = NEEDS): Boolean {
+            fun parts(v: String) = v.trim().removePrefix("v").split('.').map { it.takeWhile(Char::isDigit).toIntOrNull() ?: 0 }
+            val a = parts(version); val b = parts(than)
+            for (i in 0..2) { val x = a.getOrElse(i) { 0 }; val y = b.getOrElse(i) { 0 }; if (x != y) return x < y }
+            return false
+        }
         val plain: OkHttpClient = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS)
             .addNetworkInterceptor { it.proceed(it.request().newBuilder().header("User-Agent", "Trove for Android").build()) }.build()
 
@@ -221,7 +235,7 @@ class TroveClient(val base: HttpUrl, @Volatile private var credential: Credentia
             val response: Response = try { http.newCall(r).execute() } catch (e: TroveError) { throw e } catch (e: IOException) { throw TroveError(0, "Can't reach your server.") }
             return response.use {
                 val body = try { it.body.string() } catch (e: IOException) { throw TroveError(0, "The connection dropped.") }
-                if (!it.isSuccessful) throw TroveError(it.code, detail(body) ?: "The server answered with an error (${it.code}).")
+                if (!it.isSuccessful) throw TroveError(it.code, detail(body).let { d -> if (it.code == 404 && d == "Not Found") UPDATE else d } ?: "The server answered with an error (${it.code}).")
                 body
             }
         }
@@ -234,7 +248,7 @@ class TroveClient(val base: HttpUrl, @Volatile private var credential: Credentia
         }.getOrNull()
         private inline fun <reified T> decode(s: String): T = try { TroveJson.decodeFromString(s) } catch (e: SerializationException) { throw TroveError(200, unreadable(s)) }
         /** An older server answers a page it doesn't have with its website. */
-        fun unreadable(s: String) = if (s.trimStart().startsWith("<")) "Your Trove server doesn't know this page. It may need an update." else "The server's answer wasn't what the app expected."
+        fun unreadable(s: String) = if (s.trimStart().startsWith("<")) UPDATE else "The server's answer wasn't what the app expected."
 
         @Serializable private data class Login(val username: String, val password: String)
         @Serializable private data class Exchange(val code: String, val verifier: String)

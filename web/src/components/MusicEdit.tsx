@@ -8,7 +8,7 @@ import { type AlbumDetail, type AlbumMatch, type ArtistDetail, type ArtistMatch,
 const msg = (err: unknown, fallback: string) => (err instanceof ApiError ? err.message : fallback);
 const FILES = "Your music files are never changed.";
 
-function Dialog({ title, wide, onClose, children }: { title: string; wide?: boolean; onClose: () => void; children: ReactNode }) {
+export function Dialog({ title, wide, onClose, children }: { title: string; wide?: boolean; onClose: () => void; children: ReactNode }) {
   useEffect(() => {
     const key = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
     window.addEventListener("keydown", key);

@@ -20,6 +20,7 @@ import {
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
+  Flag,
   Search,
   Plus,
   Settings,
@@ -33,7 +34,7 @@ import {
 } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { NavLink, Navigate, Route, Routes, useLocation, useNavigate, useNavigationType } from "react-router-dom";
+import { Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate, useNavigationType, useParams } from "react-router-dom";
 
 import ActivityMenu from "./components/Activity";
 import Oops from "./components/Oops";
@@ -55,7 +56,7 @@ import {
   type User,
 } from "./lib/api";
 import { ACCENTS, applyTheme, currentAccent, currentTheme } from "./lib/theme";
-import { musicPlayer, useMusic } from "./lib/music";
+import { type Album, albumCover, type Artist, artistPicture, music, musicPlayer, type Song, useMusic } from "./lib/music";
 import { PlayerProvider, usePlayer } from "./lib/player";
 import ComicReader from "./pages/ComicReader";
 import Dashboard from "./pages/Dashboard";
@@ -96,7 +97,7 @@ const GROUP: { type: MediaType; label: string }[] = [
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [libraries, setLibraries] = useState<Library[]>([]);
-  const [hasMusic, setHasMusic] = useState(false);
+  const [musicIds, setMusicIds] = useState<number[]>([]);
   const [ready, setReady] = useState(false);
   const navigate = useNavigate();
   const { pathname, search } = useLocation();
@@ -122,7 +123,7 @@ export default function App() {
       const me = await api.me();
       const libs = me.must_change_password ? [] : await api.allLibraries();
       setUser(me);
-      setHasMusic(libs.some((l) => l.media_type === "music" && l.enabled));
+      setMusicIds(libs.filter((l) => l.media_type === "music" && l.enabled).map((l) => l.id));
       setLibraries(libs.filter((l) => l.media_type !== "music"));
     } catch {
       auth.clear();
@@ -171,7 +172,7 @@ export default function App() {
 
   return (
     <PlayerProvider>
-      <Shell user={user} libraries={libraries} hasMusic={hasMusic} reload={load} onSignOut={() => setUser(null)} />
+      <Shell user={user} libraries={libraries} musicIds={musicIds} reload={load} onSignOut={() => setUser(null)} />
     </PlayerProvider>
   );
 }
@@ -179,19 +180,20 @@ export default function App() {
 function Shell({
   user,
   libraries,
-  hasMusic,
+  musicIds,
   reload,
   onSignOut,
 }: {
   user: User;
   libraries: Library[];
-  hasMusic: boolean;
+  musicIds: number[];
   reload: () => Promise<void>;
   onSignOut: () => void;
 }) {
   const navigate = useNavigate();
   const player = usePlayer();
   const songs = useMusic();
+  const hasMusic = musicIds.length > 0;
   // One thing plays at a time: a book and a song each put the other away.
   const { close: closeBook } = player;
   useEffect(() => { if (songs.playing) closeBook(); }, [songs.playing]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -308,7 +310,7 @@ function Shell({
                   <Menu size={20} />
                 </button>
                 <HistoryButtons />
-                <GlobalSearch />
+                <GlobalSearch hasMusic={hasMusic} />
                 <ActivityMenu />
                 <UserMenu user={user} onSignOut={signOut} />
               </header>
@@ -318,7 +320,7 @@ function Shell({
                   <Route path="/" element={<Dashboard libraries={libraries} user={user} />} />
                   <Route path="/all" element={<LibraryPage />} />
                   <Route path="/reading" element={<LibraryPage readingOnly />} />
-                  <Route path="/library/:libraryId" element={<LibraryPage libraries={libraries} isAdmin={user.is_admin} />} />
+                  <Route path="/library/:libraryId" element={<LibraryRoute libraries={libraries} musicIds={musicIds} isAdmin={user.is_admin} />} />
                   <Route path="/item/:itemId" element={<ItemDetailPage user={user} />} />
                   <Route path="/series/:seriesId" element={<SeriesPage user={user} />} />
                   <Route path="/shelf/:shelfId" element={<ShelfPage user={user} />} />
@@ -543,6 +545,7 @@ function UserMenu({ user, onSignOut }: { user: User; onSignOut: () => void }) {
             ))}
           </div>
           <NavLink className="search-hit" to="/settings" onClick={() => setOpen(false)}><Settings size={16} /> Settings</NavLink>
+          <NavLink className="search-hit" to="/about?report=1" onClick={() => setOpen(false)}><Flag size={16} /> Report a problem</NavLink>
           <a className="search-hit" href="#" onClick={(e) => { e.preventDefault(); onSignOut(); }}><LogOut size={16} /> Sign out</a>
         </div>
       )}
@@ -554,27 +557,47 @@ const SWATCH: Record<string, string> = {
   red: "#fa2d48", violet: "#8b7cf6", blue: "#5b9cff", teal: "#2dd4bf", green: "#4ade80", amber: "#f5a524", rose: "#f472b6",
 };
 
-/** Top-bar search across items and series, with keyboard navigation. */
-function GlobalSearch() {
+/** A library's page. Music has pages of its own, and a library can be gone. */
+function LibraryRoute({ libraries, musicIds, isAdmin }: { libraries: Library[]; musicIds: number[]; isAdmin: boolean }) {
+  const { libraryId } = useParams();
+  if (musicIds.some((id) => String(id) === libraryId)) return <Navigate to="/music" replace />;
+  if (!libraries.some((l) => String(l.id) === libraryId)) {
+    return <div className="notice">This library was removed, or it isn't shared with you. <Link to="/">Go home</Link></div>;
+  }
+  return <LibraryPage libraries={libraries} isAdmin={isAdmin} />;
+}
+
+const NO_MUSIC = { artists: [] as Artist[], albums: [] as Album[], tracks: [] as Song[] };
+
+/** Top-bar search across items, series and music, with keyboard navigation. */
+function GlobalSearch({ hasMusic }: { hasMusic: boolean }) {
   const navigate = useNavigate();
   const [q, setQ] = useState("");
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<Item[]>([]);
   const [series, setSeries] = useState<SeriesCard[]>([]);
+  const [heard, setHeard] = useState(NO_MUSIC);
+  const [searched, setSearched] = useState("");
   const box = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (q.trim().length < 2) {
       setItems([]);
       setSeries([]);
+      setHeard(NO_MUSIC);
       return;
     }
+    let old = false; // an answer to what was typed before this
     const t = setTimeout(() => {
-      api.items({ q, limit: 8 }).then((p) => setItems(p.items)).catch(() => setItems([]));
-      api.seriesList({ q, limit: 5 }).then((p) => setSeries(p.items)).catch(() => setSeries([]));
+      const found = <T,>(ask: Promise<T>, none: T, show: (r: T) => void) => ask.catch(() => none).then((r) => { if (!old) show(r); });
+      void Promise.all([
+        found(api.items({ q, limit: 8 }).then((p) => p.items), [], setItems),
+        found(api.seriesList({ q, limit: 5 }).then((p) => p.items), [], setSeries),
+        found(hasMusic ? music.search(q) : Promise.resolve(NO_MUSIC), NO_MUSIC, setHeard),
+      ]).then(() => { if (!old) setSearched(q); });
     }, 200);
-    return () => clearTimeout(t);
-  }, [q]);
+    return () => { old = true; clearTimeout(t); };
+  }, [q, hasMusic]);
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -600,6 +623,7 @@ function GlobalSearch() {
   }
 
   const show = open && q.trim().length >= 2;
+  const heardAny = heard.artists.length + heard.albums.length + heard.tracks.length > 0;
   return (
     // Safari (iPad, iPhone) doesn't move focus to a tapped link, so the blur
     // carries no relatedTarget: closing straight away unmounted the results
@@ -619,7 +643,11 @@ function GlobalSearch() {
         onFocus={() => setOpen(true)}
         onKeyDown={(e) => {
           if (e.key === "Escape") setOpen(false);
-          if (e.key === "Enter" && items[0]) go(`/item/${items[0].id}`);
+          if (e.key === "Enter" && searched === q) {
+            if (items[0]) go(`/item/${items[0].id}`);
+            else if (series[0]) go(`/series/${series[0].id}`);
+            else if (heardAny) go(`/music/search?q=${encodeURIComponent(q.trim())}`);
+          }
         }}
         placeholder="Search your library…  ⌘K"
       />
@@ -645,10 +673,39 @@ function GlobalSearch() {
               </div>
             </a>
           ))}
-          {items.length === 0 && series.length === 0 && <div className="muted small" style={{ padding: 12 }}>No matches.</div>}
+          {heardAny && <div className="group">Music</div>}
+          {heard.artists.slice(0, 3).map((a) => (
+            <MusicHit key={`r${a.id}`} to={`/music/artist/${a.id}`} go={go} picture={artistPicture(a)} title={a.name} sub="Artist" round />
+          ))}
+          {heard.albums.slice(0, 4).map((a) => (
+            <MusicHit key={`l${a.id}`} to={`/music/album/${a.id}`} go={go} picture={albumCover(a.id, a.cover, 100)} title={a.title} sub={`Album · ${a.artist}`} />
+          ))}
+          {heard.tracks.slice(0, 5).map((t) => (
+            <MusicHit key={`t${t.id}`} to={`/music/album/${t.album_id}`} go={go} picture={albumCover(t.album_id, t.cover, 100)} title={t.title} sub={`Song · ${t.artist}`} />
+          ))}
+          {heardAny && (
+            <a className="search-hit small" href={`#/music/search?q=${encodeURIComponent(q.trim())}`}
+              onClick={(e) => { e.preventDefault(); go(`/music/search?q=${encodeURIComponent(q.trim())}`); }}>All music for “{q.trim()}”</a>
+          )}
+          {items.length === 0 && series.length === 0 && !heardAny && (
+            <div className="muted small" style={{ padding: 12 }}>{searched === q ? "No matches." : "Searching…"}</div>
+          )}
         </div>
       )}
     </div>
+  );
+}
+
+function MusicHit({ to, go, picture, title, sub, round }: { to: string; go: (path: string) => void; picture: string | null; title: string; sub: string; round?: boolean }) {
+  const shape = { height: 32, borderRadius: round ? 99 : 4 };
+  return (
+    <a className="search-hit" href={`#${to}`} onClick={(e) => { e.preventDefault(); go(to); }}>
+      {picture ? <img src={picture} alt="" style={shape} /> : <div className="ph" style={shape} />}
+      <div style={{ minWidth: 0 }}>
+        <div className="t">{title}</div>
+        <div className="s">{sub}</div>
+      </div>
+    </a>
   );
 }
 

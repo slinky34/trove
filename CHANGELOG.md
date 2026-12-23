@@ -3,15 +3,23 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
-## Unreleased
+## 0.41.0
 
 - **Sign in on Apple TV with a code**: the TV shows a code and a picture to scan. Approve it on a computer at `/tv` on your server, or in the iPhone, iPad, Mac or Android app under Settings → Sign in a TV. Nothing but the server's address is typed with the remote, and a password still works.
 - **Your phone, tablet or Mac as the TV's remote**: with Trove open on the TV and signed in to the same account, a TV button shows in the player. Pick the TV and what's playing carries on there, and whatever you play next goes there too. Play, pause, skip, seek, speed and pages of a comic work from the device in your hand, and comics have "Read on" your TV. Everything goes through your own server.
 - **Fix music details and covers**, like books and comics: an album has Find metadata, which looks it up on Deezer, Apple Music and MusicBrainz, and Edit, for its title, artist, year, genre and cover. Song names and numbers can be fixed from the match or one by one. Artists have pictures now, and two spellings of one artist can be put together. A music library in Settings has "Fill in missing metadata" for covers, years, genres and pictures. What you choose is kept through scans, "Go back to what the files say" undoes it, and the music files are never changed.
 - **AirPlay** is on the Mac too, and in the small player at the bottom on iPhone, iPad and Mac.
 - iPad: the player's controls no longer run off the edge of its window when the iPad is upright.
-- **Music in CarPlay** (iPhone app 1.7.1): playlists, favourites, artists, albums and what was added lately, with shuffle, repeat, favourite and the queue. With a music library the downloads move into Continue, because a car takes four tabs.
-- **Podcasts without a connection** (apps 1.7.2): download an episode from its row, or the newest five, everything unplayed or the ones you pick from the button at the top of the show. Downloads groups them by show, and what's saved plays with no connection.
+- **Music in CarPlay** (iPhone app 1.8.0): playlists, favourites, artists, albums and what was added lately, with shuffle, repeat, favourite and the queue. With a music library the downloads move into Continue, because a car takes four tabs.
+- **Podcasts without a connection** (apps 1.8.0): download an episode from its row, or the newest five, everything unplayed or the ones you pick from the button at the top of the show. Downloads groups them by show, and what's saved plays with no connection.
+- **Music without a connection** (apps 1.8.0): download albums, playlists, favourites or single songs on Android, iPhone, iPad and Mac. A downloaded playlist or your favourites stay up to date by themselves, a song that's in several is stored once, and Music shows what's on the device when the server can't be reached.
+- **The Bookshelf home page in the apps**: what you're reading at the top, then tabs for Reading, Recently added, Series and Want to read. The button at the top of Home, or Settings, switches between it and Dashboard, and the website uses the same choice.
+- **Search finds music** too: the box at the top of the website and Search in the apps show artists, albums and songs beside everything else.
+- **Artists who made something together** ("Coco Jones; COLORS", "Coco Jones & Leon Thomas") go under the first of them, if they're an artist in your library themselves. The song still says who is on it. It happens on the next scan, and leaves alone what you've edited.
+- A link to a music library opens Music, and one to a library that's gone says so. Both showed an empty "Library" page.
+- **Report a problem**, in the menu under your name and in the apps' Settings, puts together the versions and the kind of device for you to send. Your name, your server's address and your library aren't in it.
+- The apps say when your server is too old for something, and Settings shows its version.
+- Android: the music player fits the screen of a Galaxy Z Flip and other short, wide screens.
 
 ## 0.40.3
 

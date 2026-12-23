@@ -124,7 +124,8 @@ private fun LazyListScope.shelf(title: String, list: List<Item>, all: (() -> Uni
         }
     }
 }
-@Composable fun CoverGrid(list: List<Item>, end: () -> Unit = {}) = LazyVerticalGrid(GridCells.Adaptive(112.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+@Composable fun CoverGrid(list: List<Item>, top: (@Composable () -> Unit)? = null, end: () -> Unit = {}) = LazyVerticalGrid(GridCells.Adaptive(112.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+    if (top != null) item("top", { GridItemSpan(maxLineSpan) }) { top() }
     items(list, key = { it.id }) { ItemCard(it) }
     if (list.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { LaunchedEffect(list.size) { end() } }
 }
@@ -179,18 +180,19 @@ private class HomeData(val going: List<Item>, val fresh: List<Item>, val wanted:
 private var lastHome: Pair<TroveClient, HomeData>? = null
 
 @Composable fun HomeScreen() {
-    val nav = LocalNav.current; val scope = rememberCoroutineScope(); var pulling by remember { mutableStateOf(false) }
-    val (data, problem, again) = load(session.saves, session.offline, first = lastHome?.takeIf { it.first === session.client }?.second) {
+    val nav = LocalNav.current; val scope = rememberCoroutineScope(); var pulling by remember { mutableStateOf(false) }; var turn by remember { mutableIntStateOf(0) }
+    val (data, problem, again) = load(session.saves, session.offline, session.bookshelf, first = lastHome?.takeIf { it.first === session.client }?.second) {
         val c = session.client!!
+        if (session.bookshelf) return@load null
         coroutineScope {
             val a = async { c.continueItems() }; val b = async { c.newChapters() }; val w = async { c.wantToRead() }
             val r = c.libraries().filter { it.enabled }.map { l -> async { l to c.items(library = l.id, sort = "updated", order = "desc", limit = 20).items } }
             HomeData(a.await(), b.await(), w.await(), r.map { it.await() }).also { lastHome = c to it }
         }
     }
-    Page("Home") {
-        PullToRefreshBox(pulling, { scope.launch { pulling = true; session.refresh().join(); again(); delay(400); pulling = false } }, Modifier.fillMaxSize()) {
-            LazyColumn(Modifier.fillMaxSize()) {
+    Page("Home", { if (!session.offline) HomeStyleButton() }) {
+        PullToRefreshBox(pulling, { scope.launch { pulling = true; session.refresh().join(); again(); turn++; delay(400); pulling = false } }, Modifier.fillMaxSize()) {
+            if (session.bookshelf && !session.offline) Bookshelf(turn) else LazyColumn(Modifier.fillMaxSize()) {
                 if (session.offline) { item { Text("Can't reach your server. Downloads still work.", Modifier.fillMaxWidth().padding(16.dp).background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(12.dp)).padding(14.dp)) }; shelf("On this phone", session.downloads.saved.values.map { it.item }) }
                 data?.let { d ->
                     shelf("Continue", d.going); shelf("New chapters", d.fresh)
@@ -199,7 +201,7 @@ private var lastHome: Pair<TroveClient, HomeData>? = null
                     if (d.going.isEmpty() && d.recent.all { it.second.isEmpty() }) item { Empty("Nothing here yet", "Add a library on your Trove server and it shows up here.") }
                 }
             }
-            if (!session.offline) Waiting(data, problem, again)
+            if (!session.offline && !session.bookshelf) Waiting(data, problem, again)
         }
     }
 }
@@ -214,6 +216,7 @@ private var lastHome: Pair<TroveClient, HomeData>? = null
             item { Line(Icons.Outlined.CreateNewFolder, "My libraries", "") { nav.go(Screen.MyLibraries) } }
             if (session.hasMusic) item { Line(Icons.Outlined.AddComment, "Requests", "") { nav.go(Screen.Requests) } }
             items(shelves ?: emptyList()) { s -> Line(Icons.Outlined.CollectionsBookmark, s.name, "${s.count}") { nav.go(Screen.ShelfItems(s)) } }
+            if (session.hasMusic) item { Line(Icons.Outlined.MusicNote, "Downloaded music", "${session.music.files.size}") { nav.go(Screen.KeptMusic) } }
             item { Line(Icons.Outlined.Download, "Downloads", "${session.downloads.saved.size}") { nav.go(Screen.Downloads) } }
             if (libs == null && problem != null) item { Empty("That didn't load", problem) }
         }
@@ -279,7 +282,7 @@ private var lastHome: Pair<TroveClient, HomeData>? = null
         Waiting(list, problem) { scope.launch { more(true) } }
     }
 }
-@Composable private fun SeriesTile(s: SeriesCard, tap: () -> Unit) {
+@Composable fun SeriesTile(s: SeriesCard, tap: () -> Unit) {
     val detail = (if (s.itemCount == 1) "1 item" else "${s.itemCount} items") + (s.status?.let { " · $it" } ?: "")
     Column(Modifier.clickable(onClick = tap).semantics(mergeDescendants = true) { contentDescription = "${s.name}, $detail, " + if (s.unread == 0) "all read" else "${s.unread} unread" }) {
         Box {
@@ -296,10 +299,18 @@ private var lastHome: Pair<TroveClient, HomeData>? = null
 
 @Composable fun SearchScreen() {
     var q by rememberSaveable { mutableStateOf("") }; var found by remember { mutableStateOf<List<Item>?>(null) }; var problem by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(q) { problem = null; if (q.isBlank()) { found = null; return@LaunchedEffect }; delay(300); try { found = session.client!!.items(q = q.trim()).items } catch (e: TroveError) { problem = e.message } }
+    var music by remember { mutableStateOf<MusicFound?>(null) }
+    LaunchedEffect(q) { problem = null; if (q.isBlank()) { found = null; music = null; return@LaunchedEffect }; delay(300); val c = session.client ?: return@LaunchedEffect
+        coroutineScope {
+            val songs = async { if (session.hasMusic) try { c.searchMusic(q.trim()) } catch (_: TroveError) { null } else null }
+            try { found = c.items(q = q.trim()).items } catch (e: TroveError) { problem = e.message }
+            music = songs.await()
+        }
+    }
+    val heard = music?.takeIf { it.artists.isNotEmpty() || it.albums.isNotEmpty() || it.tracks.isNotEmpty() }
     Page("Search") { Column {
         OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp), placeholder = { Text("Titles, authors, series") }, leadingIcon = { Icon(Icons.Filled.Search, null) }, trailingIcon = { if (q.isNotEmpty()) IconButton({ q = "" }) { Icon(Icons.Filled.Close, "Clear") } }, singleLine = true, shape = RoundedCornerShape(50))
-        problem?.let { Empty("That didn't load", it) } ?: found?.let { if (it.isEmpty()) Empty("No results for “$q”") else CoverGrid(it) } ?: Empty("Search your library", "Titles, authors and series.")
+        problem?.let { Empty("That didn't load", it) } ?: found?.let { if (it.isEmpty() && heard == null) Empty("No results for “$q”") else CoverGrid(it, top = heard?.let { m -> { MusicFoundHere(m, q.trim(), it.isNotEmpty()) } }) } ?: Empty("Search your library", "Titles, authors and series.")
     } }
 }
 
@@ -521,18 +532,22 @@ private var lastHome: Pair<TroveClient, HomeData>? = null
 }
 
 @Composable fun SettingsScreen() {
-    val nav = LocalNav.current; val context = LocalContext.current; var tv by remember { mutableStateOf(false) }; var ask by remember { mutableStateOf(false) }
+    val nav = LocalNav.current; val context = LocalContext.current; var tv by remember { mutableStateOf(false) }; var ask by remember { mutableStateOf(false) }; var reporting by remember { mutableStateOf(false) }
     Page("Settings") { Column(Modifier.verticalScroll(rememberScrollState())) {
         ListItem({ Text("Account") }, trailingContent = { Text(session.user?.name ?: "—") })
-        ListItem({ Text("Server") }, supportingContent = { Text(session.client?.base.toString()) }, trailingContent = { Text(if (session.offline) "Can't reach it" else "Connected") })
+        ListItem({ Text("Server") }, supportingContent = { Text(session.client?.base.toString()) }, trailingContent = { Text(if (session.offline) "Can't reach it" else session.version?.let { "Trove $it" } ?: "Connected") })
+        session.version?.takeIf { TroveClient.older(it) }?.let { ListItem({ Text("Update your server") }, supportingContent = { Text("It has Trove $it. Some of this app needs ${TroveClient.NEEDS} or newer, like signing in a TV and using this device as its remote. Everything else works.") }, leadingContent = { Icon(Icons.Filled.SystemUpdateAlt, null, tint = MaterialTheme.colorScheme.primary) }) }
         ListItem({ Text("Tracking") }, Modifier.clickable { nav.go(Screen.Tracking) }, supportingContent = { Text("Keep MangaUpdates, AniList, Hardcover and others up to date as you read.") })
         ListItem({ Text("My libraries") }, Modifier.clickable { nav.go(Screen.MyLibraries) }, supportingContent = { Text("Add your own books, comics and audiobooks, from this device or Google Drive.") })
         ListItem({ Text("Downloads") }, Modifier.clickable { nav.go(Screen.Downloads) }, trailingContent = { Text(Formatter.formatShortFileSize(context, session.downloads.total)) })
+        if (session.hasMusic) ListItem({ Text("Downloaded music") }, Modifier.clickable { nav.go(Screen.KeptMusic) }, trailingContent = { Text(Formatter.formatShortFileSize(context, session.music.total)) })
         ListItem({ Text("Sign in a TV") }, Modifier.clickable { tv = true }, supportingContent = { Text("Approve the code Trove shows on an Apple TV.") })
         ListItem({ Text("Open Trove on the web") }, Modifier.clickable { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(session.client!!.base.toString()))) }, supportingContent = { Text("Libraries, metadata, sources and users are managed there.") })
+        ListItem({ Text("Report a problem") }, Modifier.clickable { reporting = true }, supportingContent = { Text("Write what went wrong and send it to whoever invited you.") })
         ListItem({ Text("Sign out", color = MaterialTheme.colorScheme.error) }, Modifier.clickable { ask = true })
         ListItem({ Text("Version") }, supportingContent = { Text("EPUBs are laid out with epub.js (BSD) and JSZip (MIT).") }, trailingContent = { Text(BuildConfig.VERSION_NAME) })
     } }
+    if (reporting) ReportDialog { reporting = false }
     if (tv) TvCodeDialog { tv = false }
     if (ask) AlertDialog({ ask = false }, { TextButton({ ask = false; session.signOut(false) }) { Text("Sign out, keep downloads") } }, dismissButton = { TextButton({ ask = false; session.signOut(true) }) { Text("Sign out and remove downloads") } }, title = { Text("Sign out of Trove?") })
 }

@@ -97,13 +97,18 @@ struct SettingsView: View {
     @Environment(AppSession.self) private var session
     @State private var confirm = false
     @State private var tv = false
+    @State private var reporting = false
     var body: some View {
         Form {
             Section("Signed in") {
                 LabeledContent("Account", value: session.user?.name ?? "—")
                 LabeledContent("Server", value: session.client?.baseURL.absoluteString ?? "")
-                LabeledContent("Connection", value: session.offline ? "Can't reach the server" : "Connected")
+                LabeledContent("Connection", value: session.offline ? "Can't reach the server" : session.version.map { "Trove \($0)" } ?? "Connected")
             }
+            if let v = session.version, TroveClient.older(v) {
+                Section { Label("Update your server", systemImage: "arrow.up.circle.fill").foregroundStyle(Theme.accent) } footer: { Text("It has Trove \(v). Some of this app needs \(TroveClient.needs) or newer, like signing in a TV and using this device as its remote. Everything else works.") }
+            }
+            if session.client != nil { Section { Picker("Home style", selection: Binding { session.bookshelf } set: { session.choose(bookshelf: $0) }) { Text("Dashboard").tag(false); Text("Bookshelf").tag(true) } } footer: { Text("The website uses the same choice.") } }
             if session.client != nil {
                 Section { NavigationLink("Tracking", value: Route.tracking) } footer: { Text("Keep MangaUpdates, AniList, Hardcover and others up to date as you read.") }
             }
@@ -113,12 +118,15 @@ struct SettingsView: View {
             if session.client != nil { Section { Button("Sign in a TV") { tv = true } } footer: { Text("Approve the code Trove shows on an Apple TV.") } }
             Section("Downloads") {
                 NavigationLink(value: Route.downloads) { LabeledContent("On this device", value: session.downloads.totalBytes.formatted(.byteCount(style: .file))) }
+                if session.hasMusic { NavigationLink(value: Route.keptMusic) { LabeledContent("Music", value: session.music.total.formatted(.byteCount(style: .file))) } }
             }
             if let url = session.client?.baseURL { Section { Link("Open Trove on the web", destination: url) } footer: { Text("Libraries, metadata, sources and users are managed there.") } }
+            Section { Button("Report a problem") { reporting = true } } footer: { Text("Write what went wrong and send it to whoever invited you.") }
             Section { Button("Sign out", role: .destructive) { confirm = true } }
             Section { LabeledContent("Version", value: "\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "") (\(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? ""))") } footer: { Text("EPUBs are laid out with epub.js (BSD) and JSZip (MIT).") }
         }
         .formStyle(.grouped).navigationTitle("Settings")
+        .sheet(isPresented: $reporting) { ReportView().environment(session) }
         .sheet(isPresented: $tv) { TVCodeView().environment(session) }
         .confirmationDialog("Sign out of Trove?", isPresented: $confirm) {
             Button("Sign out, keep downloads") { session.signOut(removeDownloads: false) }

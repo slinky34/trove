@@ -16,6 +16,11 @@ struct HomeView: View {
     private var saved: [Item] { session.downloads.saved.values.sorted { $0.savedAt > $1.savedAt }.map(\.item) }
 
     var body: some View {
+        Group { if session.bookshelf, !session.offline { BookshelfView() } else { dashboard } }
+            .navigationTitle("Home")
+            .toolbar { if !session.offline { HomeStyleMenu() } }
+    }
+    private var dashboard: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 28) {
                 OfflineNote()
@@ -37,7 +42,6 @@ struct HomeView: View {
                 ContentUnavailableView("Nothing here yet", systemImage: "books.vertical", description: Text(session.hasMusic ? "Your songs are under Music. Books, comics and podcasts show up here." : "Add a library on your Trove server and it shows up here."))
             }
         }
-        .navigationTitle("Home")
         .refreshable { await session.refresh(); await load() }
         .task(id: "\(libraries.map(\.id))\(router.closed)\(session.offline)\(known)") { await load() }
     }

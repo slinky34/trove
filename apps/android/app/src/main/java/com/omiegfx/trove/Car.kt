@@ -266,7 +266,7 @@ class Covers : ContentProvider() {
         val path = uri.pathSegments; val album = if (path.size == 3 && path[0] == "album") path[2] else null
         val id = (if (album != null) path[1] else uri.lastPathSegment)?.toIntOrNull(); val client = session.client
         if (mode != "r" || id == null || client == null) throw FileNotFoundException()
-        val kept = (if (album == null) session.downloads.cover(id) else null) ?: File(context!!.cacheDir, "covers/${client.base.host}-${client.base.port}-${if (album != null) "album-" else ""}$id").also { f ->
+        val kept = (if (album == null) session.downloads.cover(id) else if (session.offline) session.music.cover(id) else null) ?: File(context!!.cacheDir, "covers/${client.base.host}-${client.base.port}-${if (album != null) "album-" else ""}$id").also { f ->
             if (f.exists() && System.currentTimeMillis() - f.lastModified() < 7 * 86_400_000L) return@also
             try {
                 client.http.newCall(Request.Builder().url(if (album != null) client.albumCover(id, album) else client.cover(id)).build()).execute().use { r ->

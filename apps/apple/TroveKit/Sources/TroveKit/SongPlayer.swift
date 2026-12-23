@@ -40,6 +40,8 @@ public final class SongPlayer {
 
     @ObservationIgnored private let player = AVQueuePlayer()
     @ObservationIgnored private var client: TroveClient?
+    /// Songs that are on this device play from it.
+    @ObservationIgnored private var store: KeptMusic?
     @ObservationIgnored private var heard: HeardSongs?
     @ObservationIgnored private var file: URL?
     @ObservationIgnored private var now: AVPlayerItem?
@@ -102,7 +104,8 @@ public final class SongPlayer {
 
     private struct Kept: Codable { var queue: SongQueue; var position: Double; var mode: Repeat }
 
-    func attach(client: TroveClient, folder: URL) {
+    func attach(client: TroveClient, folder: URL, kept store: KeptMusic? = nil) {
+        self.store = store
         rest()
         self.client = client; marked = [:]
         file = folder.appending(path: "music.json"); heard = HeardSongs(file: folder.appending(path: "plays.json"))
@@ -115,7 +118,7 @@ public final class SongPlayer {
     func detach(forget: Bool) {
         rest()
         if forget, let file { for f in [file, file.deletingLastPathComponent().appending(path: "plays.json")] { try? FileManager.default.removeItem(at: f) } }
-        client = nil; heard = nil; file = nil; queue = SongQueue(); position = 0; error = nil; marked = [:]; art = nil
+        client = nil; store = nil; heard = nil; file = nil; queue = SongQueue(); position = 0; error = nil; marked = [:]; art = nil
     }
     func sendHeard() async { if let client { await heard?.send(with: client) } }
 
@@ -143,7 +146,7 @@ public final class SongPlayer {
         updateNowPlaying(); loadArt(song); save()
         Task {
             do {
-                let url = try await client.songURL(song)
+                let url = try await address(song, client)
                 guard mine == generation else { return }
                 let item = make(url, song)
                 now = item
@@ -155,6 +158,7 @@ public final class SongPlayer {
             } catch { if mine == generation { trouble() } }
         }
     }
+    private func address(_ s: Song, _ client: TroveClient) async throws -> URL { if let f = store?.file(s.id) { return f }; return try await client.songURL(s) }
     private func clear() {
         lineup += 1
         player.pause(); player.removeAllItems(); now = nil; upcoming = nil; states = [:]; lastTick = nil
@@ -181,7 +185,7 @@ public final class SongPlayer {
         let mine = lineup
         let next = queue.following(mode, onItsOwn: true).map { queue.list[$0] }
         if let u = upcoming { if u.key == next?.key { return }; dropUpcoming() }
-        guard let next, let client, let now, let url = try? await client.songURL(next.song), mine == lineup, now === self.now else { return }
+        guard let next, let client, let now, let url = try? await address(next.song, client), mine == lineup, now === self.now else { return }
         let item = make(url, next.song)
         guard player.canInsert(item, after: now) else { return }
         player.insert(item, after: now); upcoming = (item, next.key)
@@ -381,7 +385,9 @@ public final class SongPlayer {
     private func loadArt(_ s: Song) {
         guard let cover = s.cover, let client, art?.cover != key(s) else { return }
         Task {
-            guard let data = try? await client.data("/music/albums/\(s.albumId)/cover", ["w": "800", "v": cover]), let image = makeArtwork?(data), let song, key(song) == key(s) else { return }
+            var data = try? await client.data("/music/albums/\(s.albumId)/cover", ["w": "800", "v": cover])
+            if data == nil { data = store?.cover(s.albumId).flatMap { try? Data(contentsOf: $0) } }
+            guard let data, let image = makeArtwork?(data), let song, key(song) == key(s) else { return }
             art = (key(s), image); updateNowPlaying()
         }
     }

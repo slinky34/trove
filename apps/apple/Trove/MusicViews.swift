@@ -4,7 +4,7 @@ import TroveKit
 func count(_ n: Int, _ what: String) -> String { "\(n.formatted()) \(what)\(n == 1 ? "" : "s")" }
 
 extension AppSession {
-    func art(_ album: Int, _ cover: String?) -> URL? { cover.flatMap { client?.albumCoverURL(album, $0) } }
+    func art(_ album: Int, _ cover: String?) -> URL? { (offline ? music.cover(album) : nil) ?? cover.flatMap { client?.albumCoverURL(album, $0) } }
     func art(_ c: CoverRef?) -> URL? { c.flatMap { art($0.albumId, $0.cover) } }
 }
 
@@ -125,6 +125,8 @@ struct SongActions: View {
         Button("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") { p.add([song], soon: true); router.say("Plays next") }
         Button("Add to queue", systemImage: "text.line.last.and.arrowtriangle.forward") { p.add([song], soon: false); router.say("Added to the queue") }
         Button("Add to playlist", systemImage: "text.badge.plus") { router.adding = Songs(list: [song]) }
+        if session.music.group(KeptMusic.singles)?.songs.contains(where: { $0.id == song.id }) == true { Button("Remove download", systemImage: "arrow.down.circle.fill") { session.music.remove(song: song.id) } }
+        else if session.music.file(song.id) == nil, !session.offline { Button("Download", systemImage: "arrow.down.circle") { if let c = session.client { session.music.keep(song, client: c); router.say("Downloading") } } }
         Divider()
         Button("Go to album", systemImage: "square.stack") { router.go(.album(song.albumId)) }
         Button("Go to artist", systemImage: "music.mic") { router.go(.artist(song.artistId)) }
@@ -152,6 +154,7 @@ struct SongRow<Extra: View>: View {
                         Text(under ?? song.artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     }
                     Spacer(minLength: 0)
+                    if session.music.file(song.id) != nil { Image(systemName: "arrow.down.circle.fill").font(.caption).foregroundStyle(.secondary).accessibilityLabel("Downloaded") }
                     if p.loved(song) { Image(systemName: "heart.fill").font(.caption).foregroundStyle(Theme.accent).accessibilityLabel("Favourite") }
                     Text(clock(song.duration)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                 }.contentShape(Rectangle())
@@ -164,16 +167,18 @@ struct SongRow<Extra: View>: View {
 }
 extension SongRow where Extra == EmptyView { init(song: Song, number: String? = nil, under: String? = nil, play: @escaping () -> Void) { self.init(song: song, number: number, under: under, play: play) { EmptyView() } } }
 
-private struct PlayButtons: View {
+struct PlayButtons: View {
     @Environment(AppSession.self) private var session
     @Environment(Router.self) private var router
     let songs: [Song]
+    var keep: KeptMusic.Group?
     /// In a narrow column, or with large text, shuffle is only its picture.
     var body: some View { ViewThatFits(in: .horizontal) { row(words: true); row(words: false) }.disabled(songs.isEmpty) }
     private func row(words: Bool) -> some View {
         HStack(spacing: 10) {
             Button { session.songs.play(songs) } label: { HStack(spacing: 8) { Image(systemName: "play.fill"); Text("Play") } }.buttonStyle(.borderedProminent)
             Button { session.songs.play(songs, shuffle: true) } label: { HStack(spacing: 8) { Image(systemName: "shuffle"); if words { Text("Shuffle") } } }.buttonStyle(.bordered).accessibilityLabel("Shuffle")
+            if let keep { KeepButton(key: keep.key) { keep }.buttonStyle(.plain).font(.title3) }
             Menu("More", systemImage: "ellipsis.circle") {
                 Button("Play next") { session.songs.add(songs, soon: true); router.say("Plays next") }
                 Button("Add to queue") { session.songs.add(songs, soon: false); router.say("Added to the queue") }
@@ -249,10 +254,12 @@ struct MusicView: View {
     @Environment(AppSession.self) private var session
     @State private var home: MusicHome?
     @State private var problem: String?
-    @State private var text = ""
+    @State private var text: String
     @State private var asked = ""
     @State private var found: MusicFound?
     @State private var lost: String?
+    /// `words` is for coming from the search of everything.
+    init(_ words: String = "") { _text = State(initialValue: words) }
 
     var body: some View {
         Group { if text.trimmingCharacters(in: .whitespaces).isEmpty { front } else { results } }
@@ -272,7 +279,14 @@ struct MusicView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 26) {
                 OfflineNote()
-                if let h = home {
+                if session.offline {
+                    // What's here plays without the server.
+                    if session.music.groups.isEmpty { ContentUnavailableView("No music downloaded", systemImage: "arrow.down.circle", description: Text("Download albums, playlists or your favourites while you're connected and they play here.")) }
+                    else {
+                        if !session.music.here.isEmpty { Button { session.songs.play(session.music.here, shuffle: true) } label: { Label("Shuffle everything here", systemImage: "shuffle") }.buttonStyle(.borderedProminent).padding(.horizontal) }
+                        VStack(alignment: .leading, spacing: 14) { KeptRows().buttonStyle(.plain) }.padding(.horizontal)
+                    }
+                } else if let h = home {
                     if h.count.songs == 0 {
                         ContentUnavailableView("No music yet", systemImage: "music.note", description: Text("It shows up here once your Trove server has read the music folder."))
                     } else {
@@ -285,6 +299,7 @@ struct MusicView: View {
                             into("Artists", "music.mic", h.count.artists, .artists)
                             into("Albums", "square.stack", h.count.albums, .albums)
                             into("Songs", "music.note", h.count.songs, .songs(false))
+                            into("Downloaded", "arrow.down.circle", session.music.files.count, .keptMusic)
                         }.padding(.horizontal)
                         if !h.recent.isEmpty { Shelf(title: "Played lately") { ForEach(h.recent) { AlbumCard(album: $0, width: 140) } } }
                         if !h.added.isEmpty { Shelf(title: "Added lately") { ForEach(h.added) { AlbumCard(album: $0, width: 140) } } }
@@ -293,7 +308,7 @@ struct MusicView: View {
                 }
             }.padding(.vertical)
         }
-        .waiting(for: home, problem) { await load() }
+        .waiting(for: session.offline || home != nil ? 0 : nil, problem) { await load() }
         .refreshable { await session.refresh(); await load() }
     }
     private func into(_ name: String, _ symbol: String, _ n: Int?, _ route: Route) -> some View {
@@ -392,6 +407,7 @@ struct SongsView: View {
         .waiting(for: pages.rows, pages.problem) { await pages.again() }
         .modifier(ListTools(title: loved ? "Favourites" : "Songs", hint: "Filter songs", text: $text, asked: $asked))
         .toolbar {
+            if loved { KeepButton(key: KeptMusic.loved) { if let c = session.client { KeptMusic.Group(loved: try await KeptMusic.allLoved(c)) } else { nil } } }
             Button("Shuffle", systemImage: "shuffle") { Task { if let s = try? await session.client?.songs(.random, query, loved: loved, limit: 1000).tracks { session.songs.play(s) } } }
             Menu("Sort", systemImage: "arrow.up.arrow.down") { Picker("Sort", selection: $sort) { if loved { Text("Newest first").tag(TroveClient.MusicOrder.loved) }; Text("Title").tag(TroveClient.MusicOrder.title); Text("Artist").tag(TroveClient.MusicOrder.artist); Text("Recently added").tag(TroveClient.MusicOrder.added) } }
         }
@@ -410,6 +426,7 @@ struct SongsView: View {
 /// Cover on one side and the list on the other when there's room, as on an iPad or a Mac.
 private struct Record<Art: View, Words: View, Rows: View>: View {
     let songs: [Song]
+    let keep: KeptMusic.Group
     @ViewBuilder var art: () -> Art
     @ViewBuilder var words: () -> Words
     @ViewBuilder var rows: () -> Rows
@@ -417,13 +434,13 @@ private struct Record<Art: View, Words: View, Rows: View>: View {
         GeometryReader { g in
             if g.size.width >= 640 || (Fold.active(g).map { $0.height > $0.width } ?? false) {
                 Halves(share: 0.38) {
-                    ScrollView { VStack(alignment: .leading, spacing: 14) { art().frame(maxWidth: 360); words(); PlayButtons(songs: songs) }.frame(maxWidth: .infinity, alignment: .leading).padding(20) }
+                    ScrollView { VStack(alignment: .leading, spacing: 14) { art().frame(maxWidth: 360); words(); PlayButtons(songs: songs, keep: keep) }.frame(maxWidth: .infinity, alignment: .leading).padding(20) }
                 } second: { List { rows() }.listStyle(.plain) }
             } else {
                 List {
                     VStack(alignment: .leading, spacing: 14) {
                         HStack(spacing: 16) { art().frame(width: 128); VStack(alignment: .leading, spacing: 4) { words() }; Spacer(minLength: 0) }
-                        PlayButtons(songs: songs)
+                        PlayButtons(songs: songs, keep: keep)
                     }.listRowSeparator(.hidden)
                     rows()
                 }.listStyle(.plain)
@@ -442,7 +459,7 @@ struct AlbumView: View {
         Group {
             if let a = album {
                 let songs = a.tracks ?? [], discs = Dictionary(grouping: songs.indices, by: { songs[$0].disc })
-                Record(songs: songs) { Cover(url: session.art(a.id, a.cover), title: a.title, ratio: 1, radius: 12, maxPixels: 800) } words: {
+                Record(songs: songs, keep: KeptMusic.Group(a)) { Cover(url: session.art(a.id, a.cover), title: a.title, ratio: 1, radius: 12, maxPixels: 800) } words: {
                     Text(a.title).font(.title2.bold())
                     Button(a.artist) { router.go(.artist(a.artistId)) }.buttonStyle(.plain).foregroundStyle(Theme.accent)
                     Text([a.year.map { String($0) }, a.genre, count(songs.count, "song"), length(a.duration ?? 0)].compactMap { $0 }.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
@@ -462,7 +479,7 @@ struct AlbumView: View {
         .navigationTitle(album?.title ?? "Album").inline()
         .task { await load() }
     }
-    private func load() async { do { album = try await session.client?.album(id); problem = nil } catch is CancellationError {} catch { problem = error.localizedDescription } }
+    private func load() async { do { album = try await session.client?.album(id); problem = nil; if let album { session.music.update(KeptMusic.Group(album)) } } catch is CancellationError {} catch { problem = error.localizedDescription } }
 }
 extension View {
     func finding(_ text: Binding<String>, _ prompt: String) -> some View {
@@ -573,7 +590,7 @@ struct PlaylistView: View {
         Group {
             if let l = list {
                 let entries = l.entries ?? [], here = entries.filter { $0.track != nil }, songs = here.compactMap(\.track)
-                Record(songs: songs) { PlaylistArt(playlist: l, radius: 12) } words: {
+                Record(songs: songs, keep: KeptMusic.Group(l)) { PlaylistArt(playlist: l, radius: 12) } words: {
                     Text(l.name).font(.title2.bold())
                     if let d = l.description, !d.isEmpty { Text(d).font(.subheadline).lineLimit(4) }
                     Text([l.mine ? nil : "By \(l.owner ?? "someone")", l.from, count(l.songs, "song"), songs.isEmpty ? nil : length(l.duration ?? 0)].compactMap { $0 }.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
@@ -637,7 +654,7 @@ struct PlaylistView: View {
         busy = true
         last = Task { await before?.value; do { try await work(client); note = nil } catch { note = error.localizedDescription }; busy = false; session.songs.changes += 1 }
     }
-    private func load() async { do { let l = try await session.client?.playlist(id); if !busy { list = l }; problem = nil } catch is CancellationError {} catch { problem = error.localizedDescription } }
+    private func load() async { do { let l = try await session.client?.playlist(id); if !busy { list = l; if let l { session.music.update(KeptMusic.Group(l)) } }; problem = nil } catch is CancellationError {} catch { problem = error.localizedDescription } }
 }
 
 // MARK: Playing

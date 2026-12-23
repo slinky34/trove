@@ -48,7 +48,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private fun count(n: Int, what: String) = "%,d".format(n) + " " + what + if (n == 1) "" else "s"
-private fun art(id: Int, cover: String?) = cover?.let { session.client?.albumCover(id, it) }
+private fun art(id: Int, cover: String?) = session.albumArt(id, cover)
 private fun CoverRef?.art() = this?.let { art(it.albumId, it.cover) }
 private val sources = mapOf("plex" to "Plex", "spotify" to "Spotify", "apple" to "Apple Music", "deezer" to "Deezer")
 
@@ -99,7 +99,7 @@ private fun LazyListScope.albumShelf(title: String, list: List<Album>, detail: (
         Modifier.combinedClickable(onClickLabel = "Play", onLongClickLabel = "More", onLongClick = { open = true }, onClick = play),
         supportingContent = { Text(under, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         leadingContent = { if (art) Cover(art(s.albumId, s.cover), "", 1f, Modifier.width(44.dp), 6.dp) else Text(number ?: "", Modifier.width(28.dp), color = Muted, textAlign = TextAlign.Center) },
-        trailingContent = { Row(verticalAlignment = Alignment.CenterVertically) { if (session.songs.loved(s)) Icon(Icons.Filled.Favorite, "Favourite", Modifier.size(16.dp), MaterialTheme.colorScheme.primary); Text(clock(s.duration), Modifier.padding(start = 8.dp), color = Muted); IconButton({ open = true }) { Icon(Icons.Filled.MoreVert, "More about ${s.title}") } } })
+        trailingContent = { Row(verticalAlignment = Alignment.CenterVertically) { if (session.music.file(s.id) != null) Icon(Icons.Filled.DownloadDone, "Downloaded", Modifier.padding(end = 6.dp).size(16.dp), Muted); if (session.songs.loved(s)) Icon(Icons.Filled.Favorite, "Favourite", Modifier.size(16.dp), MaterialTheme.colorScheme.primary); Text(clock(s.duration), Modifier.padding(start = 8.dp), color = Muted); IconButton({ open = true }) { Icon(Icons.Filled.MoreVert, "More about ${s.title}") } } })
     if (open) SongMenu(s, menu) { open = false }
 }
 @Composable private fun MenuLine(icon: ImageVector, text: String, tap: () -> Unit) = ListItem({ Text(text) }, Modifier.clickable(onClick = tap), leadingContent = { Icon(icon, null) }, colors = ListItemDefaults.colors(containerColor = Color.Transparent))
@@ -113,6 +113,9 @@ private fun LazyListScope.albumShelf(title: String, list: List<Album>, detail: (
         MenuLine(Icons.AutoMirrored.Outlined.PlaylistPlay, "Play next") { session.songs.add(listOf(s), true); Toast.makeText(context, "Plays next", Toast.LENGTH_SHORT).show(); close() }
         MenuLine(Icons.AutoMirrored.Outlined.QueueMusic, "Add to queue") { session.songs.add(listOf(s), false); Toast.makeText(context, "Added to the queue", Toast.LENGTH_SHORT).show(); close() }
         MenuLine(Icons.AutoMirrored.Outlined.PlaylistAdd, "Add to playlist") { adding = true }
+        val single = session.music.group(KeptMusic.SINGLES)?.songs?.any { it.id == s.id } == true
+        if (single) MenuLine(Icons.Outlined.Delete, "Remove download") { session.music.removeSong(s.id); close() }
+        else if (session.music.file(s.id) == null) MenuLine(Icons.Outlined.Download, "Download") { session.client?.let { session.music.keepSong(s, it) }; close() }
         MenuLine(Icons.Outlined.Album, "Go to album") { nav.player = false; nav.go(Screen.AlbumDetail(s.albumId)); close() }
         MenuLine(Icons.Outlined.Person, "Go to artist") { nav.player = false; nav.go(Screen.ArtistPage(s.artistId)); close() }
         more.forEach { (name, go) -> MenuLine(when (name) { "Move up" -> Icons.Outlined.ArrowUpward; "Move down" -> Icons.Outlined.ArrowDownward; else -> Icons.Outlined.RemoveCircleOutline }, name) { close(); go() } }
@@ -158,10 +161,21 @@ private fun LazyListScope.albumShelf(title: String, list: List<Album>, detail: (
 /** What the Music page showed last, so coming back to it doesn't start empty. */
 private var lastMusic: Pair<TroveClient, MusicHome>? = null
 
-@Composable fun MusicScreen() {
-    val nav = LocalNav.current; val scope = rememberCoroutineScope(); var q by rememberSaveable { mutableStateOf("") }; val asked = settled(q); var pulling by remember { mutableStateOf(false) }
+/** Music in the search of everything: a few of each, and the way to the rest. */
+@Composable fun MusicFoundHere(f: MusicFound, words: String, more: Boolean) = Column {
+    val nav = LocalNav.current; val songs = f.tracks.take(5)
+    TextButton({ nav.go(Screen.MusicSearch(words)) }, contentPadding = PaddingValues(0.dp)) { Text("Music", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface); Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "See all") }
+    if (f.artists.isNotEmpty()) LazyRow(Modifier.padding(bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) { items(f.artists.take(8), key = { it.id }) { ArtistCard(it, Modifier.width(96.dp)) } }
+    if (f.albums.isNotEmpty()) LazyRow(Modifier.padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) { items(f.albums.take(8), key = { it.id }) { AlbumCard(it, Modifier.width(124.dp)) } }
+    songs.forEachIndexed { i, s -> SongRow(s, under = "${s.artist} · ${s.album}") { session.songs.play(songs, i) } }
+    if (more) Text("Books, comics and podcasts", Modifier.padding(top = 10.dp).semantics { heading() }, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+}
+
+@Composable fun MusicScreen(words: String = "") {
+    val nav = LocalNav.current; val scope = rememberCoroutineScope(); var q by rememberSaveable { mutableStateOf(words) }; val asked = settled(q); var pulling by remember { mutableStateOf(false) }
     val (home, problem, again) = load(session.offline, first = lastMusic?.takeIf { it.first === session.client }?.second) { val c = session.client!!; c.musicHome().also { lastMusic = c to it } }
     val (found, lost, _) = load(asked) { if (asked.isEmpty()) null else session.client!!.searchMusic(asked) }
+    if (session.offline) { Page("Music") { KeptMusicList() }; return }
     Page("Music") { Column {
         Find(q, "Find a song, album or artist") { q = it }
         if (q.isNotBlank()) {
@@ -187,6 +201,7 @@ private var lastMusic: Pair<TroveClient, MusicHome>? = null
                         item { Into(Icons.Outlined.Person, "Artists", h.count.artists) { nav.go(Screen.Artists) } }
                         item { Into(Icons.Outlined.Album, "Albums", h.count.albums) { nav.go(Screen.Albums) } }
                         item { Into(Icons.Outlined.MusicNote, "Songs", h.count.songs) { nav.go(Screen.SongList(false)) } }
+                        item { Into(Icons.Outlined.Download, "Downloaded", session.music.files.size) { nav.go(Screen.KeptMusic) } }
                         albumShelf("Played lately", h.recent); albumShelf("Added lately", h.added)
                         if (h.artists.isNotEmpty()) item { Column(Modifier.padding(bottom = 16.dp)) { Heading("Your artists"); LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) { items(h.artists, key = { it.id }) { ArtistCard(it, Modifier.width(112.dp)) } } } }
                     }
@@ -234,6 +249,7 @@ private var lastMusic: Pair<TroveClient, MusicHome>? = null
     fun play(i: Int) { val list = rows ?: return; session.songs.play(list, i); if (p.rows.size < p.total) scope.launch {
         try { val more = session.client!!.songs(sort, asked.ifEmpty { null }, loved, offset = p.rows.size, limit = 1000).tracks; if (session.songs.queue.list.map { it.song } == list && !session.songs.queue.shuffle) session.songs.add(more, false) } catch (_: TroveError) {} } }
     Page(if (loved) "Favourites" else "Songs", {
+        if (loved && !rows.isNullOrEmpty()) KeepButton(KeptMusic.LOVED, "Favourites") { KeptMusic.loved(KeptMusic.allLoved(it)) }
         IconButton({ scope.launch { try { session.songs.play(session.client!!.songs("random", asked.ifEmpty { null }, loved, limit = 1000).tracks) } catch (_: TroveError) {} } }) { Icon(Icons.Filled.Shuffle, "Shuffle") }
         Choice(sort, (if (loved) listOf("loved" to "Newest first") else emptyList()) + listOf("title" to "Title", "artist" to "Artist", "added" to "Recently added")) { sort = it }
     }) { Column {
@@ -248,13 +264,21 @@ private var lastMusic: Pair<TroveClient, MusicHome>? = null
     } }
 }
 
+/** Favourites or single songs that are kept on this device. */
+@Composable fun KeptSongsScreen(key: String) { val g = session.music.group(key); Page(g?.title ?: "Downloaded") {
+    if (g == null) Empty("Nothing here any more") else LazyColumn(Modifier.fillMaxSize()) {
+        item { PlayButtons(g.songs) }
+        itemsIndexed(g.songs, key = { _, s -> s.id }) { i, s -> SongRow(s, under = "${s.artist} · ${s.album}") { session.songs.play(g.songs, i) } }
+    }
+} }
+
 /** Cover on one side and the list on the other when there's room, as on an open Fold. */
 @Composable private fun Record(head: @Composable (Boolean) -> Unit, list: LazyListScope.() -> Unit) = BoxWithConstraints {
     if (maxWidth >= 640.dp) Halves(share = .4f, first = { Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) { head(true) } }, second = { LazyColumn(Modifier.fillMaxSize(), content = list) })
     else LazyColumn(Modifier.fillMaxSize()) { item { Column { head(false) } }; list() }
 }
 @Composable fun AlbumScreen(id: Int) {
-    val nav = LocalNav.current; val (a, problem, again) = load(id) { session.client!!.album(id) }
+    val nav = LocalNav.current; val (a, problem, again) = load(id, session.offline) { val key = "album-$id"; try { session.client!!.album(id).also { session.music.update(KeptMusic.of(it)) } } catch (e: TroveError) { session.music.group(key)?.album?.takeIf { e.temporary } ?: throw e } }
     Page(a?.title ?: "Album") {
         a?.let { a -> Record({ wide ->
             val words: @Composable () -> Unit = {
@@ -264,7 +288,7 @@ private var lastMusic: Pair<TroveClient, MusicHome>? = null
             }
             if (wide) Column(Modifier.padding(16.dp)) { Cover(art(a.id, a.cover), a.title, 1f, Modifier.widthIn(max = 360.dp)); Spacer(Modifier.height(12.dp)); words() }
             else Row(Modifier.padding(16.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) { Cover(art(a.id, a.cover), a.title, 1f, Modifier.width(128.dp)); Column { words() } }
-            PlayButtons(a.tracks)
+            PlayButtons(a.tracks) { KeepButton("album-$id", a.title) { KeptMusic.of(a) } }
         }) {
             val discs = a.tracks.map { it.disc }.distinct().size > 1
             a.tracks.forEachIndexed { i, s ->
@@ -308,7 +332,7 @@ private var lastMusic: Pair<TroveClient, MusicHome>? = null
 }
 @Composable fun PlaylistScreen(id: Int) {
     val nav = LocalNav.current; val scope = rememberCoroutineScope(); var note by remember { mutableStateOf<String?>(null) }; var menu by remember { mutableStateOf(false) }; var renaming by remember { mutableStateOf(false) }; var deleting by remember { mutableStateOf(false) }; var busy by remember { mutableStateOf(false) }
-    val (loaded, problem, again) = load(id, session.songs.changes) { session.client!!.playlist(id) }
+    val (loaded, problem, again) = load(id, session.songs.changes) { try { session.client!!.playlist(id).also { session.music.update(KeptMusic.of(it)) } } catch (e: TroveError) { session.music.group("playlist-$id")?.playlist?.takeIf { e.temporary } ?: throw e } }
     // Shown moved or removed at once, before the server has answered.
     var p by remember { mutableStateOf<Playlist?>(null) }; LaunchedEffect(loaded) { p = loaded }
     fun change(work: suspend (TroveClient) -> Unit) { if (busy) return; busy = true; scope.launch { try { work(session.client!!); note = null } catch (e: TroveError) { note = e.message } finally { busy = false; session.songs.changes++ } } }
@@ -337,7 +361,7 @@ private var lastMusic: Pair<TroveClient, MusicHome>? = null
                 if (l.waiting > 0) Text(if (l.waiting == 1) "1 song isn't in the library yet. It joins in by itself when added." else "${l.waiting} songs aren't in the library yet. They join in by themselves when added.", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall, color = Muted)
                 (note ?: l.lastError)?.let { Text(it, Modifier.padding(16.dp, 4.dp), color = MaterialTheme.colorScheme.error) }
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                PlayButtons(songs)
+                PlayButtons(songs) { if (songs.isNotEmpty()) KeepButton("playlist-$id", l.name) { KeptMusic.of(l) } }
                 if (l.entries.isEmpty()) Empty("Nothing in it yet", "Use the menu beside a song and choose “Add to playlist”.")
             }) {
                 itemsIndexed(l.entries, key = { _, e -> e.id }) { i, e ->
@@ -415,9 +439,16 @@ private var lastMusic: Pair<TroveClient, MusicHome>? = null
         }, second = {
             Column(Modifier.align(Alignment.Center).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.End + if (fold?.across == true) WindowInsetsSides.Start else WindowInsetsSides.Top)).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 12.dp), Arrangement.spacedBy(10.dp), Alignment.CenterHorizontally) { Box(Modifier.align(Alignment.End)) { TvButton() }; words(false); buttons() }
         })
-        else if (maxHeight < 560.dp) Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp), Arrangement.spacedBy(4.dp), Alignment.CenterHorizontally) {
-            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) { down(); Cover(cover, "", 1f, Modifier.width(64.dp), 8.dp); Box(Modifier.weight(1f)) { words(true) } }
-            buttons()
+        // A Flip's front screen: about as wide as it's high. Everything below the cover needs some 250 dp.
+        else if (maxHeight < 560.dp) BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 12.dp, vertical = 8.dp)) {
+            val side = (maxHeight - 250.dp).coerceIn(64.dp, 200.dp); val room = maxHeight
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).heightIn(min = room), Arrangement.SpaceEvenly, Alignment.CenterHorizontally) {
+                Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                    Cover(cover, "", 1f, Modifier.width(side), 12.dp)
+                    Column(Modifier.weight(1f)) { Row(Modifier.fillMaxWidth(), Arrangement.End) { TvButton(); down() }; words(side < 110.dp) }
+                }
+                buttons()
+            }
         }
         else Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp), Arrangement.spacedBy(14.dp), Alignment.CenterHorizontally) {
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) { down(); TvButton() }
