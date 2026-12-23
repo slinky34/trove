@@ -189,7 +189,7 @@ class LibraryScanner:
     ) -> None:
         primary = candidate.primary
         try:
-            stat = primary.stat()
+            stat = await asyncio.to_thread(primary.stat)
         except OSError as exc:
             stats.errors += 1
             log.warning("cannot stat %s: %s", primary, exc)
@@ -276,7 +276,7 @@ class LibraryScanner:
 
         if parsed.cover_bytes is None and candidate.sidecar_cover is not None:
             try:
-                parsed.cover_bytes = candidate.sidecar_cover.read_bytes()
+                parsed.cover_bytes = await asyncio.to_thread(candidate.sidecar_cover.read_bytes)
                 parsed.cover_ext = candidate.sidecar_cover.suffix.lower()
             except OSError:
                 pass
@@ -290,11 +290,11 @@ class LibraryScanner:
                     # The cover may have been changed in Calibre.
                     item = await self.session.get(Item, existing.item_id)
                     if item is not None and not item.metadata_locked:
-                        item.cover_path = store_cover(
-                            f"{item.uuid}-{len(parsed.cover_bytes)}", parsed.cover_bytes, parsed.cover_ext
+                        item.cover_path = await asyncio.to_thread(
+                            store_cover, f"{item.uuid}-{len(parsed.cover_bytes)}", parsed.cover_bytes, parsed.cover_ext
                         ) or item.cover_path
             if new_tracks:
-                self._attach_tracks(existing.item_id, candidate, parsed, set(map(str, new_tracks)))
+                await self._attach_tracks(existing.item_id, candidate, parsed, set(map(str, new_tracks)))
             stats.updated += 1
         else:
             await self._create_item(library, parsed, stat, candidate)
@@ -332,14 +332,14 @@ class LibraryScanner:
         if parsed.series_name:
             item.series_id = (await self._get_series(library, parsed.series_name, candidate)).id
         if parsed.cover_bytes:
-            item.cover_path = store_cover(item.uuid, parsed.cover_bytes, parsed.cover_ext)
+            item.cover_path = await asyncio.to_thread(store_cover, item.uuid, parsed.cover_bytes, parsed.cover_ext)
 
         self.session.add(item)
         await self.session.flush()  # need item.id for credits and files
 
         await self._sync_credits(item, parsed)
         await self._sync_tags(item, parsed)
-        self._attach_files(item, candidate, stat, parsed)
+        await self._attach_files(item, candidate, stat, parsed)
         return item
 
     async def _update_item(
@@ -386,16 +386,16 @@ class LibraryScanner:
         if parsed.custom_fields:
             item.custom_fields = merge_custom_fields(item.custom_fields, parsed.custom_fields)
         if parsed.cover_bytes and not item.cover_path:
-            item.cover_path = store_cover(item.uuid, parsed.cover_bytes, parsed.cover_ext)
+            item.cover_path = await asyncio.to_thread(store_cover, item.uuid, parsed.cover_bytes, parsed.cover_ext)
 
         await self._sync_credits(item, parsed)
         await self._sync_tags(item, parsed)
         self.session.add(item)
 
-    def _attach_files(self, item: Item, candidate: Candidate, stat, parsed: ParsedMedia) -> None:
+    async def _attach_files(self, item: Item, candidate: Candidate, stat, parsed: ParsedMedia) -> None:
         for index, path in enumerate(candidate.files):
             try:
-                fstat = path.stat() if path != candidate.primary else stat
+                fstat = await asyncio.to_thread(path.stat) if path != candidate.primary else stat
             except OSError:
                 continue
             durations = parsed.file_durations
@@ -413,7 +413,7 @@ class LibraryScanner:
                         if index < len(durations)
                         else (parsed.duration_seconds if len(candidate.files) == 1 else None)
                     ),
-                    koreader_hash=koreader_hash_for(path),
+                    koreader_hash=await asyncio.to_thread(koreader_hash_for, path),
                 )
             )
 
@@ -444,17 +444,17 @@ class LibraryScanner:
         except TimeoutError:
             return
         if data:
-            item.cover_path = store_cover(item.uuid, data, ".jpg")
+            item.cover_path = await asyncio.to_thread(store_cover, item.uuid, data, ".jpg")
             self.session.add(item)
 
-    def _attach_tracks(self, item_id: int, candidate: Candidate, parsed: ParsedMedia, only: set[str]) -> None:
+    async def _attach_tracks(self, item_id: int, candidate: Candidate, parsed: ParsedMedia, only: set[str]) -> None:
         """Add MediaFile rows for the given track paths of an existing item."""
         durations = parsed.file_durations
         for index, path in enumerate(candidate.files):
             if str(path) not in only:
                 continue
             try:
-                fstat = path.stat()
+                fstat = await asyncio.to_thread(path.stat)
             except OSError:
                 continue
             self.session.add(
@@ -466,7 +466,7 @@ class LibraryScanner:
                     mtime=fstat.st_mtime,
                     sequence=index,
                     duration_seconds=durations[index] if index < len(durations) else None,
-                    koreader_hash=koreader_hash_for(path),
+                    koreader_hash=await asyncio.to_thread(koreader_hash_for, path),
                 )
             )
 
