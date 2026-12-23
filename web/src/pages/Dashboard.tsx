@@ -76,6 +76,7 @@ const MEDIA_LABEL: Record<MediaType, string> = {
   audiobook: "listening",
   comic: "comics",
   podcast: "podcasts",
+  music: "music",
 };
 
 function uid() {

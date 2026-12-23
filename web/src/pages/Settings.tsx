@@ -23,6 +23,7 @@ import {
   UsersPanel,
 } from "./SettingsExtra";
 import SsoPanel from "./SsoPanel";
+import { MusicServicesPanel } from "./MusicConnect";
 import PersonalLibrariesPanel from "./PersonalLibrariesPanel";
 
 
@@ -50,7 +51,8 @@ const SETTINGS_INDEX: { tab: Tab; panel?: string; title: string; words: string }
   { tab: "sources", panel: "sources", title: "Sources & publisher sign-ins", words: "sources cookie lezhin tappytoon manta mangadex sign-in download folder" },
   { tab: "sources", panel: "official-chapter-order", title: "Official chapter order", words: "chapter order official side stories bonus" },
   { tab: "sources", panel: "manga-extensions", title: "Manga extensions", words: "extensions suwayomi manga source repo" },
-  { tab: "services", panel: "music-services", title: "Music services", words: "music lidarr spotify services" },
+  { tab: "services", panel: "music-services", title: "Music services", words: "music lidarr services" },
+  { tab: "services", panel: "music-accounts", title: "Last.fm & Spotify", words: "music lastfm last.fm scrobble spotify playlists" },
   { tab: "users", panel: "single-sign-on", title: "Single sign-on (SSO)", words: "sso single sign-on oidc openid authentik authelia pocket id latchkey keycloak proxy login" },
   { tab: "users", panel: "users", title: "Users & access", words: "users access invite link sign up magic password admin libraries permissions" },
   { tab: "system", panel: "move-in-from-another-app", title: "Import from another app", words: "import calibre audiobookshelf kavita bookorbit move" },
@@ -152,7 +154,7 @@ export default function SettingsPage({
               <ExtensionsPanel />
             </>
           )}
-          {tab === "services" && <ServicesPanel />}
+          {tab === "services" && <><MusicServicesPanel /><ServicesPanel /></>}
           {tab === "users" && (
             <>
               <UsersPanel me={user} />
@@ -280,6 +282,7 @@ const TYPE_LABEL: Record<MediaType, string> = {
   audiobook: "Audiobooks",
   comic: "Comics / manga / manhwa",
   podcast: "Podcasts",
+  music: "Music",
 };
 
 const DEFAULT_PATH: Record<MediaType, string> = {
@@ -287,6 +290,7 @@ const DEFAULT_PATH: Record<MediaType, string> = {
   audiobook: "/library/audiobooks",
   comic: "/library/comics",
   podcast: "/library/podcasts",
+  music: "/library/music",
 };
 
 const EMOJIS = ["📚", "📖", "📕", "📗", "📘", "📙", "📓", "📔", "🎧", "🎙️", "📻", "🦸", "💥", "🐉", "🗡️", "🧙", "🔮",
@@ -338,7 +342,7 @@ function Libraries({ onChanged }: { onChanged: () => void }) {
   const [busy, setBusy] = useState(false);
 
   // People's own libraries have a panel of their own below.
-  const refresh = () => api.libraries().then((all) => setLibraries(all.filter((l) => !l.owner))).catch(() => undefined);
+  const refresh = () => api.allLibraries().then((all) => setLibraries(all.filter((l) => !l.owner))).catch(() => undefined);
   useEffect(() => {
     void refresh();
   }, []);
@@ -439,11 +443,11 @@ function Libraries({ onChanged }: { onChanged: () => void }) {
             <span className="badge">{TYPE_LABEL[library.media_type]}</span>
             <code>{library.path}</code>
             <span className="muted small">
-              {library.item_count} items ·{" "}
+              {library.item_count} {library.media_type === "music" ? "songs" : "items"} ·{" "}
               {library.last_scan_at ? `scanned ${localTime(library.last_scan_at)}` : "never scanned"}
             </span>
             <span style={{ flex: 1 }} />
-            {library.media_type !== "podcast" && (
+            {library.media_type !== "podcast" && library.media_type !== "music" && (
               <label className="row small" title="Match new items with metadata providers after each scan">
                 <input
                   type="checkbox"
@@ -479,7 +483,7 @@ function Libraries({ onChanged }: { onChanged: () => void }) {
                 Scan
               </button>
             )}
-            {library.media_type !== "podcast" && (
+            {library.media_type !== "podcast" && library.media_type !== "music" && (
               <button
                 className={library.bookdrop_path ? "primary" : ""}
                 title={library.bookdrop_path
@@ -501,10 +505,10 @@ function Libraries({ onChanged }: { onChanged: () => void }) {
                 Bookdrop{library.bookdrop_path ? " ✓" : ""}
               </button>
             )}
-            <button title="Which metadata providers this library uses, in what order" onClick={() => setSourcesFor(library)}>
+            {library.media_type !== "music" && <button title="Which metadata providers this library uses, in what order" onClick={() => setSourcesFor(library)}>
               Sources
-            </button>
-            <button
+            </button>}
+            {library.media_type !== "music" && <button
               title="Re-match every unlocked item with the metadata providers"
               onClick={() =>
                 api
@@ -514,7 +518,7 @@ function Libraries({ onChanged }: { onChanged: () => void }) {
               }
             >
               Refresh metadata
-            </button>
+            </button>}
             <button
               className="danger"
               onClick={() =>

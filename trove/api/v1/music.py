@@ -18,6 +18,7 @@ from trove.api.deps import current_user, current_user_or_query_token
 from trove.covers import cover_path, resized
 from trove.db import get_session
 from trove.models import Album, MusicArtist, Play, Playlist, PlaylistEntry, Track, TrackLove, User
+from trove.music import lastfm
 from trove.music import playlists as lists
 from trove.music.convert import FORMATS, CantConvert, converted
 from trove.music.matching import fold
@@ -369,6 +370,8 @@ async def add_plays(body: PlaysIn, session: AsyncSession = Depends(get_session),
     """Songs listened to. Several at once when a phone was offline; the same one sent twice counts once."""
     now = dt.datetime.now(dt.UTC)
     saved, seen = 0, set()
+    account = await lastfm.integration(session, user.id)
+    to_send = account is not None and account.enabled
     for p in body.plays:
         t = await session.scalar(select(Track).where(Track.id == p.track_id, music_condition(user, Track)))
         if t is None or not counts(p.seconds, t.duration):
@@ -380,9 +383,12 @@ async def add_plays(body: PlaysIn, session: AsyncSession = Depends(get_session),
             continue
         seen.add((t.id, at))
         session.add(Play(user_id=user.id, track_id=t.id, title=t.title, artist=t.artist_name, album=t.album.title,
-                         played_at=at, seconds=min(p.seconds, t.duration or p.seconds)))
+                         played_at=at, seconds=min(p.seconds, t.duration or p.seconds),
+                         to_send=to_send and t.duration > 30))  # Last.fm doesn't take shorter ones
         saved += 1
     await session.commit()
+    if saved and to_send:
+        lastfm.wake.set()
     return {"saved": saved}
 
 
@@ -459,7 +465,8 @@ async def _summaries(session: AsyncSession, user: User, rows: list[Playlist]) ->
             covers[pid].append({"album_id": a.id, "cover": _cover(a)})
     return [{
         "id": p.id, "name": p.name, "description": p.description, "shared": p.shared, "mine": p.user_id == user.id,
-        "owner": names.get(p.user_id), "source": p.source, "follow": p.follow, "checked_at": _utc(p.checked_at),
+        "owner": names.get(p.user_id), "source": p.source, "follow": p.follow,
+        "can_follow": bool(p.source_ref) and not p.source_ref.startswith("file:"), "checked_at": _utc(p.checked_at),
         "last_error": p.last_error if p.user_id == user.id else None,
         "songs": count.get(p.id, (0, 0, 0))[0], "duration": count.get(p.id, (0, 0, 0))[1],
         "waiting": count.get(p.id, (0, 0, 0))[2], "covers": covers.get(p.id, []),
@@ -523,7 +530,7 @@ async def update_playlist(playlist_id: int, body: PlaylistPatch, session: AsyncS
                           user: User = Depends(current_user)) -> dict:
     p = await _playlist(session, user, playlist_id, change=True)
     changes = body.model_dump(exclude_unset=True)
-    if changes.get("follow") and not p.source_ref:
+    if changes.get("follow") and (not p.source_ref or p.source_ref.startswith("file:")):
         raise HTTPException(400, "Only a playlist brought over from somewhere else can be followed")
     for field, value in changes.items():
         if value is not None or field == "description":

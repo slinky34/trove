@@ -8,7 +8,7 @@ import { usePlayer } from "../lib/player";
 const RATES = [0.8, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5];
 
 /** True on phone-sized screens (the player turns into a mini bar + full-screen sheet). */
-function usePhone(): boolean {
+export function usePhone(): boolean {
   const query = "(max-width: 760px)";
   const [phone, setPhone] = useState(() => typeof window !== "undefined" && window.matchMedia(query).matches);
   useEffect(() => {

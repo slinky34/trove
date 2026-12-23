@@ -22,7 +22,7 @@ export interface User {
   must_change_password?: boolean;
 }
 
-export type MediaType = "book" | "audiobook" | "comic" | "podcast";
+export type MediaType = "book" | "audiobook" | "comic" | "podcast" | "music";
 
 export interface Progress {
   status: string;
@@ -832,7 +832,9 @@ export const api = {
     }),
   me: () => request<User>("/auth/me"),
 
+  /** Everything but music libraries, whose songs aren't items. */
   libraries: () => request<Library[]>("/libraries"),
+  allLibraries: () => request<Library[]>("/libraries?music=1"),
   createLibrary: (body: { name: string; path: string; media_type: MediaType }) =>
     request<Library>("/libraries", { method: "POST", body: JSON.stringify(body) }),
   updateLibrary: (id: number, body: { name?: string; enabled?: boolean; fetch_metadata?: boolean; icon?: string | null; bookdrop_path?: string }) =>

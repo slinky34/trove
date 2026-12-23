@@ -29,12 +29,14 @@ import {
   Users,
   Highlighter,
   FolderHeart,
+  Music,
 } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { NavLink, Navigate, Route, Routes, useLocation, useNavigate, useNavigationType } from "react-router-dom";
 
 import ActivityMenu from "./components/Activity";
+import MusicBar from "./components/MusicBar";
 import PlayerBar from "./components/PlayerBar";
 import ReadingBar from "./components/ReadingBar";
 import { ShelfDialog } from "./components/Shelves";
@@ -52,12 +54,14 @@ import {
   type User,
 } from "./lib/api";
 import { ACCENTS, applyTheme, currentAccent, currentTheme } from "./lib/theme";
+import { musicPlayer, useMusic } from "./lib/music";
 import { PlayerProvider, usePlayer } from "./lib/player";
 import ComicReader from "./pages/ComicReader";
 import Dashboard from "./pages/Dashboard";
 import ItemDetailPage from "./pages/ItemDetail";
 import LibraryPage from "./pages/Library";
 import LoginPage from "./pages/Login";
+import MusicPages from "./pages/Music";
 import { ChoosePasswordPage, JoinPage } from "./pages/Welcome";
 import PdfReader from "./pages/PdfReader";
 import PodcastsPage from "./pages/Podcasts";
@@ -78,6 +82,7 @@ const ICON: Record<MediaType, typeof BookOpen> = {
   audiobook: Headphones,
   comic: Layers,
   podcast: Mic,
+  music: Music,
 };
 const GROUP: { type: MediaType; label: string }[] = [
   { type: "book", label: "Books" },
@@ -89,6 +94,7 @@ const GROUP: { type: MediaType; label: string }[] = [
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [libraries, setLibraries] = useState<Library[]>([]);
+  const [hasMusic, setHasMusic] = useState(false);
   const [ready, setReady] = useState(false);
   const navigate = useNavigate();
   const { pathname } = useLocation();
@@ -100,9 +106,10 @@ export default function App() {
     }
     try {
       const me = await api.me();
-      const libs = me.must_change_password ? [] : await api.libraries();
+      const libs = me.must_change_password ? [] : await api.allLibraries();
       setUser(me);
-      setLibraries(libs);
+      setHasMusic(libs.some((l) => l.media_type === "music" && l.enabled));
+      setLibraries(libs.filter((l) => l.media_type !== "music"));
     } catch {
       auth.clear();
     } finally {
@@ -150,7 +157,7 @@ export default function App() {
 
   return (
     <PlayerProvider>
-      <Shell user={user} libraries={libraries} reload={load} onSignOut={() => setUser(null)} />
+      <Shell user={user} libraries={libraries} hasMusic={hasMusic} reload={load} onSignOut={() => setUser(null)} />
     </PlayerProvider>
   );
 }
@@ -158,16 +165,23 @@ export default function App() {
 function Shell({
   user,
   libraries,
+  hasMusic,
   reload,
   onSignOut,
 }: {
   user: User;
   libraries: Library[];
+  hasMusic: boolean;
   reload: () => Promise<void>;
   onSignOut: () => void;
 }) {
   const navigate = useNavigate();
   const player = usePlayer();
+  const songs = useMusic();
+  // One thing plays at a time: a book and a song each put the other away.
+  const { close: closeBook } = player;
+  useEffect(() => { if (songs.playing) closeBook(); }, [songs.playing]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (player.playing) musicPlayer.close(); }, [player.playing]);
   const [menuOpen, setMenuOpen] = useState(false);
   const here = useLocation();
   // Any navigation (a tab, a link, back) closes the phone/tablet menu.
@@ -180,6 +194,7 @@ function Shell({
 
   function signOut() {
     player.close();
+    musicPlayer.close();
     auth.clear();
     onSignOut();
     navigate("/login");
@@ -194,7 +209,7 @@ function Shell({
       <Route
         path="*"
         element={
-          <div className={`app${player.item ? " with-player" : ""}`}>
+          <div className={`app${player.item || songs.queue.length ? " with-player" : ""}`}>
             {menuOpen && <div className="sidebar-scrim" onClick={() => setMenuOpen(false)} aria-hidden="true" />}
             <aside className={`sidebar${menuOpen ? " open" : ""}${rail ? " rail" : ""}`} onClick={() => setMenuOpen(false)}>
               <div className="brand">
@@ -214,6 +229,7 @@ function Shell({
                 <NavItem to="/" end icon={Home} label="Home" />
                 <NavItem to="/reading" icon={Clock} label="In progress" />
                 <NavItem to="/all" icon={LibraryBig} label="Browse all" />
+                {hasMusic && <NavItem to="/music" icon={Music} label="Music" />}
                 <NavItem to="/authors" icon={Users} label="Authors" />
                 <NavItem to="/series-all" icon={LibraryIcon} label="Series" />
                 <NavItem to="/want-to-read" icon={BookmarkPlus} label="Want to read" />
@@ -300,6 +316,7 @@ function Shell({
                   <Route path="/stats" element={<StatsPage />} />
                   <Route path="/about" element={<AboutPage />} />
                   <Route path="/music/artist/:artistId" element={<ArtistPage />} />
+                  <Route path="/music/*" element={<MusicPages isAdmin={user.is_admin} />} />
                   <Route path="/author/:authorId" element={<AuthorPage user={user} />} />
                   <Route path="/podcasts" element={<Navigate to="/requests?tab=podcasts" replace />} />
                   <Route path="/podcasts/:feedId" element={<PodcastsPage user={user} libraries={libraries} onLibrariesChanged={reload} />} />
@@ -309,9 +326,9 @@ function Shell({
                 </Routes>
               </main>
             </div>
-            <PlayerBar />
+            {player.item ? <PlayerBar /> : <MusicBar />}
             <ReadingBar />
-            <MobileTabs onMore={() => setMenuOpen((o) => !o)} />
+            <MobileTabs music={hasMusic} onMore={() => setMenuOpen((o) => !o)} />
           </div>
         }
       />
@@ -320,11 +337,12 @@ function Shell({
 }
 
 /** Phones: a tab bar along the bottom (like an app) instead of reaching for the menu. */
-function MobileTabs({ onMore }: { onMore: () => void }) {
+function MobileTabs({ onMore, music }: { onMore: () => void; music: boolean }) {
   const tabs = [
     { to: "/", icon: Home, label: "Home", end: true },
     { to: "/reading", icon: Clock, label: "Reading" },
     { to: "/all", icon: LibraryBig, label: "Browse" },
+    ...(music ? [{ to: "/music", icon: Music, label: "Music" }] : []),
   ];
   return (
     <nav className="mobile-tabs" aria-label="Main">

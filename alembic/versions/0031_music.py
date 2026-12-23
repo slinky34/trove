@@ -107,9 +107,11 @@ def upgrade() -> None:
         sa.Column("album", sa.String(1024), nullable=False),
         sa.Column("played_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("seconds", sa.Float(), nullable=False),
+        sa.Column("to_send", sa.Boolean(), nullable=False),
         sa.UniqueConstraint("user_id", "track_id", "played_at", name="uq_music_plays"),
     )
     op.create_index("ix_music_plays_track_id", "music_plays", ["track_id"])
+    op.create_index("ix_music_plays_to_send", "music_plays", ["to_send"])
     op.create_index("ix_music_plays_user_time", "music_plays", ["user_id", "played_at"])
     op.create_table(
         "music_playlists",

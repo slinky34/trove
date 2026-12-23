@@ -18,6 +18,7 @@ them.
 | **My libraries** | Everyone can have libraries of their own for books, comics and audiobooks: private until shared, filled by uploads or from a [Google Drive folder](#google-drive) that Trove watches. |
 | **Ebooks** | EPUB reader in the browser, PDF download, OPDS catalog, Kobo sync, KOReader sync. |
 | **Audiobooks** | Multi-file books play as one timeline: chapters (M4B chapter atoms or one per file), speed, skip, resume, a persistent player bar, lock-screen controls. |
+| **Music** | Your own songs as artists, albums and playlists, with a queue, favourites and next to no gap between songs. Playlists come in from Plex, Spotify, Apple Music and Deezer and can be followed; plays go to each person's Last.fm. |
 | **Podcasts** | Search Apple's podcast directory or paste an RSS URL; episodes stream immediately, download on demand or automatically into the podcast folder. |
 | **Comics / manga / manhwa** | CBZ, CBR, CB7. Page-by-page reader: left-to-right, right-to-left (manga) and vertical webtoon (manhwa), remembered per series; "next chapter". |
 | **Requests** | Books, audiobooks, music, manga. Non-admins' requests wait for approval unless the user is set to auto-approve. Requests turn "Available" by themselves when the item shows up in a library. |

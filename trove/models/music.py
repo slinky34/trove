@@ -124,6 +124,8 @@ class Play(Base):
     # When it started, and how much of it was heard.
     played_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     seconds: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    # Waiting to go to their Last.fm account.
+    to_send: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, index=True)
 
 
 class Playlist(Base, TimestampMixin):

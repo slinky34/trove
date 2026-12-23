@@ -7,6 +7,7 @@ import "@fontsource-variable/inter";
 import App from "./App";
 import { applyTheme } from "./lib/theme";
 import "./styles.css";
+import "./music.css";
 
 applyTheme();
 

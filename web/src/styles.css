@@ -1446,7 +1446,7 @@ html[data-theme="light"] .tab.active { background: #fff; box-shadow: 0 1px 3px r
 .mobile-tabs { display: none; }
 @media (max-width: 760px) {
   .mobile-tabs {
-    display: grid; grid-template-columns: repeat(5, 1fr); position: fixed; left: 0; right: 0; bottom: 0; z-index: 55;
+    display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); position: fixed; left: 0; right: 0; bottom: 0; z-index: 55;
     padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
     background: color-mix(in srgb, var(--surface) 84%, transparent);
     backdrop-filter: blur(24px) saturate(170%); -webkit-backdrop-filter: blur(24px) saturate(170%);
