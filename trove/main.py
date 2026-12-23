@@ -114,6 +114,27 @@ def _redact_secrets(record: logging.LogRecord) -> bool:
     return True
 
 
+FROZEN_SECONDS = 20
+
+
+async def _notice_freezes() -> None:
+    """When nothing gets an answer for a while, print what the server was doing.
+
+    One slow call made in the wrong place stops everything, the log included, so there
+    was nothing to see afterwards. The clock is outside Python and runs regardless."""
+    import faulthandler
+    import sys
+
+    try:
+        while True:
+            faulthandler.dump_traceback_later(FROZEN_SECONDS, file=sys.__stderr__)
+            await asyncio.sleep(5)
+    except (ValueError, AttributeError, RuntimeError):
+        return  # nowhere to print to
+    finally:
+        faulthandler.cancel_dump_traceback_later()
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings = get_settings()
@@ -148,10 +169,12 @@ async def lifespan(app: FastAPI):
         app.state.startup_scan = asyncio.create_task(_safe_scan(scan_all_enabled))
 
     scheduler.start(app.state)
+    freezes = asyncio.create_task(_notice_freezes())
     log.info("%s ready at %s", settings.app_name, settings.external_url)
     try:
         yield
     finally:
+        freezes.cancel()
         await scheduler.stop(app.state)
         await dispose_engine()
 

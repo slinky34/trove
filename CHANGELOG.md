@@ -7,6 +7,12 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 - **Music in CarPlay** (iPhone app 1.7.1): playlists, favourites, artists, albums and what was added lately, with shuffle, repeat, favourite and the queue. With a music library the downloads move into Continue, because a car takes four tabs.
 
+## 0.40.3
+
+- Trove no longer stops answering with big libraries. Watching the library folders for new files went through every folder in a way that held up everything else, and did it again every 5 minutes. With a lot of folders or a slow drive no page loaded, nothing could be saved and the container showed as unhealthy. It now happens in a process of its own, and only starts over when a library is added or removed.
+- Scanning checks files and stores covers without holding up pages.
+- If the server ever stops answering for 20 seconds, its log says what it was doing.
+
 ## 0.40.2
 
 - Settings → Account & metadata opens again. It turned the whole page blank, since 0.36.4.
