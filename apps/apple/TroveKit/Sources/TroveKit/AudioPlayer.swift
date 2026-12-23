@@ -139,7 +139,9 @@ public final class AudioPlayer {
         let mine = generation
         let (index, offset) = timeline.locate(seconds)
         let url: URL
-        if timeline.tracks.isEmpty {
+        if timeline.tracks.isEmpty, let file = downloads?.file(item.id) {
+            url = file
+        } else if timeline.tracks.isEmpty {
             guard let remote, ["http", "https"].contains(remote.scheme ?? "") else { throw TroveError.http(404, "There's no audio for this yet.") }
             url = remote
         } else if let file = downloads?.file(item.id, sequence: timeline.tracks[index].sequence) {

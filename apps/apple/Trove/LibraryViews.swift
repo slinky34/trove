@@ -266,32 +266,87 @@ struct PodcastView: View {
     let feed: PodcastFeed
     @State private var episodes: [Item]?
     @State private var problem: String?
+    /// Episodes ticked to download, or nil when not choosing.
+    @State private var picked: Set<Int>?
+    @State private var removing: Item?
+
     var body: some View {
         List {
             if let d = feed.description, !d.isEmpty { Text(plain(d)).font(.subheadline).foregroundStyle(.secondary).lineLimit(5) }
             ForEach(episodes ?? []) { e in
-                HStack(spacing: 12) {
-                    Button { router.open(e, session) } label: {
-                        Image(systemName: session.player.item?.id == e.id && session.player.playing ? "speaker.wave.2.circle.fill" : "play.circle.fill").font(.title).foregroundStyle(Theme.accent)
-                    }.buttonStyle(.plain).accessibilityLabel("Play \(e.title)")
-                    NavigationLink(value: Route.item(e.id)) {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(e.title).lineLimit(2)
-                            HStack {
-                                if let d = e.publishedAt { Text(d.formatted(date: .abbreviated, time: .omitted)) }
-                                if let d = e.durationSeconds, d > 0 { Text(length(d)) }
-                                if e.progress?.status == "finished" { Text("Played") } else if let p = e.progress?.percent, p > 0 { Text("\(Int(p))%") }
-                            }.font(.caption).foregroundStyle(.secondary)
-                        }
+                if let now = picked {
+                    Button { if wants(e) { picked = now.symmetricDifference([e.id]) } } label: {
+                        HStack(spacing: 12) {
+                            if wants(e) { Image(systemName: now.contains(e.id) ? "checkmark.circle.fill" : "circle").font(.title2).foregroundStyle(now.contains(e.id) ? Theme.accent : .secondary) } else { DownloadMark(id: e.id) }
+                            about(e)
+                            Spacer(minLength: 0)
+                        }.contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).accessibilityAddTraits(now.contains(e.id) ? .isSelected : [])
+                } else {
+                    HStack(spacing: 12) {
+                        Button { router.open(e, session) } label: {
+                            Image(systemName: session.player.item?.id == e.id && session.player.playing ? "speaker.wave.2.circle.fill" : "play.circle.fill").font(.title).foregroundStyle(Theme.accent)
+                        }.buttonStyle(.plain).accessibilityLabel("Play \(e.title)")
+                        NavigationLink(value: Route.item(e.id)) { HStack { about(e); Spacer(minLength: 0) } }
+                        save(e)
+                    }
+                    .contextMenu {
+                        if wants(e) { Button("Download", systemImage: "arrow.down.circle") { fetch([e]) } }
+                        if session.downloads.state(e.id) == .done { Button("Remove download", systemImage: "trash", role: .destructive) { session.downloads.remove(e.id) } }
                     }
                 }
             }
         }
-        .overlay { if let problem { Problem(message: problem) } else if episodes == nil { ProgressView() } }
-        .navigationTitle(feed.title ?? "Podcast")
+        .overlay { if episodes == nil { if let problem { Problem(message: problem) } else { ProgressView() } } }
+        .navigationTitle(picked.map { "\($0.count) chosen" } ?? feed.title ?? "Podcast")
+        .toolbar {
+            if let now = picked {
+                Button(now.count == left.count ? "None" : "All") { picked = now.count == left.count ? [] : Set(left.map(\.id)) }
+                Button("Download") { fetch(left.filter { now.contains($0.id) }) }.disabled(now.isEmpty)
+                Button("Cancel") { picked = nil }
+            } else if episodes?.isEmpty == false {
+                let fresh = left.filter { $0.progress?.status != "finished" }
+                Menu("Download episodes", systemImage: "arrow.down.circle") {
+                    Button("Newest 5 unplayed") { fetch(Array(fresh.prefix(5))) }.disabled(fresh.isEmpty)
+                    Button("All unplayed (\(fresh.count))") { fetch(fresh) }.disabled(fresh.isEmpty)
+                    Button("Choose episodes…") { picked = [] }.disabled(left.isEmpty)
+                    if let id = feed.seriesId, session.downloads.asks.contains(where: { $0.series == id }) || !session.downloads.chapters(of: id).isEmpty { Divider(); NavigationLink("See downloads", value: Route.downloaded(id, feed.title ?? "Podcast")) }
+                }
+            }
+        }
+        .confirmationDialog("Remove this download?", isPresented: .init(get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing) { e in Button("Remove download", role: .destructive) { session.downloads.remove(e.id) } } message: { Text("“\($0.title)” stays on your server.") }
         .task(id: router.closed) {
             guard let id = feed.seriesId else { episodes = []; return }
-            do { episodes = try await session.client?.items(series: id, sort: "published", order: "desc", collapse: false, limit: 200).items } catch { problem = error.localizedDescription }
+            do { episodes = try await session.client?.episodes(of: id) } catch is CancellationError {} catch {
+                // With no connection the episodes kept here are still worth listing.
+                let here = session.downloads.chapters(of: id).map(\.item)
+                if episodes == nil { if here.isEmpty { problem = error.localizedDescription } else { episodes = here } }
+            }
         }
     }
+
+    private func about(_ e: Item) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(e.title).lineLimit(2)
+            HStack {
+                if let d = e.publishedAt { Text(d.formatted(date: .abbreviated, time: .omitted)) }
+                if let d = e.durationSeconds, d > 0 { Text(length(d)) }
+                if e.progress?.status == "finished" { Text("Played") } else if let p = e.progress?.percent, p > 0 { Text("\(Int(p))%") }
+            }.font(.caption).foregroundStyle(.secondary)
+        }
+    }
+    @ViewBuilder private func save(_ e: Item) -> some View {
+        let d = session.downloads
+        switch d.state(e.id) {
+        case .none: Button("Download \(e.title)", systemImage: "arrow.down.circle") { fetch([e]) }.labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(.secondary)
+        case .failed(let m): Button("Download failed. \(m) Try \(e.title) again", systemImage: "exclamationmark.arrow.circlepath") { fetch([e]) }.labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(.red).help(m)
+        case .done: Button { removing = e } label: { DownloadMark(id: e.id) }.buttonStyle(.plain).accessibilityLabel("Downloaded. Remove \(e.title)")
+        case .waiting, .running: Button { d.cancel(e.id) } label: { DownloadMark(id: e.id) }.buttonStyle(.plain).accessibilityLabel("Cancel downloading \(e.title)")
+        }
+    }
+    /// Not here, not on the way, or worth another try.
+    private func wants(_ e: Item) -> Bool { switch session.downloads.state(e.id) { case .none, .failed: true; default: false } }
+    private var left: [Item] { (episodes ?? []).filter(wants) }
+    private func fetch(_ list: [Item]) { picked = nil; if let c = session.client { session.downloads.start(list.map { Downloads.Ask($0) }, client: c) } }
 }

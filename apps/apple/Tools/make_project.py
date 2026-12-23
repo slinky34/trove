@@ -1,6 +1,6 @@
 """Writes Trove.xcodeproj. Run after changing build settings: python3 Tools/make_project.py"""
 import os, sys
-VERSION, BUILD = "1.7.0", "16"
+VERSION, BUILD = "1.7.2", "18"
 os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 n = [0]
 def uid():

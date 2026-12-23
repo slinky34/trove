@@ -33,7 +33,7 @@ class Downloads(private val root: File, private val scope: CoroutineScope) {
     sealed interface State { data object None : State; data object Waiting : State; data class Running(val fraction: Float) : State; data object Done : State; data class Failed(val message: String) : State }
     /** Something asked for: enough to name it in a list, and to carry on after the app was closed. */
     @Serializable data class Ask(val id: Int, val title: String, val detail: String, val media: MediaType, val series: Int? = null) {
-        constructor(i: Item) : this(i.id, i.cardTitle, i.cardDetail, i.mediaType, i.comicSeriesId)
+        constructor(i: Item) : this(i.id, i.groupTitle, if (i.mediaType == MediaType.PODCAST && i.seriesId != null) i.title else i.cardDetail, i.mediaType, i.shelfSeriesId)
         companion object {
             /** A book in a series is its own title; a chapter belongs to its story. */
             fun of(e: SeriesEntry, s: SeriesDetail) = if (e.mediaType == MediaType.COMIC) Ask(e.id, s.name, e.label, e.mediaType, s.id) else Ask(e.id, e.title, s.name, e.mediaType)
@@ -166,45 +166,47 @@ fun Downloads.doing(id: Int): String = when (val s = state(id)) {
 
 @Composable private fun Heading(t: String) = Text(t, Modifier.padding(16.dp, 16.dp, 16.dp, 4.dp).semantics { heading() }, style = MaterialTheme.typography.titleMedium)
 @Composable private fun Bar(d: Downloads, id: Int) { (d.state(id) as? Downloads.State.Running)?.let { s -> LinearProgressIndicator({ s.fraction }, Modifier.fillMaxWidth().padding(top = 6.dp)) } }
-private fun chapters(n: Int) = if (n == 1) "1 chapter" else "$n chapters"
+private val Item.groupTitle get() = if (shelfSeriesId != null) seriesName ?: title else title
+private fun count(n: Int, media: MediaType?) = (if (media == MediaType.PODCAST) "episode" else "chapter").let { if (n == 1) "1 $it" else "$n ${it}s" }
 
 @Composable fun DownloadsScreen() {
     val nav = LocalNav.current; val d = session.downloads; val context = LocalContext.current
     fun size(b: Long) = Formatter.formatShortFileSize(context, b)
     // A story is one line, with its chapters inside.
     val coming = d.asks.groupBy { it.series to (if (it.series == null) it.id else 0) }.values.toList()
-    val here = d.saved.values.groupBy { it.item.comicSeriesId to (if (it.item.comicSeriesId == null) it.item.id else 0) }.values.sortedBy { it.first().item.cardTitle.lowercase() }
+    val here = d.saved.values.groupBy { it.item.shelfSeriesId to (if (it.item.shelfSeriesId == null) it.item.id else 0) }.values.sortedBy { it.first().item.groupTitle.lowercase() }
     Page("Downloads") { LazyColumn(Modifier.fillMaxSize()) {
         if (coming.isNotEmpty()) item { Heading("Downloading") }
         items(coming, key = { "ask-${it.first().id}" }) { g ->
-            val a = g.firstOrNull { d.state(it.id) is Downloads.State.Running } ?: g.first(); val art = a.series?.let { session.client?.seriesCover(it) } ?: session.client?.cover(a.id)
-            ListItem({ Text(a.title, maxLines = 2, overflow = TextOverflow.Ellipsis) }, Modifier.clickable { nav.go(if (a.series != null) Screen.DownloadedSeries(a.series, a.title) else Screen.DownloadParts(a.id, a.title)) },
-                supportingContent = { Column { Text((if (a.series != null) a.detail + " · " else "") + d.doing(a.id)); if (g.size > 1) Text("${chapters(g.size)} to go", color = Muted); Bar(d, a.id) } },
+            val a = g.firstOrNull { d.state(it.id) is Downloads.State.Running } ?: g.first(); val art = a.series?.takeIf { a.media == MediaType.COMIC }?.let { session.client?.seriesCover(it) } ?: session.client?.cover(a.id)
+            ListItem({ Text(a.title, maxLines = 2, overflow = TextOverflow.Ellipsis) }, Modifier.clickable { nav.go(if (a.series != null) Screen.DownloadedSeries(a.series, a.title, a.media) else Screen.DownloadParts(a.id, a.title)) },
+                supportingContent = { Column { Text((if (a.series != null) a.detail + " · " else "") + d.doing(a.id)); if (g.size > 1) Text("${count(g.size, a.media)} to go", color = Muted); Bar(d, a.id) } },
                 leadingContent = { Cover(art, a.title, a.media.coverRatio, Modifier.width(44.dp), 5.dp) },
                 trailingContent = { IconButton({ d.cancel(g.map { it.id }) }) { Icon(Icons.Filled.Close, "Cancel ${a.title}") } })
         }
         if (here.isNotEmpty() && coming.isNotEmpty()) item { Heading("On this device") }
         items(here, key = { "saved-${it.first().item.id}" }) { g ->
-            val m = g.first(); val series = m.item.comicSeriesId; var ask by remember { mutableStateOf(false) }
-            ListItem({ Text(m.item.cardTitle, maxLines = 2) }, Modifier.clickable { if (series != null) nav.go(Screen.DownloadedSeries(series, m.item.cardTitle)) else nav.open(m.item) },
-                supportingContent = { Text((if (series != null) chapters(g.size) + " · " else "") + size(g.sumOf { it.bytes })) },
+            val m = g.first(); val series = m.item.shelfSeriesId; val title = m.item.groupTitle; var ask by remember { mutableStateOf(false) }
+            ListItem({ Text(title, maxLines = 2) }, Modifier.clickable { if (series != null) nav.go(Screen.DownloadedSeries(series, title, m.item.mediaType)) else nav.open(m.item) },
+                supportingContent = { Text((if (series != null) count(g.size, m.item.mediaType) + " · " else "") + size(g.sumOf { it.bytes })) },
                 leadingContent = { Cover(coverOf(m.item), m.item.title, m.item.mediaType.coverRatio, Modifier.width(44.dp), 5.dp) },
-                trailingContent = { IconButton({ if (g.size > 1) ask = true else d.remove(m.item.id) }) { Icon(Icons.Outlined.Delete, "Remove ${m.item.cardTitle}") } })
-            if (ask) RemoveAll(g.size, { ask = false }) { d.remove(g.map { it.item.id }) }
+                trailingContent = { IconButton({ if (g.size > 1) ask = true else d.remove(m.item.id) }) { Icon(Icons.Outlined.Delete, "Remove $title") } })
+            if (ask) RemoveAll(count(g.size, m.item.mediaType), { ask = false }) { d.remove(g.map { it.item.id }) }
         }
-        if (here.isEmpty() && coming.isEmpty()) item { Empty("No downloads", "Download a book, audiobook or chapter to open it without a connection.") }
+        if (here.isEmpty() && coming.isEmpty()) item { Empty("No downloads", "Download a book, audiobook, episode or chapter to open it without a connection.") }
     } }
 }
 
-@Composable private fun RemoveAll(n: Int, close: () -> Unit, go: () -> Unit) = AlertDialog(close, { TextButton({ close(); go() }) { Text("Remove") } }, dismissButton = { TextButton(close) { Text("Cancel") } },
-    title = { Text("Remove ${chapters(n)} from this device?") }, text = { Text("They stay on your server.") })
+@Composable private fun RemoveAll(what: String, close: () -> Unit, go: () -> Unit) = AlertDialog(close, { TextButton({ close(); go() }) { Text("Remove") } }, dismissButton = { TextButton(close) { Text("Cancel") } },
+    title = { Text("Remove $what from this device?") }, text = { Text("They stay on your server.") })
 
-/** One story's chapters: those on the way, then those here. */
-@Composable fun DownloadedSeriesScreen(id: Int, name: String) {
+/** One story's chapters or one show's episodes: those on the way, then those here. */
+@Composable fun DownloadedSeriesScreen(id: Int, name: String, media: MediaType) {
+    val show = media == MediaType.PODCAST
     val nav = LocalNav.current; val d = session.downloads; val context = LocalContext.current; var ask by remember { mutableStateOf(false) }
-    val coming = d.asks.filter { it.series == id }; val here = d.saved.values.filter { it.item.comicSeriesId == id }.sortedWith(compareBy({ it.item.seriesIndex ?: Double.MAX_VALUE }, { it.item.title }))
-    Page(name, { if (here.isNotEmpty()) IconButton({ ask = true }) { Icon(Icons.Outlined.Delete, "Remove all chapters") } }) { LazyColumn(Modifier.fillMaxSize()) {
-        item { TextButton({ nav.go(Screen.Series(id)) }, Modifier.padding(horizontal = 4.dp)) { Text("See the whole story") } }
+    val coming = d.asks.filter { it.series == id }; val here = d.saved.values.filter { it.item.shelfSeriesId == id }.sortedWith(if (show) compareByDescending { it.item.publishedAt ?: "" } else compareBy({ it.item.seriesIndex ?: Double.MAX_VALUE }, { it.item.title }))
+    Page(name, { if (here.isNotEmpty()) IconButton({ ask = true }) { Icon(Icons.Outlined.Delete, if (show) "Remove all episodes" else "Remove all chapters") } }) { LazyColumn(Modifier.fillMaxSize()) {
+        item { TextButton({ nav.go(if (show) Screen.Podcast(PodcastFeed(-id, id, name)) else Screen.Series(id)) }, Modifier.padding(horizontal = 4.dp)) { Text(if (show) "See the whole show" else "See the whole story") } }
         if (coming.isNotEmpty()) item { Row(verticalAlignment = Alignment.Bottom) { Box(Modifier.weight(1f)) { Heading("Downloading") }; TextButton({ d.cancel(coming.map { it.id }) }) { Text("Cancel all") } } }
         items(coming, key = { "ask-${it.id}" }) { a -> val failed = d.state(a.id) is Downloads.State.Failed
             ListItem({ Text(a.detail) }, Modifier.clickable { nav.go(Screen.DownloadParts(a.id, "$name, ${a.detail}")) },
@@ -212,11 +214,11 @@ private fun chapters(n: Int) = if (n == 1) "1 chapter" else "$n chapters"
                 trailingContent = { Row { if (failed) IconButton({ session.client?.let { d.start(listOf(a), it) } }) { Icon(Icons.Filled.Refresh, "Try ${a.detail} again") }; IconButton({ d.cancel(listOf(a.id)) }) { Icon(Icons.Filled.Close, "Cancel ${a.detail}") } } }) }
         if (here.isNotEmpty()) item { Heading("On this device") }
         items(here, key = { "saved-${it.item.id}" }) { m -> ListItem({ Text(m.item.title, maxLines = 2) }, Modifier.clickable { nav.open(m.item) },
-            supportingContent = { Text((m.pageCount?.let { "$it pages · " } ?: "") + Formatter.formatShortFileSize(context, m.bytes)) },
+            supportingContent = { Text((m.pageCount?.let { "$it pages · " } ?: if (show) listOfNotNull(parseDate(m.item.publishedAt)?.let(::day), m.item.durationSeconds?.takeIf { it > 0 }?.let(::length)).joinToString("") { "$it · " } else "") + Formatter.formatShortFileSize(context, m.bytes)) },
             trailingContent = { IconButton({ d.remove(m.item.id) }) { Icon(Icons.Outlined.Delete, "Remove ${m.item.title}") } }) }
-        if (coming.isEmpty() && here.isEmpty()) item { Empty("No downloads", "None of these chapters are on this device.") }
+        if (coming.isEmpty() && here.isEmpty()) item { Empty("No downloads", "None of these ${if (show) "episodes" else "chapters"} are on this device.") }
     } }
-    if (ask) RemoveAll(here.size, { ask = false }) { d.remove(here.map { it.item.id }) }
+    if (ask) RemoveAll(count(here.size, media), { ask = false }) { d.remove(here.map { it.item.id }) }
 }
 
 /** What's inside one download: its tracks, its pages or its file, each with how far it has got. */

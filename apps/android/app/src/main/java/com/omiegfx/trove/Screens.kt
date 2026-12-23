@@ -314,13 +314,39 @@ private var lastHome: Pair<TroveClient, HomeData>? = null
     }
 }
 @Composable fun PodcastScreen(feed: PodcastFeed) {
-    val nav = LocalNav.current; val (list, p, r) = load(session.saves) { feed.seriesId?.let { session.client!!.items(series = it, sort = "published", order = "desc", collapse = false, limit = 200).items } ?: emptyList() }
-    Page(feed.title ?: "Podcast") {
-        LazyColumn { items(list ?: emptyList(), key = { it.id }) { e -> ListItem({ Text(e.title, maxLines = 2) }, Modifier.clickable { nav.go(Screen.Detail(e.id)) },
+    val nav = LocalNav.current; val d = session.downloads; val show = feed.seriesId; var saving by remember { mutableStateOf(false) }; var removing by remember { mutableStateOf<Item?>(null) }
+    /** Episodes ticked to download, or null when not choosing. */
+    var picked by remember { mutableStateOf<Set<Int>?>(null) }
+    val (list, p, r) = load(session.saves) { if (show == null) emptyList() else try { session.client!!.episodes(show) } catch (e: TroveError) {
+        // With no connection the episodes kept here are still worth listing.
+        d.saved.values.map { it.item }.filter { it.shelfSeriesId == show }.sortedByDescending { it.publishedAt ?: "" }.takeIf { e.temporary && it.isNotEmpty() } ?: throw e
+    } }
+    fun wants(e: Item) = d.state(e.id).let { it == Downloads.State.None || it is Downloads.State.Failed }
+    fun fetch(l: List<Item>) { saving = false; picked = null; session.client?.let { c -> d.start(l.map { Downloads.Ask(it) }, c) } }
+    val left = list.orEmpty().filter(::wants); val fresh = left.filter { it.progress?.status != "finished" }
+    androidx.activity.compose.BackHandler(picked != null) { picked = null }
+    Page(picked?.let { "${it.size} chosen" } ?: feed.title ?: "Podcast", { val now = picked
+        if (now != null) {
+            TextButton({ picked = if (now.size == left.size) emptySet() else left.map { it.id }.toSet() }) { Text(if (now.size == left.size) "None" else "All") }
+            TextButton({ fetch(left.filter { it.id in now }) }, enabled = now.isNotEmpty()) { Text("Download") }
+            IconButton({ picked = null }) { Icon(Icons.Filled.Close, "Stop choosing") }
+        } else if (!list.isNullOrEmpty()) Box { IconButton({ saving = true }) { Icon(Icons.Outlined.Download, "Download episodes") }
+            DropdownMenu(saving, { saving = false }) {
+                DropdownMenuItem({ Text("Newest 5 unplayed") }, { fetch(fresh.take(5)) }, enabled = fresh.isNotEmpty())
+                DropdownMenuItem({ Text("All unplayed (${fresh.size})") }, { fetch(fresh) }, enabled = fresh.isNotEmpty())
+                DropdownMenuItem({ Text("Choose episodes…") }, { saving = false; picked = emptySet() }, enabled = left.isNotEmpty())
+                if (show != null && (d.asks.any { it.series == show } || d.saved.values.any { it.item.shelfSeriesId == show })) DropdownMenuItem({ Text("See downloads") }, { saving = false; nav.go(Screen.DownloadedSeries(show, feed.title ?: "Podcast", MediaType.PODCAST)) })
+            } } }) {
+        LazyColumn { items(list ?: emptyList(), key = { it.id }) { e -> ListItem({ Text(e.title, maxLines = 2) }, Modifier.clickable { val now = picked; if (now == null) nav.go(Screen.Detail(e.id)) else if (wants(e)) picked = if (e.id in now) now - e.id else now + e.id },
             supportingContent = { Text(listOfNotNull(parseDate(e.publishedAt)?.let(::day), e.durationSeconds?.takeIf { it > 0 }?.let(::length), if (e.progress?.status == "finished") "Played" else e.progress?.takeIf { it.going }?.let { "${it.percent.toInt()}%" }).joinToString(" · ")) },
-            leadingContent = { IconButton({ nav.open(e) }) { Icon(Icons.Filled.PlayCircle, "Play ${e.title}", tint = Ruby) } }) } }
+            leadingContent = { val now = picked; if (now == null) IconButton({ nav.open(e) }) { Icon(Icons.Filled.PlayCircle, "Play ${e.title}", tint = Ruby) } else if (wants(e)) Checkbox(e.id in now, { on -> picked = if (on) now + e.id else now - e.id }) else Box(Modifier.size(48.dp), Alignment.Center) { DownloadMark(e.id) } },
+            trailingContent = if (picked != null) null else { {
+                if (wants(e)) IconButton({ fetch(listOf(e)) }) { if (d.state(e.id) is Downloads.State.Failed) Icon(Icons.Filled.Refresh, "Download failed. Try ${e.title} again", tint = MaterialTheme.colorScheme.error) else Icon(Icons.Outlined.Download, "Download ${e.title}", tint = Muted) }
+                else IconButton({ if (d.state(e.id) == Downloads.State.Done) removing = e else nav.go(Screen.DownloadParts(e.id, e.title)) }) { DownloadMark(e.id) }
+            } }) } }
         Waiting(list, p, r)
     }
+    removing?.let { e -> AlertDialog({ removing = null }, { TextButton({ d.remove(e.id); removing = null }) { Text("Remove") } }, dismissButton = { TextButton({ removing = null }) { Text("Cancel") } }, title = { Text("Remove this download?") }, text = { Text("“${e.title}” stays on your server.") }) }
 }
 
 // MARK: One title

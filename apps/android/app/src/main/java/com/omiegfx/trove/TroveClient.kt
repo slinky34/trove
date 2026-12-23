@@ -96,6 +96,12 @@ class TroveClient(val base: HttpUrl, @Volatile private var credential: Credentia
         for (l in from) { var at = 0; while (at < 2000) { val p = seriesList(l, "name", null, at, 200); shows += p.items; at += p.items.size; if (p.items.isEmpty() || at >= p.total) break } }
         return shows.distinctBy { it.id }.sortedByDescending { it.newest }.map { s -> feeds.firstOrNull { it.seriesId == s.id }?.copy(episodes = s.itemCount) ?: PodcastFeed(-s.id, s.id, s.name, imageUrl = if (s.hasCover) seriesCover(s.id) else null, episodes = s.itemCount) }
     }
+    /** Every episode of a show, newest first. */
+    suspend fun episodes(series: Int): List<Item> {
+        val all = ArrayList<Item>()
+        while (all.size < 5000) { val p = items(series = series, sort = "published", order = "desc", collapse = false, offset = all.size, limit = 200); all += p.items; if (p.items.isEmpty() || all.size >= p.total) break }
+        return all.distinctBy { it.id }
+    }
     suspend fun audio(id: Int): AudioInfo = get("/items/$id/audio")
     suspend fun pageCount(id: Int): Int = get<PageCount>("/items/$id/pages").count
     suspend fun markSeries(id: Int, read: Boolean, items: List<Int>? = null) { send("POST", "/series/$id/read", ReadBody(read, items)) }

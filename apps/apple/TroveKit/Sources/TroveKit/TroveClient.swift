@@ -322,6 +322,16 @@ public final class TroveClient: Sendable {
                                  "q": q, "sort": sort, "order": order, "statuses": status,
                                  "collapse_series": collapse ? "true" : nil, "offset": "\(offset)", "limit": "\(limit)"])
     }
+    /// Every episode of a show, newest first.
+    public func episodes(of show: Int) async throws -> [Item] {
+        var all = [Item](), seen = Set<Int>(), at = 0
+        while at < 5000 {
+            let p = try await items(series: show, sort: "published", order: "desc", collapse: false, offset: at, limit: 200)
+            all += p.items.filter { seen.insert($0.id).inserted }; at += p.items.count
+            if p.items.isEmpty || at >= p.total { break }
+        }
+        return all
+    }
     /// What's being read, last read first. Trove lists every part-read chapter, so a comic is kept once, at the chapter read last.
     public func continueItems(limit: Int = 20) async throws -> [Item] {
         let all: [Item] = try await get("/dashboard/continue", ["limit": "\(min(200, limit * 5))"])

@@ -20,7 +20,7 @@ public final class Downloads: NSObject {
     /// Something asked for: enough to name it in a list, and to carry on after the app was closed.
     public struct Ask: Codable, Sendable, Identifiable, Hashable {
         public let id: Int, title: String, detail: String, media: MediaType, series: Int?
-        public init(_ i: Item) { id = i.id; title = i.cardTitle; detail = i.cardDetail; media = i.mediaType; series = i.comicSeriesId }
+        public init(_ i: Item) { id = i.id; title = i.shelfTitle; detail = i.mediaType == .podcast && i.seriesId != nil ? i.title : i.cardDetail; media = i.mediaType; series = i.shelfSeriesId }
         public init(_ e: SeriesEntry, of s: SeriesDetail) {
             id = e.id; media = e.mediaType
             // A book in a series is its own title; a chapter belongs to its story.
@@ -156,10 +156,12 @@ public final class Downloads: NSObject {
         switch item.readerKind {
         case .audio:
             let audio = try await client.audio(item.id)
-            guard !audio.tracks.isEmpty else {
-                throw TroveError.http(409, "This episode isn't on your server yet, so it can only be streamed.")
-            }
             m.audio = audio
+            if audio.tracks.isEmpty {
+                // An episode your server hasn't fetched comes from its publisher, as it does when it's played.
+                guard let from = audio.remoteUrl.flatMap(URL.init(string:)), ["http", "https"].contains(from.scheme?.lowercased() ?? "") else { throw TroveError.http(404, "There's no audio to download.") }
+                parts.append((0, from, "track-0.\(Self.sound(from))", 0, "Audio file"))
+            }
             for t in audio.tracks {
                 let size = item.files?.first { $0.sequence == t.sequence && !$0.missing }?.sizeBytes ?? 0
                 parts.append((t.sequence, client.fileURL(item.id, sequence: t.sequence), "track-\(t.sequence).\(Self.safe(t.fmt))", size, audio.tracks.count == 1 ? "Audio file" : "Part \(parts.count + 1)"))
@@ -187,7 +189,7 @@ public final class Downloads: NSObject {
             let base = done, weight = known ? Double(part.size) : 1
             work[id]?.at = i; work[id]?.fraction = 0
             let target = dir.appending(path: part.name)
-            m.bytes += try await transfer(part.url, to: target, client) { [weak self] f in
+            m.bytes += try await transfer(part.url, to: target, client, signedIn: part.url.host == client.baseURL.host && part.url.port == client.baseURL.port) { [weak self] f in
                 Task { @MainActor in
                     guard case .running = self?.active[item.id], self?.work[id]?.at == i else { return }
                     self?.work[id]?.fraction = f
@@ -219,12 +221,19 @@ public final class Downloads: NSObject {
         return s.isEmpty ? "bin" : s
     }
 
-    private func transfer(_ url: URL, to target: URL, _ client: TroveClient, progress: @escaping @Sendable (Double) -> Void) async throws -> Int64 {
+    /// The player goes by the file's name, so it needs a real one. Addresses often end in something else.
+    nonisolated static func sound(_ url: URL) -> String {
+        let e = url.pathExtension.lowercased()
+        return ["mp3", "m4a", "mp4", "m4b", "aac", "wav", "flac", "ogg", "opus"].contains(e) ? e : "mp3"
+    }
+
+    /// `signedIn` only for your own server: another site never gets the sign-in.
+    private func transfer(_ url: URL, to target: URL, _ client: TroveClient, signedIn: Bool, progress: @escaping @Sendable (Double) -> Void) async throws -> Int64 {
         var retried = false
         while true {
-            let token = try await client.accessToken()
+            let token = signedIn ? try await client.accessToken() : ""
             var r = URLRequest(url: url)
-            r.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            if signedIn { r.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
             r.cachePolicy = .reloadIgnoringLocalCacheData
             let watcher = Watcher(progress)
             let temp: URL, response: URLResponse
@@ -233,13 +242,13 @@ public final class Downloads: NSObject {
                 throw TroveError.offline(e.localizedDescription)
             }
             let code = (response as? HTTPURLResponse)?.statusCode ?? 0
-            if code == 401, !retried {
+            if code == 401, signedIn, !retried {
                 retried = true
                 _ = try await client.accessToken(rejecting: token)
                 continue
             }
             guard (200..<300).contains(code) else {
-                throw TroveError.http(code, code == 403 ? "Your account isn't allowed to download this." : "The download failed (\(code)).")
+                throw TroveError.http(code, code == 403 && signedIn ? "Your account isn't allowed to download this." : "The download failed (\(code)).")
             }
             try? FileManager.default.removeItem(at: target)
             try FileManager.default.moveItem(at: temp, to: target)

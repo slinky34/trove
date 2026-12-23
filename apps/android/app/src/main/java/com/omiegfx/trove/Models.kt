@@ -84,6 +84,8 @@ enum class ReaderKind { AUDIO, COMIC, EPUB, PDF }
     val isSeriesCard get() = mediaType == MediaType.COMIC && seriesId != null && (seriesItemCount ?: 0) > 0
     /** The series a comic belongs to. Comics are shown as their story, never as a loose chapter. */
     val comicSeriesId get() = if (mediaType == MediaType.COMIC) seriesId else null
+    /** What its download is listed under: a comic's story or a podcast's show. */
+    val shelfSeriesId get() = if (mediaType == MediaType.PODCAST) seriesId else comicSeriesId
     val cardTitle get() = if (comicSeriesId != null) seriesName ?: title else title
     val cardDetail get() = when { isSeriesCard -> if (seriesItemCount == 1) "1 chapter" else "$seriesItemCount chapters"; comicSeriesId != null && seriesName != null -> title; else -> byline }
     val byline get() = if (authors.isNotEmpty()) authors.take(2).joinToString(", ") else seriesName ?: ""
