@@ -36,6 +36,7 @@ import { createPortal } from "react-dom";
 import { NavLink, Navigate, Route, Routes, useLocation, useNavigate, useNavigationType } from "react-router-dom";
 
 import ActivityMenu from "./components/Activity";
+import Oops from "./components/Oops";
 import MusicBar from "./components/MusicBar";
 import PlayerBar from "./components/PlayerBar";
 import ReadingBar from "./components/ReadingBar";
@@ -299,6 +300,7 @@ function Shell({
                 <UserMenu user={user} onSignOut={signOut} />
               </header>
               <main className="main">
+                <Oops at={here.pathname}>
                 <Routes>
                   <Route path="/" element={<Dashboard libraries={libraries} user={user} />} />
                   <Route path="/all" element={<LibraryPage />} />
@@ -324,6 +326,7 @@ function Shell({
                   <Route path="/settings" element={<SettingsPage user={user} onLibrariesChanged={reload} />} />
                   <Route path="*" element={<Navigate to="/" replace />} />
                 </Routes>
+                </Oops>
               </main>
             </div>
             {player.item ? <PlayerBar /> : <MusicBar />}
