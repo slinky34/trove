@@ -128,6 +128,15 @@ async def test_find_and_use(client, session, shelf, outside):
     assert (b["title"], b["artist"], b["locked"], b["tracks"][0]["title"]) == ("Dumy", "Portishaed", False, "Mysterions")
 
 
+async def test_a_match_stays_with_the_main_artist(session, shelf, outside):
+    lib, _, _, root = shelf
+    song(root / "b" / "1.mp3", "ICU", "Coco Jones", "Mine", track="1")
+    await _rescan(session, lib)
+    for name, under in [("Coco Jones & Leon Thomas", "Coco Jones"), ("Coco Jones; COLORS", "Coco Jones"), ("Leon Thomas; COLORS", "Leon Thomas"),
+                        ("Simon & Garfunkel", "Simon & Garfunkel"), ("Portishead", "Portishead")]:
+        assert await details.belongs_to(session, lib.id, name) == under
+
+
 async def test_only_what_is_missing(client, session, shelf, outside):
     _, boss, album, _ = shelf
     r = await client.post(f"/api/v1/music/albums/{album}/match", json={"source": "deezer", "ref": "7", "replace": False}, headers=boss)

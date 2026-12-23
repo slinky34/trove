@@ -27,7 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from trove import __version__
 from trove.models import Album, Library, MusicArtist, Track
-from trove.music.matching import clean_title, key, title_key
+from trove.music.matching import clean_title, first_of, key, title_key
 from trove.music.scan import VARIOUS, MusicScanner, album_artists, say_as_file, set_picture
 from trove.scanner.parsers.base import sort_title_for
 
@@ -292,6 +292,16 @@ async def artist_called(session: AsyncSession, library_id: int, name: str) -> Mu
     return row
 
 
+async def belongs_to(session: AsyncSession, library_id: int, name: str) -> str:
+    """The artist to put something under: for "Coco Jones & Leon Thomas" that's Coco Jones,
+    once she's an artist here herself. Scans do the same."""
+    if not (first := first_of(name)):
+        return name
+    known = await session.scalar(select(MusicArtist.name).where(
+        MusicArtist.library_id == library_id, or_(MusicArtist.key == key(first[0])[:512], MusicArtist.words == key(first[0])[:512])).limit(1))
+    return known or (first[0] if first[1] else name)
+
+
 def _name_album(album: Album, title: str, artist: MusicArtist) -> None:
     album.title, album.sort_title = title[:1024], sort_title_for(title)[:1024]
     album.artist = artist
@@ -351,7 +361,8 @@ async def apply(session: AsyncSession, album: Album, found: AlbumFound, picture:
     """Uses what was found. Without `replace` only what's missing. Returns how many songs changed."""
     changed = 0
     if replace:
-        await set_album(session, album, title=found.title, artist=found.artist or None)
+        artist = await belongs_to(session, album.library_id, found.artist) if found.artist else None
+        await set_album(session, album, title=found.title, artist=artist)
         album.year, album.genre = found.year or album.year, (found.genre or album.genre or "")[:128] or None
         if songs:
             for t, s in pair_songs(await _songs(session, album), found.tracks):

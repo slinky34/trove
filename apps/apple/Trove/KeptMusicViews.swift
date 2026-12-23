@@ -35,7 +35,7 @@ struct KeepButton: View {
 }
 
 /// How a download stands, in words.
-private func standing(_ g: KeptMusic.Group, _ m: KeptMusic) -> String {
+@MainActor private func standing(_ g: KeptMusic.Group, _ m: KeptMusic) -> String {
     let done = m.done(g), lost = Set(g.songs.map(\.id)).filter { m.failed[$0] != nil }.count
     let size = m.size(g).formatted(.byteCount(style: .file))
     if done >= g.songs.count { return "\(count(done, "song")) · \(size)" }
