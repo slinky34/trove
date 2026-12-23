@@ -750,7 +750,7 @@ async def test_source_settings_hide_secrets(client):
     r = await client.put("/api/v1/sources/settings", headers=_auth(token), json={"annas_key": True})
     assert r.json()["annas_key"] is True and r.json()["manga_language"] == "es-la"
     caps = (await client.get("/api/v1/requests/capabilities", headers=_auth(token))).json()
-    assert caps["manga"]["fulfil"] is False and caps["book"]["search"] == "openlibrary"
+    assert caps["manga"]["fulfil"] is False and caps["book"]["search"] == "gutenberg"
 
 
 async def test_auth_status_reports_setup_state(client):
@@ -837,7 +837,7 @@ async def test_book_request_without_source_waits_instead_of_failing(session):
     lib = Library(name="B", path="/tmp", media_type=MediaType.BOOK)
     session.add_all([user, lib])
     await session.flush()
-    await source_settings.save(session, {"book_library_id": lib.id})
+    await source_settings.save(session, {"book_library_id": lib.id, "source_disabled": "gutenberg"})
     req = MediaRequest(user_id=user.id, kind="book", title="Dune", status="approved",
                        payload='{"source": "openlibrary"}')
     session.add(req)
@@ -1868,7 +1868,7 @@ def test_source_order_and_toggles():
 
     cfg = {"libgen_mirrors": "https://lg.test", "prowlarr_url": "http://p", "prowlarr_api_key": "k",
            "abb_hostname": "abb.test", "qbittorrent_url": "http://qb"}
-    assert books.enabled_sources(cfg, "book") == ["libgen", "prowlarr"]
+    assert books.enabled_sources(cfg, "book") == ["libgen", "prowlarr", "gutenberg"]
     assert books.enabled_sources(cfg, "audiobook") == ["prowlarr", "audiobookbay"]
     cfg["source_order"] = "audiobookbay,prowlarr"
     assert books.enabled_sources(cfg, "audiobook") == ["audiobookbay", "prowlarr"]

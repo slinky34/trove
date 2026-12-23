@@ -41,8 +41,8 @@ DEFAULTS: dict[str, Any] = {
     "annas_base_url": "",
     "annas_key": "",
     # Release sources, in priority order (top = tried / ranked first), and the
-    # ones switched off. ids: annas_fast, libgen, prowlarr, audiobookbay.
-    "source_order": "annas_fast,libgen,prowlarr,audiobookbay",
+    # ones switched off. ids: annas_fast, libgen, prowlarr, audiobookbay, gutenberg.
+    "source_order": "annas_fast,libgen,prowlarr,audiobookbay,gutenberg",
     "source_disabled": "",
     # Read language tags like [EN] / [BD FR] from release names when a source
     # gives no language, so they can be filtered.

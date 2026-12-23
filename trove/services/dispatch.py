@@ -302,9 +302,16 @@ async def check_requests() -> None:
         rows = await session.execute(
             select(MediaRequest).where(MediaRequest.status.in_(("approved", "processing")))
         )
+        only_free = books.enabled_sources(await source_settings.load(session), "book") == ["gutenberg"]
+        asked = False
         for req in list(rows.scalars()):
             try:
                 if req.status == "approved":
+                    # Project Gutenberg asks apps to go easy: each is looked for there once, one a round.
+                    if only_free and req.kind == "book" and req.service is None:
+                        if asked or req.note == books.NOT_FREE:
+                            continue
+                        asked = True
                     # Only retry ones that were waiting for something to be set up.
                     if req.service is None and await _can_fulfil(session, req.kind):
                         await fulfil(session, req)

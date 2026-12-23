@@ -3,6 +3,10 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
+## Next
+
+- **Project Gutenberg**: ebook search also finds its free books, which are out of copyright in the USA. There's nothing to set up, and it can be switched off under Settings → Sources → Download sources. A request without a picked file only takes one when the title and author match.
+
 ## 0.41.0
 
 - **Sign in on Apple TV with a code**: the TV shows a code and a picture to scan. Approve it on a computer at `/tv` on your server, or in the iPhone, iPad, Mac or Android app under Settings → Sign in a TV. Nothing but the server's address is typed with the remote, and a password still works.

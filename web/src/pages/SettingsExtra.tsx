@@ -1959,6 +1959,7 @@ const SOURCE_INFO: Record<string, { name: string; desc: string }> = {
   libgen: { name: "Library Genesis", desc: "Ebook search + direct download from your mirrors" },
   prowlarr: { name: "Prowlarr", desc: "Your indexers → qBittorrent / SABnzbd (ebooks and audiobooks)" },
   audiobookbay: { name: "AudiobookBay", desc: "Audiobook releases → qBittorrent" },
+  gutenberg: { name: "Project Gutenberg", desc: "Free ebooks out of copyright, nothing to set up" },
 };
 
 function SourceOrder({ values, set }: {
