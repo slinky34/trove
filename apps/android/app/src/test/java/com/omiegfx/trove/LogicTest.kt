@@ -121,5 +121,10 @@ class RemoteTest {
         val r = report(" It stopped. ", null, "samsung SM-F741U", 36, "360 x 748 dp")
         org.junit.Assert.assertTrue(r.startsWith("What happened:\nIt stopped.\n")); org.junit.Assert.assertTrue("Trove server: not reached" in r); org.junit.Assert.assertFalse("http" in r)
     }
+    /** The server counts versions from the clock, so they don't fit an Int. */
+    @org.junit.Test fun `the TVs are read as the server sends them`() {
+        val t = TroveJson.decodeFromString<TvScreens>("""{"version":1798005409478,"screens":[{"id":"44A25E0B-75FA","name":"Apple TV 4K","now":{"kind":"none","title":"","subtitle":"","chapter":"","item_id":null,"album_id":null,"cover":null,"playing":false,"position":0.0,"duration":0.0,"rate":1.0,"page":null,"pages":null}}]}""")
+        org.junit.Assert.assertEquals(1798005409478L, t.version); org.junit.Assert.assertEquals("Apple TV 4K", t.screens.single().name)
+    }
     @org.junit.Test fun `a code can be typed any way`() = org.junit.Assert.assertEquals("AB2CD3", Remote.tidy(" ab2-cd3x"))
 }

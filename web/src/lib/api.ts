@@ -1002,10 +1002,10 @@ export const api = {
 
   // -- built-in sources ----------------------------------------------------
   sourceSettings: () => request<SourceSettings>("/sources/settings"),
-  setDownloadFolder: (key: string, path: string) =>
-    request<{ library_id: number; name: string; created: boolean; settings: SourceSettings }>("/sources/download-folder", {
+  setDownloadFolder: (key: string, path: string, makeLibrary: boolean | null) =>
+    request<{ library_id: number | null; name: string; path: string; created: boolean; ask: boolean; settings: SourceSettings | null }>("/sources/download-folder", {
       method: "POST",
-      body: JSON.stringify({ key, path }),
+      body: JSON.stringify({ key, path, make_library: makeLibrary }),
     }),
   saveSourceSettings: (body: SourceSettings) =>
     request<SourceSettings>("/sources/settings", { method: "PUT", body: JSON.stringify(body) }),

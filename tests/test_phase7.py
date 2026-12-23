@@ -5,6 +5,8 @@ from __future__ import annotations
 import datetime as dt
 import uuid
 
+from sqlalchemy import select
+
 from tests.conftest import own_password
 from trove.api.v1.series import missing_numbers
 from trove.models import (
@@ -547,6 +549,27 @@ async def test_download_folder_picks_or_makes_a_library(client, session, tmp_pat
     # A folder inside a library, or a library of another type, is refused.
     assert (await client.post(url, headers=h, json={"key": "book_library_id", "path": str(tmp_path / "a" / "sub")})).status_code == 400
     assert (await client.post(url, headers=h, json={"key": "audiobook_library_id", "path": str(tmp_path / "a")})).status_code == 400
+    # A folder that isn't a library is asked about first, and nothing changes.
+    new = str((tmp_path / "new-books").resolve())
+    r = await client.post(url, headers=h, json={"key": "book_library_id", "path": new, "make_library": None})
+    assert r.json()["ask"] and r.json()["library_id"] is None
+    cfg = (await client.get("/api/v1/sources/settings", headers=h)).json()
+    assert cfg["book_library_id"] == a.id and cfg["book_folder"] == ""
+    # "Only save there" keeps it out of the libraries. Saving the page leaves it alone.
+    r = await client.post(url, headers=h, json={"key": "book_library_id", "path": new, "make_library": False})
+    cfg = r.json()["settings"]
+    assert cfg["book_library_id"] is None and cfg["book_folder"] == new
+    cfg = (await client.put("/api/v1/sources/settings", headers=h, json={**cfg, "book_folder": "/etc"})).json()
+    assert cfg["book_folder"] == new
+    from trove.sources.books import _destination
+
+    where = await _destination(session, cfg, "book")
+    assert where.path == new and where.id is None and where not in session
+    assert await session.scalar(select(Library).where(Library.path == new)) is None
+    assert (await client.post(url, headers=h, json={"key": "manga_library_id", "path": new, "make_library": False})).status_code == 400
+    # Picking a library again lets go of the folder.
+    cfg = (await client.put("/api/v1/sources/settings", headers=h, json={**cfg, "book_library_id": a.id})).json()
+    assert cfg["book_library_id"] == a.id and cfg["book_folder"] == ""
     # A new folder becomes a library of the right type and is saved as the destination.
     r = await client.post(url, headers=h, json={"key": "book_library_id", "path": str(tmp_path / "new-books")})
     body = r.json()

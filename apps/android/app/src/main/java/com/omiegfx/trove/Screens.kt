@@ -8,6 +8,7 @@ import android.text.format.Formatter
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -139,7 +140,8 @@ private fun LazyListScope.shelf(title: String, list: List<Item>, all: (() -> Uni
     fun attempt(work: suspend () -> Unit) { if (busy) return; busy = true; session.notice = null; scope.launch { try { work() } catch (e: TroveError) { session.notice = e.message } finally { busy = false } } }
     fun find() = attempt { val u = TroveClient.parseAddress(address) ?: throw TroveError(400, "That doesn't look like a server address."); sso = TroveClient.probe(u); server = u }
     fun enter() = attempt { val s = server!!; val c = if (useKey) TroveClient.signIn(s, secret.trim()) else TroveClient.signIn(s, name.trim(), secret); secret = ""; session.signIn(s, c) }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).safeDrawingPadding().padding(24.dp), Arrangement.Center, Alignment.CenterHorizontally) {
+    // Room for the keyboard goes outside the scrolling, or the box being typed in ends up behind it.
+    Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp), Arrangement.Center, Alignment.CenterHorizontally) {
         Column(Modifier.widthIn(max = 460.dp).fillMaxWidth(), Arrangement.spacedBy(14.dp), Alignment.CenterHorizontally) {
             Box(Modifier.size(96.dp).clip(RoundedCornerShape(22.dp)).background(Brush.linearGradient(listOf(Color(0xFFFF6A5C), Ruby, Color(0xFFB8123A))))) { Image(painterResource(R.drawable.ic_gem), null, Modifier.fillMaxSize()) }
             Text("Trove", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
@@ -319,7 +321,7 @@ private var lastHome: Pair<TroveClient, HomeData>? = null
     Page(library.name) {
         if (feeds?.isEmpty() == true) Empty("No podcasts yet", if (library.mine) "Add some files and they show up here." else "An admin can add them on your Trove server.")
         LazyVerticalGrid(GridCells.Adaptive(130.dp), contentPadding = PaddingValues(16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-            items(feeds ?: emptyList()) { f -> Column(Modifier.clickable { nav.go(Screen.Podcast(f)) }) { Cover(f.imageUrl, f.title ?: "Podcast", 1f); Text(f.title ?: "Podcast", Modifier.padding(top = 6.dp), maxLines = 2); Text("${f.episodes} episodes", style = MaterialTheme.typography.bodySmall, color = Muted) } }
+            items(feeds ?: emptyList()) { f -> Column(Modifier.clickable { nav.go(Screen.Podcast(f)) }) { Cover(f.imageUrl, f.title ?: "Podcast", 1f); Text(f.title ?: "Podcast", Modifier.padding(top = 6.dp), maxLines = 2); Text(if (f.episodes == 1) "1 episode" else "${f.episodes} episodes", style = MaterialTheme.typography.bodySmall, color = Muted) } }
         }
         Waiting(feeds, p, r)
     }
@@ -484,11 +486,16 @@ private var lastHome: Pair<TroveClient, HomeData>? = null
                     Text(title, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleMedium)
                     if (list.size > 1) TextButton({ newest = !newest; prefs.edit().putBoolean("newestFirst", newest).apply() }) { Icon(if (newest) Icons.Filled.ArrowUpward else Icons.Filled.ArrowDownward, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(if (newest) "Newest first" else "Oldest first") }
                 } }
-                items(if (newest) list.reversed() else list, key = { it.id }) { e -> ListItem({ Text(e.label, fontWeight = if (e.read) FontWeight.Normal else FontWeight.SemiBold) }, Modifier.clickable { val now = picked; if (now == null) open(e.id) else if (wants(e)) picked = if (e.id in now) now - e.id else now + e.id },
+                items(if (newest) list.reversed() else list, key = { it.id }) { e -> var held by remember { mutableStateOf(false) }; Box { ListItem({ Text(e.label, fontWeight = if (e.read) FontWeight.Normal else FontWeight.SemiBold) }, Modifier.combinedClickable(onLongClickLabel = "More", onLongClick = { if (picked == null) held = true }) { val now = picked; if (now == null) open(e.id) else if (wants(e)) picked = if (e.id in now) now - e.id else now + e.id },
                     supportingContent = (e.officialTitle ?: e.title.takeIf { it != e.label })?.let { { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
                     leadingContent = picked?.let { now -> { if (wants(e)) Checkbox(e.id in now, { on -> picked = if (on) now + e.id else now - e.id }) else Box(Modifier.size(48.dp), Alignment.Center) { DownloadMark(e.id) } } },
                     trailingContent = if (picked != null) null else { { Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) { DownloadMark(e.id); val p = e.progress?.percent ?: 0.0
-                        if (!e.read && p > 0) Text("${p.toInt()}%", color = Ruby); IconButton({ act { it.markSeries(id, !e.read, listOf(e.id)) } }) { Icon(if (e.read) Icons.Filled.CheckCircle else Icons.Outlined.Circle, if (e.read) "Read. Mark as unread" else "Mark as read", tint = Muted) } } } }) }
+                        if (!e.read && p > 0) Text("${p.toInt()}%", color = Ruby); IconButton({ act { it.markSeries(id, !e.read, listOf(e.id)) } }) { Icon(if (e.read) Icons.Filled.CheckCircle else Icons.Outlined.Circle, if (e.read) "Read. Mark as unread" else "Mark as read", tint = Muted) } } } })
+                    DropdownMenu(held, { held = false }) {
+                        if (s.mediaType == MediaType.COMIC) session.remote.screens.forEach { tv -> DropdownMenuItem({ Text("Read on ${tv.name}") }, { held = false; scope.launch { session.remote.pick(tv.id); if (session.remote.send(TvCommand("open", itemId = e.id))) nav.player = true else failed = session.remote.problem } }) }
+                        if (wants(e)) DropdownMenuItem({ Text("Download") }, { held = false; fetch(listOf(e)) })
+                        DropdownMenuItem({ Text("Details") }, { held = false; nav.go(Screen.Detail(e.id)) })
+                    } } }
             } }
           }
           // Opened out, the story is on one side and its chapters on the other.
@@ -524,7 +531,7 @@ private var lastHome: Pair<TroveClient, HomeData>? = null
         val (waiting, rest) = (list ?: emptyList()).partition { it.status == "pending" }
         if (waiting.isNotEmpty()) item { Text(if (admin) "Waiting for you" else "Waiting for approval", Modifier.padding(16.dp, 16.dp, 16.dp, 4.dp), style = MaterialTheme.typography.titleMedium) }
         items(waiting) { r -> ListItem({ Text(r.title, maxLines = 2) }, supportingContent = { Text(listOfNotNull(r.kind, r.creator, r.requestedBy?.takeIf { admin }?.let { "for $it" }, "already in the library".takeIf { r.inLibrary }).joinToString(" · ")) }, leadingContent = { Cover(art(r.coverUrl), r.title, 2f / 3f, Modifier.width(40.dp), 5.dp) },
-            trailingContent = { if (admin) Row { IconButton({ act { it.markAvailable(r.id) } }) { Icon(Icons.Outlined.LibraryAddCheck, "Mark available: it's in the library already", tint = MaterialTheme.colorScheme.primary) }; IconButton({ act { it.decide(r.id, true) } }) { Icon(Icons.Filled.CheckCircle, "Approve", tint = Color(0xFF2EA95C)) }; IconButton({ act { it.decide(r.id, false) } }) { Icon(Icons.Filled.Cancel, "Decline", tint = MaterialTheme.colorScheme.error) } } else TextButton({ act { it.withdraw(r.id) } }) { Text("Withdraw") } }) }
+            trailingContent = { if (admin) Row { IconButton({ act { it.markAvailable(r.id) } }) { Icon(Icons.Outlined.LibraryAddCheck, "Mark available: it's in the library already", tint = Color(0xFF2F7DE1)) }; IconButton({ act { it.decide(r.id, true) } }) { Icon(Icons.Filled.CheckCircle, "Approve", tint = Color(0xFF2EA95C)) }; IconButton({ act { it.decide(r.id, false) } }) { Icon(Icons.Filled.Cancel, "Decline", tint = MaterialTheme.colorScheme.error) } } else TextButton({ act { it.withdraw(r.id) } }) { Text("Withdraw") } }) }
         if (rest.isNotEmpty()) item { Text("Requests", Modifier.padding(16.dp, 16.dp, 16.dp, 4.dp), style = MaterialTheme.typography.titleMedium) }
         items(rest) { r -> ListItem({ Text(r.title, maxLines = 2) }, supportingContent = { Text(listOfNotNull(r.kind, r.creator, r.note?.takeIf { r.status in listOf("failed", "declined") }).joinToString(" · ")) }, leadingContent = { Cover(art(r.coverUrl), r.title, 2f / 3f, Modifier.width(40.dp), 5.dp) }, trailingContent = { Text(r.status.replaceFirstChar(Char::uppercase)) }) }
     } }

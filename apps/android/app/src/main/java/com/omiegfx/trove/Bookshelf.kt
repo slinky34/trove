@@ -50,8 +50,8 @@ private val lastShelf = HashMap<ShelfTab, Pair<TroveClient, ShelfRows>>()
     val now = going?.items?.firstOrNull(); val shown = if (tab == ShelfTab.READING) going?.let { ShelfRows(it.items.drop(1)) } else rows
     LazyVerticalGrid(GridCells.Adaptive(112.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
         fun line(key: String, body: @Composable () -> Unit) = item(key, { GridItemSpan(maxLineSpan) }) { body() }
-        if (now != null) line("now") { NowReading(now) }
-        line("tabs") { Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) { ShelfTab.entries.forEach { t -> FilterChip(t == tab, { tab = t }, { Text(t.title) }, leadingIcon = { Icon(t.icon, null, Modifier.size(18.dp)) }) } } }
+        // One piece, so the page doesn't stay on the tabs when what you're reading arrives above them.
+        line("top") { Column(verticalArrangement = Arrangement.spacedBy(18.dp)) { if (now != null) NowReading(now); Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) { ShelfTab.entries.forEach { t -> FilterChip(t == tab, { tab = t }, { Text(t.title) }, leadingIcon = { Icon(t.icon, null, Modifier.size(18.dp)) }) } } } }
         if (shown != null) line("count") { Text(when { shown.count > 0 -> "${shown.count} " + if (tab == ShelfTab.SERIES) "series" else if (shown.count == 1) "title" else "titles"; tab == ShelfTab.READING && now == null -> "Nothing in progress yet."; else -> tab.none }, color = Muted) }
         else line("wait") { Box(Modifier.fillMaxWidth().height(220.dp)) { if (tab == ShelfTab.READING) Waiting(null, problem, retry) else Waiting(null, trouble, repeat) } }
         items(shown?.items ?: emptyList(), key = { "$tab-${it.id}" }) { ItemCard(it) }

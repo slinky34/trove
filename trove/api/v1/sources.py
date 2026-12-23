@@ -29,6 +29,9 @@ async def get_settings_(
 class DownloadFolderIn(BaseModel):
     key: str  # book_library_id | audiobook_library_id | manga_library_id
     path: str
+    # What to do with a folder that isn't a library: make it one, scanned and watched
+    # (True), only save there (False), or say so and change nothing (None).
+    make_library: bool | None = True
 
 
 @router.post("/download-folder")
@@ -41,7 +44,8 @@ async def set_download_folder(
     """Send one kind of download to a server folder.
 
     A folder that already is a library selects that library. A folder outside every
-    library becomes a new library of the right type, so what lands there shows up."""
+    library becomes a new library of the right type, so what lands there shows up,
+    unless the caller asked for something else (see make_library)."""
     import os
     from pathlib import Path
 
@@ -74,12 +78,23 @@ async def set_download_folder(
     if library is not None and library.media_type != media:
         raise HTTPException(400, f"{folder} is the {library.name} library, which holds "
                                  f"{library.media_type.value}s, not {media.value}s.")
+    if library is None and body.make_library is None:
+        return {"library_id": None, "name": folder.name or label, "path": str(folder), "created": False,
+                "ask": True, "settings": None}
+    plain = {"book_library_id": "book_folder", "audiobook_library_id": "audiobook_folder"}.get(body.key)
+    if library is None and body.make_library is False:
+        if plain is None:
+            raise HTTPException(400, "Manga needs a library, so Trove can keep track of its chapters.")
+        values = await source_settings.save(session, {body.key: None, plain: str(folder)})
+        await session.commit()
+        return {"library_id": None, "name": folder.name or label, "path": str(folder), "created": False,
+                "ask": False, "settings": source_settings.public(values)}
     if library is None:
         library = Library(name=folder.name or label, path=str(folder), media_type=media, fetch_metadata=True)
         session.add(library)
         await session.flush()
         created = True
-    values = await source_settings.save(session, {body.key: library.id})
+    values = await source_settings.save(session, {body.key: library.id, **({plain: ""} if plain else {})})
     await session.commit()
     if created:
         background.add_task(run_scan, library.id)
@@ -87,7 +102,7 @@ async def set_download_folder(
         from trove.extensions.runtime import start_if_enabled
 
         background.add_task(start_if_enabled)
-    return {"library_id": library.id, "name": library.name, "created": created,
+    return {"library_id": library.id, "name": library.name, "path": str(folder), "created": created, "ask": False,
             "settings": source_settings.public(values)}
 
 
@@ -102,6 +117,12 @@ async def put_settings(
             lib = await session.get(Library, int(body[key]))
             if lib is None:
                 raise HTTPException(400, f"No library with id {body[key]}")
+    # A plain folder is set, and checked, by /download-folder. Here it can only be cleared.
+    for key, plain in (("book_library_id", "book_folder"), ("audiobook_library_id", "audiobook_folder")):
+        if body.get(key):
+            body[plain] = ""
+        elif body.get(plain):
+            del body[plain]
     from trove.officialorder import clean_cookie
 
     for key, site in (("lezhin_cookie", "Lezhin"), ("mrblue_cookie", "Mr.Blue")):

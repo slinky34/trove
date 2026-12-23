@@ -75,7 +75,12 @@ struct RemoteImage<Placeholder: View>: View {
             for wait in [0, 1, 4] {
                 if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
                 if Task.isCancelled { return }
-                do { image = try await ImageLoader.shared.image(url, client: session.client, maxPixels: maxPixels); return }
+                do {
+                    let loaded = try await ImageLoader.shared.image(url, client: session.client, maxPixels: maxPixels)
+                    // One that arrives late belongs to what was shown before.
+                    if !Task.isCancelled { image = loaded }
+                    return
+                }
                 catch TroveError.http(let code, _) where code == 404 || code == 415 { return }
                 catch {}
             }

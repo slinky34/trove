@@ -843,7 +843,7 @@ a.activity-row:hover { background: var(--surface-2); }
 }
 .fold-head:hover:not(:disabled) { background: none; color: var(--accent-2); }
 .fold-chev { color: var(--muted); transition: transform .18s var(--ease); flex: none; }
-.fold.open .fold-chev { transform: rotate(90deg); }
+.fold.open > .fold-head .fold-chev { transform: rotate(90deg); }
 .fold-title { flex: 1; min-width: 0; }
 .fold-meta { font-size: 12.5px; font-weight: 500; color: var(--muted); }
 .fold-meta.ok { color: var(--success); }
@@ -851,7 +851,7 @@ a.activity-row:hover { background: var(--surface-2); }
 @media (max-width: 640px) { .fold-body { padding-left: 4px; } }
 .provider.foldable .provider-head { cursor: pointer; gap: 10px; align-items: flex-start; }
 .provider.foldable .provider-head .fold-chev { margin-top: 2px; }
-.provider.foldable.open .fold-chev { transform: rotate(90deg); }
+.provider.foldable.open > .provider-head .fold-chev { transform: rotate(90deg); }
 .provider.foldable:not(.open) { padding-bottom: 12px; }
 
 /* Music artist page (Apple Music style) */
@@ -1572,7 +1572,13 @@ html.comic-open, html.comic-open body { background: #000; overscroll-behavior: n
 }
 .panel-fold-head > button:hover:not(:disabled) { background: none; color: var(--accent-2); }
 .panel-fold-head h3 { margin: 0; flex: 1; min-width: 0; white-space: normal; }
-.panel-fold.open .fold-chev { transform: rotate(90deg); }
+.panel-fold.open > .panel-fold-head .fold-chev { transform: rotate(90deg); }
+@media (max-width: 640px) {
+  /* What's beside the heading goes under it. */
+  .panel-fold-head { flex-wrap: wrap; row-gap: 0; }
+  .panel-fold-head > button { flex: 1 1 100%; }
+  .panel-fold.open > .panel-fold-head > :last-child:not(:first-child) { margin: 0 0 12px; }
+}
 .panel-fold-body { display: block; }
 .panel-fold-body > :first-child { margin-top: 0; }
 

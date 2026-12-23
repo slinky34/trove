@@ -1043,7 +1043,7 @@ const SOURCE_SECTIONS: { title: string; intro: string; test?: string; fields: Fi
   {
     title: "Where downloads go",
     intro:
-      "Requested items are saved here. Pick a library, or Browse to any folder on the server: one that isn't a library yet becomes one, so its downloads show up. Trove must be able to write to it (mount it read-write).",
+      "Requested items are saved here. Pick a library, or Browse to any folder on the server: if it isn't a library yet, Trove asks whether to make it one, scanned and watched. Trove must be able to write to it (mount it read-write).",
     fields: [
       { key: "book_library_id", label: "Ebooks", kind: "library", media: "book" },
       { key: "audiobook_library_id", label: "Audiobooks", kind: "library", media: "audiobook" },
@@ -1097,14 +1097,15 @@ const SOURCE_SECTIONS: { title: string; intro: string; test?: string; fields: Fi
   {
     title: "Indexers & download clients (optional)",
     intro:
-      "For audiobooks, and for ebooks that the direct sources don't have. Prowlarr searches your indexers, then qBittorrent or SABnzbd downloads. Trove files the finished download into the library above, so both containers must share the downloads folder.",
+      "For audiobooks, and for ebooks that the direct sources don't have. Prowlarr searches your indexers, then qBittorrent or SABnzbd downloads. Trove files the finished download into the library above (audiobooks as Author, then Book, then the files), so both containers must share the downloads folder.",
     test: "prowlarr",
     fields: [
       { key: "prowlarr_url", label: "Prowlarr URL", kind: "text", placeholder: "http://prowlarr:9696" },
       { key: "prowlarr_api_key", label: "Prowlarr API key", kind: "secret" },
       { key: "qbittorrent_url", label: "qBittorrent URL", kind: "text", placeholder: "http://qbittorrent:8080" },
-      { key: "qbittorrent_username", label: "qBittorrent username", kind: "text" },
-      { key: "qbittorrent_password", label: "qBittorrent password", kind: "secret" },
+      { key: "qbittorrent_api_key", label: "qBittorrent API key", kind: "secret", help: "From qBittorrent's own settings, under Web UI. Needs qBittorrent 5.2 or newer." },
+      { key: "qbittorrent_username", label: "qBittorrent username (only without an API key)", kind: "text" },
+      { key: "qbittorrent_password", label: "qBittorrent password (only without an API key)", kind: "secret" },
       { key: "sabnzbd_url", label: "SABnzbd URL", kind: "text", placeholder: "http://sabnzbd:8080" },
       { key: "sabnzbd_api_key", label: "SABnzbd API key", kind: "secret" },
       { key: "client_download_path", label: "Downloads folder, as Trove sees it", kind: "text", placeholder: "/downloads", help: "The download clients' completed folder, mounted into Trove at this path." },
@@ -1220,6 +1221,9 @@ export function ChapterOrderPanel() {
   );
 }
 
+/** Where a download goes when its folder was picked but not made a library. */
+const PLAIN_FOLDER: Record<string, string> = { book_library_id: "book_folder", audiobook_library_id: "audiobook_folder" };
+
 export function SourcesPanel() {
   const [values, setValues] = useState<Record<string, string | number | boolean | null> | null>(null);
   const [libraries, setLibraries] = useState<{ id: number; name: string; media_type: string; path: string }[]>([]);
@@ -1228,6 +1232,8 @@ export function SourcesPanel() {
   const [tests, setTests] = useState<Record<string, string>>({});
   const [picking, setPicking] = useState<{ key: string; label: string; start: string } | null>(null);
   const [folderNote, setFolderNote] = useState<string | null>(null);
+  // A folder that was picked and isn't a library: what to do with it is asked first.
+  const [asking, setAsking] = useState<{ key: string; label: string; path: string } | null>(null);
 
   useEffect(() => {
     api.sourceSettings().then(setValues).catch(() => undefined);
@@ -1249,25 +1255,58 @@ export function SourcesPanel() {
     }
   }
 
+  async function chooseFolder(which: { key: string; label: string }, path: string, makeLibrary: boolean | null) {
+    try {
+      const r = await api.setDownloadFolder(which.key, path, makeLibrary);
+      if (r.ask) {
+        setAsking({ key: which.key, label: which.label, path: r.path });
+        return;
+      }
+      setAsking(null);
+      const plain = PLAIN_FOLDER[which.key];
+      setValues((v) => ({ ...(v ?? {}), [which.key]: r.library_id, ...(plain ? { [plain]: r.library_id ? "" : r.path } : {}) }));
+      setLibraries(await api.libraries());
+      setFolderNote(r.created
+        ? `${which.label} now download to ${r.path}. It's a new library, "${r.name}", and its first scan is running.`
+        : r.library_id
+          ? `${which.label} now download to ${r.path} (the ${r.name} library).`
+          : `${which.label} now download to ${r.path}. It isn't a library, so they won't show up in Trove.`);
+    } catch (err) {
+      setAsking(null);
+      setFolderNote(msg(err, "Couldn't use that folder"));
+    }
+  }
+
   return (
     <>
+    {asking && (
+      <div className="modal-backdrop" onClick={() => setAsking(null)}>
+        <div className="modal" role="dialog" aria-label="Make this folder a library?" onClick={(e) => e.stopPropagation()}>
+          <h3>Make this folder a library?</h3>
+          <p><code>{asking.path}</code> isn't a library yet.</p>
+          <p className="muted">
+            As a library, Trove scans it now, watches it for new files, and shows what's in it.
+            {PLAIN_FOLDER[asking.key]
+              ? ` Otherwise ${asking.label.toLowerCase()} are only saved there and don't show up in Trove.`
+              : " Manga needs a library, so Trove can keep track of its chapters."}
+          </p>
+          <div className="row" style={{ justifyContent: "flex-end", flexWrap: "wrap" }}>
+            <button type="button" onClick={() => setAsking(null)}>Cancel</button>
+            {PLAIN_FOLDER[asking.key] && (
+              <button type="button" onClick={() => void chooseFolder(asking, asking.path, false)}>Only save there</button>
+            )}
+            <button type="button" className="primary" onClick={() => void chooseFolder(asking, asking.path, true)}>Make it a library</button>
+          </div>
+        </div>
+      </div>
+    )}
     {picking && (
       <FolderPicker
         initial={picking.start}
         onClose={() => setPicking(null)}
-        onPick={async (path) => {
-          const which = picking;
+        onPick={(path) => {
           setPicking(null);
-          try {
-            const r = await api.setDownloadFolder(which.key, path);
-            setValues((v) => ({ ...(v ?? {}), [which.key]: r.library_id }));
-            setLibraries(await api.libraries());
-            setFolderNote(r.created
-              ? `${which.label} now download to ${path}. It's a new library, "${r.name}", and its first scan is running.`
-              : `${which.label} now download to ${path} (the ${r.name} library).`);
-          } catch (err) {
-            setFolderNote(msg(err, "Couldn't use that folder"));
-          }
+          void chooseFolder(picking, path, null);
         }}
       />
     )}
@@ -1317,16 +1356,21 @@ export function SourcesPanel() {
                     <span style={{ minWidth: 180 }}>{f.label}</span>
                     <select
                       value={values[f.key] ? String(values[f.key]) : ""}
-                      onChange={(e) => set(f.key, e.target.value ? Number(e.target.value) : null)}
+                      onChange={(e) => {
+                        set(f.key, e.target.value ? Number(e.target.value) : null);
+                        if (PLAIN_FOLDER[f.key]) set(PLAIN_FOLDER[f.key], "");
+                      }}
                     >
-                      <option value="">— not set (requests wait) —</option>
+                      <option value="">
+                        {values[PLAIN_FOLDER[f.key]] ? `${values[PLAIN_FOLDER[f.key]]} (not a library)` : "— not set (requests wait) —"}
+                      </option>
                       {options.map((l) => (
                         <option key={l.id} value={l.id}>{l.name} ({l.path})</option>
                       ))}
                     </select>
                     <button
                       type="button"
-                      title="Pick any folder on the server; one that isn't a library yet becomes one"
+                      title="Pick any folder on the server; Trove asks before making it a library"
                       onClick={() => setPicking({ key: f.key, label: f.label, start: options.find((l) => l.id === values[f.key])?.path ?? "/" })}
                     >
                       Browse…

@@ -17,6 +17,7 @@ from __future__ import annotations
 import html
 import logging
 import re
+from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
 from urllib.parse import urljoin, urlparse
@@ -32,7 +33,6 @@ GET_RE = re.compile(
 )
 ROW_RE = re.compile(r"<tr[^>]*>(.*?)</tr>", re.S | re.I)
 CELL_RE = re.compile(r"<td[^>]*>(.*?)</td>", re.S | re.I)
-TAG_RE = re.compile(r"<[^>]+>")
 
 
 LANG_NAMES = {
@@ -66,8 +66,29 @@ def _mirrors(cfg: dict[str, Any]) -> list[str]:
 
 def _text(cell: str) -> str:
     # Libgen nests edition/series info in <font>/<i>; the first line is the title.
-    first = re.split(r"<br\s*/?>", cell, maxsplit=1)[0]
-    return html.unescape(re.sub(r"\s+", " ", TAG_RE.sub(" ", first))).strip()
+    # A real parser, since its tooltips have tags of their own inside an attribute.
+    lines = _Lines()
+    lines.feed(cell)
+    lines.close()
+    for line in "".join(lines.out).split("\n"):
+        if text := " ".join(line.split()):
+            return text
+    return ""
+
+
+class _Lines(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.out: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: Any) -> None:
+        self.out.append("\n" if tag == "br" else " ")
+
+    def handle_endtag(self, tag: str) -> None:
+        self.out.append(" ")
+
+    def handle_data(self, data: str) -> None:
+        self.out.append(re.sub(r"\s+", " ", data))
 
 
 def _client(referer: str | None = None) -> httpx.AsyncClient:

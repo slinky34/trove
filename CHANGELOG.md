@@ -6,7 +6,7 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 ## 0.41.0
 
 - **Sign in on Apple TV with a code**: the TV shows a code and a picture to scan. Approve it on a computer at `/tv` on your server, or in the iPhone, iPad, Mac or Android app under Settings → Sign in a TV. Nothing but the server's address is typed with the remote, and a password still works.
-- **Your phone, tablet or Mac as the TV's remote**: with Trove open on the TV and signed in to the same account, a TV button shows in the player. Pick the TV and what's playing carries on there, and whatever you play next goes there too. Play, pause, skip, seek, speed and pages of a comic work from the device in your hand, and comics have "Read on" your TV. Everything goes through your own server.
+- **Your phone, tablet or Mac as the TV's remote**: with Trove open on the TV and signed in to the same account, a TV button shows in the player. Pick the TV and what's playing carries on there, and whatever you play next goes there too. Play, pause, skip, seek, speed and pages of a comic work from the device in your hand, and comics have "Read on" your TV (hold a chapter to find it). Everything goes through your own server.
 - **Fix music details and covers**, like books and comics: an album has Find metadata, which looks it up on Deezer, Apple Music and MusicBrainz, and Edit, for its title, artist, year, genre and cover. Song names and numbers can be fixed from the match or one by one. Artists have pictures now, and two spellings of one artist can be put together. A music library in Settings has "Fill in missing metadata" for covers, years, genres and pictures. What you choose is kept through scans, "Go back to what the files say" undoes it, and the music files are never changed.
 - **AirPlay** is on the Mac too, and in the small player at the bottom on iPhone, iPad and Mac.
 - iPad: the player's controls no longer run off the edge of its window when the iPad is upright.
@@ -21,8 +21,14 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 - **Mark available**: a request for something that's in the library already can be marked available instead of approved, so nothing is downloaded. Trove points out the ones it seems to have. On the website and in the apps.
 - **Sign-up links show who used them**, and when, in Settings under Users.
 - **Personal libraries** can be turned on or off for each person right in the list of users. When it's off, My libraries leaves the menus of the website and the apps. What someone already has stays readable.
+- **Downloads ask first**: pick a folder that isn't a library under Settings → Sources → Where downloads go, and Trove asks whether to make it a library, scanned and watched, or only save there.
+- **Audiobook downloads** are filed as Author, then Book, then the files, also when the search result named no author: the audio files say who wrote it. A book on several discs keeps every file, when they were numbered from 1 on each.
+- **qBittorrent** can be connected with an API key (qBittorrent 5.2 or newer) instead of a username and password.
+- Search results no longer show web code in place of a title, which also ended up in the names of saved files.
 - **Report a problem**, in the menu under your name and in the apps' Settings, puts together the versions and the kind of device for you to send. Your name, your server's address and your library aren't in it.
 - The apps say when your server is too old for something, and Settings shows its version.
+- Android: the keyboard no longer covers what you're typing when signing in.
+- iPhone, iPad and Mac: a podcast or audiobook without a cover no longer shows the last song's.
 - Android: the music player fits the screen of a Galaxy Z Flip and other short, wide screens.
 
 ## 0.40.3

@@ -13,8 +13,12 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -90,6 +94,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable private fun Main(askNotifications: () -> Unit) {
     val nav = remember { Nav() }; val holder = rememberSaveableStateHolder()
     var asked by remember { mutableStateOf(false) }
@@ -111,13 +116,15 @@ class MainActivity : ComponentActivity() {
         BackHandler(!nav.atHome && nav.reading == null && !nav.player) { nav.back() }
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val wide = maxWidth >= 640.dp
-            Row(Modifier.fillMaxSize()) {
+            val typing = WindowInsets.isImeVisible
+            Row(Modifier.fillMaxSize().imePadding()) {
                 if (wide) NavigationRail { nav.shown.forEach { i -> val t = Tab.entries[i]; NavigationRailItem(nav.tabIndex == i, { nav.choose(i) }, { Icon(t.icon, null) }, label = { Text(t.label) }) } }
                 Column(Modifier.weight(1f)) {
                     Box(Modifier.weight(1f)) { val s = nav.current; holder.SaveableStateProvider("${nav.tabIndex}/${nav.depth}/$s") { ScreenFor(s) } }
                     val bar = if (wide) Modifier.navigationBarsPadding() else Modifier
-                    if (session.remote.screen != null) TvBar(bar) { nav.player = true } else if (session.player.item != null) MiniPlayer(bar) { nav.player = true } else SongBar(bar) { nav.player = true }
-                    if (!wide) NavigationBar { nav.shown.forEach { i -> val t = Tab.entries[i]; NavigationBarItem(nav.tabIndex == i, { nav.choose(i) }, { Icon(t.icon, null) }, label = { Text(t.label, maxLines = 1) }) } }
+                    // With the keyboard up there's little room left, and it's for what is being typed.
+                    if (typing) {} else if (session.remote.screen != null) TvBar(bar) { nav.player = true } else if (session.player.item != null) MiniPlayer(bar) { nav.player = true } else SongBar(bar) { nav.player = true }
+                    if (!wide && !typing) NavigationBar { nav.shown.forEach { i -> val t = Tab.entries[i]; NavigationBarItem(nav.tabIndex == i, { nav.choose(i) }, { Icon(t.icon, null) }, label = { Text(t.label, maxLines = 1) }) } }
                 }
             }
             if (nav.player) { if (session.remote.screen != null) RemoteScreen { nav.player = false } else if (session.player.item == null && session.songs.song != null) SongScreen { nav.player = false } else PlayerScreen { nav.player = false } }

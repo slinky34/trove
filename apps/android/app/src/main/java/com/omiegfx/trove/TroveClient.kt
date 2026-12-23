@@ -178,7 +178,7 @@ class TroveClient(val base: HttpUrl, @Volatile private var credential: Credentia
     fun website(page: String) = base.toString().trimEnd('/') + "/#" + page
 
     // Apple TVs. Trove 0.41 and later.
-    suspend fun tvs(since: Int, wait: Int): TvScreens = get("/remote/screens", "since" to since, "wait" to wait)
+    suspend fun tvs(since: Long, wait: Int): TvScreens = get("/remote/screens", "since" to since, "wait" to wait)
     suspend fun command(screen: String, c: TvCommand) { send("POST", "/remote/screens/$screen/commands", c) }
     suspend fun waitingTv(code: String): String = get<JsonObject>("/auth/code/$code").let { (it["name"] as? JsonPrimitive)?.content ?: "Apple TV" }
     suspend fun approveTv(code: String, allow: Boolean) { send("POST", "/auth/code/$code", buildJsonObject { put("allow", allow) }) }

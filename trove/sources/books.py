@@ -347,6 +347,10 @@ async def test(cfg: dict[str, Any], name: str) -> str:
 async def _destination(session: AsyncSession, cfg: dict[str, Any], kind: str) -> Library:
     key = "audiobook_library_id" if kind == "audiobook" else "book_library_id"
     library = await session.get(Library, cfg.get(key) or 0)
+    folder = cfg.get("audiobook_folder" if kind == "audiobook" else "book_folder")
+    if library is None and folder:
+        # Asked for as a plain folder: saved there, never scanned. Not added to the database.
+        return Library(name=folder, path=folder)
     if library is None:
         from trove.services.registry import ServiceNotConnected
 
@@ -431,7 +435,9 @@ def _check_prowlarr_payload(cfg: dict[str, Any], payload: dict[str, Any]) -> Non
         raise BookSourceError("This release has no download link")
 
 
-async def _rescan(library_id: int) -> None:
+async def _rescan(library_id: int | None) -> None:
+    if library_id is None:
+        return
     from trove.api.v1.libraries import run_scan
 
     asyncio.get_running_loop().create_task(run_scan(library_id))
@@ -445,9 +451,11 @@ class _Qbit:
         self.cfg = cfg
         self.base = cfg["qbittorrent_url"].rstrip("/")
         # qBittorrent's CSRF check wants a matching Referer/Origin.
-        self.client = httpx.AsyncClient(
-            timeout=TIMEOUT, headers={"Referer": self.base, "Origin": self.base}
-        )
+        headers = {"Referer": self.base, "Origin": self.base}
+        self.key = (cfg.get("qbittorrent_api_key") or "").strip()
+        if self.key:
+            headers["Authorization"] = f"Bearer {self.key}"
+        self.client = httpx.AsyncClient(timeout=TIMEOUT, headers=headers)
 
     async def __aenter__(self) -> _Qbit:
         return self
@@ -456,6 +464,15 @@ class _Qbit:
         await self.client.aclose()
 
     async def login(self) -> None:
+        if self.key:
+            # A key goes along with every call, and signing in with one is refused.
+            try:
+                r = await self.client.get(f"{self.base}/api/v2/app/version")
+            except httpx.HTTPError as exc:
+                raise BookSourceError(f"Couldn't reach qBittorrent: {exc}") from exc
+            if r.status_code >= 400:
+                raise BookSourceError("qBittorrent didn't accept the API key. It needs qBittorrent 5.2 or newer.")
+            return
         try:
             r = await self.client.post(
                 f"{self.base}/api/v2/auth/login",
@@ -552,6 +569,27 @@ def _local(cfg: dict[str, Any], client_path: str) -> Path | None:
     return None
 
 
+def _audiobook_folder(files: list[Path], author: str | None, title: str) -> tuple[str, str]:
+    """The author and book an audiobook is filed under. A release found by its name
+    comes with no author, so its own files say who wrote it and what it's called."""
+    if (author or "").strip():
+        return safe_name(author or ""), safe_name(title)
+    import mutagen
+
+    for f in files[:5]:
+        try:
+            tags = mutagen.File(f, easy=True) or {}
+        except Exception:  # noqa: BLE001 - damaged files raise all sorts
+            continue
+
+        def one(*keys: str, tags: Any = tags) -> str:
+            return next((str(v).strip() for k in keys for v in (tags.get(k) or []) if str(v).strip()), "")
+
+        if who := one("albumartist", "artist"):
+            return safe_name(who), safe_name(one("album") or title)
+    return "Unknown Author", safe_name(title)
+
+
 def import_download(
     source: Path, library: Library, kind: str, author: str | None, title: str
 ) -> int:
@@ -560,7 +598,7 @@ def import_download(
     if kind == "audiobook":
         wanted = [p for p in files if p.suffix.lower() in AUDIO_EXTS]
         extras = [p for p in files if p.suffix.lower() in (".jpg", ".jpeg", ".png")]
-        dest = Path(library.path) / safe_name(author or "Unknown Author") / safe_name(title)
+        dest = Path(library.path).joinpath(*_audiobook_folder(wanted, author, title))
     else:
         by_ext = {p.suffix.lower(): p for p in files if p.suffix.lower() in EBOOK_EXTS}
         best = next(
@@ -571,8 +609,12 @@ def import_download(
     if not wanted:
         raise BookSourceError("The download finished but had no usable files")
     dest.mkdir(parents=True, exist_ok=True)
+    names = [f.name for f in wanted]
     for f in wanted + extras[:1]:
         name = f.name if kind == "audiobook" else safe_name(title) + f.suffix.lower()
+        if kind == "audiobook" and names.count(f.name) > 1:
+            # CD1/01.mp3 and CD2/01.mp3 are two parts of one book.
+            name = " - ".join(f.relative_to(source).parts)
         target = dest / name
         if not target.exists():
             shutil.copy2(f, target)

@@ -33,7 +33,7 @@ import kotlinx.serialization.Serializable
 @Serializable data class NowOnTv(val kind: String = "none", val title: String = "", val subtitle: String = "", val chapter: String = "", val itemId: Int? = null, val albumId: Int? = null, val cover: String? = null,
     val playing: Boolean = false, val position: Double = 0.0, val duration: Double = 0.0, val rate: Double = 1.0, val page: Int? = null, val pages: Int? = null)
 @Serializable data class TvScreen(val id: String, val name: String, val now: NowOnTv = NowOnTv())
-@Serializable data class TvScreens(val version: Int = 0, val screens: List<TvScreen> = emptyList())
+@Serializable data class TvScreens(val version: Long = 0, val screens: List<TvScreen> = emptyList())
 /** `do`: open, songs, toggle, play, pause, seek, skip, next, previous, rate or close. */
 @Serializable data class TvCommand(val `do`: String, val value: Double? = null, val itemId: Int? = null, val songIds: List<Int>? = null)
 
@@ -45,7 +45,7 @@ class Remote(private val session: Session) {
     var problem by mutableStateOf<String?>(null); private set
     val screen get() = screens.firstOrNull { it.id == picked }
     private var heard = 0L
-    private var version = 0
+    private var version = 0L
     private var work: Job? = null
 
     /** Where it is by now: the TV says so only when something changes. */
@@ -56,13 +56,13 @@ class Remote(private val session: Session) {
         work = session.scope.launch {
             while (isActive) {
                 val c = session.client ?: return@launch
-                try { took(c.tvs(version, if (version == 0) 0 else 20)) }
+                try { took(c.tvs(version, if (version == 0L) 0 else 20)) }
                 // A server from before this has nothing here, so it's asked rarely.
-                catch (e: TroveError) { version = 0; delay(if (e.temporary) 5_000 else 60_000) }
+                catch (e: TroveError) { version = 0L; delay(if (e.temporary) 5_000 else 60_000) }
             }
         }
     }
-    fun stop() { work?.cancel(); work = null; version = 0 }
+    fun stop() { work?.cancel(); work = null; version = 0L }
     fun forget() { stop(); screens = emptyList(); picked = null; problem = null }
     private fun took(s: TvScreens) {
         version = s.version; screens = s.screens; heard = SystemClock.elapsedRealtime()

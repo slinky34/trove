@@ -29,17 +29,21 @@ export default function PodcastsPage({
 }) {
   const { feedId } = useParams();
   const [feeds, setFeeds] = useState<PodcastFeed[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const podcastLibraries = libraries.filter((l) => l.media_type === "podcast");
 
-  const refresh = () => api.podcastFeeds().then(setFeeds).catch(() => undefined);
+  const refresh = () => api.podcastFeeds().then(setFeeds).catch(() => undefined).finally(() => setLoaded(true));
   useEffect(() => {
     void refresh();
   }, []);
 
   if (feedId) {
     const feed = feeds.find((f) => f.id === Number(feedId));
-    return feed ? <Episodes feed={feed} user={user} onChanged={refresh} /> : <p className="muted">Loading…</p>;
+    if (feed) return <Episodes feed={feed} user={user} onChanged={refresh} />;
+    return loaded
+      ? <p className="muted">This podcast was removed, or it isn't shared with you. <Link to="/">Go home</Link></p>
+      : <p className="muted">Loading…</p>;
   }
 
   return (
