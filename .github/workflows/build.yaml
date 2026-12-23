@@ -38,6 +38,8 @@ jobs:
           node-version: '22'
       - run: npm ci --no-audit --no-fund
         working-directory: web
+      - run: npm run lint
+        working-directory: web
       - run: npm run build
         working-directory: web
 

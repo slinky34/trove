@@ -770,6 +770,8 @@ function TrackingSection() {
   type Edit = { sync: boolean; library_ids: number[] | null };
   const [edits, setEdits] = useState<Record<string, Edit>>({});
   const [savedFor, setSavedFor] = useState<string | null>(null);
+  const [syncing, setSyncing] = useState<string | null>(null);
+  const [syncNote, setSyncNote] = useState<Record<string, string>>({});
   if (!rows) return null;
   const connected = rows.filter((r) => r.connected).length;
 
@@ -788,8 +790,6 @@ function TrackingSection() {
     setEdits((x) => ({ ...x, [t.provider]: { ...(x[t.provider] ?? { sync: t.sync, library_ids: t.library_ids }), ...body } }));
     setSavedFor(null);
   };
-  const [syncing, setSyncing] = useState<string | null>(null);
-  const [syncNote, setSyncNote] = useState<Record<string, string>>({});
   const syncNow = async (t: Tracker) => {
     setSyncing(t.provider);
     setErr(null);
