@@ -213,7 +213,7 @@ private var lastHome: Pair<TroveClient, HomeData>? = null
     Page("Library") {
         LazyColumn(Modifier.fillMaxSize()) {
             items(libs ?: emptyList()) { l -> Line(when (l.mediaType) { MediaType.BOOK -> Icons.Outlined.Book; MediaType.AUDIOBOOK -> Icons.Outlined.Headphones; MediaType.COMIC -> Icons.Outlined.AutoStories; MediaType.PODCAST -> Icons.Outlined.Mic }, l.name, "${l.itemCount}", if (l.owner == null) null else if (!l.mine) "Shared by ${l.owner}" else if (l.shared) "Yours, shared" else "Only you") { nav.go(Screen.LibraryItems(l)) } }
-            item { Line(Icons.Outlined.CreateNewFolder, "My libraries", "") { nav.go(Screen.MyLibraries) } }
+            if (session.user?.ownLibraries != false || libs.orEmpty().any { it.mine }) item { Line(Icons.Outlined.CreateNewFolder, "My libraries", "") { nav.go(Screen.MyLibraries) } }
             if (session.hasMusic) item { Line(Icons.Outlined.AddComment, "Requests", "") { nav.go(Screen.Requests) } }
             items(shelves ?: emptyList()) { s -> Line(Icons.Outlined.CollectionsBookmark, s.name, "${s.count}") { nav.go(Screen.ShelfItems(s)) } }
             if (session.hasMusic) item { Line(Icons.Outlined.MusicNote, "Downloaded music", "${session.music.files.size}") { nav.go(Screen.KeptMusic) } }
@@ -523,8 +523,8 @@ private var lastHome: Pair<TroveClient, HomeData>? = null
         }
         val (waiting, rest) = (list ?: emptyList()).partition { it.status == "pending" }
         if (waiting.isNotEmpty()) item { Text(if (admin) "Waiting for you" else "Waiting for approval", Modifier.padding(16.dp, 16.dp, 16.dp, 4.dp), style = MaterialTheme.typography.titleMedium) }
-        items(waiting) { r -> ListItem({ Text(r.title, maxLines = 2) }, supportingContent = { Text(listOfNotNull(r.kind, r.creator, r.requestedBy?.takeIf { admin }?.let { "for $it" }).joinToString(" · ")) }, leadingContent = { Cover(art(r.coverUrl), r.title, 2f / 3f, Modifier.width(40.dp), 5.dp) },
-            trailingContent = { if (admin) Row { IconButton({ act { it.decide(r.id, true) } }) { Icon(Icons.Filled.CheckCircle, "Approve", tint = Color(0xFF2EA95C)) }; IconButton({ act { it.decide(r.id, false) } }) { Icon(Icons.Filled.Cancel, "Decline", tint = MaterialTheme.colorScheme.error) } } else TextButton({ act { it.withdraw(r.id) } }) { Text("Withdraw") } }) }
+        items(waiting) { r -> ListItem({ Text(r.title, maxLines = 2) }, supportingContent = { Text(listOfNotNull(r.kind, r.creator, r.requestedBy?.takeIf { admin }?.let { "for $it" }, "already in the library".takeIf { r.inLibrary }).joinToString(" · ")) }, leadingContent = { Cover(art(r.coverUrl), r.title, 2f / 3f, Modifier.width(40.dp), 5.dp) },
+            trailingContent = { if (admin) Row { IconButton({ act { it.markAvailable(r.id) } }) { Icon(Icons.Outlined.LibraryAddCheck, "Mark available: it's in the library already", tint = MaterialTheme.colorScheme.primary) }; IconButton({ act { it.decide(r.id, true) } }) { Icon(Icons.Filled.CheckCircle, "Approve", tint = Color(0xFF2EA95C)) }; IconButton({ act { it.decide(r.id, false) } }) { Icon(Icons.Filled.Cancel, "Decline", tint = MaterialTheme.colorScheme.error) } } else TextButton({ act { it.withdraw(r.id) } }) { Text("Withdraw") } }) }
         if (rest.isNotEmpty()) item { Text("Requests", Modifier.padding(16.dp, 16.dp, 16.dp, 4.dp), style = MaterialTheme.typography.titleMedium) }
         items(rest) { r -> ListItem({ Text(r.title, maxLines = 2) }, supportingContent = { Text(listOfNotNull(r.kind, r.creator, r.note?.takeIf { r.status in listOf("failed", "declined") }).joinToString(" · ")) }, leadingContent = { Cover(art(r.coverUrl), r.title, 2f / 3f, Modifier.width(40.dp), 5.dp) }, trailingContent = { Text(r.status.replaceFirstChar(Char::uppercase)) }) }
     } }
@@ -538,7 +538,7 @@ private var lastHome: Pair<TroveClient, HomeData>? = null
         ListItem({ Text("Server") }, supportingContent = { Text(session.client?.base.toString()) }, trailingContent = { Text(if (session.offline) "Can't reach it" else session.version?.let { "Trove $it" } ?: "Connected") })
         session.version?.takeIf { TroveClient.older(it) }?.let { ListItem({ Text("Update your server") }, supportingContent = { Text("It has Trove $it. Some of this app needs ${TroveClient.NEEDS} or newer, like signing in a TV and using this device as its remote. Everything else works.") }, leadingContent = { Icon(Icons.Filled.SystemUpdateAlt, null, tint = MaterialTheme.colorScheme.primary) }) }
         ListItem({ Text("Tracking") }, Modifier.clickable { nav.go(Screen.Tracking) }, supportingContent = { Text("Keep MangaUpdates, AniList, Hardcover and others up to date as you read.") })
-        ListItem({ Text("My libraries") }, Modifier.clickable { nav.go(Screen.MyLibraries) }, supportingContent = { Text("Add your own books, comics and audiobooks, from this device or Google Drive.") })
+        if (session.user?.ownLibraries != false) ListItem({ Text("My libraries") }, Modifier.clickable { nav.go(Screen.MyLibraries) }, supportingContent = { Text("Add your own books, comics and audiobooks, from this device or Google Drive.") })
         ListItem({ Text("Downloads") }, Modifier.clickable { nav.go(Screen.Downloads) }, trailingContent = { Text(Formatter.formatShortFileSize(context, session.downloads.total)) })
         if (session.hasMusic) ListItem({ Text("Downloaded music") }, Modifier.clickable { nav.go(Screen.KeptMusic) }, trailingContent = { Text(Formatter.formatShortFileSize(context, session.music.total)) })
         ListItem({ Text("Sign in a TV") }, Modifier.clickable { tv = true }, supportingContent = { Text("Approve the code Trove shows on an Apple TV.") })

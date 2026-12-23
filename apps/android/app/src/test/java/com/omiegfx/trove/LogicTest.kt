@@ -18,8 +18,8 @@ class LogicTest {
     }
     /** The reader page can ask only for what reading needs. */
     @Test fun olderServer() {
-        assertTrue(TroveClient.unreadable("\n<!doctype html><html>").contains("update"))
-        assertFalse(TroveClient.unreadable("{\"a\": 1}").contains("update"))
+        assertTrue(TroveClient.unreadable("\n<!doctype html><html>").contains("newer Trove server"))
+        assertFalse(TroveClient.unreadable("{\"a\": 1}").contains("newer Trove server"))
     }
     private class Case(val type: MediaType, val chosen: String, val files: List<String>, val want: List<String>)
     @Test fun folderPlan() {

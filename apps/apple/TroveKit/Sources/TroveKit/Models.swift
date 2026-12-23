@@ -10,6 +10,8 @@ public struct User: Codable, Sendable, Equatable {
     public let username: String
     public let displayName: String?
     public let isAdmin: Bool
+    /// False when the admin turned personal libraries off for them. Trove 0.41 and later.
+    public let ownLibraries: Bool?
     public var name: String { displayName?.isEmpty == false ? displayName! : username }
 }
 
@@ -367,6 +369,8 @@ public struct MediaRequest: Codable, Sendable, Identifiable, Hashable {
     public let userId: Int?
     public let requestedBy: String?
     public let createdAt: Date?
+    /// For admins, on waiting requests: the library seems to have it. Trove 0.41 and later.
+    public let inLibrary: Bool?
 }
 
 // MARK: Sign-in

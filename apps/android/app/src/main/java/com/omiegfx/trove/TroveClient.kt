@@ -186,6 +186,8 @@ class TroveClient(val base: HttpUrl, @Volatile private var credential: Credentia
     suspend fun requests(): List<MediaRequest> = get("/requests")
     suspend fun searchRequests(kind: RequestKind, q: String): SearchResults = get("/requests/search", "kind" to kind.name, "q" to q)
     suspend fun request(kind: RequestKind, h: SearchHit) { send("POST", "/requests", NewRequest(kind.name, h.title, h.creator, h.cover, h.year, h.payload)) }
+    /** It's in the library already: nothing is downloaded. */
+    suspend fun markAvailable(id: Int) { send("POST", "/requests/$id/status", buildJsonObject { put("status", "available") }) }
     suspend fun decide(id: Int, approve: Boolean) { send("POST", "/requests/$id/${if (approve) "approve" else "decline"}", JsonObject(emptyMap())) }
     suspend fun withdraw(id: Int) { call(Request.Builder().url(url("/requests/$id")).delete().build()) }
 

@@ -25,7 +25,9 @@ enum class MediaType(val label: String) {
 }
 enum class ReaderKind { AUDIO, COMIC, EPUB, PDF }
 
-@Serializable data class User(val id: Int, val username: String, val displayName: String? = null, val isAdmin: Boolean = false) {
+@Serializable data class User(val id: Int, val username: String, val displayName: String? = null, val isAdmin: Boolean = false,
+    /** False when the admin turned personal libraries off for them. Trove 0.41 and later. */
+    val ownLibraries: Boolean = true) {
     val name get() = displayName?.takeIf { it.isNotEmpty() } ?: username
 }
 @Serializable data class TokenPair(val accessToken: String, val refreshToken: String, val expiresIn: Long,
@@ -159,7 +161,9 @@ enum class RequestKind { book, audiobook, manga, music }
     /** Sent back exactly as it came: the server uses it to find the same release again. */
     val payload: JsonElement? = null)
 @Serializable data class SearchResults(val results: List<SearchHit> = emptyList(), val errors: List<String>? = null)
-@Serializable data class MediaRequest(val id: Int, val kind: String, val title: String, val creator: String? = null, val coverUrl: String? = null, val status: String, val note: String? = null, val requestedBy: String? = null)
+@Serializable data class MediaRequest(val id: Int, val kind: String, val title: String, val creator: String? = null, val coverUrl: String? = null, val status: String, val note: String? = null, val requestedBy: String? = null,
+    /** For admins, on waiting requests: the library seems to have it. Trove 0.41 and later. */
+    val inLibrary: Boolean = false)
 /** `app` is true when the server can hand a sign-in back to an app (Trove 0.37 and later). */
 @Serializable data class SsoConfig(val enabled: Boolean = false, val name: String = "", val app: Boolean = false)
 

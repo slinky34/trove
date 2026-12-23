@@ -416,8 +416,9 @@ async def as_files_say(session: AsyncSession, album: Album) -> None:
     picture = await scanner._picture(next(iter(folders)) if alone else None, Path(found[0][0].path))
     for t, song in found:
         t.locked = False
-        say_as_file(t, song, (await artist_called(session, album.library_id, song.main_artist)).id)
-    _name_album(album, title, await artist_called(session, album.library_id, owner))
+        whose = await belongs_to(session, album.library_id, song.main_artist)
+        say_as_file(t, song, (await artist_called(session, album.library_id, whose)).id)
+    _name_album(album, title, await artist_called(session, album.library_id, await belongs_to(session, album.library_id, owner)))
     years, genres = Counter(s.year for _, s in found if s.year), Counter(s.genre for _, s in found if s.genre)
     album.year = years.most_common(1)[0][0] if years else None
     album.genre = genres.most_common(1)[0][0] if genres else None

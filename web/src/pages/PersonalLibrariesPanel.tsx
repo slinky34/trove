@@ -43,7 +43,7 @@ export default function PersonalLibrariesPanel({ onChanged }: { onChanged: () =>
       meta={drive ? `${list.length} ${list.length === 1 ? "library" : "libraries"}` : undefined}>
       <p className="muted">
         Everyone can make libraries of their own under My libraries. They're private until shared: here you see how much
-        space each one takes, not what's in it. Switch this off for someone in Users, under Access.
+        space each one takes, not what's in it. Turn them on or off for each person in Users, under Personal libraries.
       </p>
       <label>
         Most space each person may use, in GB (0 = no limit)

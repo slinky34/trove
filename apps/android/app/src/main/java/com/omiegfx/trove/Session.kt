@@ -167,12 +167,16 @@ class Session(val app: Application) {
         vault.save("sign-in", TroveJson.encodeToString(c)); notice = null
         open(base, c); refresh(); scope.launch { Feed.changed(app) }
     }
+    private var retry: Job? = null
     fun refresh(): Job = scope.launch {
         val c = client ?: return@launch
         try { val u = c.me(); user = u; offline = false; prefs.edit().putString("user", TroveJson.encodeToString(u)).apply(); downloads.carryOn(c); music.carryOn(c); outbox.flush(c)
             version = c.version(); (c.preferences()["home_style"] as? kotlinx.serialization.json.JsonPrimitive)?.let { keepStyle(it.content == "bookshelf") }
             // A server from before music just says it has none.
-            hasMusic = c.hasMusic(); prefs.edit().putBoolean("music", hasMusic).apply(); songs.sendHeard(c) } catch (e: TroveError) { if (e.temporary) offline = true }
+            hasMusic = c.hasMusic(); prefs.edit().putBoolean("music", hasMusic).apply(); songs.sendHeard(c) } catch (e: TroveError) {
+            // The server coming back is noticed without anyone asking.
+            if (e.temporary) { offline = true; retry?.cancel(); retry = scope.launch { kotlinx.coroutines.delay(20_000); if (offline && client === c) refresh() } }
+        }
     }
     fun signOut(removeDownloads: Boolean, why: String? = null) {
         val base = client?.base ?: return

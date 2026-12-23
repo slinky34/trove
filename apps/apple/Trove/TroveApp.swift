@@ -262,7 +262,7 @@ struct MainView: View {
                     }
                 }
                 Section("You") {
-                    Label("My libraries", systemImage: "folder.badge.person.crop").tag(Place.mine)
+                    if session.ownLibraries || libraries.contains(where: { $0.mine == true }) { Label("My libraries", systemImage: "folder.badge.person.crop").tag(Place.mine) }
                     Label("Requests", systemImage: "plus.bubble").tag(Place.requests)
                     Label("Downloads", systemImage: "arrow.down.circle").tag(Place.downloads)
                     Label("Settings", systemImage: "gearshape").tag(Place.settings)

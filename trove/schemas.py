@@ -50,6 +50,8 @@ class UserOut(ORMModel):
     is_admin: bool
     is_active: bool
     must_change_password: bool = False
+    # May have libraries of their own (Users → Access). The apps leave the page out otherwise.
+    own_libraries: bool = True
     created_at: dt.datetime
     oidc_subject: str | None = Field(default=None, exclude=True)
 

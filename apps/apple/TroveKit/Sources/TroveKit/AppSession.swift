@@ -10,6 +10,8 @@ public final class AppSession {
     public private(set) var phase: Phase = .starting
     public private(set) var client: TroveClient?
     public private(set) var user: User?
+    /// May make libraries of their own: the admin can turn that off.
+    public var ownLibraries: Bool { user?.ownLibraries != false }
     public private(set) var offline = false
     public private(set) var notice: String?
     public private(set) var downloads: Downloads
@@ -30,6 +32,7 @@ public final class AppSession {
     public private(set) var choosing = false
     private var waiting: (base: URL, credential: Credential)?
 
+    @ObservationIgnored private var retry: Task<Void, Never>?
     private let vault: Vault
     private let home: URL
     private nonisolated static let key = "server"
@@ -67,7 +70,8 @@ public final class AppSession {
         store(base, credential)
         notice = nil
         open(base, credential)
-        await refresh()
+        // On its own: the screen that asked goes away now, and would take this with it.
+        await Task { await refresh() }.value
     }
 
     public func choosePassword(_ password: String, session: URLSession = TroveClient.makeSession()) async throws {
@@ -131,8 +135,17 @@ public final class AppSession {
             if let v = try? await client.version(), client === self.client { version = v }
             if let on = try? await client.bookshelf(), client === self.client { keep(bookshelf: on) }
         } catch TroveError.signedOut { expire() } catch let e as TroveError {
-            if case .http(401, _) = e { expire() } else { offline = true }
+            if case .http(401, _) = e { expire() } else { offline = true; tryAgainSoon() }
         } catch {}
+    }
+
+    /// The server coming back is noticed without anyone asking.
+    private func tryAgainSoon() {
+        retry?.cancel()
+        retry = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(20))
+            if !Task.isCancelled, let self, self.offline { await self.refresh() }
+        }
     }
 
     private func keep(bookshelf on: Bool) { bookshelf = on; UserDefaults.standard.set(on ? Self.serverKey(client?.baseURL) : nil, forKey: "bookshelf") }
@@ -157,6 +170,7 @@ public final class AppSession {
     }
 
     private func leave() {
+        retry?.cancel(); offline = false
         if let base = client?.baseURL { store(base, nil) }
         downloads.pause()
         music.pause()

@@ -207,7 +207,7 @@ async def test_own_spotify_followed(app, session):
     assert "error=" in bad.headers["location"]
     back, cookie = await _join(ask, "spotify", "code1")
     ok = await ask.client.get(back, cookies={"trove_music": cookie})
-    assert ok.headers["location"] == "https://trove.example.com/#/music/connections?connected=spotify"
+    assert ok.headers["location"] == "https://trove.example.com/#/settings?tab=account&panel=integrations&connected=spotify"
     row = await session.scalar(select(UserIntegration).where(UserIntegration.provider == "spotify"))
     assert (row.remote_username, row.access_token) == ("Ana", "refresh2")
     lists = (await ask("GET", "/import/spotify")).json()

@@ -39,6 +39,8 @@ struct RequestsView: View {
                         row(cover: r.coverUrl, title: r.title, detail: line(r)) {
                             if session.user?.isAdmin == true {
                                 HStack {
+                                    Button("Mark available", systemImage: "books.vertical.circle.fill") { act { try await $0.markAvailable(r.id) } }.foregroundStyle(Theme.accent)
+                                        .help("It's in the library already: nothing is downloaded")
                                     Button("Approve", systemImage: "checkmark.circle.fill") { act { _ = try await $0.decide(r.id, approve: true) } }.foregroundStyle(.green)
                                     Button("Decline", systemImage: "xmark.circle.fill") { act { _ = try await $0.decide(r.id, approve: false) } }.foregroundStyle(.red)
                                 }.labelStyle(.iconOnly).buttonStyle(.plain).font(.title2)
@@ -59,7 +61,7 @@ struct RequestsView: View {
     }
 
     private func line(_ r: MediaRequest) -> String {
-        [r.kind.capitalized, r.creator, session.user?.isAdmin == true ? r.requestedBy.map { "for \($0)" } : nil, r.status == "failed" || r.status == "declined" ? r.note : nil].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+        [r.kind.capitalized, r.creator, session.user?.isAdmin == true ? r.requestedBy.map { "for \($0)" } : nil, r.inLibrary == true ? "already in the library" : nil, r.status == "failed" || r.status == "declined" ? r.note : nil].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
     }
     private func tint(_ s: String) -> Color { switch s { case "available": .green; case "failed", "declined": .red; default: .secondary } }
 
@@ -112,7 +114,7 @@ struct SettingsView: View {
             if session.client != nil {
                 Section { NavigationLink("Tracking", value: Route.tracking) } footer: { Text("Keep MangaUpdates, AniList, Hardcover and others up to date as you read.") }
             }
-            if session.client != nil {
+            if session.client != nil, session.ownLibraries {
                 Section { NavigationLink("My libraries", value: Route.mine) } footer: { Text("Add your own books, comics and audiobooks, from this device or Google Drive.") }
             }
             if session.client != nil { Section { Button("Sign in a TV") { tv = true } } footer: { Text("Approve the code Trove shows on an Apple TV.") } }

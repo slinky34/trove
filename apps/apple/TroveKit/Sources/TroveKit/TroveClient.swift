@@ -536,6 +536,8 @@ public final class TroveClient: Sendable {
     public func decide(_ id: Int, approve: Bool, note: String? = nil) async throws -> MediaRequest {
         try await call("POST", "/requests/\(id)/\(approve ? "approve" : "decline")", Decision(note: note))
     }
+    /// It's in the library already: nothing is downloaded.
+    public func markAvailable(_ id: Int) async throws { try await callVoid("POST", "/requests/\(id)/status", ["status": "available"]) }
     public func withdraw(_ id: Int) async throws { try await callVoid("DELETE", "/requests/\(id)") }
 
     // MARK: Media addresses

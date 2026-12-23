@@ -146,6 +146,8 @@ export interface MediaRequest {
   user_id: number;
   requested_by: string | null;
   created_at: string;
+  /** For admins, on waiting requests: the library seems to have it. */
+  in_library?: boolean;
 }
 
 export interface Service {
@@ -218,6 +220,9 @@ export interface Invite {
   id: number;
   note: string | null;
   expires_at: string;
+  used_by: string | null;
+  used_at: string | null;
+  account_exists: boolean;
 }
 
 export interface BookmarkRow {
@@ -1384,11 +1389,6 @@ export const api = {
   seriesTracking: (id: number) => request<{ excluded: boolean }>(`/series/${id}/tracking`),
   setSeriesTracking: (id: number, excluded: boolean) =>
     request<{ excluded: boolean }>(`/series/${id}/tracking`, { method: "PUT", body: JSON.stringify({ excluded }) }),
-  linkHardcover: (access_token: string) =>
-    request<unknown>("/metadata/integrations", {
-      method: "PUT",
-      body: JSON.stringify({ provider: "hardcover", access_token }),
-    }),
 };
 
 /** The reader and <img> tags cannot send an Authorization header, so authenticated

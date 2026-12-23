@@ -192,9 +192,9 @@ private fun picture(n: NowOnTv): Any? = session.client?.let { c -> if (n.albumId
     fun act(work: suspend (TroveClient) -> Unit) { busy = true; problem = null; scope.launch { try { work(session.client!!) } catch (e: TroveError) { problem = if (e.code == 404) "There's no TV waiting with that code. Check it, or get a new one on the TV." else e.message; name = null }; busy = false } }
     AlertDialog(close, title = { Text(if (name == null) "Sign in a TV" else "Sign in “$name”?") }, text = { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (name == null) { Text("Open Trove on your Apple TV and type the code it shows.")
-            OutlinedTextField(code, { code = Remote.tidy(it) }, label = { Text("Code") }, singleLine = true, keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false, keyboardType = KeyboardType.Ascii)) }
+            OutlinedTextField(code, { code = it }, label = { Text("Code") }, singleLine = true, keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false, keyboardType = KeyboardType.Ascii)) }
         else Text("It will be signed in as ${session.user?.name ?: "you"}. Only approve a TV you're looking at.")
         problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-    } }, confirmButton = { if (name == null) TextButton({ act { name = it.waitingTv(code) } }, enabled = code.length == 6 && !busy) { Text("Check") } else TextButton({ act { it.approveTv(code, true); close() } }, enabled = !busy) { Text("Sign it in") } },
+    } }, confirmButton = { if (name == null) TextButton({ act { name = it.waitingTv(code) } }, enabled = Remote.tidy(code).length == 6 && !busy) { Text("Check") } else TextButton({ act { it.approveTv(code, true); close() } }, enabled = !busy) { Text("Sign it in") } },
         dismissButton = { TextButton({ if (name == null) close() else act { it.approveTv(code, false); close() } }) { Text(if (name == null) "Cancel" else "Don't") } })
 }

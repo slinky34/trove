@@ -20,7 +20,7 @@ struct TVCodePanel: View {
                     if let picture { Image(decorative: picture, scale: 1).interpolation(.none).resizable().frame(width: 260, height: 260).padding(20).background(.white, in: RoundedRectangle(cornerRadius: 24)) }
                     VStack(alignment: .leading, spacing: 16) {
                         Text(code.code).font(.system(size: 92, weight: .bold, design: .monospaced)).lineLimit(1).minimumScaleFactor(0.6).accessibilityLabel(code.code.map(String.init).joined(separator: " "))
-                        Text("Scan this, or open\n\(address)").foregroundStyle(.secondary)
+                        Text("Scan this, or open\n\(address)").foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 Text("You can also use Trove on your phone: Settings, then Sign in a TV.").font(.caption).foregroundStyle(.secondary)

@@ -163,8 +163,10 @@ async def status_(session: AsyncSession = Depends(get_session)) -> dict:
 
 @router.get("/me", response_model=UserOut)
 async def me(user: User = Depends(current_user)) -> UserOut:
+    from trove.api.access import permissions
     from trove.api.v1.users import must_choose_password
 
     out = UserOut.model_validate(user)
     out.must_change_password = must_choose_password(user)
+    out.own_libraries = permissions(user)["own_libraries"]
     return out

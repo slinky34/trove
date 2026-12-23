@@ -418,6 +418,46 @@ async def test_non_admin_request_waits_for_approval(client, monkeypatch):
     assert len(mine) == 1
 
 
+async def test_request_for_something_already_here(client, session, monkeypatch):
+    from trove.api.v1 import requests as req_api
+    from trove.models import Item, Library, MediaType, Series
+    from trove.models.music import Album, MusicArtist
+
+    started = []
+
+    async def fake_bg(request_id):
+        started.append(request_id)
+
+    monkeypatch.setattr(req_api, "_fulfil_in_background", fake_bg)
+    admin = await _register(client)
+    await client.post("/api/v1/users", headers=_auth(admin), json={"username": "bob", "password": "bob-password-1"})
+    bob = await own_password(client, "bob", "bob-password-1")
+    comics = Library(name="Manga", path="/m", media_type=MediaType.COMIC)
+    songs = Library(name="Music", path="/s", media_type=MediaType.MUSIC)
+    session.add_all([comics, songs])
+    await session.flush()
+    jinx = Series(library_id=comics.id, name="Jinx", sort_name="Jinx")
+    joni = MusicArtist(library_id=songs.id, key="joni", name="Joni Mitchell", sort_name="Joni Mitchell")
+    session.add_all([jinx, joni])
+    await session.flush()
+    session.add(Item(library_id=comics.id, series_id=jinx.id, media_type=MediaType.COMIC, uuid="j1", title="1", sort_title="1"))
+    session.add(Album(library_id=songs.id, artist_id=joni.id, key="blue", title="Blue", sort_title="Blue"))
+    await session.commit()
+    ids = {}
+    for kind, title, creator in (("manga", "Jinx", None), ("manga", "Solo", None), ("music", "Blue", "Joni Mitchell"),
+                                 ("music", "Blue ", "Somebody Else"), ("music", "Blue  ", None)):
+        r = await client.post("/api/v1/requests", headers=_auth(bob), json={"kind": kind, "title": title, "creator": creator})
+        assert r.json()["in_library"] is False
+        ids[(title, creator)] = r.json()["id"]
+    seen = {r["id"]: r["in_library"] for r in (await client.get("/api/v1/requests", headers=_auth(admin))).json()}
+    assert [seen[i] for i in ids.values()] == [True, False, True, False, False]
+    # Marking it needs an admin, and downloads nothing.
+    path = f"/api/v1/requests/{ids[('Jinx', None)]}/status"
+    assert (await client.post(path, headers=_auth(bob), json={"status": "available"})).status_code == 403
+    done = (await client.post(path, headers=_auth(admin), json={"status": "available"})).json()
+    assert (done["status"], done["note"]) == ("available", "In your library") and started == []
+
+
 async def test_fulfil_without_service_stays_approved_with_note(session):
     from trove.models import MediaRequest, User
     from trove.services.dispatch import fulfil

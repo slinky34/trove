@@ -150,8 +150,8 @@ struct TVCodeView: View {
                             #if os(iOS)
                             .textInputAutocapitalization(.characters)
                             #endif
-                            .onChange(of: code) { _, t in code = TroveClient.tidyCode(t) }.onSubmit(check)
-                        Button("Check", action: check).disabled(code.count != 6 || busy)
+                            .onSubmit(check) // tidied when it's used: changing it while someone types fast loses letters
+                        Button("Check", action: check).disabled(TroveClient.tidyCode(code).count != 6 || busy)
                     } footer: { Text("Open Trove on your Apple TV and type the code it shows.") }
                 }
                 if let problem { Text(problem).foregroundStyle(.red) }
@@ -166,7 +166,7 @@ struct TVCodeView: View {
         .frame(width: 420, height: 300)
         #endif
     }
-    private func check() { if code.count == 6 { act { name = try await $0.waitingTV(code) } } }
+    private func check() { if TroveClient.tidyCode(code).count == 6 { act { name = try await $0.waitingTV(code) } } }
     private func act(_ work: @escaping (TroveClient) async throws -> Void) {
         guard let client = session.client else { return }
         busy = true; problem = nil

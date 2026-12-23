@@ -12,7 +12,7 @@ struct LibrariesView: View {
                 ForEach(libraries) { l in
                     NavigationLink(value: Route.library(l)) { LabeledContent { Text("\(l.itemCount)") } label: { Label { Text(l.name); if let o = l.owner { Text(l.mine == true ? (l.shared == true ? "Yours, shared" : "Only you") : "Shared by \(o)").font(.caption).foregroundStyle(.secondary) } } icon: { Image(systemName: l.mediaType.symbol) } } }
                 }
-                if session.client != nil { NavigationLink(value: Route.mine) { Label("My libraries", systemImage: "folder.badge.person.crop") } }
+                if session.client != nil, session.ownLibraries || libraries.contains(where: { $0.mine == true }) { NavigationLink(value: Route.mine) { Label("My libraries", systemImage: "folder.badge.person.crop") } }
             }
             if !shelves.isEmpty {
                 Section("Shelves") {
