@@ -75,12 +75,13 @@ def _here(user: User, table=Track):
     """What this person may see and can play now."""
     if table is Track:
         return and_(music_condition(user, Track), Track.missing.is_(False))
-    column = Track.album_id if table is Album else Track.artist_id
-    own = Album.artist_id == MusicArtist.id if table is MusicArtist else None
     # An album or artist is there when at least one of its songs is.
-    songs = exists().where(column == table.id, Track.missing.is_(False))
-    if own is not None:
-        songs = or_(songs, exists().where(own, Track.album_id == Album.id, Track.missing.is_(False)))
+    if table is Album:
+        songs = exists().where(Track.album_id == Album.id, Track.missing.is_(False))
+    else:  # one list for all of them: asking artist by artist takes seconds in a big library
+        songs = or_(MusicArtist.id.in_(select(Track.artist_id).where(Track.missing.is_(False))),
+                    MusicArtist.id.in_(select(Album.artist_id).join(Track, Track.album_id == Album.id)
+                                       .where(Track.missing.is_(False))))
     return and_(music_condition(user, table), songs)
 
 

@@ -88,8 +88,9 @@ class Track(Base, TimestampMixin):
     track_gain: Mapped[float | None] = mapped_column(Float)
     album_gain: Mapped[float | None] = mapped_column(Float)
     # The file is gone. The row stays, so favourites and plays survive a drive that was
-    # unplugged or a folder that was put back.
-    missing: Mapped[bool] = mapped_column(Boolean, default=False, index=True, nullable=False)
+    # unplugged or a folder that was put back. No index: nearly every row says no, and
+    # SQLite would choose it over the useful ones.
+    missing: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     added_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True, nullable=False)
 
     album: Mapped[Album] = relationship(lazy="joined", innerjoin=True)

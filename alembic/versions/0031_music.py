@@ -89,7 +89,6 @@ def upgrade() -> None:
     op.create_index("ix_music_tracks_genre", "music_tracks", ["genre"])
     op.create_index("ix_music_tracks_library_id", "music_tracks", ["library_id"])
     op.create_index("ix_music_tracks_match_key", "music_tracks", ["match_key"])
-    op.create_index("ix_music_tracks_missing", "music_tracks", ["missing"])
     op.create_index("ix_music_tracks_order", "music_tracks", ["album_id", "disc", "number"])
     op.create_table(
         "music_loves",
