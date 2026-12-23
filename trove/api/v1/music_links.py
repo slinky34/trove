@@ -145,7 +145,7 @@ async def connect(service: Literal["spotify", "lastfm"], session: AsyncSession =
 
 async def _back(session: AsyncSession, service: str, state: str | None, cookie: str | None, code: str | None) -> RedirectResponse:
     def to(query: str) -> RedirectResponse:
-        return RedirectResponse(f"{_home()}/#/music/connections?{query}", status_code=302)
+        return RedirectResponse(f"{_home()}/#/settings?tab=account&panel=integrations&{query}", status_code=302)
 
     started = _take(_started, state)
     if started is None or started["service"] != service:

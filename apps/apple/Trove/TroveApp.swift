@@ -16,8 +16,8 @@ struct TroveApp: App {
                 .tint(Theme.accent)
                 .task { await session.start() }
                 .onChange(of: scene) { _, now in
-                    if now == .active { Task { await session.refresh() } }
-                    if now == .background { WidgetCenter.shared.reloadAllTimelines() }
+                    if now == .active { session.tv.start(); Task { await session.refresh() } }
+                    if now == .background { session.tv.stop(); WidgetCenter.shared.reloadAllTimelines() }
                 }
                 .onChange(of: [session.phase == .ready ? 1 : 0, router.closed]) { WidgetCenter.shared.reloadAllTimelines() }
                 .onOpenURL { url in if let id = WidgetFeed.opened(url) { router.wanted = id } }
@@ -56,7 +56,7 @@ extension AppSession {
 
 enum Place: Hashable { case home, library(Library), podcasts, music, search, requests, downloads, mine, settings }
 enum Route: Hashable { case item(Int), series(Int), podcast(PodcastFeed), library(Library), shelf(Shelf), libraries, podcasts, downloads, tracking, mine, myLibrary(Int), downloaded(Int, String), parts(Int, String)
-    case requests, artists, albums, playlists, songs(Bool), album(Int), artist(Int), playlist(Int) }
+    case requests, artists, albums, playlists, songs(Bool), album(Int), artist(Int), playlist(Int), keptMusic, keptSongs(String), music(String) }
 
 struct OpenBook: Equatable, Identifiable { let id: Int; let kind: ReaderKind }
 
@@ -143,7 +143,7 @@ struct RootView: View {
         .sheet(isPresented: $router.showPlayer) { PlayerView().environment(session).environment(router) }
         .task(id: [router.wanted ?? 0, session.phase == .ready ? 1 : 0]) { await router.openWanted(session) }
         .onChange(of: router.showPlayer) { _, open in if !open { router.saved(session.player.saveNow()) } }
-        .onChange(of: session.phase) { _, now in if now != .ready { router.reading = nil; router.showPlayer = false; router.search = ""; router.spot = Spot() } }
+        .onChange(of: session.phase) { _, now in if now == .ready { session.tv.start() } else { router.reading = nil; router.showPlayer = false; router.search = ""; router.spot = Spot() } }
     }
 }
 
@@ -262,7 +262,7 @@ struct MainView: View {
                     }
                 }
                 Section("You") {
-                    Label("My libraries", systemImage: "folder.badge.person.crop").tag(Place.mine)
+                    if session.ownLibraries || libraries.contains(where: { $0.mine == true }) { Label("My libraries", systemImage: "folder.badge.person.crop").tag(Place.mine) }
                     Label("Requests", systemImage: "plus.bubble").tag(Place.requests)
                     Label("Downloads", systemImage: "arrow.down.circle").tag(Place.downloads)
                     Label("Settings", systemImage: "gearshape").tag(Place.settings)
@@ -314,6 +314,9 @@ struct RouteView: View {
         case .album(let id): AlbumView(id: id)
         case .artist(let id): ArtistView(id: id)
         case .playlist(let id): PlaylistView(id: id)
+        case .music(let words): MusicView(words)
+        case .keptMusic: KeptMusicView()
+        case .keptSongs(let key): KeptSongsView(key: key)
         }
     }
 }

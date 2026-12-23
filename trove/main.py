@@ -334,6 +334,8 @@ def create_app() -> FastAPI:
         started = time.monotonic()
         response = await call_next(request)
         took = time.monotonic() - started
+        # A TV waiting for its remote holds its call open on purpose, for as long as it says.
+        took -= float(w) if (w := request.query_params.get("wait", "")).isdigit() else 0
         if took > 3 and request.url.path.startswith(("/api/", "/kosync", "/opds")):
             log.warning("slow request: %s %s took %.1fs", request.method, request.url.path, took)
         return response

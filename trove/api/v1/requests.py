@@ -38,7 +38,7 @@ class Decision(BaseModel):
     note: str | None = Field(default=None, max_length=2000)
 
 
-def _out(r: MediaRequest, users: dict[int, str]) -> dict[str, Any]:
+def _out(r: MediaRequest, users: dict[int, str], in_library: bool = False) -> dict[str, Any]:
     return {
         "id": r.id,
         "kind": r.kind,
@@ -55,6 +55,8 @@ def _out(r: MediaRequest, users: dict[int, str]) -> dict[str, Any]:
         "requested_by": users.get(r.user_id),
         "created_at": r.created_at,
         "updated_at": r.updated_at,
+        # Set for admins on requests that wait for them: the library seems to have it already.
+        "in_library": in_library,
     }
 
 
@@ -117,7 +119,13 @@ async def list_requests(
     if kind:
         stmt = stmt.where(MediaRequest.kind == kind)
     names = await _names(session)
-    return [_out(r, names) for r in (await session.execute(stmt)).scalars()]
+    rows = list((await session.execute(stmt)).scalars())
+    here: set[int] = set()
+    if user.is_admin:
+        for r in [r for r in rows if r.status == "pending"][:50]:
+            if await dispatch.in_library(session, r):
+                here.add(r.id)
+    return [_out(r, names, r.id in here) for r in rows]
 
 
 async def _fulfil_in_background(request_id: int) -> None:
@@ -210,15 +218,18 @@ async def set_status(
     request_id: int,
     body: dict[str, str],
     session: AsyncSession = Depends(get_session),
-    _: User = Depends(current_admin),
+    admin: User = Depends(current_admin),
 ):
-    """Manual override, e.g. marking a music request available."""
+    """Set by hand, e.g. available for something that's in the library already: nothing is downloaded."""
     req = await session.get(MediaRequest, request_id)
     if req is None:
         raise HTTPException(404)
     status = body.get("status")
     if status not in ("pending", "approved", "processing", "available", "failed", "declined"):
         raise HTTPException(400, "Unknown status")
+    if status == "available" and req.status != "available":
+        req.note = "In your library"
+        req.decided_by = admin.id
     req.status = status
     await session.commit()
     return _out(req, await _names(session))

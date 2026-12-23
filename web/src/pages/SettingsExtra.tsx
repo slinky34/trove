@@ -171,6 +171,7 @@ export function UsersPanel({ me }: { me: User }) {
             <th>User</th>
             <th>Admin</th>
             <th>Requests skip approval</th>
+            <th>Personal libraries</th>
             <th>Active</th>
             <th>KOReader</th>
             <th />
@@ -183,6 +184,9 @@ export function UsersPanel({ me }: { me: User }) {
                 {u.must_change_password && <div className="muted small">Hasn't chosen their own password yet</div>}</td>
               <td><input type="checkbox" checked={u.is_admin} disabled={u.id === me.id} onChange={(e) => update(u.id, { is_admin: e.target.checked })} /></td>
               <td><input type="checkbox" checked={u.auto_approve_requests || u.is_admin} disabled={u.is_admin} onChange={(e) => update(u.id, { auto_approve_requests: e.target.checked })} /></td>
+              <td><input type="checkbox" aria-label={`${u.username} may have personal libraries`} checked={Boolean(u.permissions?.own_libraries) || u.is_admin} disabled={u.is_admin}
+                title={u.is_admin ? "Admins always can" : "Off: they can't make personal libraries or add to them. What they already have stays."}
+                onChange={(e) => update(u.id, { permissions: { ...u.permissions, own_libraries: e.target.checked } })} /></td>
               <td><input type="checkbox" checked={u.is_active} disabled={u.id === me.id} onChange={(e) => update(u.id, { is_active: e.target.checked })} /></td>
               <td className="muted small">
                 {u.koreader_devices && u.koreader_devices.length > 0 ? (
@@ -274,8 +278,8 @@ export function UsersPanel({ me }: { me: User }) {
 
 const PERM_GROUPS: { title: string; perms: [string, string][] }[] = [
   { title: "Library & books", perms: [["download", "Download books"], ["upload", "Upload books (Bookdrop)"],
-    ["upload_chapters", "Upload chapters to comic series"], ["edit_metadata", "Edit metadata and covers"],
-    ["own_libraries", "Have private libraries of their own"]] },
+    ["upload_chapters", "Upload chapters to comic series"], ["edit_metadata", "Edit metadata and covers"]] },
+  { title: "Personal libraries", perms: [["own_libraries", "Make libraries of their own and add to them"]] },
   { title: "Requests", perms: [["request", "Request books, audiobooks and manga"]] },
   { title: "Devices & access", perms: [["kobo", "Kobo sync"], ["koreader", "KOReader sync"], ["opds", "OPDS access"],
     ["api_keys", "Create API keys"]] },
@@ -724,7 +728,6 @@ export function AccountPanel() {
           <button className="primary">Change</button>
         </form>
       </Fold>
-      <TrackingSection />
       <ApiKeysSection />
       <SsoSection />
       <Fold id="account.feeds" title="Podcast-app feeds">
@@ -754,7 +757,7 @@ const HOW_TO: Record<string, ReactNode> = {
   storygraph: <>Sign in at <a href="https://app.thestorygraph.com" target="_blank" rel="noreferrer">app.thestorygraph.com</a>, open your browser's developer tools → Application/Storage → Cookies, and copy the value of <code>remember_user_token</code>.</>,
 };
 
-function TrackingSection() {
+export function TrackingSection() {
   const [rows, setRows] = useState<Tracker[] | null>(null);
   const [libs, setLibs] = useState<Library[]>([]);
   const [open, setOpen] = useState<string | null>(null);
@@ -820,7 +823,7 @@ function TrackingSection() {
   };
 
   return (
-    <Fold id="account.tracking" title="Tracking" meta={`${connected} of ${rows.length} connected`}>
+    <Fold id="account.tracking" title="Tracking" defaultOpen meta={`${connected} of ${rows.length} connected`}>
       <p className="muted small" style={{ marginTop: 0 }}>
         Your own accounts. When you start, finish or make progress on something (here, in KOReader or on a Kobo), Trove updates
         each connected tracker that handles that kind of book. Keep a single book or series out from its page.

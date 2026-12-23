@@ -23,6 +23,14 @@ final class MusicTests: XCTestCase {
         XCTAssertEqual(SongQueue([1, 2].map { Self.song($0) }, at: 9).index, 1)
         XCTAssertEqual(SongQueue([], at: 0).current, nil)
     }
+    func testCarStretches() {
+        let parts = CarStretch.split(from: 100, count: 5003, into: 12)
+        XCTAssertEqual(parts.count, 12); XCTAssertEqual(parts.map(\.count).reduce(0, +), 5003)
+        XCTAssertEqual(parts.first!.from, 100)
+        for (a, b) in zip(parts, parts.dropFirst()) { XCTAssertEqual(a.from + a.count, b.from) }
+        XCTAssertLessThanOrEqual(parts.map(\.count).max()! - parts.map(\.count).min()!, 1)
+        XCTAssertEqual(CarStretch.split(from: 0, count: 3, into: 12).map(\.count), [1, 1, 1])
+    }
     func testWhatFollows() {
         var q = SongQueue([1, 2].map { Self.song($0) })
         XCTAssertEqual(q.following(.off, onItsOwn: true), 1)
@@ -74,6 +82,46 @@ final class MusicTests: XCTestCase {
         let now = try await c.accessToken(); XCTAssertEqual(now, "old")
         let url = try await c.songURL(Self.song(3, fmt: "ogg"))
         XCTAssertTrue(url.query!.contains("access_token=new") && url.query!.contains("as=mp3"))
+    }
+
+    @MainActor func testMusicIsKeptOnceAndGoesWhenNothingHoldsIt() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString), c = TroveKitTests().client()
+        Stub.answer = { r in r.url!.path.contains("/tracks/3/") ? (410, #"{"detail":"Gone"}"#) : (200, "sound") }
+        let one = Self.song(1), two = Self.song(2, fmt: "opus"), lost = Self.song(3)
+        let m = KeptMusic(root: root)
+        m.keep(KeptMusic.Group(loved: [one, two, lost]), client: c); m.keep(one, client: c)
+        for _ in 0..<300 where m.busy { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(m.here.map(\.id), [1, 2]); XCTAssertNotNil(m.failed[3]); XCTAssertEqual(m.total, 10)
+        XCTAssertEqual(m.file(2)?.lastPathComponent, "2.mp3")
+        XCTAssertTrue(Stub.seen.contains { $0.url!.query?.contains("as=mp3") == true && $0.value(forHTTPHeaderField: "Authorization") == "Bearer old" })
+        // Still there after the app was closed, and taken out of the favourites elsewhere since.
+        let again = KeptMusic(root: root); XCTAssertEqual(again.files.count, 2); XCTAssertEqual(again.groups.count, 2)
+        again.update(KeptMusic.Group(loved: [two])); XCTAssertEqual(again.done(again.group(KeptMusic.loved)!), 1); XCTAssertNotNil(again.file(1))
+        again.remove(song: 1); XCTAssertNil(again.file(1)); XCTAssertNil(again.group(KeptMusic.singles)); XCTAssertNotNil(again.file(2))
+        again.removeAll(); XCTAssertTrue(again.files.isEmpty); XCTAssertTrue(KeptMusic(root: root).groups.isEmpty)
+        XCTAssertFalse(try FileManager.default.contentsOfDirectory(atPath: root.path).contains("2.mp3"))
+    }
+    @MainActor func testADroppedConnectionStopsAndGoesOnLater() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString), c = TroveKitTests().client()
+        Stub.answer = { _ in (0, "") }
+        let m = KeptMusic(root: root); m.keep(Self.song(1), client: c)
+        for _ in 0..<300 where m.stopped == nil { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertNotNil(m.stopped); XCTAssertTrue(m.failed.isEmpty); XCTAssertFalse(m.busy)
+        Stub.answer = { _ in (200, "sound") }; m.carryOn(c)
+        for _ in 0..<300 where m.busy { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertNotNil(m.file(1))
+    }
+    func testServerVersions() {
+        for v in ["0.40.3", "0.9", "0.40.99"] { XCTAssertTrue(TroveClient.older(v), v) }
+        for v in ["0.41.0", "0.41", "v0.41.2", "1.0"] { XCTAssertFalse(TroveClient.older(v), v) }
+    }
+    func testHomeStyleKeepsTheOtherChoices() async throws {
+        let c = TroveKitTests().client()
+        Stub.answer = { _ in (200, #"{"home_style":"dashboard","widgets":[{"library_id":4}]}"#) }
+        let on = try await c.bookshelf(); XCTAssertEqual(on, false)
+        try await c.setBookshelf(true)
+        let sent = String(decoding: TroveKitTests.body(Stub.seen.last!), as: UTF8.self)
+        XCTAssertTrue(sent.contains("bookshelf") && sent.contains("library_id")); XCTAssertEqual(Stub.seen.last?.httpMethod, "PUT")
     }
 
     /// Against the throwaway server in apps/testserver, silently: every kind of file plays, and one follows another.

@@ -57,7 +57,7 @@ fun clock(s: Double): String { val t = maxOf(0.0, s).toLong(); val h = t / 3600;
 fun day(at: java.time.Instant): String = java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.MEDIUM).withZone(java.time.ZoneId.systemDefault()).format(at)
 fun length(s: Double): String { val m = (s / 60).toLong(); return if (m >= 60) "${m / 60} hr ${m % 60} min" else "${maxOf(1, m)} min" }
 fun plain(html: String) = Html.fromHtml(html, Html.FROM_HTML_MODE_COMPACT).toString().trim()
-private fun number(d: Double) = if (d % 1.0 == 0.0) d.toLong().toString() else d.toString()
+internal fun number(d: Double) = if (d % 1.0 == 0.0) d.toLong().toString() else d.toString()
 val Muted @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
 
 /** Loads something for a screen, again whenever a key changes, keeping what's there meanwhile. */
@@ -124,7 +124,8 @@ private fun LazyListScope.shelf(title: String, list: List<Item>, all: (() -> Uni
         }
     }
 }
-@Composable fun CoverGrid(list: List<Item>, end: () -> Unit = {}) = LazyVerticalGrid(GridCells.Adaptive(112.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+@Composable fun CoverGrid(list: List<Item>, top: (@Composable () -> Unit)? = null, end: () -> Unit = {}) = LazyVerticalGrid(GridCells.Adaptive(112.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+    if (top != null) item("top", { GridItemSpan(maxLineSpan) }) { top() }
     items(list, key = { it.id }) { ItemCard(it) }
     if (list.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { LaunchedEffect(list.size) { end() } }
 }
@@ -179,18 +180,19 @@ private class HomeData(val going: List<Item>, val fresh: List<Item>, val wanted:
 private var lastHome: Pair<TroveClient, HomeData>? = null
 
 @Composable fun HomeScreen() {
-    val nav = LocalNav.current; val scope = rememberCoroutineScope(); var pulling by remember { mutableStateOf(false) }
-    val (data, problem, again) = load(session.saves, session.offline, first = lastHome?.takeIf { it.first === session.client }?.second) {
+    val nav = LocalNav.current; val scope = rememberCoroutineScope(); var pulling by remember { mutableStateOf(false) }; var turn by remember { mutableIntStateOf(0) }
+    val (data, problem, again) = load(session.saves, session.offline, session.bookshelf, first = lastHome?.takeIf { it.first === session.client }?.second) {
         val c = session.client!!
+        if (session.bookshelf) return@load null
         coroutineScope {
             val a = async { c.continueItems() }; val b = async { c.newChapters() }; val w = async { c.wantToRead() }
             val r = c.libraries().filter { it.enabled }.map { l -> async { l to c.items(library = l.id, sort = "updated", order = "desc", limit = 20).items } }
             HomeData(a.await(), b.await(), w.await(), r.map { it.await() }).also { lastHome = c to it }
         }
     }
-    Page("Home") {
-        PullToRefreshBox(pulling, { scope.launch { pulling = true; session.refresh().join(); again(); delay(400); pulling = false } }, Modifier.fillMaxSize()) {
-            LazyColumn(Modifier.fillMaxSize()) {
+    Page("Home", { if (!session.offline) HomeStyleButton() }) {
+        PullToRefreshBox(pulling, { scope.launch { pulling = true; session.refresh().join(); again(); turn++; delay(400); pulling = false } }, Modifier.fillMaxSize()) {
+            if (session.bookshelf && !session.offline) Bookshelf(turn) else LazyColumn(Modifier.fillMaxSize()) {
                 if (session.offline) { item { Text("Can't reach your server. Downloads still work.", Modifier.fillMaxWidth().padding(16.dp).background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(12.dp)).padding(14.dp)) }; shelf("On this phone", session.downloads.saved.values.map { it.item }) }
                 data?.let { d ->
                     shelf("Continue", d.going); shelf("New chapters", d.fresh)
@@ -199,7 +201,7 @@ private var lastHome: Pair<TroveClient, HomeData>? = null
                     if (d.going.isEmpty() && d.recent.all { it.second.isEmpty() }) item { Empty("Nothing here yet", "Add a library on your Trove server and it shows up here.") }
                 }
             }
-            if (!session.offline) Waiting(data, problem, again)
+            if (!session.offline && !session.bookshelf) Waiting(data, problem, again)
         }
     }
 }
@@ -211,9 +213,10 @@ private var lastHome: Pair<TroveClient, HomeData>? = null
     Page("Library") {
         LazyColumn(Modifier.fillMaxSize()) {
             items(libs ?: emptyList()) { l -> Line(when (l.mediaType) { MediaType.BOOK -> Icons.Outlined.Book; MediaType.AUDIOBOOK -> Icons.Outlined.Headphones; MediaType.COMIC -> Icons.Outlined.AutoStories; MediaType.PODCAST -> Icons.Outlined.Mic }, l.name, "${l.itemCount}", if (l.owner == null) null else if (!l.mine) "Shared by ${l.owner}" else if (l.shared) "Yours, shared" else "Only you") { nav.go(Screen.LibraryItems(l)) } }
-            item { Line(Icons.Outlined.CreateNewFolder, "My libraries", "") { nav.go(Screen.MyLibraries) } }
+            if (session.user?.ownLibraries != false || libs.orEmpty().any { it.mine }) item { Line(Icons.Outlined.CreateNewFolder, "My libraries", "") { nav.go(Screen.MyLibraries) } }
             if (session.hasMusic) item { Line(Icons.Outlined.AddComment, "Requests", "") { nav.go(Screen.Requests) } }
             items(shelves ?: emptyList()) { s -> Line(Icons.Outlined.CollectionsBookmark, s.name, "${s.count}") { nav.go(Screen.ShelfItems(s)) } }
+            if (session.hasMusic) item { Line(Icons.Outlined.MusicNote, "Downloaded music", "${session.music.files.size}") { nav.go(Screen.KeptMusic) } }
             item { Line(Icons.Outlined.Download, "Downloads", "${session.downloads.saved.size}") { nav.go(Screen.Downloads) } }
             if (libs == null && problem != null) item { Empty("That didn't load", problem) }
         }
@@ -279,7 +282,7 @@ private var lastHome: Pair<TroveClient, HomeData>? = null
         Waiting(list, problem) { scope.launch { more(true) } }
     }
 }
-@Composable private fun SeriesTile(s: SeriesCard, tap: () -> Unit) {
+@Composable fun SeriesTile(s: SeriesCard, tap: () -> Unit) {
     val detail = (if (s.itemCount == 1) "1 item" else "${s.itemCount} items") + (s.status?.let { " · $it" } ?: "")
     Column(Modifier.clickable(onClick = tap).semantics(mergeDescendants = true) { contentDescription = "${s.name}, $detail, " + if (s.unread == 0) "all read" else "${s.unread} unread" }) {
         Box {
@@ -296,10 +299,18 @@ private var lastHome: Pair<TroveClient, HomeData>? = null
 
 @Composable fun SearchScreen() {
     var q by rememberSaveable { mutableStateOf("") }; var found by remember { mutableStateOf<List<Item>?>(null) }; var problem by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(q) { problem = null; if (q.isBlank()) { found = null; return@LaunchedEffect }; delay(300); try { found = session.client!!.items(q = q.trim()).items } catch (e: TroveError) { problem = e.message } }
+    var music by remember { mutableStateOf<MusicFound?>(null) }
+    LaunchedEffect(q) { problem = null; if (q.isBlank()) { found = null; music = null; return@LaunchedEffect }; delay(300); val c = session.client ?: return@LaunchedEffect
+        coroutineScope {
+            val songs = async { if (session.hasMusic) try { c.searchMusic(q.trim()) } catch (_: TroveError) { null } else null }
+            try { found = c.items(q = q.trim()).items } catch (e: TroveError) { problem = e.message }
+            music = songs.await()
+        }
+    }
+    val heard = music?.takeIf { it.artists.isNotEmpty() || it.albums.isNotEmpty() || it.tracks.isNotEmpty() }
     Page("Search") { Column {
         OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp), placeholder = { Text("Titles, authors, series") }, leadingIcon = { Icon(Icons.Filled.Search, null) }, trailingIcon = { if (q.isNotEmpty()) IconButton({ q = "" }) { Icon(Icons.Filled.Close, "Clear") } }, singleLine = true, shape = RoundedCornerShape(50))
-        problem?.let { Empty("That didn't load", it) } ?: found?.let { if (it.isEmpty()) Empty("No results for “$q”") else CoverGrid(it) } ?: Empty("Search your library", "Titles, authors and series.")
+        problem?.let { Empty("That didn't load", it) } ?: found?.let { if (it.isEmpty() && heard == null) Empty("No results for “$q”") else CoverGrid(it, top = heard?.let { m -> { MusicFoundHere(m, q.trim(), it.isNotEmpty()) } }) } ?: Empty("Search your library", "Titles, authors and series.")
     } }
 }
 
@@ -314,13 +325,39 @@ private var lastHome: Pair<TroveClient, HomeData>? = null
     }
 }
 @Composable fun PodcastScreen(feed: PodcastFeed) {
-    val nav = LocalNav.current; val (list, p, r) = load(session.saves) { feed.seriesId?.let { session.client!!.items(series = it, sort = "published", order = "desc", collapse = false, limit = 200).items } ?: emptyList() }
-    Page(feed.title ?: "Podcast") {
-        LazyColumn { items(list ?: emptyList(), key = { it.id }) { e -> ListItem({ Text(e.title, maxLines = 2) }, Modifier.clickable { nav.go(Screen.Detail(e.id)) },
+    val nav = LocalNav.current; val d = session.downloads; val show = feed.seriesId; var saving by remember { mutableStateOf(false) }; var removing by remember { mutableStateOf<Item?>(null) }
+    /** Episodes ticked to download, or null when not choosing. */
+    var picked by remember { mutableStateOf<Set<Int>?>(null) }
+    val (list, p, r) = load(session.saves) { if (show == null) emptyList() else try { session.client!!.episodes(show) } catch (e: TroveError) {
+        // With no connection the episodes kept here are still worth listing.
+        d.saved.values.map { it.item }.filter { it.shelfSeriesId == show }.sortedByDescending { it.publishedAt ?: "" }.takeIf { e.temporary && it.isNotEmpty() } ?: throw e
+    } }
+    fun wants(e: Item) = d.state(e.id).let { it == Downloads.State.None || it is Downloads.State.Failed }
+    fun fetch(l: List<Item>) { saving = false; picked = null; session.client?.let { c -> d.start(l.map { Downloads.Ask(it) }, c) } }
+    val left = list.orEmpty().filter(::wants); val fresh = left.filter { it.progress?.status != "finished" }
+    androidx.activity.compose.BackHandler(picked != null) { picked = null }
+    Page(picked?.let { "${it.size} chosen" } ?: feed.title ?: "Podcast", { val now = picked
+        if (now != null) {
+            TextButton({ picked = if (now.size == left.size) emptySet() else left.map { it.id }.toSet() }) { Text(if (now.size == left.size) "None" else "All") }
+            TextButton({ fetch(left.filter { it.id in now }) }, enabled = now.isNotEmpty()) { Text("Download") }
+            IconButton({ picked = null }) { Icon(Icons.Filled.Close, "Stop choosing") }
+        } else if (!list.isNullOrEmpty()) Box { IconButton({ saving = true }) { Icon(Icons.Outlined.Download, "Download episodes") }
+            DropdownMenu(saving, { saving = false }) {
+                DropdownMenuItem({ Text("Newest 5 unplayed") }, { fetch(fresh.take(5)) }, enabled = fresh.isNotEmpty())
+                DropdownMenuItem({ Text("All unplayed (${fresh.size})") }, { fetch(fresh) }, enabled = fresh.isNotEmpty())
+                DropdownMenuItem({ Text("Choose episodes…") }, { saving = false; picked = emptySet() }, enabled = left.isNotEmpty())
+                if (show != null && (d.asks.any { it.series == show } || d.saved.values.any { it.item.shelfSeriesId == show })) DropdownMenuItem({ Text("See downloads") }, { saving = false; nav.go(Screen.DownloadedSeries(show, feed.title ?: "Podcast", MediaType.PODCAST)) })
+            } } }) {
+        LazyColumn { items(list ?: emptyList(), key = { it.id }) { e -> ListItem({ Text(e.title, maxLines = 2) }, Modifier.clickable { val now = picked; if (now == null) nav.go(Screen.Detail(e.id)) else if (wants(e)) picked = if (e.id in now) now - e.id else now + e.id },
             supportingContent = { Text(listOfNotNull(parseDate(e.publishedAt)?.let(::day), e.durationSeconds?.takeIf { it > 0 }?.let(::length), if (e.progress?.status == "finished") "Played" else e.progress?.takeIf { it.going }?.let { "${it.percent.toInt()}%" }).joinToString(" · ")) },
-            leadingContent = { IconButton({ nav.open(e) }) { Icon(Icons.Filled.PlayCircle, "Play ${e.title}", tint = Ruby) } }) } }
+            leadingContent = { val now = picked; if (now == null) IconButton({ nav.open(e) }) { Icon(Icons.Filled.PlayCircle, "Play ${e.title}", tint = Ruby) } else if (wants(e)) Checkbox(e.id in now, { on -> picked = if (on) now + e.id else now - e.id }) else Box(Modifier.size(48.dp), Alignment.Center) { DownloadMark(e.id) } },
+            trailingContent = if (picked != null) null else { {
+                if (wants(e)) IconButton({ fetch(listOf(e)) }) { if (d.state(e.id) is Downloads.State.Failed) Icon(Icons.Filled.Refresh, "Download failed. Try ${e.title} again", tint = MaterialTheme.colorScheme.error) else Icon(Icons.Outlined.Download, "Download ${e.title}", tint = Muted) }
+                else IconButton({ if (d.state(e.id) == Downloads.State.Done) removing = e else nav.go(Screen.DownloadParts(e.id, e.title)) }) { DownloadMark(e.id) }
+            } }) } }
         Waiting(list, p, r)
     }
+    removing?.let { e -> AlertDialog({ removing = null }, { TextButton({ d.remove(e.id); removing = null }) { Text("Remove") } }, dismissButton = { TextButton({ removing = null }) { Text("Cancel") } }, title = { Text("Remove this download?") }, text = { Text("“${e.title}” stays on your server.") }) }
 }
 
 // MARK: One title
@@ -360,8 +397,10 @@ private var lastHome: Pair<TroveClient, HomeData>? = null
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Button({ nav.open(item) }, enabled = item.readerKind != null) { Icon(if (item.mediaType.isAudio) Icons.Filled.PlayArrow else Icons.AutoMirrored.Filled.MenuBook, null); Spacer(Modifier.width(8.dp)); Text(if (item.mediaType.isAudio) (if (going) "Resume" else "Play") else if (going) "Continue" else "Read") }
                     DownloadButton(item)
+                    if (item.mediaType.isAudio) TvButton()
                     Box { FilledTonalIconButton({ menu = true }) { Icon(Icons.Filled.MoreHoriz, "More") }
                         DropdownMenu(menu, { menu = false }) { listOf("finished" to "Mark as finished", "want_to_read" to "Want to read", "unread" to "Mark as not started").forEach { (s, t) -> DropdownMenuItem({ Text(t) }, { act { it.setStatus(id, status = s) } }) }
+                            if (item.mediaType == MediaType.COMIC) session.remote.screens.forEach { tv -> DropdownMenuItem({ Text("Read on ${tv.name}") }, { menu = false; scope.launch { session.remote.pick(tv.id); if (session.remote.send(TvCommand("open", itemId = id))) nav.player = true else failed = session.remote.problem } }) }
                             if (item.mine) DropdownMenuItem({ Text("Delete from my library", color = MaterialTheme.colorScheme.error) }, { menu = false; deleting = true }) } }
                 }
                 Row { val r = item.progress?.rating ?: 0.0; (1..5).forEach { n -> IconButton({ act { it.setStatus(id, rating = n.toDouble()) } }, Modifier.size(40.dp)) { Icon(if (r >= n) Icons.Filled.Star else if (r >= n - .5) Icons.AutoMirrored.Filled.StarHalf else Icons.Outlined.StarOutline, "Rate $n of 5", tint = if (r > 0) Ruby else Muted) } } }
@@ -484,8 +523,8 @@ private var lastHome: Pair<TroveClient, HomeData>? = null
         }
         val (waiting, rest) = (list ?: emptyList()).partition { it.status == "pending" }
         if (waiting.isNotEmpty()) item { Text(if (admin) "Waiting for you" else "Waiting for approval", Modifier.padding(16.dp, 16.dp, 16.dp, 4.dp), style = MaterialTheme.typography.titleMedium) }
-        items(waiting) { r -> ListItem({ Text(r.title, maxLines = 2) }, supportingContent = { Text(listOfNotNull(r.kind, r.creator, r.requestedBy?.takeIf { admin }?.let { "for $it" }).joinToString(" · ")) }, leadingContent = { Cover(art(r.coverUrl), r.title, 2f / 3f, Modifier.width(40.dp), 5.dp) },
-            trailingContent = { if (admin) Row { IconButton({ act { it.decide(r.id, true) } }) { Icon(Icons.Filled.CheckCircle, "Approve", tint = Color(0xFF2EA95C)) }; IconButton({ act { it.decide(r.id, false) } }) { Icon(Icons.Filled.Cancel, "Decline", tint = MaterialTheme.colorScheme.error) } } else TextButton({ act { it.withdraw(r.id) } }) { Text("Withdraw") } }) }
+        items(waiting) { r -> ListItem({ Text(r.title, maxLines = 2) }, supportingContent = { Text(listOfNotNull(r.kind, r.creator, r.requestedBy?.takeIf { admin }?.let { "for $it" }, "already in the library".takeIf { r.inLibrary }).joinToString(" · ")) }, leadingContent = { Cover(art(r.coverUrl), r.title, 2f / 3f, Modifier.width(40.dp), 5.dp) },
+            trailingContent = { if (admin) Row { IconButton({ act { it.markAvailable(r.id) } }) { Icon(Icons.Outlined.LibraryAddCheck, "Mark available: it's in the library already", tint = MaterialTheme.colorScheme.primary) }; IconButton({ act { it.decide(r.id, true) } }) { Icon(Icons.Filled.CheckCircle, "Approve", tint = Color(0xFF2EA95C)) }; IconButton({ act { it.decide(r.id, false) } }) { Icon(Icons.Filled.Cancel, "Decline", tint = MaterialTheme.colorScheme.error) } } else TextButton({ act { it.withdraw(r.id) } }) { Text("Withdraw") } }) }
         if (rest.isNotEmpty()) item { Text("Requests", Modifier.padding(16.dp, 16.dp, 16.dp, 4.dp), style = MaterialTheme.typography.titleMedium) }
         items(rest) { r -> ListItem({ Text(r.title, maxLines = 2) }, supportingContent = { Text(listOfNotNull(r.kind, r.creator, r.note?.takeIf { r.status in listOf("failed", "declined") }).joinToString(" · ")) }, leadingContent = { Cover(art(r.coverUrl), r.title, 2f / 3f, Modifier.width(40.dp), 5.dp) }, trailingContent = { Text(r.status.replaceFirstChar(Char::uppercase)) }) }
     } }
@@ -493,16 +532,22 @@ private var lastHome: Pair<TroveClient, HomeData>? = null
 }
 
 @Composable fun SettingsScreen() {
-    val nav = LocalNav.current; val context = LocalContext.current; var ask by remember { mutableStateOf(false) }
+    val nav = LocalNav.current; val context = LocalContext.current; var tv by remember { mutableStateOf(false) }; var ask by remember { mutableStateOf(false) }; var reporting by remember { mutableStateOf(false) }
     Page("Settings") { Column(Modifier.verticalScroll(rememberScrollState())) {
         ListItem({ Text("Account") }, trailingContent = { Text(session.user?.name ?: "—") })
-        ListItem({ Text("Server") }, supportingContent = { Text(session.client?.base.toString()) }, trailingContent = { Text(if (session.offline) "Can't reach it" else "Connected") })
+        ListItem({ Text("Server") }, supportingContent = { Text(session.client?.base.toString()) }, trailingContent = { Text(if (session.offline) "Can't reach it" else session.version?.let { "Trove $it" } ?: "Connected") })
+        session.version?.takeIf { TroveClient.older(it) }?.let { ListItem({ Text("Update your server") }, supportingContent = { Text("It has Trove $it. Some of this app needs ${TroveClient.NEEDS} or newer, like signing in a TV and using this device as its remote. Everything else works.") }, leadingContent = { Icon(Icons.Filled.SystemUpdateAlt, null, tint = MaterialTheme.colorScheme.primary) }) }
         ListItem({ Text("Tracking") }, Modifier.clickable { nav.go(Screen.Tracking) }, supportingContent = { Text("Keep MangaUpdates, AniList, Hardcover and others up to date as you read.") })
-        ListItem({ Text("My libraries") }, Modifier.clickable { nav.go(Screen.MyLibraries) }, supportingContent = { Text("Add your own books, comics and audiobooks, from this device or Google Drive.") })
+        if (session.user?.ownLibraries != false) ListItem({ Text("My libraries") }, Modifier.clickable { nav.go(Screen.MyLibraries) }, supportingContent = { Text("Add your own books, comics and audiobooks, from this device or Google Drive.") })
         ListItem({ Text("Downloads") }, Modifier.clickable { nav.go(Screen.Downloads) }, trailingContent = { Text(Formatter.formatShortFileSize(context, session.downloads.total)) })
+        if (session.hasMusic) ListItem({ Text("Downloaded music") }, Modifier.clickable { nav.go(Screen.KeptMusic) }, trailingContent = { Text(Formatter.formatShortFileSize(context, session.music.total)) })
+        ListItem({ Text("Sign in a TV") }, Modifier.clickable { tv = true }, supportingContent = { Text("Approve the code Trove shows on an Apple TV.") })
         ListItem({ Text("Open Trove on the web") }, Modifier.clickable { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(session.client!!.base.toString()))) }, supportingContent = { Text("Libraries, metadata, sources and users are managed there.") })
+        ListItem({ Text("Report a problem") }, Modifier.clickable { reporting = true }, supportingContent = { Text("Write what went wrong and send it to whoever invited you.") })
         ListItem({ Text("Sign out", color = MaterialTheme.colorScheme.error) }, Modifier.clickable { ask = true })
         ListItem({ Text("Version") }, supportingContent = { Text("EPUBs are laid out with epub.js (BSD) and JSZip (MIT).") }, trailingContent = { Text(BuildConfig.VERSION_NAME) })
     } }
+    if (reporting) ReportDialog { reporting = false }
+    if (tv) TvCodeDialog { tv = false }
     if (ask) AlertDialog({ ask = false }, { TextButton({ ask = false; session.signOut(false) }) { Text("Sign out, keep downloads") } }, dismissButton = { TextButton({ ask = false; session.signOut(true) }) { Text("Sign out and remove downloads") } }, title = { Text("Sign out of Trove?") })
 }

@@ -47,6 +47,10 @@ public final class AudioPlayer {
 
     /// Something is about to play here, so the music makes way.
     var willPlay: (() -> Void)?
+    /// Takes it to the TV instead, when this device is a TV's remote.
+    var divert: ((Item, Double?) -> Bool)?
+    /// For the Mac's AirPlay button, which has to be told what it sends.
+    public var airplay: AVPlayer { player }
 
     public init() {
         let saved = UserDefaults.standard.float(forKey: "player.rate")
@@ -89,6 +93,7 @@ public final class AudioPlayer {
     // MARK: Starting
 
     public func play(_ summary: Item, at start: Double? = nil) async {
+        if divert?(summary, start) == true { return }
         if item?.id == summary.id, timeline != nil {
             if let start { seek(start) }
             resume()
@@ -139,7 +144,9 @@ public final class AudioPlayer {
         let mine = generation
         let (index, offset) = timeline.locate(seconds)
         let url: URL
-        if timeline.tracks.isEmpty {
+        if timeline.tracks.isEmpty, let file = downloads?.file(item.id) {
+            url = file
+        } else if timeline.tracks.isEmpty {
             guard let remote, ["http", "https"].contains(remote.scheme ?? "") else { throw TroveError.http(404, "There's no audio for this yet.") }
             url = remote
         } else if let file = downloads?.file(item.id, sequence: timeline.tracks[index].sequence) {

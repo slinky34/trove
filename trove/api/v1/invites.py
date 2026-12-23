@@ -1,6 +1,7 @@
 """Sign-up links: an admin makes one, and one person creates their account with it.
 
-Only a hash of the link's secret is stored. Using a link deletes it.
+Only a hash of the link's secret is stored. A used link stops working, and stays on the
+admin's list with the name of whoever signed up with it.
 """
 
 from __future__ import annotations
@@ -11,7 +12,7 @@ import secrets
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from trove import ratelimit
@@ -42,6 +43,10 @@ class InviteOut(BaseModel):
     id: int
     note: str | None
     expires_at: dt.datetime
+    # Who signed up with it, and whether that account is still there.
+    used_by: str | None = None
+    used_at: dt.datetime | None = None
+    account_exists: bool = False
 
 
 class InviteMade(InviteOut):
@@ -69,15 +74,21 @@ def _utc(t: dt.datetime) -> dt.datetime:
 
 
 def _out(i: Invite) -> InviteOut:
-    return InviteOut(id=i.id, note=i.note, expires_at=_utc(i.expires_at))
+    return InviteOut(id=i.id, note=i.note, expires_at=_utc(i.expires_at), used_by=i.used_by,
+                     used_at=_utc(i.used_at) if i.used_at else None)
 
 
 @router.get("/invites", response_model=list[InviteOut])
 async def list_invites(session: AsyncSession = Depends(get_session), _: User = Depends(current_admin)):
-    """The links that still work."""
-    rows = await session.scalars(select(Invite).where(Invite.expires_at > dt.datetime.now(dt.UTC))
-                                 .order_by(Invite.expires_at))
-    return [_out(i) for i in rows]
+    """The links that still work, then the used ones with who signed up, newest first."""
+    rows = await session.scalars(
+        select(Invite).where(or_(Invite.used_at.is_not(None), Invite.expires_at > dt.datetime.now(dt.UTC)))
+        .order_by(Invite.used_at.is_not(None), Invite.used_at.desc(), Invite.expires_at))
+    out = [_out(i) for i in rows]
+    there = set(await session.scalars(select(User.username)))
+    for i in out:
+        i.account_exists = i.used_by in there
+    return out
 
 
 @router.post("/invites", response_model=InviteMade, status_code=201)
@@ -86,7 +97,7 @@ async def create_invite(payload: InviteCreate, session: AsyncSession = Depends(g
     if passwords_off():
         raise HTTPException(400, "Only single sign-on is allowed here, so a link can't make an account.")
     now = dt.datetime.now(dt.UTC)
-    await session.execute(delete(Invite).where(Invite.expires_at <= now))
+    await session.execute(delete(Invite).where(Invite.expires_at <= now, Invite.used_at.is_(None)))
     token = secrets.token_urlsafe(32)
     invite = Invite(token_hash=_hash(token), note=(payload.note or "").strip() or None,
                     expires_at=now + dt.timedelta(hours=payload.expires_in_hours),
@@ -109,7 +120,7 @@ async def _open(session: AsyncSession, token: str, request: Request) -> Invite:
     ip = ratelimit.client_ip(request)
     ratelimit.check(ip)
     invite = await session.scalar(select(Invite).where(Invite.token_hash == _hash(token)))
-    if invite is None or _utc(invite.expires_at) <= dt.datetime.now(dt.UTC):
+    if invite is None or invite.used_at is not None or _utc(invite.expires_at) <= dt.datetime.now(dt.UTC):
         ratelimit.failed(ip)
         raise HTTPException(410, GONE)
     return invite
@@ -132,12 +143,15 @@ async def accept_invite(payload: InviteAccept, request: Request,
             raise HTTPException(403, "Sign in with single sign-on")
         if await session.scalar(select(User.id).where(func.lower(User.username) == payload.username.lower())):
             raise HTTPException(409, "That username is taken")
-        # Whoever deletes it gets to use it, also with several server processes.
-        if (await session.execute(delete(Invite).where(Invite.id == invite.id))).rowcount != 1:
+        access = invite.access
+        # Whoever marks it used gets to use it, also with several server processes.
+        now = dt.datetime.now(dt.UTC)
+        if (await session.execute(update(Invite).where(Invite.id == invite.id, Invite.used_at.is_(None))
+                                  .values(used_at=now, used_by=payload.username))).rowcount != 1:
             raise HTTPException(410, GONE)
         user = User(username=payload.username, display_name=(payload.display_name or "").strip() or None,
                     password_hash=hash_password(payload.password))
-        apply_access(user, UserPatch.model_validate_json(invite.access or "{}"))
+        apply_access(user, UserPatch.model_validate_json(access or "{}"))
         session.add(user)
         await session.commit()
         await session.refresh(user)

@@ -32,7 +32,7 @@ import kotlinx.coroutines.launch
         Row(Modifier.fillMaxWidth().clickable(onClickLabel = "Open the player", onClick = open).padding(start = 12.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Cover(coverOf(item), item.title, 1f, Modifier.width(44.dp), 6.dp)
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) { Text(item.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium); Text(p.error ?: p.chapter?.title ?: item.byline, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = if (p.error != null) MaterialTheme.colorScheme.error else Muted) }
-            PlayPause(); IconButton({ p.close() }) { Icon(Icons.Filled.Close, "Close player") }
+            TvButton(); PlayPause(); IconButton({ p.close() }) { Icon(Icons.Filled.Close, "Close player") }
         }
     } }
 }
@@ -81,7 +81,7 @@ import kotlinx.coroutines.launch
             }
             Box(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Start)).padding(8.dp)) { down() }
         }, second = {
-            Column(Modifier.align(Alignment.Center).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.End + if (fold?.across == true) WindowInsetsSides.Start else WindowInsetsSides.Top)).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 12.dp), Arrangement.spacedBy(10.dp), Alignment.CenterHorizontally) { words(false); buttons() }
+            Column(Modifier.align(Alignment.Center).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.End + if (fold?.across == true) WindowInsetsSides.Start else WindowInsetsSides.Top)).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 12.dp), Arrangement.spacedBy(10.dp), Alignment.CenterHorizontally) { Box(Modifier.align(Alignment.End)) { TvButton() }; words(false); buttons() }
         })
         // A Flip's cover screen: the art shrinks so that everything you press is in view.
         else if (maxHeight < 560.dp) Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp), Arrangement.spacedBy(4.dp), Alignment.CenterHorizontally) {
@@ -91,7 +91,7 @@ import kotlinx.coroutines.launch
             buttons()
         }
         else Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp), Arrangement.spacedBy(14.dp), Alignment.CenterHorizontally) {
-            Row(Modifier.fillMaxWidth()) { down() }
+            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) { down(); TvButton() }
             // The art gives way on a short screen, for the same reason.
             Cover(coverOf(item), item.title, 1f, Modifier.widthIn(max = minOf(340.dp, tall * .42f, tall - 525.dp).coerceAtLeast(tall * .24f)).fillMaxWidth(), 16.dp)
             words(false); buttons()

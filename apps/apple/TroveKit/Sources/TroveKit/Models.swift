@@ -10,6 +10,8 @@ public struct User: Codable, Sendable, Equatable {
     public let username: String
     public let displayName: String?
     public let isAdmin: Bool
+    /// False when the admin turned personal libraries off for them. Trove 0.41 and later.
+    public let ownLibraries: Bool?
     public var name: String { displayName?.isEmpty == false ? displayName! : username }
 }
 
@@ -133,6 +135,9 @@ public struct Item: Codable, Sendable, Identifiable, Hashable {
     public var isSeriesCard: Bool { mediaType == .comic && seriesId != nil && (seriesItemCount ?? 0) > 0 }
     /// The series a comic belongs to. Comics are shown as their story, never as a loose chapter.
     public var comicSeriesId: Int? { mediaType == .comic ? seriesId : nil }
+    /// What its download is listed under: a comic's story or a podcast's show.
+    public var shelfSeriesId: Int? { mediaType == .podcast ? seriesId : comicSeriesId }
+    public var shelfTitle: String { shelfSeriesId != nil ? seriesName ?? title : title }
     /// What a card says: for a comic, the story, with the chapter under it.
     public var cardTitle: String { comicSeriesId != nil ? seriesName ?? title : title }
     public var cardDetail: String {
@@ -276,6 +281,9 @@ public struct PodcastFeed: Codable, Sendable, Identifiable, Hashable {
     public let description: String?
     public let imageUrl: String?
     public let episodes: Int
+    public init(id: Int, seriesId: Int?, title: String?, author: String? = nil, description: String? = nil, imageUrl: String? = nil, episodes: Int = 0) {
+        self.id = id; self.seriesId = seriesId; self.title = title; self.author = author; self.description = description; self.imageUrl = imageUrl; self.episodes = episodes
+    }
 }
 
 public struct Shelf: Codable, Sendable, Identifiable, Hashable {
@@ -361,6 +369,8 @@ public struct MediaRequest: Codable, Sendable, Identifiable, Hashable {
     public let userId: Int?
     public let requestedBy: String?
     public let createdAt: Date?
+    /// For admins, on waiting requests: the library seems to have it. Trove 0.41 and later.
+    public let inLibrary: Bool?
 }
 
 // MARK: Sign-in

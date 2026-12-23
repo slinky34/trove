@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import datetime as dt
 import logging
 from pathlib import Path
@@ -13,7 +14,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import and_, delete, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from trove.api.access import music_condition, require
+from trove.api.access import music_condition, owns_library, permissions, require
 from trove.api.deps import current_user, current_user_or_query_token
 from trove.covers import cover_path, resized
 from trove.db import get_session
@@ -42,6 +43,14 @@ def _cover(album: Album) -> str | None:
     return Path(album.cover_path).stem[:12] if album.cover_path else None
 
 
+def _picture(artist: MusicArtist) -> str | None:
+    return Path(artist.picture_path).stem[:12] if artist.picture_path else None
+
+
+def may_edit(user: User, library_id: int) -> bool:
+    return owns_library(user, library_id) or permissions(user)["edit_metadata"]
+
+
 def _album(a: Album) -> dict:
     return {"id": a.id, "title": a.title, "artist": a.artist.name, "artist_id": a.artist_id, "year": a.year,
             "genre": a.genre, "cover": _cover(a), "added_at": a.added_at}
@@ -68,7 +77,8 @@ async def _loved(session: AsyncSession, user: User, ids: list[int]) -> set[int]:
 
 async def _tracks(session: AsyncSession, user: User, tracks: list[Track]) -> list[dict]:
     loved = await _loved(session, user, [t.id for t in tracks])
-    return [_track(t, loved) for t in tracks]
+    may = {lib: may_edit(user, lib) for lib in {t.library_id for t in tracks}}
+    return [{**_track(t, loved), "can_edit": may[t.library_id]} for t in tracks]
 
 
 def _here(user: User, table=Track):
@@ -91,7 +101,8 @@ def _words(q: str | None, *columns):
 
 
 def _match_tracks(q: str):
-    return _words(q, Track.match_key, func.lower(Track.title), func.lower(Track.artist_name), Album.key)
+    return _words(q, Track.match_key, func.lower(Track.title), func.lower(Track.artist_name), Album.key,
+                  func.coalesce(Album.words, ""))
 
 
 async def _get_track(session: AsyncSession, user: User, track_id: int) -> Track:
@@ -130,7 +141,7 @@ async def home(limit: int = Query(20, ge=1, le=50), session: AsyncSession = Depe
     top = [(a, n) for a, n in most.all()]
     covers = await _artist_covers(session, [a.id for a, _ in top])
     return {"added": [_album(a) for a in new], "recent": [_album(a) for a in recent],
-            "artists": [{"id": a.id, "name": a.name, "plays": n, "cover": covers.get(a.id)} for a, n in top],
+            "artists": [{"id": a.id, "name": a.name, "plays": n, "cover": covers.get(a.id), "picture": _picture(a)} for a, n in top],
             "count": count}
 
 
@@ -150,7 +161,7 @@ async def artists(q: str | None = None, library_id: int | None = None, limit: in
                   user: User = Depends(current_user)) -> dict:
     """Artists with an album of their own. Guests on one song are found by searching."""
     where = [_here(user, MusicArtist)]
-    where.append(_words(q, MusicArtist.key) if q else exists().where(Album.artist_id == MusicArtist.id))
+    where.append(_words(q, MusicArtist.key, func.coalesce(MusicArtist.words, "")) if q else exists().where(Album.artist_id == MusicArtist.id))
     if library_id:
         where.append(MusicArtist.library_id == library_id)
     total = await session.scalar(select(func.count(MusicArtist.id)).where(*where))
@@ -161,7 +172,7 @@ async def artists(q: str | None = None, library_id: int | None = None, limit: in
     albums = dict((await session.execute(select(Album.artist_id, func.count(Album.id)).where(
         Album.artist_id.in_(ids), _here(user, Album)).group_by(Album.artist_id))).all())
     return {"total": total, "artists": [
-        {"id": a.id, "name": a.name, "albums": albums.get(a.id, 0), "cover": covers.get(a.id)} for a in rows]}
+        {"id": a.id, "name": a.name, "albums": albums.get(a.id, 0), "cover": covers.get(a.id), "picture": _picture(a)} for a in rows]}
 
 
 @router.get("/artists/{artist_id}")
@@ -179,8 +190,25 @@ async def artist(artist_id: int, session: AsyncSession = Depends(get_session), u
     top = list(await session.scalars(select(Track).join(heard, heard.c.track_id == Track.id)
                                      .where(Track.artist_id == a.id, _here(user))
                                      .order_by(heard.c.n.desc(), Track.id).limit(10)))
-    return {"id": a.id, "name": a.name, "albums": [_album(x) for x in own], "appears_on": [_album(x) for x in on],
+    return {"id": a.id, "name": a.name, "picture": _picture(a), "can_edit": may_edit(user, a.library_id), "albums": [_album(x) for x in own], "appears_on": [_album(x) for x in on],
             "top": await _tracks(session, user, top)}
+
+
+@router.get("/artists/{artist_id}/picture")
+async def artist_picture(artist_id: int, w: int | None = Query(None, ge=64, le=800),
+                         session: AsyncSession = Depends(get_session),
+                         user: User = Depends(current_user_or_query_token)) -> Response:
+    a = await session.scalar(select(MusicArtist).where(MusicArtist.id == artist_id, music_condition(user, MusicArtist)))
+    return await _image(a.picture_path if a else None, w)
+
+
+async def _image(stored: str | None, w: int | None) -> Response:
+    path = cover_path(stored)
+    if path is None:
+        raise HTTPException(404, "No picture")
+    if w:
+        path = await asyncio.to_thread(resized, path, w)
+    return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=2592000"})
 
 
 ALBUM_SORTS = {
@@ -199,7 +227,7 @@ async def albums(q: str | None = None, genre: str | None = None, library_id: int
                  session: AsyncSession = Depends(get_session), user: User = Depends(current_user)) -> dict:
     where = [_here(user, Album)]
     if q:
-        where.append(_words(q, Album.key))
+        where.append(_words(q, Album.key, func.coalesce(Album.words, "")))
     if genre:
         where.append(Album.genre == genre)
     if library_id:
@@ -230,7 +258,7 @@ async def album(album_id: int, session: AsyncSession = Depends(get_session), use
     rows = _best_copies(list(await session.scalars(
         select(Track).where(Track.album_id == a.id, Track.missing.is_(False))
         .order_by(Track.disc, Track.number.asc().nulls_last(), Track.path))))
-    return {**_album(a), "duration": sum(t.duration for t in rows), "tracks": await _tracks(session, user, rows)}
+    return {**_album(a), "can_edit": may_edit(user, a.library_id), "locked": a.locked, "source": a.source, "duration": sum(t.duration for t in rows), "tracks": await _tracks(session, user, rows)}
 
 
 @router.get("/albums/{album_id}/cover")
@@ -238,14 +266,7 @@ async def album_cover(album_id: int, w: int | None = Query(None, ge=64, le=800),
                       session: AsyncSession = Depends(get_session),
                       user: User = Depends(current_user_or_query_token)) -> Response:
     a = await session.scalar(select(Album).where(Album.id == album_id, music_condition(user, Album)))
-    path = cover_path(a.cover_path) if a else None
-    if path is None:
-        raise HTTPException(404, "No cover")
-    if w:
-        import asyncio
-
-        path = await asyncio.to_thread(resized, path, w)
-    return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=2592000"})
+    return await _image(a.cover_path if a else None, w)
 
 
 TRACK_SORTS = {

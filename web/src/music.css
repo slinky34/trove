@@ -33,6 +33,14 @@
 .album-head h2 { margin: 0 0 4px; font-size: 30px; line-height: 1.15; overflow-wrap: anywhere; }
 .album-head p { margin: 8px 0 14px; }
 .album-head .music-actions { margin: 0; }
+.album-head .music-fix { margin-top: 10px; }
+.artist-head { display: flex; align-items: center; justify-content: flex-start; gap: 18px; }
+.artist-head img { width: 96px; height: 96px; border-radius: 50%; object-fit: cover; }
+.album-match img, .album-match .req-nocover { width: 84px !important; height: 84px !important; }
+.artist-picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px; max-height: 36vh; overflow-y: auto; }
+.artist-picks button { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 6px; height: auto; white-space: normal; text-align: center; }
+.artist-picks button[aria-pressed="true"] { outline: 2px solid var(--accent); }
+.artist-picks img { width: 76px; height: 76px; border-radius: 50%; object-fit: cover; }
 .album-by { font-size: 19px; color: var(--accent); }
 .disc { margin: 22px 0 6px; color: var(--muted); font-weight: 600; }
 

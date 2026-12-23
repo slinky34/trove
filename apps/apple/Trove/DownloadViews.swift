@@ -14,11 +14,13 @@ extension Downloads {
         }
     }
     func chapters(of series: Int) -> [Manifest] {
-        saved.values.filter { $0.item.comicSeriesId == series }.sorted { ($0.item.seriesIndex ?? .infinity, $0.item.title) < ($1.item.seriesIndex ?? .infinity, $1.item.title) }
+        let all = saved.values.filter { $0.item.shelfSeriesId == series }
+        if all.first?.item.mediaType == .podcast { return all.sorted { ($0.item.publishedAt ?? .distantPast) > ($1.item.publishedAt ?? .distantPast) } }
+        return all.sorted { ($0.item.seriesIndex ?? .infinity, $0.item.title) < ($1.item.seriesIndex ?? .infinity, $1.item.title) }
     }
 }
 
-private func chapters(_ n: Int) -> String { n == 1 ? "1 chapter" : "\(n) chapters" }
+private func count(_ n: Int, _ media: MediaType?) -> String { let one = media == .podcast ? "episode" : "chapter"; return n == 1 ? "1 \(one)" : "\(n) \(one)s" }
 private func size(_ b: Int64) -> String { b.formatted(.byteCount(style: .file)) }
 
 /// How far a download has got, in words with a bar under them.
@@ -60,7 +62,7 @@ struct DownloadsView: View {
         let d = session.downloads
         // A story is one line, with its chapters inside.
         let coming = stories(d.asks) { $0.series.map { "s\($0)" } ?? "i\($0.id)" }
-        let here = stories(d.saved.values.sorted { $0.item.cardTitle.localizedStandardCompare($1.item.cardTitle) == .orderedAscending }) { $0.item.comicSeriesId.map { "s\($0)" } ?? "i\($0.item.id)" }
+        let here = stories(d.saved.values.sorted { $0.item.shelfTitle.localizedStandardCompare($1.item.shelfTitle) == .orderedAscending }) { $0.item.shelfSeriesId.map { "s\($0)" } ?? "i\($0.item.id)" }
         List {
             if !coming.isEmpty {
                 Section("Downloading") {
@@ -69,12 +71,12 @@ struct DownloadsView: View {
                         HStack(spacing: 12) {
                             NavigationLink(value: a.series.map { Route.downloaded($0, a.title) } ?? .parts(a.id, a.title)) {
                                 HStack(spacing: 12) {
-                                    Cover(url: a.series.flatMap { session.client?.seriesCoverURL($0) } ?? session.client?.coverURL(a.id), title: a.title, ratio: a.media.coverRatio, radius: 5).frame(width: 44)
+                                    Cover(url: (a.media == .comic ? a.series : nil).flatMap { session.client?.seriesCoverURL($0) } ?? session.client?.coverURL(a.id), title: a.title, ratio: a.media.coverRatio, radius: 5).frame(width: 44)
                                     VStack(alignment: .leading, spacing: 3) {
                                         Text(a.title).lineLimit(2)
                                         if a.series != nil { Text(a.detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(1) }
                                         Doing(id: a.id, downloads: d)
-                                        if g.all.count > 1 { Text("\(chapters(g.all.count)) to go").font(.caption).foregroundStyle(.secondary) }
+                                        if g.all.count > 1 { Text("\(count(g.all.count, a.media)) to go").font(.caption).foregroundStyle(.secondary) }
                                     }
                                 }
                             }
@@ -88,7 +90,7 @@ struct DownloadsView: View {
                     ForEach(here) { g in
                         let m = g.all[0], ids = g.all.map(\.id)
                         Group {
-                            if let series = m.item.comicSeriesId { NavigationLink(value: Route.downloaded(series, m.item.cardTitle)) { row(m, chapters(g.all.count) + " · " + size(g.all.reduce(0) { $0 + $1.bytes })) } }
+                            if let series = m.item.shelfSeriesId { NavigationLink(value: Route.downloaded(series, m.item.shelfTitle)) { row(m, count(g.all.count, m.item.mediaType) + " · " + size(g.all.reduce(0) { $0 + $1.bytes })) } }
                             else { Button { router.open(m.item, session) } label: { row(m, size(m.bytes)) }.buttonStyle(.plain) }
                         }
                         .contextMenu { Button("Remove download", systemImage: "trash", role: .destructive) { remove(ids) } }
@@ -97,16 +99,16 @@ struct DownloadsView: View {
                 }
             }
         }
-        .overlay { if here.isEmpty, coming.isEmpty { ContentUnavailableView("No downloads", systemImage: "arrow.down.circle", description: Text("Download a book, audiobook or chapter to open it without a connection.")) } }
+        .overlay { if here.isEmpty, coming.isEmpty { ContentUnavailableView("No downloads", systemImage: "arrow.down.circle", description: Text("Download a book, audiobook, episode or chapter to open it without a connection.")) } }
         .navigationTitle("Downloads")
-        .confirmationDialog("Remove \(chapters(removing.count)) from this device?", isPresented: $asking, titleVisibility: .visible) { Button("Remove", role: .destructive) { d.remove(removing) } } message: { Text("They stay on your server.") }
+        .confirmationDialog("Remove \(count(removing.count, removing.first.flatMap { d.saved[$0]?.item.mediaType })) from this device?", isPresented: $asking, titleVisibility: .visible) { Button("Remove", role: .destructive) { d.remove(removing) } } message: { Text("They stay on your server.") }
     }
 
     private func remove(_ ids: [Int]) { if ids.count > 1 { removing = ids; asking = true } else { session.downloads.remove(ids) } }
     private func row(_ m: Downloads.Manifest, _ detail: String) -> some View {
         HStack(spacing: 12) {
-            Cover(url: Cover.url(m.item, session), title: m.item.cardTitle, ratio: m.item.mediaType.coverRatio, radius: 5).frame(width: 44)
-            VStack(alignment: .leading) { Text(m.item.cardTitle).lineLimit(2); Text(detail).font(.subheadline).foregroundStyle(.secondary) }
+            Cover(url: Cover.url(m.item, session), title: m.item.shelfTitle, ratio: m.item.mediaType.coverRatio, radius: 5).frame(width: 44)
+            VStack(alignment: .leading) { Text(m.item.shelfTitle).lineLimit(2); Text(detail).font(.subheadline).foregroundStyle(.secondary) }
             Spacer()
         }.contentShape(Rectangle())
     }
@@ -118,7 +120,7 @@ struct DownloadsView: View {
     }
 }
 
-/// One story's chapters: those on the way, then those here.
+/// One story's chapters or one show's episodes: those on the way, then those here.
 struct DownloadedSeriesView: View {
     @Environment(AppSession.self) private var session
     @Environment(Router.self) private var router
@@ -127,8 +129,9 @@ struct DownloadedSeriesView: View {
 
     var body: some View {
         let d = session.downloads, coming = d.asks.filter { $0.series == id }, here = d.chapters(of: id)
+        let media = coming.first?.media ?? here.first?.item.mediaType, show = media == .podcast
         List {
-            NavigationLink("See the whole story", value: Route.series(id))
+            NavigationLink(show ? "See the whole show" : "See the whole story", value: show ? Route.podcast(PodcastFeed(id: -id, seriesId: id, title: name)) : Route.series(id))
             if !coming.isEmpty {
                 Section {
                     ForEach(coming) { a in
@@ -144,7 +147,7 @@ struct DownloadedSeriesView: View {
                 Section("On this device") {
                     ForEach(here) { m in
                         Button { router.open(m.item, session) } label: {
-                            VStack(alignment: .leading, spacing: 3) { Text(m.item.title).lineLimit(2); Text((m.pageCount.map { "\($0) pages · " } ?? "") + size(m.bytes)).font(.subheadline).foregroundStyle(.secondary) }
+                            VStack(alignment: .leading, spacing: 3) { Text(m.item.title).lineLimit(2); Text((m.pageCount.map { "\($0) pages · " } ?? (show ? m.item.publishedAt.map { $0.formatted(date: .abbreviated, time: .omitted) + " · " } ?? "" : "")) + size(m.bytes)).font(.subheadline).foregroundStyle(.secondary) }
                                 .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -158,8 +161,8 @@ struct DownloadedSeriesView: View {
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
-        .toolbar { if !here.isEmpty { Button("Remove all chapters", systemImage: "trash") { asking = true } } }
-        .confirmationDialog("Remove \(chapters(here.count)) from this device?", isPresented: $asking, titleVisibility: .visible) { Button("Remove", role: .destructive) { d.remove(here.map(\.id)) } } message: { Text("They stay on your server.") }
+        .toolbar { if !here.isEmpty { Button(show ? "Remove all episodes" : "Remove all chapters", systemImage: "trash") { asking = true } } }
+        .confirmationDialog("Remove \(count(here.count, media)) from this device?", isPresented: $asking, titleVisibility: .visible) { Button("Remove", role: .destructive) { d.remove(here.map(\.id)) } } message: { Text("They stay on your server.") }
     }
 }
 

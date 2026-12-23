@@ -35,8 +35,8 @@ internal val Light = lightColorScheme(primary = Color(0xFFD81E3A), onPrimary = C
 
 sealed interface Screen {
     data object Home : Screen; data object Libraries : Screen; data object Search : Screen; data object Requests : Screen; data object Settings : Screen; data object Downloads : Screen; data object Tracking : Screen; data object MyLibraries : Screen
-    data class MyLibraryDetail(val id: Int) : Screen; data class DownloadedSeries(val id: Int, val name: String) : Screen; data class DownloadParts(val id: Int, val name: String) : Screen; data class LibraryItems(val library: Library) : Screen; data class ShelfItems(val shelf: Shelf) : Screen; data class Detail(val id: Int) : Screen; data class Series(val id: Int) : Screen; data class Podcast(val feed: PodcastFeed) : Screen
-    data object Music : Screen; data object Artists : Screen; data object Albums : Screen; data object Playlists : Screen; data class SongList(val loved: Boolean) : Screen; data class AlbumDetail(val id: Int) : Screen; data class ArtistPage(val id: Int) : Screen; data class PlaylistPage(val id: Int) : Screen
+    data class MyLibraryDetail(val id: Int) : Screen; data class DownloadedSeries(val id: Int, val name: String, val media: MediaType = MediaType.COMIC) : Screen; data class DownloadParts(val id: Int, val name: String) : Screen; data class LibraryItems(val library: Library) : Screen; data class ShelfItems(val shelf: Shelf) : Screen; data class Detail(val id: Int) : Screen; data class Series(val id: Int) : Screen; data class Podcast(val feed: PodcastFeed) : Screen
+    data object Music : Screen; data object Artists : Screen; data object Albums : Screen; data object Playlists : Screen; data class SongList(val loved: Boolean) : Screen; data class AlbumDetail(val id: Int) : Screen; data class ArtistPage(val id: Int) : Screen; data class MusicSearch(val words: String) : Screen; data object KeptMusic : Screen; data class KeptSongs(val key: String) : Screen; data class PlaylistPage(val id: Int) : Screen
 }
 private enum class Tab(val label: String, val icon: ImageVector, val root: Screen) {
     HOME("Home", Icons.Filled.Home, Screen.Home), LIBRARY("Library", Icons.Filled.LibraryBooks, Screen.Libraries), MUSIC("Music", Icons.Filled.MusicNote, Screen.Music), SEARCH("Search", Icons.Filled.Search, Screen.Search),
@@ -78,7 +78,8 @@ class MainActivity : ComponentActivity() {
         }
     }
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); handle(intent) }
-    override fun onStart() { super.onStart(); session.refresh() }
+    override fun onStart() { super.onStart(); session.refresh(); session.remote.start() }
+    override fun onStop() { super.onStop(); session.remote.stop() }
     private fun handle(i: Intent?) {
         val u = i?.data ?: return; if (u.scheme != "trove") return
         // A book picked from a widget.
@@ -102,6 +103,8 @@ class MainActivity : ComponentActivity() {
         // Its page says what's wrong, and has a way to try again.
         else { nav.reading = null; nav.player = false; nav.go(Screen.Detail(id)) }
     }
+    // Signed in after the app was opened.
+    LaunchedEffect(session.client) { session.remote.start() }
     // The widgets on the home screen show your new place.
     LaunchedEffect(session.saves) { if (session.saves > 0) Feed.changed(session.app) }
     CompositionLocalProvider(LocalNav provides nav, LocalFold provides currentFold()) {
@@ -113,11 +116,11 @@ class MainActivity : ComponentActivity() {
                 Column(Modifier.weight(1f)) {
                     Box(Modifier.weight(1f)) { val s = nav.current; holder.SaveableStateProvider("${nav.tabIndex}/${nav.depth}/$s") { ScreenFor(s) } }
                     val bar = if (wide) Modifier.navigationBarsPadding() else Modifier
-                    if (session.player.item != null) MiniPlayer(bar) { nav.player = true } else SongBar(bar) { nav.player = true }
+                    if (session.remote.screen != null) TvBar(bar) { nav.player = true } else if (session.player.item != null) MiniPlayer(bar) { nav.player = true } else SongBar(bar) { nav.player = true }
                     if (!wide) NavigationBar { nav.shown.forEach { i -> val t = Tab.entries[i]; NavigationBarItem(nav.tabIndex == i, { nav.choose(i) }, { Icon(t.icon, null) }, label = { Text(t.label, maxLines = 1) }) } }
                 }
             }
-            if (nav.player) { if (session.player.item == null && session.songs.song != null) SongScreen { nav.player = false } else PlayerScreen { nav.player = false } }
+            if (nav.player) { if (session.remote.screen != null) RemoteScreen { nav.player = false } else if (session.player.item == null && session.songs.song != null) SongScreen { nav.player = false } else PlayerScreen { nav.player = false } }
             nav.reading?.let { (id, kind) ->
                 val close = { nav.reading = null }
                 key(id) { when (kind) { ReaderKind.COMIC, ReaderKind.EPUB -> WebReader(id, kind, { nav.reading = it to ReaderKind.PDF }, close); ReaderKind.PDF -> PdfReader(id, close); ReaderKind.AUDIO -> {} } }
@@ -128,8 +131,8 @@ class MainActivity : ComponentActivity() {
 
 @Composable private fun ScreenFor(s: Screen) = when (s) {
     Screen.Home -> HomeScreen(); Screen.Libraries -> LibrariesScreen(); Screen.Search -> SearchScreen(); Screen.Requests -> RequestsScreen(); Screen.Settings -> SettingsScreen(); Screen.Downloads -> DownloadsScreen(); Screen.Tracking -> TrackingScreen(); Screen.MyLibraries -> MyLibrariesScreen()
-    is Screen.DownloadedSeries -> DownloadedSeriesScreen(s.id, s.name); is Screen.DownloadParts -> DownloadPartsScreen(s.id, s.name)
+    is Screen.DownloadedSeries -> DownloadedSeriesScreen(s.id, s.name, s.media); is Screen.DownloadParts -> DownloadPartsScreen(s.id, s.name)
     is Screen.MyLibraryDetail -> MyLibraryScreen(s.id)
     is Screen.LibraryItems -> LibraryScreen(s.library); is Screen.ShelfItems -> ShelfScreen(s.shelf); is Screen.Detail -> ItemScreen(s.id); is Screen.Series -> SeriesScreen(s.id); is Screen.Podcast -> PodcastScreen(s.feed)
-    Screen.Music -> MusicScreen(); Screen.Artists -> ArtistsScreen(); Screen.Albums -> AlbumsScreen(); Screen.Playlists -> PlaylistsScreen(); is Screen.SongList -> SongsScreen(s.loved); is Screen.AlbumDetail -> AlbumScreen(s.id); is Screen.ArtistPage -> ArtistScreen(s.id); is Screen.PlaylistPage -> PlaylistScreen(s.id)
+    Screen.Music -> MusicScreen(); is Screen.MusicSearch -> MusicScreen(s.words); Screen.KeptMusic -> KeptMusicScreen(); is Screen.KeptSongs -> KeptSongsScreen(s.key); Screen.Artists -> ArtistsScreen(); Screen.Albums -> AlbumsScreen(); Screen.Playlists -> PlaylistsScreen(); is Screen.SongList -> SongsScreen(s.loved); is Screen.AlbumDetail -> AlbumScreen(s.id); is Screen.ArtistPage -> ArtistScreen(s.id); is Screen.PlaylistPage -> PlaylistScreen(s.id)
 }

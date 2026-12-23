@@ -237,12 +237,15 @@ function RequestList({ rows, user, onChanged }: { rows: MediaRequest[]; user: Us
                 .join(" · ")}
             </div>
             {r.note && <div className="small">{r.note}</div>}
+            {r.in_library && <div className="small ok">Looks like it's already in the library</div>}
           </div>
           <span className={`badge ${r.status}`}>{STATUS_TEXT[r.status]}</span>
           <div className="row" style={{ gap: 4 }}>
             {user.is_admin && r.status === "pending" && (
               <>
-                <button className="primary" onClick={() => act(() => api.approveRequest(r.id))}>Approve</button>
+                <button className={r.in_library ? "" : "primary"} title="Find it and download it" onClick={() => act(() => api.approveRequest(r.id))}>Approve</button>
+                <button className={r.in_library ? "primary" : ""} title="It's in the library already: nothing is downloaded"
+                  onClick={() => act(() => api.setRequestStatus(r.id, "available"))}>Mark available</button>
                 <button
                   onClick={() => {
                     const note = prompt("Reason (optional)") ?? undefined;
@@ -256,7 +259,7 @@ function RequestList({ rows, user, onChanged }: { rows: MediaRequest[]; user: Us
             {user.is_admin && (r.status === "failed" || r.status === "approved") && (
               <button onClick={() => act(() => api.approveRequest(r.id))}>Retry</button>
             )}
-            {user.is_admin && r.status === "processing" && (
+            {user.is_admin && ["processing", "approved", "failed", "declined"].includes(r.status) && (
               <button onClick={() => act(() => api.setRequestStatus(r.id, "available"))}>Mark available</button>
             )}
             {(user.is_admin || (r.user_id === user.id && r.status === "pending")) && (

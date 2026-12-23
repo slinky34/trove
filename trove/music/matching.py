@@ -55,6 +55,24 @@ def main_artist(text: str) -> str:
     return _FEATURING.sub("", text).strip() or text.strip()
 
 
+_TOGETHER = re.compile(r"\s*,\s+|\s+(?:&|and|x|\+|/|with|vs\.?)\s+", re.I)
+_ONE_ACT = re.compile(r"(?:the|his|her|their|friends|company|co\.?)\b", re.I)  # Florence and the Machine
+
+
+def first_of(name: str) -> tuple[str, bool] | None:
+    """Who comes first in "Coco Jones; COLORS" or "Coco Jones & Leon Thomas", and whether
+    that is certain. "&" can also be one act's name (Simon & Garfunkel), so there it takes
+    knowing the first one as an artist of their own."""
+    name = main_artist(name)
+    first, semicolon, _ = name.partition(";")
+    if semicolon and first.strip():
+        return first.strip(), True
+    m = _TOGETHER.search(name)
+    if not m or not m.start() or _ONE_ACT.match(name, m.end()):
+        return None
+    return name[:m.start()].strip(), False
+
+
 def artists(text: str | None) -> set[str]:
     return {fold(a) for a in _ARTIST_SPLIT.split(text or "") if fold(a)}
 

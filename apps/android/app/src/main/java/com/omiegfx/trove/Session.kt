@@ -127,9 +127,19 @@ class Session(val app: Application) {
     /** Goes up when a reader or the player has saved, so screens show your new place. */
     var saves by mutableIntStateOf(0); private set
     lateinit var downloads: Downloads private set
+    lateinit var music: KeptMusic private set
     lateinit var outbox: Outbox private set
     val player = Player(this)
     val songs = Songs(this)
+    val remote = Remote(this)
+    /** The server's version, once it has said. */
+    var version by mutableStateOf<String?>(null); private set
+    /** The one kept here is for when there's no connection: the server's may have been changed since. */
+    fun albumArt(id: Int, cover: String?): Any? = (if (offline) music.cover(id) else null) ?: cover?.let { client?.albumCover(id, it) }
+    /** Home as shelves, or as the book you're reading and tabs of covers. The website uses the same choice. */
+    var bookshelf by mutableStateOf(prefs.getBoolean("bookshelf", false)); private set
+    private fun keepStyle(on: Boolean) { bookshelf = on; prefs.edit().putBoolean("bookshelf", on).apply() }
+    fun chooseStyle(on: Boolean) { val was = bookshelf; val c = client ?: return; keepStyle(on); scope.launch { try { c.setHomeStyle(if (on) "bookshelf" else "dashboard") } catch (e: TroveError) { if (!e.temporary) keepStyle(was) } } }
     /** The server has a music library this account can open. */
     var hasMusic by mutableStateOf(false); private set
 
@@ -143,7 +153,7 @@ class Session(val app: Application) {
     private fun folder(base: HttpUrl) = File(app.filesDir, "servers/" + "${base.host}-${base.port}${base.encodedPath}".replace(Regex("[^A-Za-z0-9.-]"), "_"))
     private fun open(base: HttpUrl, c: Credential) {
         val dir = folder(base)
-        downloads = Downloads(File(dir, "downloads"), scope); outbox = Outbox(File(dir, "progress.json"))
+        downloads = Downloads(File(dir, "downloads"), scope); music = KeptMusic(File(dir, "music"), scope); outbox = Outbox(File(dir, "progress.json"))
         client = TroveClient(base, c, { vault.save("sign-in", TroveJson.encodeToString(it)) }) { scope.launch { signOut(false, "Your sign-in has ended. Sign in again to carry on.") } }
         songs.open(dir); hasMusic = prefs.getBoolean("music", false)
         phase = Phase.READY
@@ -157,15 +167,20 @@ class Session(val app: Application) {
         vault.save("sign-in", TroveJson.encodeToString(c)); notice = null
         open(base, c); refresh(); scope.launch { Feed.changed(app) }
     }
+    private var retry: Job? = null
     fun refresh(): Job = scope.launch {
         val c = client ?: return@launch
-        try { val u = c.me(); user = u; offline = false; prefs.edit().putString("user", TroveJson.encodeToString(u)).apply(); downloads.carryOn(c); outbox.flush(c)
+        try { val u = c.me(); user = u; offline = false; prefs.edit().putString("user", TroveJson.encodeToString(u)).apply(); downloads.carryOn(c); music.carryOn(c); outbox.flush(c)
+            version = c.version(); (c.preferences()["home_style"] as? kotlinx.serialization.json.JsonPrimitive)?.let { keepStyle(it.content == "bookshelf") }
             // A server from before music just says it has none.
-            hasMusic = c.hasMusic(); prefs.edit().putBoolean("music", hasMusic).apply(); songs.sendHeard(c) } catch (e: TroveError) { if (e.temporary) offline = true }
+            hasMusic = c.hasMusic(); prefs.edit().putBoolean("music", hasMusic).apply(); songs.sendHeard(c) } catch (e: TroveError) {
+            // The server coming back is noticed without anyone asking.
+            if (e.temporary) { offline = true; retry?.cancel(); retry = scope.launch { kotlinx.coroutines.delay(20_000); if (offline && client === c) refresh() } }
+        }
     }
     fun signOut(removeDownloads: Boolean, why: String? = null) {
         val base = client?.base ?: return
-        player.close(); songs.leave(); hasMusic = false; downloads.stop()
+        player.close(); songs.leave(); remote.forget(); hasMusic = false; downloads.stop(); music.stop(); version = null
         vault.remove("sign-in"); prefs.edit().remove("user").remove("music").apply()
         client = null; user = null; notice = why; phase = Phase.SIGNED_OUT; scope.launch { Feed.changed(app) }
         scope.launch(Dispatchers.IO) { File(app.cacheDir, "covers").deleteRecursively(); if (removeDownloads) folder(base).deleteRecursively() }

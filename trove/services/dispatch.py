@@ -10,15 +10,17 @@ Lifecycle: pending -> approved -> processing -> available
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from difflib import SequenceMatcher
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from trove.models import Item, Library, MediaRequest, MediaType, Series
+from trove.models.music import Album, MusicArtist, Track
 from trove.services.music import Deemix, Lidarr, deezer_search, similar
 from trove.services.registry import ServiceError, ServiceNotConnected, ServiceStore
 from trove.sources import books, mangadex
@@ -239,7 +241,10 @@ async def fulfil(session: AsyncSession, req: MediaRequest) -> None:
 
 
 def _close(a: str, b: str) -> float:
-    return SequenceMatcher(None, a.lower(), b.lower()).ratio()
+    m = SequenceMatcher(None, a.lower(), b.lower())
+    # The quick one is never too low, and spares the slow one for names that are nothing alike.
+    quick = m.real_quick_ratio()
+    return m.ratio() if quick > 0.8 and m.quick_ratio() > 0.8 else min(quick, 0.8)
 
 
 def _for_requester(user_id: int):
@@ -249,7 +254,10 @@ def _for_requester(user_id: int):
         libs.c.owner_id.is_not(None), libs.c.owner_id != user_id, libs.c.shared.is_(False)))
 
 
-async def _in_library(session: AsyncSession, req: MediaRequest) -> bool:
+async def in_library(session: AsyncSession, req: MediaRequest) -> bool:
+    """Does the person who asked already have this, as far as the titles tell?"""
+    if req.kind == "music":
+        return await _music_here(session, req)
     media_type = _MEDIA_FOR_KIND.get(req.kind)
     if media_type is None:
         return False
@@ -260,13 +268,30 @@ async def _in_library(session: AsyncSession, req: MediaRequest) -> bool:
             .where(Item.media_type == media_type, _for_requester(req.user_id))
             .distinct()
         )
-        return any(_close(name, req.title) > 0.85 for name in rows.scalars())
+        names = list(rows.scalars())
+        # Thousands of series take a while to compare, so not on the event loop.
+        return await asyncio.to_thread(lambda: any(_close(name, req.title) > 0.85 for name in names))
     words = [w for w in req.title.split() if len(w) > 3][:2] or [req.title[:20]]
     stmt = select(Item.title).where(Item.media_type == media_type, _for_requester(req.user_id))
     for w in words:
         stmt = stmt.where(Item.title.ilike(f"%{w}%"))
     rows = await session.execute(stmt.limit(50))
     return any(similar(t, req.title) > 0.8 for t in rows.scalars())
+
+
+async def _music_here(session: AsyncSession, req: MediaRequest) -> bool:
+    """An album or song by the same artist. Without an artist, or for a whole artist, it can't be told."""
+    kind = (json.loads(req.payload) if req.payload else {}).get("type", "album")
+    if not req.creator or kind not in ("album", "track"):
+        return False
+    what = Album if kind == "album" else Track
+    rows = await session.execute(
+        select(what.title, MusicArtist.name)
+        .join(MusicArtist, MusicArtist.id == what.artist_id)
+        .where(func.lower(what.title).startswith(req.title.lower()[:12], autoescape=True))
+        .limit(200)
+    )
+    return any(similar(title, req.title) > 0.9 and similar(artist, req.creator) > 0.8 for title, artist in rows)
 
 
 async def check_requests() -> None:
@@ -284,7 +309,7 @@ async def check_requests() -> None:
                     if req.service is None and await _can_fulfil(session, req.kind):
                         await fulfil(session, req)
                     continue
-                if await _in_library(session, req):
+                if await in_library(session, req):
                     req.status, req.note = "available", "In your library"
             except Exception:  # noqa: BLE001
                 log.exception("checking request %s failed", req.id)

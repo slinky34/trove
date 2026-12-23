@@ -270,7 +270,9 @@ async def test_uploads_are_checked_and_filed(app, people, make_epub, tmp_path, s
     await session.commit()
     assert (await _upload(ana, audio, "3.mp3", b"x" * 500)).status_code == 413
     ana_id = (await session.scalar(select(User.id).where(User.username == "ana")))
+    assert (await ana.get("/auth/me"))["own_libraries"] is True
     await boss("PATCH", f"/users/{ana_id}", json={"permissions": {"own_libraries": False}})
+    assert (await ana.get("/auth/me"))["own_libraries"] is False and (await boss.get("/auth/me"))["own_libraries"] is True
     assert (await ana("POST", "/my/libraries", ok=False, json={"name": "x", "media_type": "book"})).status_code == 403
     assert (await _upload(ana, audio, "3.mp3", b"x")).status_code == 403
     assert (await ana("POST", "/my/libraries", ok=False, json={"name": "x", "media_type": "podcast"})).status_code == 403
@@ -324,7 +326,7 @@ async def test_deleting_an_account_takes_its_libraries(app, people, session):
 
 async def test_requests_and_downloads_ignore_private_libraries(people, session):
     from trove.models import MediaRequest
-    from trove.services.dispatch import _in_library
+    from trove.services.dispatch import in_library
     from trove.sources.settings import manga_library
 
     _, ana, _ = people
@@ -336,7 +338,7 @@ async def test_requests_and_downloads_ignore_private_libraries(people, session):
     session.add(Item(library_id=comics, series_id=s.id, media_type=MediaType.COMIC, uuid="u1", title="1", sort_title="1"))
     await session.commit()
     ask = {who: MediaRequest(user_id=ids[who], kind="manga", title="Quiet Harbour") for who in ("ana", "ben")}
-    assert await _in_library(session, ask["ana"]) and not await _in_library(session, ask["ben"])
+    assert await in_library(session, ask["ana"]) and not await in_library(session, ask["ben"])
     assert await manga_library(session, create=False) is None
 
 

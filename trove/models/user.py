@@ -50,7 +50,7 @@ class User(Base, TimestampMixin):
 
 
 class Invite(Base, TimestampMixin):
-    """A sign-up link for one person. Used or withdrawn links are deleted."""
+    """A sign-up link for one person. A used one stays, to say who came with it."""
 
     __tablename__ = "invites"
 
@@ -60,6 +60,9 @@ class Invite(Base, TimestampMixin):
     # JSON of the Users → Access choices the new account starts with.
     access: Mapped[str | None] = mapped_column(Text)
     expires_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    # The username of whoever signed up with it. Usernames never change.
+    used_by: Mapped[str | None] = mapped_column(String(64))
+    used_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class UserIntegration(Base, TimestampMixin):

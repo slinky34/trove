@@ -1,5 +1,5 @@
-/** Music → Playlists → Bring in playlists: Plex, Spotify, Apple Music and Deezer, and Last.fm. */
-import { Check, ExternalLink, FileUp, Link2, Unplug } from "lucide-react";
+/** Bringing in playlists, and connecting the accounts they come from. */
+import { Check, ExternalLink, FileUp, Link2, Plug, Unplug } from "lucide-react";
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
@@ -55,9 +55,9 @@ function Service({ title, about, state, children, onConnect, onDisconnect, missi
   title: string; about: string; state: Connection; children?: ReactNode; missing: string; onConnect: () => void; onDisconnect: () => void;
 }) {
   return (
-    <section className="panel">
+    <section className="provider">
       <div className="row" style={{ justifyContent: "space-between" }}>
-        <h3 style={{ margin: 0 }}>{title}</h3>
+        <strong>{title}</strong>
         {state.connected ? (
           <span className="row"><span className="chip"><Check size={13} /> {state.account || "Connected"}</span>
             <button className="icon" title={`Disconnect ${title}`} onClick={onDisconnect}><Unplug size={15} /></button></span>
@@ -70,10 +70,87 @@ function Service({ title, about, state, children, onConnect, onDisconnect, missi
   );
 }
 
-export default function MusicConnect() {
+const INTEGRATIONS = "/settings?tab=account&panel=integrations";
+const NAMES = { plex: "Plex", spotify: "Spotify", lastfm: "Last.fm" };
+const ABOUT = {
+  plex: "The playlists on your own Plex server, or one shared with you.",
+  spotify: "Your own playlists with all their songs, private ones too, and your liked songs.",
+  lastfm: "Every song you play goes to your Last.fm profile, from the moment you connect it.",
+};
+
+/** Settings → Integrations: each person's own music accounts. */
+export function MusicAccounts() {
   const [params, setParams] = useSearchParams();
   const [state, setState] = useState<Connections | null>(null);
   const [error, setError] = useState<string | null>(params.get("error"));
+  const [joined] = useState(params.get("connected") as keyof typeof NAMES | null);
+  const [plexUrl, setPlexUrl] = useState<string | null>(null);
+  const alive = useRef(true);
+  const load = () => music.connections().then(setState);
+  useEffect(() => {
+    alive.current = true;
+    if (params.has("connected") || params.has("error")) {
+      setParams((p) => { p.delete("connected"); p.delete("error"); return p; }, { replace: true });
+    }
+    void load().catch((e) => setError(say(e, "Couldn't load this")));
+    return () => { alive.current = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const attempt = async (what: () => Promise<void>) => {
+    setError(null);
+    try { await what(); } catch (e) { setError(say(e, "That didn't work")); }
+  };
+  const goTo = (s: "spotify" | "lastfm") => void attempt(async () => { window.location.href = (await music.connect(s)).url; });
+  const plex = () => void attempt(async () => {
+    // Opened at once: a browser blocks a window that comes later than the click.
+    const tab = window.open("about:blank", "_blank");
+    const { url } = await music.plexConnect().catch((e) => { tab?.close(); throw e; });
+    if (tab) { tab.opener = null; tab.location.href = url; }
+    setPlexUrl(url);
+    try {
+      for (let i = 0; i < 150 && alive.current; i++) {
+        await new Promise((r) => setTimeout(r, 2000));
+        if ((await music.plexFinish()).connected) { await load(); return; }
+      }
+    } finally { setPlexUrl(null); }
+  });
+  const drop = (s: keyof typeof NAMES) => {
+    if (!confirm(`Disconnect ${NAMES[s]}?${s === "lastfm" ? "" : " Playlists you've brought in stay."}`)) return;
+    void attempt(async () => { await music.disconnect(s); await load(); });
+  };
+  const bring = <p style={{ marginBottom: 0 }}><Link to="/music/connections">Bring in playlists</Link></p>;
+  return (
+    <div className="stack">
+      {error && <div className="error">{error}</div>}
+      {joined && !error && NAMES[joined] && <div className="notice">{NAMES[joined]} is connected.</div>}
+      {!state && !error && <span className="muted">Loading…</span>}
+      {state && <>
+        <Service title="Plex" about={ABOUT.plex} missing="" state={state.plex} onConnect={plex} onDisconnect={() => drop("plex")}>
+          {plexUrl && <p>Say yes in the Plex window. If it didn't open, <a href={plexUrl} target="_blank" rel="noreferrer">open it here</a>. This page goes on by itself.</p>}
+          {state.plex.connected && bring}
+        </Service>
+        <Service title="Spotify" about={ABOUT.spotify} state={state.spotify}
+          missing="Not set up on this server yet: its admin does that once, under Music services. Public playlists already work with a link."
+          onConnect={() => goTo("spotify")} onDisconnect={() => drop("spotify")}>{state.spotify.connected && bring}</Service>
+        <Service title="Last.fm" about={ABOUT.lastfm} state={state.lastfm}
+          missing="Not set up on this server yet: its admin does that once, under Music services. After that everyone here can connect their own account."
+          onConnect={() => goTo("lastfm")} onDisconnect={() => drop("lastfm")}>
+          <p className="muted small" style={{ marginBottom: 0 }}><a href="https://www.last.fm" target="_blank" rel="noreferrer">Powered by AudioScrobbler</a></p>
+        </Service>
+        <section className="provider">
+          <strong>Apple Music</strong>
+          <p className="muted small">Nothing to connect: public playlists work with a link, and your own come in from a file.</p>
+          {bring}
+        </section>
+      </>}
+    </div>
+  );
+}
+
+/** Music → Playlists → Bring in playlists. */
+export default function MusicConnect() {
+  const [state, setState] = useState<Connections | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [done, setDone] = useState<Brought[]>([]);
   const [there, setThere] = useState<Partial<Record<"plex" | "spotify", There[]>>>({});
@@ -81,8 +158,6 @@ export default function MusicConnect() {
   const [follow, setFollow] = useState(true);
   const [busy, setBusy] = useState(false);
   const [file, setFile] = useState<{ file: File; rows: There[] } | null>(null);
-  const [plexUrl, setPlexUrl] = useState<string | null>(null);
-  const alive = useRef(true);
 
   const load = async () => {
     const c = await music.connections();
@@ -92,11 +167,7 @@ export default function MusicConnect() {
     }
   };
   useEffect(() => {
-    alive.current = true;
-    if (params.has("connected") || params.has("error")) setParams({}, { replace: true });
     void load().catch((e) => setError(say(e, "Couldn't load this")));
-    return () => { alive.current = false; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const attempt = async (what: () => Promise<void>) => {
@@ -112,23 +183,6 @@ export default function MusicConnect() {
     }
     if (failed.length) throw new Error(failed.join(" "));
   });
-  const goTo = (s: "spotify" | "lastfm") => attempt(async () => { window.location.href = (await music.connect(s)).url; });
-  const plex = () => attempt(async () => {
-    // Opened at once: a browser blocks a window that comes later than the click.
-    const tab = window.open("about:blank", "_blank");
-    const { url } = await music.plexConnect().catch((e) => { tab?.close(); throw e; });
-    if (tab) { tab.opener = null; tab.location.href = url; }
-    setPlexUrl(url);
-    for (let i = 0; i < 150 && alive.current; i++) {
-      await new Promise((r) => setTimeout(r, 2000));
-      if ((await music.plexFinish()).connected) { setPlexUrl(null); await load(); return; }
-    }
-    setPlexUrl(null);
-  });
-  const drop = (s: "plex" | "spotify" | "lastfm", name: string) => {
-    if (!confirm(`Disconnect ${name}? Playlists you've brought in stay.`)) return;
-    void attempt(async () => { await music.disconnect(s); setThere((t) => ({ ...t, [s]: undefined })); await load(); });
-  };
 
   return (
     <div className="music-connect">
@@ -152,17 +206,17 @@ export default function MusicConnect() {
         </form>
       </section>
 
-      {state && <>
-        <Service title="Plex" about="The playlists on your own Plex server, or one shared with you." missing="" state={state.plex} onConnect={() => void plex()} onDisconnect={() => drop("plex", "Plex")}>
-          {plexUrl && <p>Say yes in the Plex window. If it didn't open, <a href={plexUrl} target="_blank" rel="noreferrer">open it here</a>. This page goes on by itself.</p>}
-          {there.plex && <Pick rows={there.plex} follow onBring={bringAll("plex")} />}
-        </Service>
-        <Service title="Spotify" about="Your own playlists with all their songs, private ones too, and your liked songs." state={state.spotify}
-          missing="To reach your private playlists, the server's admin first has to set up Spotify in Settings, under Music services. Public ones work with a link."
-          onConnect={() => void goTo("spotify")} onDisconnect={() => drop("spotify", "Spotify")}>
-          {there.spotify && <Pick rows={there.spotify} follow onBring={bringAll("spotify")} />}
-        </Service>
-      </>}
+      {(["plex", "spotify"] as const).filter((k) => state?.[k].connected).map((k) => (
+        <section className="panel" key={k}>
+          <div className="row" style={{ justifyContent: "space-between" }}>
+            <h3 style={{ margin: 0 }}>{NAMES[k]}</h3>
+            <span className="chip"><Check size={13} /> {state?.[k].account || "Connected"}</span>
+          </div>
+          <p className="muted small">{ABOUT[k]}</p>
+          {state?.[k].error && <p className="error">{state[k].error} <Link to={INTEGRATIONS}>Sign in again under Integrations</Link></p>}
+          {there[k] ? <Pick rows={there[k]} follow onBring={bringAll(k)} /> : !error && <p className="muted small">Reading your playlists…</p>}
+        </section>
+      ))}
 
       <section className="panel">
         <h3 style={{ margin: 0 }}>Apple Music, from a file</h3>
@@ -183,12 +237,12 @@ export default function MusicConnect() {
         })} />}
       </section>
 
-      {state && (
-        <Service title="Last.fm" about="Every song you play goes to your Last.fm profile, from the moment you connect it." state={state.lastfm}
-          missing="The server's admin first has to set up Last.fm in Settings, under Music services. After that everyone here can connect their own account."
-          onConnect={() => void goTo("lastfm")} onDisconnect={() => drop("lastfm", "Last.fm")}>
-          <p className="muted small" style={{ marginBottom: 0 }}><a href="https://www.last.fm" target="_blank" rel="noreferrer">Powered by AudioScrobbler</a></p>
-        </Service>
+      {state && !(state.plex.connected && state.spotify.connected) && (
+        <section className="panel">
+          <h3 style={{ margin: 0 }}>{state.plex.connected ? "Spotify" : state.spotify.connected ? "Plex" : "Plex and Spotify"}</h3>
+          <p className="muted small">Connect your own account once, and all your playlists there show up here to pick from.</p>
+          <Link className="button-like" to={INTEGRATIONS}><Plug size={15} /> Connect in Settings, Integrations</Link>
+        </section>
       )}
     </div>
   );
@@ -223,7 +277,7 @@ export function MusicServicesPanel() {
       await api.saveSourceSettings(body as SourceSettings);
       setSecrets({ spotify_client_secret: "", lastfm_api_secret: "" });
       await load();
-      setNote("Saved. Everyone can now connect their own account under Music, Playlists, Bring in playlists.");
+      setNote("Saved. Everyone can now connect their own account in Settings, under Account & integrations.");
     } catch (err) { setError(say(err, "Couldn't save")); }
   }
   return (

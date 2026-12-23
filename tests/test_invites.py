@@ -99,10 +99,19 @@ async def test_invite(app, session):  # noqa: F811
     assert (ana.is_admin, ana.auto_approve_requests, ana.library_ids) == (False, True, "[7]")
     assert (await _call(app, "GET", "/me/permissions", r.json()["access_token"])).json()["permissions"]["download"] is False
     assert (await join("bea")).status_code == 410
-    assert (await _call(app, "GET", "/invites", boss)).json() == []
+    assert (await _call(app, "POST", "/auth/invite/check", json={"token": token})).status_code == 410
+    # The admin sees who came with it, also after making other links and once the account is gone.
+    assert (await _call(app, "POST", "/invites", boss, json={"note": "Bea"})).status_code == 201
+    bea, used = (await _call(app, "GET", "/invites", boss)).json()
+    assert (bea["note"], bea["used_by"], bea["used_at"]) == ("Bea", None, None)
+    assert (used["note"], used["used_by"], used["account_exists"]) == ("Ana", "ana", True) and used["used_at"]
     # Only admins.
     for method, path in (("GET", "/invites"), ("POST", "/invites"), ("DELETE", "/invites/1")):
         assert (await _call(app, method, path, r.json()["access_token"], json={})).status_code == 403
+    await _call(app, "DELETE", f"/users/{ana.id}", boss)
+    assert [(i["used_by"], i["account_exists"]) for i in (await _call(app, "GET", "/invites", boss)).json()][1] == ("ana", False)
+    await _call(app, "DELETE", f"/invites/{used['id']}", boss)
+    assert [i["note"] for i in (await _call(app, "GET", "/invites", boss)).json()] == ["Bea"]
 
 
 async def test_invite_expires_and_can_be_withdrawn(app, session):  # noqa: F811

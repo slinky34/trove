@@ -13,7 +13,7 @@ from sqlalchemy import select
 
 from trove.models import Album, Library, MediaType, MusicArtist, PlaylistEntry, Track, User
 from trove.music import tags
-from trove.music.matching import best_match, title_key
+from trove.music.matching import best_match, first_of, title_key
 from trove.scanner import LibraryScanner
 
 
@@ -198,6 +198,34 @@ async def test_moved_and_missing_files(session, tmp_path, client):
     session.expire_all()
     assert [t.title for t in await session.scalars(select(Track))] == ["Three"]
     assert [a.name for a in await session.scalars(select(MusicArtist))] == ["Other"]
+
+
+def test_who_comes_first():
+    assert first_of("Coco Jones; COLORS") == ("Coco Jones", True)
+    assert first_of("Coco Jones & Leon Thomas") == ("Coco Jones", False)
+    assert first_of("Simon & Garfunkel") == ("Simon", False)  # nobody here is called Simon
+    for whole in ("Coco Jones", "Florence and the Machine", "Tyler, the Creator", "AC/DC", "Lil Nas X", "; COLORS"):
+        assert first_of(whole) is None, whole
+
+
+async def test_artists_together(session, tmp_path):
+    lib = await _library(session, tmp_path / "music")
+    for i, name in enumerate(("Coco Jones", "Coco Jones; COLORS", "Coco Jones & Leon Thomas", "Simon & Garfunkel",
+                              "Nobody Yet; COLORS", "Prince", "Prince & The Revolution")):
+        song(tmp_path / f"music/{i}/1.mp3", f"Song {i}", name, f"Album {i}", name)
+    for _ in range(2):  # the second time nothing is new
+        await session.refresh(lib)
+        await LibraryScanner(session).scan(lib)
+        assert {t: a for t, (a, _) in (await _albums(session)).items()} == {
+            "Album 0": "Coco Jones", "Album 1": "Coco Jones", "Album 2": "Coco Jones", "Album 3": "Simon & Garfunkel",
+            "Album 4": "Nobody Yet", "Album 5": "Prince", "Album 6": "Prince & The Revolution"}
+        assert set(await session.scalars(select(MusicArtist.name))) == {
+            "Coco Jones", "Simon & Garfunkel", "Nobody Yet", "Prince", "Prince & The Revolution"}
+        assert await session.scalar(select(Track.artist_name).where(Track.title == "Song 1")) == "Coco Jones; COLORS"
+    song(tmp_path / "music/1/1.mp3", "Song 1", "Coco Jones; COLORS", "Album 1", "Coco Jones; COLORS", genre="R&B", seconds=3)
+    await session.refresh(lib)
+    await LibraryScanner(session).scan(lib)
+    assert (await _albums(session))["Album 1"] == ("Coco Jones", ["Song 1"])
 
 
 async def test_retagging_moves_a_song(session, tmp_path):

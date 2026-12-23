@@ -6,6 +6,9 @@
   their own come together.
 * A file that moved keeps its favourites and plays: it is recognised by its song, album
   and length.
+* "Coco Jones; COLORS" and "Coco Jones & Leon Thomas" go under Coco Jones, once she is
+  an artist here herself. Each song still says who is on it.
+* Details someone chose or fixed (`locked`) stay when their files are read again.
 * A file that is gone is marked missing and forgotten a month later. A folder that is
   suddenly empty is taken for a drive that isn't connected, and nothing is changed.
 """
@@ -20,14 +23,14 @@ import os
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from sqlalchemy import delete, exists, select
+from sqlalchemy import delete, exists, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from trove.config import get_settings
 from trove.covers import delete_cover, store_cover
 from trove.models import Album, Library, MusicArtist, ScanJob, Track, TrackLove
 from trove.music import tags as songtags
-from trove.music.matching import key, title_key
+from trove.music.matching import first_of, key, title_key
 from trove.scanner.parsers.base import sort_title_for
 from trove.scanner.walker import _find_sidecar_cover, _keep_file, _people_root, _subdirs
 
@@ -110,6 +113,31 @@ def album_artists(songs: list[songtags.SongTags]) -> list[str]:
     return out
 
 
+def say_as_file(track: Track, song: songtags.SongTags, singer: int) -> None:
+    """The details in the file itself. `singer` is the artist's id."""
+    track.artist_id = singer
+    track.artist_name, track.title, track.match_key = song.artist, song.title, title_key(song.title)
+    track.disc, track.number, track.year, track.genre = song.disc, song.number, song.year, song.genre
+
+
+async def set_picture(row: Album | MusicArtist, data: bytes | None) -> bool:
+    """Gives an album its cover, or an artist their picture. False when it isn't an image."""
+    if not data:
+        return False
+    column, kind = ("cover_path", "") if isinstance(row, Album) else ("picture_path", "artist ")
+    old = getattr(row, column)
+    # Named after what's in it, so a changed cover has a new address and isn't cached.
+    name = hashlib.sha1(f"{kind}{row.id}:".encode() + data).hexdigest()
+    if old and Path(old).stem == name:
+        return True
+    stored = await asyncio.to_thread(store_cover, name, data)
+    if not stored:
+        return False
+    delete_cover(old)
+    setattr(row, column, stored)
+    return True
+
+
 class MusicScanner:
     def __init__(self, session: AsyncSession, library: Library, job: ScanJob, stats, current: dict, cancel: set) -> None:
         self.session, self.library, self.job, self.stats = session, library, job, stats
@@ -135,10 +163,14 @@ class MusicScanner:
         there = {str(p) for songs in folders.values() for p in songs}
         self.moved: dict[tuple, list[Track]] = defaultdict(list)
         gone = [t for path, t in known.items() if path not in there]
+        self.sizes: dict[tuple, list[Track]] = defaultdict(list)
         for t in gone:
             self.moved[(t.match_key, key(t.album.title))].append(t)
+            self.sizes[(t.size_bytes, round(t.duration, 1))].append(t)
         self.artists = {k: i for i, k in (await session.execute(
             select(MusicArtist.id, MusicArtist.key).where(MusicArtist.library_id == library.id))).all()}
+        self.renamed = dict((await session.execute(select(MusicArtist.id, MusicArtist.name).where(
+            MusicArtist.library_id == library.id, MusicArtist.locked.is_(True)))).all())
         self.albums = {a.key: a for a in await session.scalars(select(Album).where(Album.library_id == library.id))}
 
         todo = list(folders.items())
@@ -157,6 +189,7 @@ class MusicScanner:
                 if library.id in self.cancel:
                     raise ScanCancelled()
         await self._forget([t for t in gone if t.path not in there])
+        await self._join()
         await self._tidy()
 
     async def _read(self, folder: Path, songs: list[Path], known: dict[str, Track]) -> list[tuple]:
@@ -210,11 +243,21 @@ class MusicScanner:
             self.albums[k] = row
         return self.albums[k]
 
-    def _was_elsewhere(self, song: songtags.SongTags, title: str) -> Track | None:
+    def _was_elsewhere(self, song: songtags.SongTags, title: str, size: int) -> Track | None:
         """The song this new file was before it was moved or renamed."""
         for t in self.moved.get((title_key(song.title), key(title)), []):
             if abs(t.duration - song.duration) <= 2 and t.disc == song.disc and t.number == song.number:
                 self.moved[(t.match_key, key(title))].remove(t)
+                if t in (same := self.sizes[(t.size_bytes, round(t.duration, 1))]):
+                    same.remove(t)
+                return t
+        # One whose name here was changed isn't called what its file says: it is the same
+        # file when it is exactly as big and as long.
+        for t in self.sizes.get((size, round(song.duration, 1)), []):
+            if t.locked or t.album.locked:
+                self.sizes[(size, round(song.duration, 1))].remove(t)
+                if t in (same := self.moved[(t.match_key, key(t.album.title))]):
+                    same.remove(t)
                 return t
         return None
 
@@ -232,16 +275,18 @@ class MusicScanner:
         for (path, st, song), whose in zip(found, owners, strict=True):
             title = song.album or "Unknown Album"
             album, singer = await self._album(title, whose), await self._artist(song.main_artist)
-            track = known.get(str(path)) or self._was_elsewhere(song, title)
+            track = known.get(str(path)) or self._was_elsewhere(song, title, st[1])
             if track is None:
                 track = Track(library_id=self.library.id)
                 self.session.add(track)
                 self.stats.added += 1
             elif track.missing or track.path != str(path) or abs(track.mtime - st[0]) > 2 or track.size_bytes != st[1]:
                 self.stats.updated += 1
-            track.album_id, track.artist_id = album.id, singer
-            track.artist_name, track.title, track.match_key = song.artist, song.title, title_key(song.title)
-            track.disc, track.number, track.year, track.genre = song.disc, song.number, song.year, song.genre
+            track.album_id = album.id
+            if not track.locked:
+                say_as_file(track, song, singer)
+                if singer in self.renamed and key(song.artist) == key(song.main_artist):
+                    track.artist_name = self.renamed[singer]
             track.duration, track.path, track.fmt = song.duration, str(path), song.codec
             track.mtime, track.size_bytes, track.missing = st[0], st[1], False
             track.bitrate, track.sample_rate, track.bit_depth = song.bitrate, song.sample_rate, song.bit_depth
@@ -250,11 +295,13 @@ class MusicScanner:
             touched.setdefault(album.id, (album, pictures[(key(whose), key(title))]))
         await self.session.flush()
         for album, picture in touched.values():
+            if album.locked:
+                continue
             years = Counter(s.year for s in songs if s.year and key(s.album) == key(album.title))
             genres = Counter(s.genre for s in songs if s.genre and key(s.album) == key(album.title))
             album.year = years.most_common(1)[0][0] if years else album.year
             album.genre = genres.most_common(1)[0][0] if genres else album.genre
-            await self._cover(album, picture)
+            await set_picture(album, picture)
 
     async def _picture(self, folder: Path | None, song: Path) -> bytes | None:
         """A picture beside the songs wins, when the folder is that one album's, over the
@@ -274,24 +321,28 @@ class MusicScanner:
         except TimeoutError:
             return None
 
-    async def _cover(self, album: Album, data: bytes | None) -> None:
-        if not data:
-            return
-        # Named after what's in it, so a changed cover has a new address and isn't cached.
-        name = hashlib.sha1(f"{album.id}:".encode() + data).hexdigest()
-        if album.cover_path and Path(album.cover_path).stem == name:
-            return
-        stored = await asyncio.to_thread(store_cover, name, data)
-        if stored:
-            delete_cover(album.cover_path)
-            album.cover_path = stored
-
     async def _forget(self, gone: list[Track]) -> None:
         for t in gone:
             if not t.missing:
                 t.missing = True
                 self.stats.removed += 1
         await self.session.commit()
+
+    async def _join(self) -> None:
+        """Puts what an artist made together with others under that artist."""
+        s, lib = self.session, self.library.id
+        rows = (await s.execute(select(MusicArtist.id, MusicArtist.name).where(
+            MusicArtist.library_id == lib, MusicArtist.locked.is_(False)))).all()
+        for artist_id, name in rows:
+            if not (first := first_of(name)) or key(first[0]) == key(name) or key(first[0]) in _VARIOUS:
+                continue
+            main = await self._artist(first[0]) if first[1] else self.artists.get(key(first[0])[:512])
+            if main is None or main == artist_id:
+                continue
+            for table in (Album, Track):
+                await s.execute(update(table).where(table.artist_id == artist_id, table.locked.is_(False))
+                                .values(artist_id=main).execution_options(synchronize_session=False))
+        await s.commit()
 
     async def _tidy(self) -> None:
         """Drop songs gone for a month that nobody marked, then empty albums and artists."""
@@ -305,11 +356,18 @@ class MusicScanner:
         for album_id, cover in empty:
             delete_cover(cover)
             await s.execute(delete(Album).where(Album.id == album_id).execution_options(synchronize_session=False))
-        await s.execute(delete(MusicArtist).where(
+        unheard = (await s.execute(select(MusicArtist.id, MusicArtist.picture_path).where(
             MusicArtist.library_id == lib, ~exists().where(Album.artist_id == MusicArtist.id),
-            ~exists().where(Track.artist_id == MusicArtist.id)).execution_options(synchronize_session=False))
+            ~exists().where(Track.artist_id == MusicArtist.id)))).all()
+        for i in range(0, len(unheard), 500):
+            await s.execute(delete(MusicArtist).where(MusicArtist.id.in_([a for a, _ in unheard[i:i + 500]]))
+                            .execution_options(synchronize_session=False))
+        for _, picture in unheard:
+            delete_cover(picture)
         await s.commit()
 
 
 async def cover_files(session: AsyncSession, library_id: int) -> list[str]:
-    return [c for c in await session.scalars(select(Album.cover_path).where(Album.library_id == library_id)) if c]
+    covers = await session.scalars(select(Album.cover_path).where(Album.library_id == library_id))
+    pictures = await session.scalars(select(MusicArtist.picture_path).where(MusicArtist.library_id == library_id))
+    return [c for c in (*covers, *pictures) if c]

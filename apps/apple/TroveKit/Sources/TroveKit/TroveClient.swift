@@ -214,7 +214,7 @@ public final class TroveClient: Sendable {
         return .tokens(pair, expires: Date().addingTimeInterval(TimeInterval(pair.expiresIn)))
     }
 
-    private static func post(_ url: URL, _ body: some Encodable, method: String = "POST") -> URLRequest {
+    static func post(_ url: URL, _ body: some Encodable, method: String = "POST") -> URLRequest {
         var r = URLRequest(url: url)
         r.httpMethod = method
         r.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -261,10 +261,13 @@ public final class TroveClient: Sendable {
         return data
     }
 
+    static let update = "Your Trove server doesn't know this page. It needs an update."
+
     /// FastAPI's "detail" is a sentence for our own errors and a list for validation errors.
     private static func message(_ data: Data, _ code: Int) -> String {
         if let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-            if let s = o["detail"] as? String { return s }
+            // Said only for an address the server doesn't have at all.
+            if let s = o["detail"] as? String { return code == 404 && s == "Not Found" ? update : s }
             if let l = o["detail"] as? [[String: Any]], let s = l.first?["msg"] as? String { return s }
         }
         return "The server answered with an error (\(code))."
@@ -273,7 +276,7 @@ public final class TroveClient: Sendable {
     /// An older server answers a page it doesn't have with its website.
     static func unreadable(_ data: Data) -> String {
         let first = data.first { !($0 == 32 || (9...13).contains($0)) }
-        return first == UInt8(ascii: "<") ? "Your Trove server doesn't know this page. It may need an update." : "The server's answer wasn't what the app expected."
+        return first == UInt8(ascii: "<") ? update : "The server's answer wasn't what the app expected."
     }
 
     static func send<T: Decodable>(_ session: URLSession, _ request: URLRequest) async throws -> T {
@@ -311,6 +314,44 @@ public final class TroveClient: Sendable {
 
     // MARK: Catalogue
 
+    /// The server's own version, like "0.41.0".
+    public func version() async throws -> String { (try await get("/version") as [String: String])["version"] ?? "" }
+    /// What the newest parts of these apps need.
+    public static let needs = "0.41.0"
+    public static func older(_ version: String, than: String = needs) -> Bool {
+        func parts(_ v: String) -> [Int] { v.split(separator: ".").map { Int($0.filter(\.isNumber)) ?? 0 } + [0, 0, 0] }
+        for (a, b) in zip(parts(version).prefix(3), parts(than).prefix(3)) where a != b { return a < b }
+        return false
+    }
+    /// Home as shelves or as a bookshelf, chosen here or on the website. Nil when nobody chose.
+    public func bookshelf() async throws -> Bool? {
+        let p = try JSONSerialization.jsonObject(with: try await data("/me/preferences")) as? [String: Any]
+        return (p?["home_style"] as? String).map { $0 == "bookshelf" }
+    }
+    public func setBookshelf(_ on: Bool) async throws {
+        var p = try JSONSerialization.jsonObject(with: try await data("/me/preferences")) as? [String: Any] ?? [:]
+        p["home_style"] = on ? "bookshelf" : "dashboard"
+        _ = try await pass("PUT", "/me/preferences", try JSONSerialization.data(withJSONObject: p))
+    }
+    /// A file from the server, somewhere temporary that's yours to move.
+    func download(_ path: String, _ query: [String: String?]) async throws -> URL {
+        var token = try await accessToken()
+        for again in [false, true] {
+            var r = URLRequest(url: url(path, query)); r.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization"); r.cachePolicy = .reloadIgnoringLocalCacheData
+            let temp: URL, response: URLResponse
+            do { (temp, response) = try await session.download(for: r) } catch let e as URLError {
+                if e.code == .cancelled { throw CancellationError() }
+                throw TroveError.offline(e.localizedDescription)
+            }
+            let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+            if (200..<300).contains(code) { return temp }
+            try? FileManager.default.removeItem(at: temp)
+            if code == 401, !again { token = try await accessToken(rejecting: token); continue }
+            throw TroveError.http(code, code == 403 ? "Your account isn't allowed to download." : code == 410 ? "Its file isn't on the server any more." : "The server answered with an error (\(code)).")
+        }
+        throw TroveError.signedOut
+    }
+
     public func me() async throws -> User { try await get("/auth/me") }
     public func libraries() async throws -> [Library] { try await get("/libraries") }
     public func item(_ id: Int) async throws -> Item { try await get("/items/\(id)") }
@@ -321,6 +362,16 @@ public final class TroveClient: Sendable {
         try await get("/items", ["library_id": library.map(String.init), "series_id": series.map(String.init), "media_type": type?.rawValue,
                                  "q": q, "sort": sort, "order": order, "statuses": status,
                                  "collapse_series": collapse ? "true" : nil, "offset": "\(offset)", "limit": "\(limit)"])
+    }
+    /// Every episode of a show, newest first.
+    public func episodes(of show: Int) async throws -> [Item] {
+        var all = [Item](), seen = Set<Int>(), at = 0
+        while at < 5000 {
+            let p = try await items(series: show, sort: "published", order: "desc", collapse: false, offset: at, limit: 200)
+            all += p.items.filter { seen.insert($0.id).inserted }; at += p.items.count
+            if p.items.isEmpty || at >= p.total { break }
+        }
+        return all
     }
     /// What's being read, last read first. Trove lists every part-read chapter, so a comic is kept once, at the chapter read last.
     public func continueItems(limit: Int = 20) async throws -> [Item] {
@@ -485,6 +536,8 @@ public final class TroveClient: Sendable {
     public func decide(_ id: Int, approve: Bool, note: String? = nil) async throws -> MediaRequest {
         try await call("POST", "/requests/\(id)/\(approve ? "approve" : "decline")", Decision(note: note))
     }
+    /// It's in the library already: nothing is downloaded.
+    public func markAvailable(_ id: Int) async throws { try await callVoid("POST", "/requests/\(id)/status", ["status": "available"]) }
     public func withdraw(_ id: Int) async throws { try await callVoid("DELETE", "/requests/\(id)") }
 
     // MARK: Media addresses

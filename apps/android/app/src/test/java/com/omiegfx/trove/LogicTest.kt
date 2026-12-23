@@ -18,8 +18,8 @@ class LogicTest {
     }
     /** The reader page can ask only for what reading needs. */
     @Test fun olderServer() {
-        assertTrue(TroveClient.unreadable("\n<!doctype html><html>").contains("update"))
-        assertFalse(TroveClient.unreadable("{\"a\": 1}").contains("update"))
+        assertTrue(TroveClient.unreadable("\n<!doctype html><html>").contains("newer Trove server"))
+        assertFalse(TroveClient.unreadable("{\"a\": 1}").contains("newer Trove server"))
     }
     private class Case(val type: MediaType, val chosen: String, val files: List<String>, val want: List<String>)
     @Test fun folderPlan() {
@@ -100,4 +100,26 @@ class LogicTest {
         val raw = """{"id":"1","title":"t","payload":{"camelKey":[1,null,"a"],"snake_key":true}}"""
         assertEquals("""{"camelKey":[1,null,"a"],"snake_key":true}""", TroveJson.decodeFromString<SearchHit>(raw).payload.toString())
     }
+}
+
+class RemoteTest {
+    @org.junit.Test fun `a long queue is cut around the song that's on`() {
+        val (list, at) = Remote.part((0 until 2000).toList(), 700)
+        org.junit.Assert.assertEquals(500, list.size); org.junit.Assert.assertEquals(700, list[at])
+        org.junit.Assert.assertEquals(listOf(7, 8) to 1, Remote.part(listOf(7, 8), 1))
+    }
+    @org.junit.Test fun `the time runs on between what the TV says`() {
+        val n = NowOnTv("audio", playing = true, position = 100.0, duration = 110.0, rate = 2.0)
+        org.junit.Assert.assertEquals(106.0, Remote.position(n, 3.0), 0.01); org.junit.Assert.assertEquals(110.0, Remote.position(n, 30.0), 0.01)
+        org.junit.Assert.assertEquals(100.0, Remote.position(n.copy(playing = false), 30.0), 0.01)
+    }
+    @org.junit.Test fun `an older server is told from a newer one`() {
+        for (v in listOf("0.40.3", "0.9", "0.40.99")) org.junit.Assert.assertTrue(v, TroveClient.older(v))
+        for (v in listOf("0.41.0", "0.41", "v0.41.2", "1.0")) org.junit.Assert.assertFalse(v, TroveClient.older(v))
+    }
+    @org.junit.Test fun `a problem report doesn't say who or where`() {
+        val r = report(" It stopped. ", null, "samsung SM-F741U", 36, "360 x 748 dp")
+        org.junit.Assert.assertTrue(r.startsWith("What happened:\nIt stopped.\n")); org.junit.Assert.assertTrue("Trove server: not reached" in r); org.junit.Assert.assertFalse("http" in r)
+    }
+    @org.junit.Test fun `a code can be typed any way`() = org.junit.Assert.assertEquals("AB2CD3", Remote.tidy(" ab2-cd3x"))
 }

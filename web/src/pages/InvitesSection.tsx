@@ -65,9 +65,18 @@ export default function InvitesSection({ standard, access }: {
         <div className="small" style={{ marginTop: 6 }}>Send this{made.note ? ` to ${made.note}` : ""}. It works once, until {localTime(made.expires_at)}, and isn't shown again.</div>
       </div>
     )}
-    {open.map((i) => (
+    {open.some((i) => i.used_by) && <h4>Signed up with a link</h4>}
+    {open.filter((i) => i.used_by).map((i) => (
       <div key={i.id} className="row small">
-        <span style={{ flex: 1 }}>{i.note || "Link"} <span className="muted">· not used yet, works until {localTime(i.expires_at)}</span></span>
+        <span style={{ flex: 1 }}><strong>{i.used_by}</strong> <span className="muted">
+          · {i.note ? `link for ${i.note}` : "link without a name"} · {localTime(i.used_at!)}{i.account_exists ? "" : " · account deleted since"}</span></span>
+        <button type="button" title="Take this off the list. The account stays." onClick={() => api.deleteInvite(i.id).then(refresh).catch((err) => setError(why(err)))}>Remove</button>
+      </div>
+    ))}
+    {open.some((i) => !i.used_by) && <h4>Links not used yet</h4>}
+    {open.filter((i) => !i.used_by).map((i) => (
+      <div key={i.id} className="row small">
+        <span style={{ flex: 1 }}>{i.note || "Link"} <span className="muted">· works until {localTime(i.expires_at)}</span></span>
         <button type="button" className="danger" onClick={() => api.deleteInvite(i.id).then(() => { if (made?.id === i.id) setMade(null); return refresh(); }).catch((err) => setError(why(err)))}>Withdraw</button>
       </div>
     ))}

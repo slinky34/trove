@@ -20,11 +20,13 @@ import {
   ServicesPanel,
   ChapterOrderPanel,
   SourcesPanel,
+  TrackingSection,
   UsersPanel,
 } from "./SettingsExtra";
+import { useLocation } from "react-router-dom";
 import Oops from "../components/Oops";
 import SsoPanel from "./SsoPanel";
-import { MusicServicesPanel } from "./MusicConnect";
+import { MusicAccounts, MusicServicesPanel } from "./MusicConnect";
 import PersonalLibrariesPanel from "./PersonalLibrariesPanel";
 
 
@@ -38,11 +40,12 @@ const GROUPS: { label: string; tabs: Tab[] }[] = [
 ];
 
 /** What Settings search finds: a tab, the panel to open, and words people type. */
-const SETTINGS_INDEX: { tab: Tab; panel?: string; title: string; words: string }[] = [
+const SETTINGS_INDEX: { tab: Tab; panel?: string; admin?: boolean; title: string; words: string }[] = [
   { tab: "account", title: "Account & password", words: "account password name email theme profile" },
-  { tab: "account", title: "Tracking (Hardcover, StoryGraph, AniList)", words: "tracking hardcover storygraph anilist mangaupdates goodreads tracker" },
+  { tab: "account", panel: "integrations", title: "Your music accounts (Plex, Spotify, Last.fm)", words: "music plex spotify last.fm lastfm apple music playlists connect integrations scrobble" },
+  { tab: "account", panel: "integrations", title: "Tracking (Hardcover, StoryGraph, AniList)", words: "tracking hardcover storygraph anilist mangaupdates goodreads readwise tracker" },
   { tab: "account", title: "API keys", words: "api key keys token opds" },
-  { tab: "account", panel: "integrations", title: "Metadata sources & Readwise", words: "metadata google books key amazon goodreads readwise integrations provider" },
+  { tab: "account", panel: "metadata-sources", admin: true, title: "Metadata sources", words: "metadata google books key amazon goodreads integrations provider" },
   { tab: "devices", panel: "koreader-status", title: "KOReader status", words: "koreader kobo plugin device sync status" },
   { tab: "devices", panel: "koreader", title: "KOReader: folders and plugin settings", words: "koreader folders where saves standalone series manhwa audiobooks plugin" },
   { tab: "devices", panel: "send-to-device", title: "Send to device (email)", words: "send kindle email device" },
@@ -78,13 +81,13 @@ export default function SettingsPage({
     { id: "services", label: "Music services", icon: Music, admin: true },
     { id: "users", label: "Users", icon: Users, admin: true },
     { id: "devices", label: "KOReader & Kobo", icon: Tablet },
-    { id: "account", label: "Account & metadata", icon: UserCog },
+    { id: "account", label: "Account & integrations", icon: UserCog },
     { id: "system", label: "Email, backups & tools", icon: HardDrive, admin: true },
   ];
   const visible = tabs.filter((t) => !t.admin || user.is_admin);
   const [query, setQuery] = useState("");
   const hits = query.trim().length < 2 ? [] : SETTINGS_INDEX.filter((e) => {
-    if (!visible.some((v) => v.id === e.tab)) return false;
+    if (!visible.some((v) => v.id === e.tab) || (e.admin && !user.is_admin)) return false;
     const q = query.trim().toLowerCase();
     return e.title.toLowerCase().includes(q) || e.words.includes(q) || e.words.split(" ").some((w) => w.startsWith(q));
   }).slice(0, 8);
@@ -100,6 +103,17 @@ export default function SettingsPage({
     const want = new URLSearchParams(window.location.hash.split("?")[1] ?? "").get("tab") as Tab | null;
     return want && visible.some((v) => v.id === want) ? want : visible[0].id;
   });
+  // A link can name the tab and the panel to open, like the one Spotify comes back to.
+  const { search } = useLocation();
+  useEffect(() => {
+    const want = new URLSearchParams(search);
+    const to = want.get("tab") as Tab | null, panel = want.get("panel");
+    if (to && visible.some((v) => v.id === to)) setTab(to);
+    // Twice: what's above it may still be loading, and push it down again.
+    const later = panel ? [60, 700].map((ms) => setTimeout(() => window.dispatchEvent(new CustomEvent(OPEN_PANEL, { detail: panel })), ms)) : [];
+    return () => later.forEach(clearTimeout);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search]);
   return (
     <>
       <div className="page-head settings-head">
@@ -185,7 +199,8 @@ export default function SettingsPage({
           {tab === "account" && (
             <>
               <AccountPanel />
-              <Integrations isAdmin={user.is_admin} />
+              <MyIntegrations />
+              {user.is_admin && <Integrations />}
             </>
           )}
           </Oops>
@@ -511,6 +526,14 @@ function Libraries({ onChanged }: { onChanged: () => void }) {
             {library.media_type !== "music" && <button title="Which metadata providers this library uses, in what order" onClick={() => setSourcesFor(library)}>
               Sources
             </button>}
+            {library.media_type === "music" && <button
+              title="Look for missing covers, years, genres and pictures of artists. Nothing that is already there is changed."
+              onClick={() => api.refreshLibraryMetadata(library.id)
+                .then(() => setNotice(`Looking for what's missing in ${library.name}. Activity shows how far it is.`))
+                .catch((err) => fail(err, "Couldn't start looking"))}
+            >
+              Fill in missing metadata
+            </button>}
             {library.media_type !== "music" && <button
               title="Re-match every unlocked item with the metadata providers"
               onClick={() =>
@@ -561,7 +584,21 @@ function Libraries({ onChanged }: { onChanged: () => void }) {
  * on the backend shows up here with its own fields and help text without any
  * change to this file.
  */
-function Integrations({ isAdmin }: { isAdmin: boolean }) {
+/** Everyone's own accounts elsewhere. Nothing here is shared with the other people on the server. */
+function MyIntegrations() {
+  return (
+    <PanelFold id="integrations" title="Integrations">
+      <p className="muted">Your own accounts. Only you use what you connect here.</p>
+      <h4>Music</h4>
+      <MusicAccounts />
+      <h4>Books and comics</h4>
+      <TrackingSection />
+    </PanelFold>
+  );
+}
+
+/** The whole server's metadata sources, for admins. */
+function Integrations() {
   const [providers, setProviders] = useState<Provider[]>([]);
   const [error, setError] = useState<string | null>(null);
 
@@ -571,7 +608,7 @@ function Integrations({ isAdmin }: { isAdmin: boolean }) {
   }, []);
 
   return (
-    <PanelFold id="integrations" title="Integrations">
+    <PanelFold id="metadata-sources" title="Metadata sources" meta="for everyone here">
       <p className="muted">
         Nothing is connected until you connect it. Trove makes no requests to these
         services — and scans never contact them at all — until a provider below is
@@ -583,7 +620,6 @@ function Integrations({ isAdmin }: { isAdmin: boolean }) {
           <ProviderCard
             key={provider.name}
             provider={provider}
-            isAdmin={isAdmin}
             onChanged={refresh}
             onError={setError}
           />
@@ -596,12 +632,10 @@ function Integrations({ isAdmin }: { isAdmin: boolean }) {
 
 function ProviderCard({
   provider,
-  isAdmin,
   onChanged,
   onError,
 }: {
   provider: Provider;
-  isAdmin: boolean;
   onChanged: () => void;
   onError: (message: string | null) => void;
 }) {
@@ -691,11 +725,6 @@ function ProviderCard({
         </div>
       )}
 
-      {!isAdmin ? (
-        <p className="muted" style={{ fontSize: 13 }}>
-          Only an administrator can change server integrations.
-        </p>
-      ) : (
         <>
           {provider.fields.map((field) => (
             <label key={field.name} className="stack" style={{ gap: 4, marginBottom: 8 }}>
@@ -757,66 +786,8 @@ function ProviderCard({
             </p>
           )}
         </>
-      )}
 
-      {provider.supports_user_accounts && <PersonalAccount provider={provider} />}
       </>)}
-    </div>
-  );
-}
-
-/** Per-user account link. Separate from the instance connection because reading
- *  status belongs to a person, not to a server. */
-function PersonalAccount({ provider }: { provider: Provider }) {
-  const [token, setToken] = useState("");
-  const [linked, setLinked] = useState(provider.user_linked);
-  const [message, setMessage] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  async function link(event: FormEvent) {
-    event.preventDefault();
-    setBusy(true);
-    setMessage(null);
-    try {
-      await api.linkHardcover(token.trim());
-      setToken("");
-      setLinked(true);
-      setMessage("Your account is linked. Reading status will sync.");
-    } catch (err) {
-      setMessage(err instanceof ApiError ? err.message : "Could not link the account");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <div className="subpanel">
-      <strong style={{ fontSize: 13 }}>Your {provider.label} account</strong>
-      <p className="muted" style={{ fontSize: 13, margin: "4px 0 8px" }}>
-        {linked
-          ? "Linked. Your reading status syncs with your own account."
-          : `Optional. Link your own ${provider.label} account so your reading status syncs to it${
-              provider.supports_reading_sync ? "" : ""
-            }. Your token is only ever used for your own data.`}
-      </p>
-      <form className="row" onSubmit={link}>
-        <input
-          type="password"
-          placeholder="Your personal access token"
-          value={token}
-          onChange={(e) => setToken(e.target.value)}
-          required
-          style={{ minWidth: 280 }}
-        />
-        <button type="submit" disabled={busy}>
-          {busy ? "Verifying…" : linked ? "Replace token" : "Link my account"}
-        </button>
-      </form>
-      {message && (
-        <p className="muted" style={{ fontSize: 13 }}>
-          {message}
-        </p>
-      )}
     </div>
   );
 }
