@@ -275,6 +275,7 @@ struct PodcastView: View {
                         VStack(alignment: .leading, spacing: 3) {
                             Text(e.title).lineLimit(2)
                             HStack {
+                                if let d = e.publishedAt { Text(d.formatted(date: .abbreviated, time: .omitted)) }
                                 if let d = e.durationSeconds, d > 0 { Text(length(d)) }
                                 if e.progress?.status == "finished" { Text("Played") } else if let p = e.progress?.percent, p > 0 { Text("\(Int(p))%") }
                             }.font(.caption).foregroundStyle(.secondary)

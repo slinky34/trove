@@ -19,6 +19,11 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 
 
+## 0.39.1
+
+- Podcasts go by release date, not by name. Episodes are listed newest first, on a show's page and in the library, and the show with the newest episode comes first. The other orders are still in the sort menu.
+- Trove reads the release date of podcast files you add yourself, from the file's tags or a date in its name. Episodes already in your library get theirs on the next scan. One with no date goes by when it was added.
+
 ## 0.39.0
 
 - **My libraries** takes whole folders as well as files: choose one or drop it on the page, with any folders inside it. Files the library doesn't hold are left out. In a comic library each folder of chapters becomes a series, and in an audiobook library each folder of tracks becomes one audiobook, with "CD 1" and "CD 2" folders kept together and in order.

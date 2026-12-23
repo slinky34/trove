@@ -212,6 +212,10 @@ public struct SeriesCard: Codable, Sendable, Identifiable, Hashable {
     public let percent: Double
     public let hasCover: Bool
     public let status: String?
+    public let lastReleased: Date?
+    public let lastAdded: Date?
+    /// When its newest part came out. Servers before 0.39.1 only say when it was added.
+    public var newest: Date { lastReleased ?? lastAdded ?? .distantPast }
     public var unread: Int { max(0, itemCount - readCount) }
 }
 public struct SeriesPage: Codable, Sendable { public let total: Int; public let items: [SeriesCard] }

@@ -94,7 +94,7 @@ class TroveClient(val base: HttpUrl, @Volatile private var credential: Credentia
         val from = library?.let { listOf(it) } ?: libraries().filter { it.enabled && it.mediaType == MediaType.PODCAST }.map { it.id }
         val shows = ArrayList<SeriesCard>()
         for (l in from) { var at = 0; while (at < 2000) { val p = seriesList(l, "name", null, at, 200); shows += p.items; at += p.items.size; if (p.items.isEmpty() || at >= p.total) break } }
-        return shows.distinctBy { it.id }.map { s -> feeds.firstOrNull { it.seriesId == s.id }?.copy(episodes = s.itemCount) ?: PodcastFeed(-s.id, s.id, s.name, imageUrl = if (s.hasCover) seriesCover(s.id) else null, episodes = s.itemCount) }.sortedBy { it.title?.lowercase() }
+        return shows.distinctBy { it.id }.sortedByDescending { it.newest }.map { s -> feeds.firstOrNull { it.seriesId == s.id }?.copy(episodes = s.itemCount) ?: PodcastFeed(-s.id, s.id, s.name, imageUrl = if (s.hasCover) seriesCover(s.id) else null, episodes = s.itemCount) }
     }
     suspend fun audio(id: Int): AudioInfo = get("/items/$id/audio")
     suspend fun pageCount(id: Int): Int = get<PageCount>("/items/$id/pages").count

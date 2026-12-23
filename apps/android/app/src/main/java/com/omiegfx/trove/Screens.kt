@@ -54,6 +54,7 @@ import okhttp3.HttpUrl
 import java.util.Locale
 
 fun clock(s: Double): String { val t = maxOf(0.0, s).toLong(); val h = t / 3600; val m = t / 60 % 60; return if (h > 0) "%d:%02d:%02d".format(h, m, t % 60) else "%d:%02d".format(m, t % 60) }
+fun day(at: java.time.Instant): String = java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.MEDIUM).withZone(java.time.ZoneId.systemDefault()).format(at)
 fun length(s: Double): String { val m = (s / 60).toLong(); return if (m >= 60) "${m / 60} hr ${m % 60} min" else "${maxOf(1, m)} min" }
 fun plain(html: String) = Html.fromHtml(html, Html.FROM_HTML_MODE_COMPACT).toString().trim()
 private fun number(d: Double) = if (d % 1.0 == 0.0) d.toLong().toString() else d.toString()
@@ -315,7 +316,7 @@ private var lastHome: Pair<TroveClient, HomeData>? = null
     val nav = LocalNav.current; val (list, p, r) = load(session.saves) { feed.seriesId?.let { session.client!!.items(series = it, sort = "published", order = "desc", collapse = false, limit = 200).items } ?: emptyList() }
     Page(feed.title ?: "Podcast") {
         LazyColumn { items(list ?: emptyList(), key = { it.id }) { e -> ListItem({ Text(e.title, maxLines = 2) }, Modifier.clickable { nav.go(Screen.Detail(e.id)) },
-            supportingContent = { Text(listOfNotNull(e.durationSeconds?.takeIf { it > 0 }?.let(::length), if (e.progress?.status == "finished") "Played" else e.progress?.takeIf { it.going }?.let { "${it.percent.toInt()}%" }).joinToString(" · ")) },
+            supportingContent = { Text(listOfNotNull(parseDate(e.publishedAt)?.let(::day), e.durationSeconds?.takeIf { it > 0 }?.let(::length), if (e.progress?.status == "finished") "Played" else e.progress?.takeIf { it.going }?.let { "${it.percent.toInt()}%" }).joinToString(" · ")) },
             leadingContent = { IconButton({ nav.open(e) }) { Icon(Icons.Filled.PlayCircle, "Play ${e.title}", tint = Ruby) } }) } }
         Waiting(list, p, r)
     }

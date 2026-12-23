@@ -193,6 +193,7 @@ class ItemOut(ORMModel):
     series_item_count: int | None = None
     # Set by the New chapters shelf: the chapter's release date.
     released_at: dt.datetime | None = None
+    published_at: dt.datetime | None = None
     # For the table view.
     publisher: str | None = None
     language: str | None = None
@@ -202,7 +203,6 @@ class ItemOut(ORMModel):
 class ItemDetail(ItemOut):
     description: str | None = None
     publisher: str | None = None
-    published_at: dt.datetime | None = None
     language: str | None = None
     isbn13: str | None = None
     hardcover_id: str | None = None

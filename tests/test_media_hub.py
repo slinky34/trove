@@ -2606,3 +2606,62 @@ def test_eink_copy_gives_every_page_the_screen_width(tmp_path):
     with _zip.ZipFile(dest) as z:
         widths = [Image.open(_io.BytesIO(z.read(n))).width for n in sorted(z.namelist())]
     assert widths == [758, 758, 758]
+
+
+# -- 0.39.1: podcasts by release date -------------------------------------------------
+
+
+def test_release_date_from_tags_and_file_names():
+    from trove.scanner.parsers.audio import release_date
+
+    def day(name, **tags):
+        d = release_date(Path(name), tags)
+        return d and d.strftime("%Y-%m-%d %H:%M")
+
+    assert day("a.mp3", TDRC="2024-05-01 18:30:00") == "2024-05-01 18:30"
+    # No time given: noon, so the day is right in any time zone.
+    assert day("a.mp3", TDRC="2024-05-01T00:00:00") == "2024-05-01 12:00"
+    assert day("a.mp3", date="20240501") == "2024-05-01 12:00"
+    assert day("a.mp3", TDRL="2024-05-02", TDRC="2023") == "2024-05-02 12:00"
+    # A whole date in the name beats a bare year in the tags.
+    assert day("2024-03-09 Pilot.mp3", TDRC="2024") == "2024-03-09 12:00"
+    assert day("Pilot.mp3", TDRC="2024-03") == "2024-03-01 12:00"
+    assert day("Pilot.mp3", TDRC="2024") == "2024-01-01 12:00"
+    assert day("2024-02-31 Pilot.mp3") is None
+    assert day("Episode 12345678901.mp3") is None
+
+
+async def test_podcasts_come_newest_first(client, session, tmp_path):
+    from sqlalchemy import select
+
+    def episode(show, name):
+        (tmp_path / show).mkdir(exist_ok=True)
+        with wave.open(str(tmp_path / show / f"{name}.wav"), "wb") as w:
+            w.setnchannels(1), w.setsampwidth(2), w.setframerate(8000)
+            w.writeframes(b"\0\0" * 800)
+
+    episode("Alpha", "2024-01-05 Zebra")
+    episode("Alpha", "2024-03-05 Apple")
+    episode("Alpha", "2024-02-05 Episode 9")
+    episode("Beta", "2024-06-01 Only")
+    token = await _register(client)
+    lib = Library(name="Pods", path=str(tmp_path), media_type=MediaType.PODCAST)
+    session.add(lib)
+    await session.commit()
+    await LibraryScanner(session).scan(lib)
+
+    # Scanned before dates were read: the next scan fills them in.
+    for it in (await session.execute(select(Item))).scalars():
+        it.published_at = None
+    await session.commit()
+    await LibraryScanner(session).scan(lib)
+
+    shows = (await client.get(f"/api/v1/series?library_id={lib.id}&sort=released", headers=_auth(token))).json()["items"]
+    assert [s["name"] for s in shows] == ["Beta", "Alpha"]
+    alpha = shows[1]["id"]
+    names = ["2024-03-05 Apple", "2024-02-05 Episode 9", "2024-01-05 Zebra"]
+    detail = (await client.get(f"/api/v1/series/{alpha}", headers=_auth(token))).json()
+    assert [e["title"] for e in detail["specials"]] == names
+    assert not detail["volumes"] and not detail["chapters"]
+    page = (await client.get(f"/api/v1/items?series_id={alpha}&sort=published&order=desc", headers=_auth(token))).json()
+    assert [i["title"] for i in page["items"]] == names

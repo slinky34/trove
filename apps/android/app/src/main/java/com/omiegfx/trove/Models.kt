@@ -76,7 +76,7 @@ enum class ReaderKind { AUDIO, COMIC, EPUB, PDF }
     val authors: List<String> = emptyList(), val narrators: List<String> = emptyList(), val pageCount: Int? = null,
     val durationSeconds: Double? = null, val hasCover: Boolean = false, val formats: List<String> = emptyList(),
     val progress: ReadProgress? = null, val seriesItemCount: Int? = null, val description: String? = null,
-    val publisher: String? = null, val language: String? = null, val files: List<MediaFile> = emptyList(),
+    val publisher: String? = null, val publishedAt: String? = null, val language: String? = null, val files: List<MediaFile> = emptyList(),
     val chapters: List<Chapter> = emptyList(), val enclosureUrl: String? = null, val editions: List<Edition> = emptyList(),
     /** In a library of your own. */
     val mine: Boolean = false,
@@ -106,7 +106,9 @@ fun List<Item>.onePerStory(): List<Item> { val seen = HashSet<Int>(); return fil
 @Serializable data class AudioInfo(val itemId: Int, val duration: Double, val tracks: List<AudioTrack> = emptyList(), val chapters: List<Chapter> = emptyList(), val remoteUrl: String? = null)
 @Serializable data class PageCount(val count: Int)
 
-@Serializable data class SeriesCard(val id: Int, val name: String, val status: String? = null, val itemCount: Int = 0, val readCount: Int = 0, val percent: Double = 0.0, val hasCover: Boolean = false) {
+@Serializable data class SeriesCard(val id: Int, val name: String, val status: String? = null, val itemCount: Int = 0, val readCount: Int = 0, val percent: Double = 0.0, val hasCover: Boolean = false, val lastReleased: String? = null, val lastAdded: String? = null) {
+    /** When its newest part came out. Servers before 0.39.1 only say when it was added. */
+    val newest: Instant get() = parseDate(lastReleased) ?: parseDate(lastAdded) ?: Instant.MIN
     val unread get() = (itemCount - readCount).coerceAtLeast(0)
 }
 @Serializable data class SeriesPage(val total: Int, val items: List<SeriesCard>)

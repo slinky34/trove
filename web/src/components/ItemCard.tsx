@@ -89,7 +89,7 @@ export default function ItemCard({ item, wide = false }: { item: Item; wide?: bo
         <div className="title">{item.media_type === "comic" && item.series_name ? item.series_name : item.title}</div>
         <div className="byline">
           {item.media_type === "podcast"
-            ? formatDuration(item.duration_seconds)
+            ? [item.published_at && new Date(item.published_at).toLocaleDateString(), formatDuration(item.duration_seconds)].filter(Boolean).join(" · ")
             : item.media_type === "comic" && item.series_name
               ? item.title
               : byline(item.authors) || item.series_name || "Unknown"}

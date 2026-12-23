@@ -352,12 +352,13 @@ public final class TroveClient: Sendable {
         }
         var seen = Set<Int>()
         var all = [PodcastFeed]()
-        for s in shows where seen.insert(s.id).inserted {
+        // The show with the newest episode first.
+        for s in shows.sorted(by: { $0.newest > $1.newest }) where seen.insert(s.id).inserted {
             let f: PodcastFeed? = feeds.first { $0.seriesId == s.id }
             let cover: String? = s.hasCover ? seriesCoverURL(s.id).absoluteString : nil
             all.append(PodcastFeed(id: f?.id ?? -s.id, seriesId: s.id, title: f?.title ?? s.name, author: f?.author, description: f?.description, imageUrl: f?.imageUrl ?? cover, episodes: s.itemCount))
         }
-        return all.sorted { a, b in (a.title ?? "").localizedStandardCompare(b.title ?? "") == .orderedAscending }
+        return all
     }
     public func audio(_ id: Int) async throws -> AudioInfo { try await get("/items/\(id)/audio") }
     public func pageCount(_ id: Int) async throws -> Int { (try await get("/items/\(id)/pages") as PageCount).count }

@@ -182,6 +182,12 @@ async def list_items(
             select(func.max(chapter.added_at)).where(chapter.series_id == Item.series_id).scalar_subquery()
         )
         column = case((is_comic_in_series, newest), else_=Item.added_at)
+    if sort == "published":
+        # An episode with no release date goes by when it was added.
+        column = case(
+            (Item.media_type == MediaType.PODCAST, func.coalesce(Item.published_at, Item.added_at)),
+            else_=Item.published_at,
+        )
     stmt = stmt.order_by(column.desc() if order == "desc" else column.asc(), Item.id)
 
     total = await session.scalar(count_stmt) or 0
@@ -238,7 +244,6 @@ async def get_item(
     return ItemDetail(
         **base.model_dump(),
         description=item.description,
-        published_at=item.published_at,
         isbn13=item.isbn13,
         hardcover_id=item.hardcover_id,
         mangaupdates_id=item.mangaupdates_id,
@@ -673,6 +678,7 @@ def _to_out(item: Item, progress: ReadingProgress | None) -> ItemOut:
         duration_seconds=item.duration_seconds,
         has_cover=bool(item.cover_path),
         added_at=item.added_at,
+        published_at=item.published_at,
         formats=sorted({f.fmt for f in item.files if not f.missing}),
         progress=ProgressOut.model_validate(progress) if progress else None,
         publisher=item.publisher,

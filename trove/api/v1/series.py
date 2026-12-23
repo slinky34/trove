@@ -35,6 +35,7 @@ from trove.db import get_session
 from trove.models import (
     Item,
     ItemCredit,
+    MediaType,
     ReadingProgress,
     ReadStatus,
     Series,
@@ -110,6 +111,11 @@ def _bare_number(names: list[str], series_name: str | None) -> float | None:
     return None
 
 
+def _released(entry: dict) -> dt.datetime:
+    when = entry["published_at"] or entry["added_at"]
+    return when if when.tzinfo else when.replace(tzinfo=dt.UTC)
+
+
 def _order(entry: dict) -> tuple:
     """Reading order: volumes, then chapters, then specials; by number. With the
     publisher's official order, chapters follow it (side stories in place)."""
@@ -144,12 +150,13 @@ async def _stats(session: AsyncSession, user_id: int, series_ids: list[int]) -> 
     if not series_ids:
         return {}
     rows = await session.execute(
-        select(Item.series_id, func.count(Item.id), func.max(Item.added_at), func.min(Item.id))
+        select(Item.series_id, func.count(Item.id), func.max(Item.added_at), func.min(Item.id),
+               func.max(func.coalesce(Item.published_at, Item.added_at)))
         .where(Item.series_id.in_(series_ids))
         .group_by(Item.series_id)
     )
-    out = {sid: {"count": c, "last_added": last, "first_item": first, "read": 0, "reading": False}
-           for sid, c, last, first in rows.all()}
+    out = {sid: {"count": c, "last_added": last, "last_released": released, "first_item": first, "read": 0, "reading": False}
+           for sid, c, last, first, released in rows.all()}
     prog = await session.execute(
         select(Item.series_id, ReadingProgress.status, func.count())
         .join(ReadingProgress, ReadingProgress.item_id == Item.id)
@@ -197,6 +204,7 @@ def _series_out(s: Series, st: dict) -> dict[str, Any]:
         "in_progress": bool(st.get("reading")) or (0 < read < count),
         "percent": round(read / count * 100, 1) if count else 0.0,
         "last_added": st.get("last_added"),
+        "last_released": st.get("last_released"),
         "has_cover": bool(s.cover_path or st.get("first_item")),
         "updated_at": s.updated_at,
         "official_url": s.official_url,
@@ -208,7 +216,7 @@ def _series_out(s: Series, st: dict) -> dict[str, Any]:
 async def list_series(
     library_id: int | None = None,
     q: str | None = Query(default=None, max_length=200),
-    sort: str = Query("name", pattern="^(name|added|updated)$"),
+    sort: str = Query("name", pattern="^(name|added|updated|released)$"),
     read: str | None = Query(default=None, pattern="^(unread|reading|read)$"),
     genre: str | None = None,
     status: str | None = None,
@@ -257,7 +265,9 @@ async def list_series(
             return epoch
         return value if value.tzinfo else value.replace(tzinfo=dt.UTC)
 
-    if sort == "added":
+    if sort == "released":
+        rows.sort(key=lambda r: _when(r["last_released"]), reverse=True)
+    elif sort == "added":
         rows.sort(key=lambda r: _when(r["last_added"]), reverse=True)
     elif sort == "updated":
         rows.sort(key=lambda r: _when(r["updated_at"]), reverse=True)
@@ -319,6 +329,11 @@ async def series_detail(series_id: int, session: AsyncSession = Depends(get_sess
             out["side"] = True
         entries.append(out)
     entries.sort(key=_order)
+    if items and all(it.media_type == MediaType.PODCAST for it in items):
+        # A show: one list of episodes, newest first, whatever numbers are in their titles.
+        for e in entries:
+            e.update(kind="special", number=None, side=False)
+        entries.sort(key=_released, reverse=True)
 
     # Continue: the in-progress file read most recently, else the first unread.
     reading = [e for e in entries if e["progress"] and e["progress"]["status"] == "reading"]

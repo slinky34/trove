@@ -210,6 +210,8 @@ class LibraryScanner:
                 self.session.add(existing)
             if primary.suffix.lower() == ".pdf":
                 await self._backfill_pdf_cover(existing.item_id, primary)
+            if library.media_type == MediaType.PODCAST:
+                await self._backfill_episode_date(existing.item_id, primary)
             if existing.koreader_hash is None and koreader_readable(primary):
                 existing.koreader_hash = await asyncio.to_thread(koreader_hash_for, primary)
                 self.session.add(existing)
@@ -399,6 +401,21 @@ class LibraryScanner:
                     koreader_hash=koreader_hash_for(path),
                 )
             )
+
+    async def _backfill_episode_date(self, item_id: int, path: Path) -> None:
+        """Episodes scanned before release dates were read get one on the next scan."""
+        item = await self.session.get(Item, item_id)
+        if item is None or item.published_at or item.metadata_locked:
+            return
+        parser = parser_for(MediaType.PODCAST, path)
+        if parser is None or not hasattr(parser, "episode_date"):
+            return
+        try:
+            item.published_at = await asyncio.wait_for(
+                asyncio.to_thread(parser.episode_date, path), timeout=PARSE_TIMEOUT)
+        except (TimeoutError, ParseError):
+            return
+        self.session.add(item)
 
     async def _backfill_pdf_cover(self, item_id: int, path: Path) -> None:
         """PDFs scanned before covers were rendered get one on the next scan."""
