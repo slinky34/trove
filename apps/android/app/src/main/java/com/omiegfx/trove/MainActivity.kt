@@ -36,9 +36,10 @@ internal val Light = lightColorScheme(primary = Color(0xFFD81E3A), onPrimary = C
 sealed interface Screen {
     data object Home : Screen; data object Libraries : Screen; data object Search : Screen; data object Requests : Screen; data object Settings : Screen; data object Downloads : Screen; data object Tracking : Screen; data object MyLibraries : Screen
     data class MyLibraryDetail(val id: Int) : Screen; data class DownloadedSeries(val id: Int, val name: String) : Screen; data class DownloadParts(val id: Int, val name: String) : Screen; data class LibraryItems(val library: Library) : Screen; data class ShelfItems(val shelf: Shelf) : Screen; data class Detail(val id: Int) : Screen; data class Series(val id: Int) : Screen; data class Podcast(val feed: PodcastFeed) : Screen
+    data object Music : Screen; data object Artists : Screen; data object Albums : Screen; data object Playlists : Screen; data class SongList(val loved: Boolean) : Screen; data class AlbumDetail(val id: Int) : Screen; data class ArtistPage(val id: Int) : Screen; data class PlaylistPage(val id: Int) : Screen
 }
 private enum class Tab(val label: String, val icon: ImageVector, val root: Screen) {
-    HOME("Home", Icons.Filled.Home, Screen.Home), LIBRARY("Library", Icons.Filled.LibraryBooks, Screen.Libraries), SEARCH("Search", Icons.Filled.Search, Screen.Search),
+    HOME("Home", Icons.Filled.Home, Screen.Home), LIBRARY("Library", Icons.Filled.LibraryBooks, Screen.Libraries), MUSIC("Music", Icons.Filled.MusicNote, Screen.Music), SEARCH("Search", Icons.Filled.Search, Screen.Search),
     REQUESTS("Requests", Icons.Filled.AddComment, Screen.Requests), SETTINGS("Settings", Icons.Filled.Settings, Screen.Settings)
 }
 
@@ -50,6 +51,8 @@ class Nav {
     val current get() = stacks.getValue(tab).last()
     val depth get() = stacks.getValue(tab).size
     val tabIndex get() = tab.ordinal
+    /** Five fit on a phone. With music, requests are found under Library. */
+    val shown get() = if (session.hasMusic) listOf(0, 1, 2, 3, 5) else listOf(0, 1, 3, 4, 5)
     fun go(s: Screen) { stacks.getValue(tab).add(s) }
     fun back() { val s = stacks.getValue(tab); if (s.size > 1) s.removeAt(s.lastIndex) else tab = Tab.HOME }
     fun choose(i: Int) { val t = Tab.entries[i]; if (t == tab) stacks.getValue(t).let { while (it.size > 1) it.removeAt(it.lastIndex) } else tab = t }
@@ -90,7 +93,7 @@ class MainActivity : ComponentActivity() {
     val nav = remember { Nav() }; val holder = rememberSaveableStateHolder()
     var asked by remember { mutableStateOf(false) }
     // Asked for when something first plays, since that's what the notification is for.
-    LaunchedEffect(nav.player) { if (nav.player && !asked) { asked = true; askNotifications() } }
+    LaunchedEffect(nav.player, session.songs.playing) { if ((nav.player || session.songs.playing) && !asked) { asked = true; askNotifications() } }
     LaunchedEffect(session.wanted) {
         val id = session.wanted ?: return@LaunchedEffect
         val item = try { session.client?.item(id) } catch (e: TroveError) { session.downloads.saved[id]?.item }
@@ -106,14 +109,15 @@ class MainActivity : ComponentActivity() {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val wide = maxWidth >= 640.dp
             Row(Modifier.fillMaxSize()) {
-                if (wide) NavigationRail { Tab.entries.forEachIndexed { i, t -> NavigationRailItem(nav.tabIndex == i, { nav.choose(i) }, { Icon(t.icon, null) }, label = { Text(t.label) }) } }
+                if (wide) NavigationRail { nav.shown.forEach { i -> val t = Tab.entries[i]; NavigationRailItem(nav.tabIndex == i, { nav.choose(i) }, { Icon(t.icon, null) }, label = { Text(t.label) }) } }
                 Column(Modifier.weight(1f)) {
                     Box(Modifier.weight(1f)) { val s = nav.current; holder.SaveableStateProvider("${nav.tabIndex}/${nav.depth}/$s") { ScreenFor(s) } }
-                    MiniPlayer(if (wide) Modifier.navigationBarsPadding() else Modifier) { nav.player = true }
-                    if (!wide) NavigationBar { Tab.entries.forEachIndexed { i, t -> NavigationBarItem(nav.tabIndex == i, { nav.choose(i) }, { Icon(t.icon, null) }, label = { Text(t.label, maxLines = 1) }) } }
+                    val bar = if (wide) Modifier.navigationBarsPadding() else Modifier
+                    if (session.player.item != null) MiniPlayer(bar) { nav.player = true } else SongBar(bar) { nav.player = true }
+                    if (!wide) NavigationBar { nav.shown.forEach { i -> val t = Tab.entries[i]; NavigationBarItem(nav.tabIndex == i, { nav.choose(i) }, { Icon(t.icon, null) }, label = { Text(t.label, maxLines = 1) }) } }
                 }
             }
-            if (nav.player) PlayerScreen { nav.player = false }
+            if (nav.player) { if (session.player.item == null && session.songs.song != null) SongScreen { nav.player = false } else PlayerScreen { nav.player = false } }
             nav.reading?.let { (id, kind) ->
                 val close = { nav.reading = null }
                 key(id) { when (kind) { ReaderKind.COMIC, ReaderKind.EPUB -> WebReader(id, kind, { nav.reading = it to ReaderKind.PDF }, close); ReaderKind.PDF -> PdfReader(id, close); ReaderKind.AUDIO -> {} } }
@@ -127,4 +131,5 @@ class MainActivity : ComponentActivity() {
     is Screen.DownloadedSeries -> DownloadedSeriesScreen(s.id, s.name); is Screen.DownloadParts -> DownloadPartsScreen(s.id, s.name)
     is Screen.MyLibraryDetail -> MyLibraryScreen(s.id)
     is Screen.LibraryItems -> LibraryScreen(s.library); is Screen.ShelfItems -> ShelfScreen(s.shelf); is Screen.Detail -> ItemScreen(s.id); is Screen.Series -> SeriesScreen(s.id); is Screen.Podcast -> PodcastScreen(s.feed)
+    Screen.Music -> MusicScreen(); Screen.Artists -> ArtistsScreen(); Screen.Albums -> AlbumsScreen(); Screen.Playlists -> PlaylistsScreen(); is Screen.SongList -> SongsScreen(s.loved); is Screen.AlbumDetail -> AlbumScreen(s.id); is Screen.ArtistPage -> ArtistScreen(s.id); is Screen.PlaylistPage -> PlaylistScreen(s.id)
 }

@@ -129,6 +129,9 @@ class Session(val app: Application) {
     lateinit var downloads: Downloads private set
     lateinit var outbox: Outbox private set
     val player = Player(this)
+    val songs = Songs(this)
+    /** The server has a music library this account can open. */
+    var hasMusic by mutableStateOf(false); private set
 
     fun start() {
         val base = prefs.getString("server", null)?.toHttpUrlOrNull()
@@ -142,6 +145,7 @@ class Session(val app: Application) {
         val dir = folder(base)
         downloads = Downloads(File(dir, "downloads"), scope); outbox = Outbox(File(dir, "progress.json"))
         client = TroveClient(base, c, { vault.save("sign-in", TroveJson.encodeToString(it)) }) { scope.launch { signOut(false, "Your sign-in has ended. Sign in again to carry on.") } }
+        songs.open(dir); hasMusic = prefs.getBoolean("music", false)
         phase = Phase.READY
     }
     /** Signed in with a password an admin set: nothing opens until they choose their own. */
@@ -155,12 +159,14 @@ class Session(val app: Application) {
     }
     fun refresh(): Job = scope.launch {
         val c = client ?: return@launch
-        try { val u = c.me(); user = u; offline = false; prefs.edit().putString("user", TroveJson.encodeToString(u)).apply(); downloads.carryOn(c); outbox.flush(c) } catch (e: TroveError) { if (e.temporary) offline = true }
+        try { val u = c.me(); user = u; offline = false; prefs.edit().putString("user", TroveJson.encodeToString(u)).apply(); downloads.carryOn(c); outbox.flush(c)
+            // A server from before music just says it has none.
+            hasMusic = c.hasMusic(); prefs.edit().putBoolean("music", hasMusic).apply(); songs.sendHeard(c) } catch (e: TroveError) { if (e.temporary) offline = true }
     }
     fun signOut(removeDownloads: Boolean, why: String? = null) {
         val base = client?.base ?: return
-        player.close(); downloads.stop()
-        vault.remove("sign-in"); prefs.edit().remove("user").apply()
+        player.close(); songs.leave(); hasMusic = false; downloads.stop()
+        vault.remove("sign-in"); prefs.edit().remove("user").remove("music").apply()
         client = null; user = null; notice = why; phase = Phase.SIGNED_OUT; scope.launch { Feed.changed(app) }
         scope.launch(Dispatchers.IO) { File(app.cacheDir, "covers").deleteRecursively(); if (removeDownloads) folder(base).deleteRecursively() }
     }
