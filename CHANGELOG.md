@@ -7,6 +7,8 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 - Settings → Account & metadata opens again. It turned the whole page blank, since 0.36.4.
 - If part of a page breaks, it now says so where it was, and the menus and the rest keep working.
+- **Music on iPhone, iPad, Mac and Apple TV** (apps 1.7.0): its own tab, with artists, albums, favourites, playlists, search, shuffle, repeat, and a queue that's still there after a restart. Songs heard without a connection are counted once it's back. On a phone with a music library, Requests moves into Library to make room. Playlists are changed on the iPhone, iPad and Mac; the Apple TV plays them. CarPlay has no music yet.
+- iPad and Mac: the player bar stays on every page. It went missing on pages opened from another page.
 
 ## 0.40.1
 

@@ -7,7 +7,7 @@ struct MiniPlayer: View {
     @Environment(Router.self) private var router
     var body: some View {
         let p = session.player
-        if let item = p.item {
+        if session.songs.active, let song = session.songs.song { SongBar(song: song) } else if let item = p.item {
             HStack(spacing: 12) {
                 Button { router.showPlayer = true } label: {
                     HStack(spacing: 12) {
@@ -46,21 +46,25 @@ struct PlayerView: View {
     @State private var dragging: Double?
     @State private var showChapters = false
     @State private var showMarks = false
+    @State private var showQueue = false
+    /// Songs, when they're what's on.
+    private var song: Song? { session.songs.active ? session.songs.song : nil }
+    private var something: Bool { song != nil || session.player.item != nil }
 
     var body: some View {
         GeometryReader { g in
             let size = g.size, fold = Fold.active(g)
-            if let item = session.player.item, fold != nil || (size.width >= 560 && size.width > size.height * 0.85) {
+            if something, fold != nil || (size.width >= 560 && size.width > size.height * 0.85) {
                 // Stood half open on a table, the cover is on the upright half and the controls lie flat.
                 Halves {
-                    VStack(spacing: 12) { top; Spacer(minLength: 0); art(item).frame(maxWidth: 460); Spacer(minLength: 0) }.padding(24)
+                    VStack(spacing: 12) { top; Spacer(minLength: 0); art.frame(maxWidth: 460); Spacer(minLength: 0) }.padding(24)
                 } second: {
-                    ViewThatFits(in: .vertical) { VStack(spacing: 20) { controls(item) }; ScrollView { VStack(spacing: 14) { controls(item) } } }.padding(24).frame(maxHeight: .infinity)
+                    ViewThatFits(in: .vertical) { VStack(spacing: 20) { controls }; ScrollView { VStack(spacing: 14) { controls } } }.padding(24).frame(maxHeight: .infinity)
                 }
             } else {
                 VStack(spacing: 20) {
                     top
-                    if let item = session.player.item { art(item).frame(maxWidth: min(340, max(120, size.height * 0.42))); controls(item) }
+                    if something { art.frame(maxWidth: min(340, max(120, size.height * 0.42))); controls }
                     else { ContentUnavailableView("Nothing playing", systemImage: "headphones") }
                     Spacer(minLength: 0)
                 }
@@ -72,6 +76,8 @@ struct PlayerView: View {
         #endif
         .sheet(isPresented: $showChapters) { ChapterList().environment(session) }
         .sheet(isPresented: $showMarks) { BookmarkList().environment(session) }
+        .sheet(isPresented: $showQueue) { SongQueueList().environment(session) }
+        .modifier(MusicExtras(inPlayer: true))
     }
 
     private var top: some View {
@@ -84,10 +90,12 @@ struct PlayerView: View {
         }.buttonStyle(.plain)
     }
 
-    private func art(_ item: Item) -> some View {
-        Cover(url: Cover.url(item, session), title: item.title, ratio: 1, radius: 16, maxPixels: 1000).shadow(color: .black.opacity(0.4), radius: 24, y: 12)
+    private var art: some View {
+        let url: URL? = if let song { session.art(song.albumId, song.cover) } else { session.player.item.flatMap { Cover.url($0, session) } }
+        return Cover(url: url, title: song?.album ?? session.player.item?.title ?? "", ratio: 1, radius: 16, maxPixels: 1000).shadow(color: .black.opacity(0.4), radius: 24, y: 12)
     }
 
+    @ViewBuilder private var controls: some View { if let song { SongControls(song: song, showQueue: $showQueue) } else if let item = session.player.item { controls(item) } }
     @ViewBuilder private func controls(_ item: Item) -> some View {
         let p = session.player
         VStack(spacing: 4) {

@@ -19,7 +19,10 @@ struct LibrariesView: View {
                     ForEach(shelves) { s in NavigationLink(value: Route.shelf(s)) { LabeledContent { Text("\(s.count)") } label: { Label(s.name, systemImage: "square.stack") } } }
                 }
             }
-            Section { NavigationLink(value: Route.downloads) { Label("Downloads", systemImage: "arrow.down.circle") } }
+            Section {
+                NavigationLink(value: Route.downloads) { Label("Downloads", systemImage: "arrow.down.circle") }
+                if session.hasMusic { NavigationLink(value: Route.requests) { Label("Requests", systemImage: "plus.bubble") } }
+            }
         }
         .navigationTitle("Library")
         .task { if let s = try? await session.client?.shelves() { shelves = s } }

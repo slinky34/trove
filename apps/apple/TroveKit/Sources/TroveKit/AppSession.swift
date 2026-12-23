@@ -14,6 +14,9 @@ public final class AppSession {
     public private(set) var notice: String?
     public private(set) var downloads: Downloads
     public let player = AudioPlayer()
+    public let songs = SongPlayer()
+    /// The server has a music library this account can open.
+    public private(set) var hasMusic = false
     public private(set) var outbox: ProgressOutbox
 
     /// Signed in with a password an admin set: nothing opens until they choose their own.
@@ -35,6 +38,9 @@ public final class AppSession {
         self.home = home ?? FileManager.default.urls(for: base, in: .userDomainMask)[0].appending(path: "Trove", directoryHint: .isDirectory)
         downloads = Downloads(root: self.home.appending(path: "none"))
         outbox = ProgressOutbox(file: self.home.appending(path: "none.json"))
+        // One of them plays at a time.
+        player.willPlay = { [weak songs] in songs?.rest() }
+        songs.willPlay = { [weak player] in player?.close() }
     }
 
     public func start() async {
@@ -82,6 +88,8 @@ public final class AppSession {
         }
         client = c
         player.attach(client: c, outbox: outbox, downloads: downloads)
+        songs.attach(client: c, folder: folder)
+        hasMusic = UserDefaults.standard.string(forKey: "music") == Self.serverKey(base)
         phase = .ready
     }
 
@@ -100,6 +108,12 @@ public final class AppSession {
             offline = false
             downloads.carryOn(client)
             await outbox.flush(with: client)
+            // A server from before music just says it has none.
+            if let has = try? await client.hasMusic(), client === self.client {
+                hasMusic = has
+                UserDefaults.standard.set(has ? Self.serverKey(client.baseURL) : nil, forKey: "music")
+            }
+            await songs.sendHeard()
         } catch TroveError.signedOut { expire() } catch let e as TroveError {
             if case .http(401, _) = e { expire() } else { offline = true }
         } catch {}
@@ -113,6 +127,8 @@ public final class AppSession {
     public func signOut(removeDownloads: Bool) {
         if removeDownloads { downloads.removeAll() }
         notice = nil
+        UserDefaults.standard.removeObject(forKey: "music")
+        songs.detach(forget: true)
         leave()
     }
 
@@ -120,6 +136,7 @@ public final class AppSession {
         if let base = client?.baseURL { store(base, nil) }
         downloads.pause()
         player.attach(client: nil, outbox: nil, downloads: nil)
-        client = nil; user = nil; phase = .signedOut
+        songs.detach(forget: false)
+        client = nil; user = nil; hasMusic = false; phase = .signedOut
     }
 }

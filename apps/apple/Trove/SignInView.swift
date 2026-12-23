@@ -25,7 +25,7 @@ struct SignInView: View {
                 VStack(spacing: 14) {
                     AppMark()
                     Text("Trove").font(.largeTitle.bold())
-                    Text(session.notice ?? "Your books, audiobooks and comics, from your own server.")
+                    Text(session.notice ?? "Your books, audiobooks, comics and music, from your own server.")
                         .foregroundStyle(.secondary).multilineTextAlignment(.center)
                 }
                 .frame(maxWidth: .infinity).padding(.vertical, 12)
