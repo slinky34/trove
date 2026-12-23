@@ -3,7 +3,7 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
-## Next
+## 0.42.0
 
 - **Music has left Trove**, to become an app of its own: the music library and player, downloads for listening offline, playlists from Plex, Spotify, Apple Music and Deezer, Last.fm, and music requests with Lidarr and deemix. Trove is books, audiobooks, podcasts and comics again. Your music files aren't touched. Playlists, favourites, plays and earlier music requests stay in Trove's database, out of sight, so nothing is lost and going back to 0.41.0 brings them back (the server's Spotify and Last.fm keys may need entering again).
 - The remote for Trove on a TV stays, for audiobooks, podcasts and comics.
