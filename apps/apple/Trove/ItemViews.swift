@@ -289,6 +289,13 @@ struct SeriesView: View {
         }
     }
 
+    private func read(_ chapter: Int, on screen: String) {
+        Task {
+            session.tv.pick(screen)
+            if await session.tv.send(.init(.open, item: chapter)) { router.showPlayer = true } else { actionProblem = session.tv.problem }
+        }
+    }
+
     private func remove() {
         Task {
             guard let client = session.client else { return }
@@ -317,6 +324,9 @@ struct SeriesView: View {
                     .accessibilityAddTraits(picked?.contains(e.id) == true ? .isSelected : [])
                     .contextMenu {
                         if wants(e) { Button("Download", systemImage: "arrow.down.circle") { fetch([e]) } }
+                        if series?.mediaType == .comic {
+                            ForEach(session.tv.screens) { t in Button("Read on \(t.name)", systemImage: "appletv") { read(e.id, on: t.id) } }
+                        }
                         NavigationLink("Details", value: Route.item(e.id))
                         Button(e.read ? "Mark as unread" : "Mark as read") { mark(!e.read, [e.id]) }
                     }

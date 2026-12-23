@@ -8,6 +8,7 @@ import android.text.format.Formatter
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -485,11 +486,16 @@ private var lastHome: Pair<TroveClient, HomeData>? = null
                     Text(title, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleMedium)
                     if (list.size > 1) TextButton({ newest = !newest; prefs.edit().putBoolean("newestFirst", newest).apply() }) { Icon(if (newest) Icons.Filled.ArrowUpward else Icons.Filled.ArrowDownward, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(if (newest) "Newest first" else "Oldest first") }
                 } }
-                items(if (newest) list.reversed() else list, key = { it.id }) { e -> ListItem({ Text(e.label, fontWeight = if (e.read) FontWeight.Normal else FontWeight.SemiBold) }, Modifier.clickable { val now = picked; if (now == null) open(e.id) else if (wants(e)) picked = if (e.id in now) now - e.id else now + e.id },
+                items(if (newest) list.reversed() else list, key = { it.id }) { e -> var held by remember { mutableStateOf(false) }; Box { ListItem({ Text(e.label, fontWeight = if (e.read) FontWeight.Normal else FontWeight.SemiBold) }, Modifier.combinedClickable(onLongClickLabel = "More", onLongClick = { if (picked == null) held = true }) { val now = picked; if (now == null) open(e.id) else if (wants(e)) picked = if (e.id in now) now - e.id else now + e.id },
                     supportingContent = (e.officialTitle ?: e.title.takeIf { it != e.label })?.let { { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
                     leadingContent = picked?.let { now -> { if (wants(e)) Checkbox(e.id in now, { on -> picked = if (on) now + e.id else now - e.id }) else Box(Modifier.size(48.dp), Alignment.Center) { DownloadMark(e.id) } } },
                     trailingContent = if (picked != null) null else { { Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) { DownloadMark(e.id); val p = e.progress?.percent ?: 0.0
-                        if (!e.read && p > 0) Text("${p.toInt()}%", color = Ruby); IconButton({ act { it.markSeries(id, !e.read, listOf(e.id)) } }) { Icon(if (e.read) Icons.Filled.CheckCircle else Icons.Outlined.Circle, if (e.read) "Read. Mark as unread" else "Mark as read", tint = Muted) } } } }) }
+                        if (!e.read && p > 0) Text("${p.toInt()}%", color = Ruby); IconButton({ act { it.markSeries(id, !e.read, listOf(e.id)) } }) { Icon(if (e.read) Icons.Filled.CheckCircle else Icons.Outlined.Circle, if (e.read) "Read. Mark as unread" else "Mark as read", tint = Muted) } } } })
+                    DropdownMenu(held, { held = false }) {
+                        if (s.mediaType == MediaType.COMIC) session.remote.screens.forEach { tv -> DropdownMenuItem({ Text("Read on ${tv.name}") }, { held = false; scope.launch { session.remote.pick(tv.id); if (session.remote.send(TvCommand("open", itemId = e.id))) nav.player = true else failed = session.remote.problem } }) }
+                        if (wants(e)) DropdownMenuItem({ Text("Download") }, { held = false; fetch(listOf(e)) })
+                        DropdownMenuItem({ Text("Details") }, { held = false; nav.go(Screen.Detail(e.id)) })
+                    } } }
             } }
           }
           // Opened out, the story is on one side and its chapters on the other.
