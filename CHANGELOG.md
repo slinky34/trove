@@ -3,6 +3,11 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
+## Unreleased
+
+- **Music on iPhone, iPad, Mac and Apple TV** (apps 1.7.0): its own tab, with artists, albums, favourites, playlists, search, shuffle, repeat, and a queue that's still there after a restart. Songs heard without a connection are counted once it's back. On a phone with a music library, Requests moves into Library to make room. Playlists are changed on the iPhone, iPad and Mac; the Apple TV plays them. CarPlay has no music yet.
+- iPad and Mac: the player bar stays on every page. It went missing on pages opened from another page.
+
 ## 0.40.1
 
 - **Music on Android** (app 1.7.0): its own tab, gapless playing, a queue that's still there after a restart, and Android Auto with playlists, albums, artists and voice search. Songs heard without a connection are counted once it's back. The iPhone, iPad, Mac and Apple TV apps don't have music yet.

@@ -45,6 +45,9 @@ public final class AudioPlayer {
     /// Turns image data into lock-screen art; the app supplies it so this file needs no UIKit.
     public var makeArtwork: ((Data) -> MPMediaItemArtwork?)?
 
+    /// Something is about to play here, so the music makes way.
+    var willPlay: (() -> Void)?
+
     public init() {
         let saved = UserDefaults.standard.float(forKey: "player.rate")
         rate = saved > 0 ? saved : 1
@@ -92,6 +95,8 @@ public final class AudioPlayer {
             return
         }
         guard let client else { return }
+        willPlay?()
+        SystemPlayer.commands(songs: false)
         save(force: true)
         player.pause()
         generation += 1
@@ -239,6 +244,7 @@ public final class AudioPlayer {
     public func dequeue(_ id: Int) { queue.removeAll { $0.id == id } }
 
     public func close() {
+        guard item != nil else { return }
         save(force: true)
         generation += 1
         player.pause(); player.replaceCurrentItem(with: nil)

@@ -46,13 +46,13 @@ actor CredentialBox {
         self.value = value; self.onChange = onChange
     }
 
-    func bearer(refresh: @escaping @Sendable (TokenPair) async throws -> TokenPair, rejecting: String? = nil) async throws -> String {
+    func bearer(refresh: @escaping @Sendable (TokenPair) async throws -> TokenPair, rejecting: String? = nil, goodFor: TimeInterval = 60) async throws -> String {
         switch value {
         case .apiKey(let key):
             if rejecting != nil { throw TroveError.signedOut }
             return key
         case .tokens(let pair, let expires):
-            if pair.accessToken != rejecting, expires.timeIntervalSinceNow > 60 { return pair.accessToken }
+            if pair.accessToken != rejecting, expires.timeIntervalSinceNow > min(goodFor, max(60, Double(pair.expiresIn) / 2)) { return pair.accessToken }
             let task = refreshing ?? Task {
                 let fresh = try await refresh(pair)
                 return Credential.tokens(fresh, expires: Date().addingTimeInterval(TimeInterval(fresh.expiresIn)))
@@ -225,10 +225,10 @@ public final class TroveClient: Sendable {
     // MARK: Transport
 
     /// A token that's good for at least the next minute. Pass the one that was refused to force a new one.
-    public func accessToken(rejecting: String? = nil) async throws -> String {
+    public func accessToken(rejecting: String? = nil, goodFor: TimeInterval = 60) async throws -> String {
         try await box.bearer(refresh: { [baseURL, session] pair in
             try await Self.send(session, Self.post(Self.url(baseURL, "/auth/refresh"), Refresh(refreshToken: pair.refreshToken)))
-        }, rejecting: rejecting)
+        }, rejecting: rejecting, goodFor: goodFor)
     }
 
     public func authorized(_ url: URL) async throws -> URLRequest {
