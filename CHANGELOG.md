@@ -3,7 +3,7 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
-## Unreleased
+## 0.40.0
 
 - **Music.** Add a library of the type Music and Trove reads the songs' tags into artists, albums and songs. Play them on the website with a queue, shuffle, repeat, favourites, search and playlists you can share. The next song is loaded early, so one runs into the next with a gap of about two hundredths of a second at most. Files a browser can't play (ALAC, WMA) are converted on the way.
 - **Playlists from elsewhere.** Bring them in from Plex, Spotify, Apple Music and Deezer, and keep them up to date every day. Songs you don't have yet keep their place and join in when their files are added.
