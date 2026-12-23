@@ -39,7 +39,7 @@ struct RequestsView: View {
                         row(cover: r.coverUrl, title: r.title, detail: line(r)) {
                             if session.user?.isAdmin == true {
                                 HStack {
-                                    Button("Mark available", systemImage: "books.vertical.circle.fill") { act { try await $0.markAvailable(r.id) } }.foregroundStyle(Theme.accent)
+                                    Button("Mark available", systemImage: "books.vertical.circle.fill") { act { try await $0.markAvailable(r.id) } }.foregroundStyle(.blue)
                                         .help("It's in the library already: nothing is downloaded")
                                     Button("Approve", systemImage: "checkmark.circle.fill") { act { _ = try await $0.decide(r.id, approve: true) } }.foregroundStyle(.green)
                                     Button("Decline", systemImage: "xmark.circle.fill") { act { _ = try await $0.decide(r.id, approve: false) } }.foregroundStyle(.red)

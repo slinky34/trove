@@ -261,7 +261,7 @@ struct PodcastsView: View {
                         VStack(alignment: .leading, spacing: 6) {
                             Cover(url: f.imageUrl.flatMap(URL.init(string:)), title: f.title ?? "Podcast", ratio: 1)
                             Text(f.title ?? "Podcast").font(.subheadline.weight(.medium)).lineLimit(2)
-                            Text("\(f.episodes) episodes").font(.caption).foregroundStyle(.secondary)
+                            Text(f.episodes == 1 ? "1 episode" : "\(f.episodes) episodes").font(.caption).foregroundStyle(.secondary)
                         }
                     }.buttonStyle(.plain)
                 }

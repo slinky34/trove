@@ -21,6 +21,9 @@ DEFAULTS: dict[str, Any] = {
     # Destination libraries (ids). Their folders must be mounted read-write.
     "book_library_id": None,
     "audiobook_library_id": None,
+    # Or a plain folder that isn't a library, when that's what was asked for.
+    "book_folder": "",
+    "audiobook_folder": "",
     "manga_library_id": None,
     # Manga (MangaDex)
     "manga_language": "en",
@@ -53,6 +56,8 @@ DEFAULTS: dict[str, Any] = {
     "prowlarr_url": "",
     "prowlarr_api_key": "",
     "qbittorrent_url": "",
+    # From qBittorrent 5.2 on; used instead of the username and password.
+    "qbittorrent_api_key": "",
     "qbittorrent_username": "",
     "qbittorrent_password": "",
     "sabnzbd_url": "",
@@ -102,7 +107,7 @@ DEFAULTS: dict[str, Any] = {
     "notify_imports": False,
 }
 
-SECRETS = {"google_client_secret", "spotify_client_secret", "lastfm_api_secret", "lezhin_cookie", "mrblue_cookie", "annas_key", "prowlarr_api_key", "qbittorrent_password", "sabnzbd_api_key", "smtp_password", "notify_urls"}
+SECRETS = {"google_client_secret", "spotify_client_secret", "lastfm_api_secret", "lezhin_cookie", "mrblue_cookie", "annas_key", "prowlarr_api_key", "qbittorrent_api_key", "qbittorrent_password", "sabnzbd_api_key", "smtp_password", "notify_urls"}
 
 
 async def _row(session: AsyncSession) -> ProviderConnection | None:

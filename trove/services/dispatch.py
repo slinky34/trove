@@ -58,11 +58,11 @@ async def capabilities(session: AsyncSession) -> dict[str, Any]:
             # Without a download source, search still works (Open Library) so
             # people can request; requests wait until a source is set up.
             "search": ",".join(book_sources) or "openlibrary",
-            "fulfil": bool(book_sources and cfg.get("book_library_id")),
+            "fulfil": bool(book_sources and (cfg.get("book_library_id") or cfg.get("book_folder"))),
         },
         "audiobook": {
             "search": ",".join(s for s in book_sources if s == "prowlarr") or "openlibrary",
-            "fulfil": bool("prowlarr" in book_sources and cfg.get("audiobook_library_id")),
+            "fulfil": bool("prowlarr" in book_sources and (cfg.get("audiobook_library_id") or cfg.get("audiobook_folder"))),
         },
         "music": {"search": "deezer", "fulfil": bool(have), "services": sorted(have)},
         "manga": {

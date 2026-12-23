@@ -139,7 +139,8 @@ private fun LazyListScope.shelf(title: String, list: List<Item>, all: (() -> Uni
     fun attempt(work: suspend () -> Unit) { if (busy) return; busy = true; session.notice = null; scope.launch { try { work() } catch (e: TroveError) { session.notice = e.message } finally { busy = false } } }
     fun find() = attempt { val u = TroveClient.parseAddress(address) ?: throw TroveError(400, "That doesn't look like a server address."); sso = TroveClient.probe(u); server = u }
     fun enter() = attempt { val s = server!!; val c = if (useKey) TroveClient.signIn(s, secret.trim()) else TroveClient.signIn(s, name.trim(), secret); secret = ""; session.signIn(s, c) }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).safeDrawingPadding().padding(24.dp), Arrangement.Center, Alignment.CenterHorizontally) {
+    // Room for the keyboard goes outside the scrolling, or the box being typed in ends up behind it.
+    Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp), Arrangement.Center, Alignment.CenterHorizontally) {
         Column(Modifier.widthIn(max = 460.dp).fillMaxWidth(), Arrangement.spacedBy(14.dp), Alignment.CenterHorizontally) {
             Box(Modifier.size(96.dp).clip(RoundedCornerShape(22.dp)).background(Brush.linearGradient(listOf(Color(0xFFFF6A5C), Ruby, Color(0xFFB8123A))))) { Image(painterResource(R.drawable.ic_gem), null, Modifier.fillMaxSize()) }
             Text("Trove", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
@@ -319,7 +320,7 @@ private var lastHome: Pair<TroveClient, HomeData>? = null
     Page(library.name) {
         if (feeds?.isEmpty() == true) Empty("No podcasts yet", if (library.mine) "Add some files and they show up here." else "An admin can add them on your Trove server.")
         LazyVerticalGrid(GridCells.Adaptive(130.dp), contentPadding = PaddingValues(16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-            items(feeds ?: emptyList()) { f -> Column(Modifier.clickable { nav.go(Screen.Podcast(f)) }) { Cover(f.imageUrl, f.title ?: "Podcast", 1f); Text(f.title ?: "Podcast", Modifier.padding(top = 6.dp), maxLines = 2); Text("${f.episodes} episodes", style = MaterialTheme.typography.bodySmall, color = Muted) } }
+            items(feeds ?: emptyList()) { f -> Column(Modifier.clickable { nav.go(Screen.Podcast(f)) }) { Cover(f.imageUrl, f.title ?: "Podcast", 1f); Text(f.title ?: "Podcast", Modifier.padding(top = 6.dp), maxLines = 2); Text(if (f.episodes == 1) "1 episode" else "${f.episodes} episodes", style = MaterialTheme.typography.bodySmall, color = Muted) } }
         }
         Waiting(feeds, p, r)
     }
@@ -524,7 +525,7 @@ private var lastHome: Pair<TroveClient, HomeData>? = null
         val (waiting, rest) = (list ?: emptyList()).partition { it.status == "pending" }
         if (waiting.isNotEmpty()) item { Text(if (admin) "Waiting for you" else "Waiting for approval", Modifier.padding(16.dp, 16.dp, 16.dp, 4.dp), style = MaterialTheme.typography.titleMedium) }
         items(waiting) { r -> ListItem({ Text(r.title, maxLines = 2) }, supportingContent = { Text(listOfNotNull(r.kind, r.creator, r.requestedBy?.takeIf { admin }?.let { "for $it" }, "already in the library".takeIf { r.inLibrary }).joinToString(" · ")) }, leadingContent = { Cover(art(r.coverUrl), r.title, 2f / 3f, Modifier.width(40.dp), 5.dp) },
-            trailingContent = { if (admin) Row { IconButton({ act { it.markAvailable(r.id) } }) { Icon(Icons.Outlined.LibraryAddCheck, "Mark available: it's in the library already", tint = MaterialTheme.colorScheme.primary) }; IconButton({ act { it.decide(r.id, true) } }) { Icon(Icons.Filled.CheckCircle, "Approve", tint = Color(0xFF2EA95C)) }; IconButton({ act { it.decide(r.id, false) } }) { Icon(Icons.Filled.Cancel, "Decline", tint = MaterialTheme.colorScheme.error) } } else TextButton({ act { it.withdraw(r.id) } }) { Text("Withdraw") } }) }
+            trailingContent = { if (admin) Row { IconButton({ act { it.markAvailable(r.id) } }) { Icon(Icons.Outlined.LibraryAddCheck, "Mark available: it's in the library already", tint = Color(0xFF2F7DE1)) }; IconButton({ act { it.decide(r.id, true) } }) { Icon(Icons.Filled.CheckCircle, "Approve", tint = Color(0xFF2EA95C)) }; IconButton({ act { it.decide(r.id, false) } }) { Icon(Icons.Filled.Cancel, "Decline", tint = MaterialTheme.colorScheme.error) } } else TextButton({ act { it.withdraw(r.id) } }) { Text("Withdraw") } }) }
         if (rest.isNotEmpty()) item { Text("Requests", Modifier.padding(16.dp, 16.dp, 16.dp, 4.dp), style = MaterialTheme.typography.titleMedium) }
         items(rest) { r -> ListItem({ Text(r.title, maxLines = 2) }, supportingContent = { Text(listOfNotNull(r.kind, r.creator, r.note?.takeIf { r.status in listOf("failed", "declined") }).joinToString(" · ")) }, leadingContent = { Cover(art(r.coverUrl), r.title, 2f / 3f, Modifier.width(40.dp), 5.dp) }, trailingContent = { Text(r.status.replaceFirstChar(Char::uppercase)) }) }
     } }

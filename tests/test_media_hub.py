@@ -629,6 +629,16 @@ def test_parse_libgen_rows():
     assert rows[1]["format"] == "pdf"
 
 
+def test_titles_come_without_the_tooltips_around_them():
+    from trove.sources.direct import _text
+
+    cell = """<b></b><a data-toggle="tooltip" data-placement="right" data-html="true"
+        title="Add/Edit : 2022-10-28/2022-10-30; ID: 98114244<br>The Harbour &gt; Ledger" href="edition.php?id=1">The Harbour
+        Ledger &amp; Co <i></i></a><br><font color="green">9780000000000</font>"""
+    assert _text(cell) == "The Harbour Ledger & Co"
+    assert _text("<br><i>Dune</i>") == "Dune" and _text("") == ""
+
+
 async def test_libgen_search_filters_format_and_language(monkeypatch):
     from trove.sources import direct
 
@@ -679,6 +689,54 @@ def test_import_download_files_book_and_audiobook(tmp_path):
         "02.mp3",
         "cover.jpg",
     ]
+
+
+def test_audiobook_without_an_author_is_filed_by_its_own_tags(tmp_path, monkeypatch):
+    import mutagen
+
+    from trove.sources.books import import_download
+
+    dl = tmp_path / "Some Release - 64kbps"
+    for disc in ("CD1", "CD2"):
+        (dl / disc).mkdir(parents=True)
+        (dl / disc / "01.mp3").write_bytes(disc.encode())
+    lib = Library(name="A", path=str(tmp_path / "audio"), media_type=MediaType.AUDIOBOOK)
+    monkeypatch.setattr(mutagen, "File", lambda f, easy=False: {"artist": ["Ines Calloway"], "album": ["The Harbour: Ledger"]})
+    assert import_download(dl, lib, "audiobook", None, dl.name) == 2
+    book = tmp_path / "audio" / "Ines Calloway" / "The Harbour Ledger"
+    # Both discs start at 01, and both are kept.
+    assert {p.name: p.read_bytes() for p in book.iterdir()} == {"CD1 - 01.mp3": b"CD1", "CD2 - 01.mp3": b"CD2"}
+
+    def broken(f, easy=False):
+        raise ValueError("damaged")
+
+    monkeypatch.setattr(mutagen, "File", broken)
+    import_download(dl, lib, "audiobook", "", "Odd One")
+    assert (tmp_path / "audio" / "Unknown Author" / "Odd One").is_dir()
+
+
+async def test_qbittorrent_with_an_api_key(monkeypatch):
+    import httpx
+
+    from trove.sources import books
+
+    seen = []
+
+    def answer(request):
+        seen.append((request.url.path, request.headers.get("authorization")))
+        if request.headers.get("authorization") != "Bearer good-key":
+            return httpx.Response(401)
+        return httpx.Response(200, json=[{"progress": 1}])
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(books.httpx, "AsyncClient", lambda **k: real(transport=httpx.MockTransport(answer), **k))
+    async with books._Qbit({"qbittorrent_url": "http://qb", "qbittorrent_api_key": " good-key ", "qbittorrent_password": "old"}) as qb:
+        assert await qb.by_tag("trove-1") == [{"progress": 1}]
+    # Signing in is refused along with a key, so it isn't tried.
+    assert [p for p, _ in seen] == ["/api/v2/app/version", "/api/v2/torrents/info"]
+    async with books._Qbit({"qbittorrent_url": "http://qb", "qbittorrent_api_key": "bad"}) as qb:
+        with pytest.raises(books.BookSourceError, match="API key"):
+            await qb.login()
 
 
 async def test_source_settings_hide_secrets(client):

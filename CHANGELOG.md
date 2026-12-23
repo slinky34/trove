@@ -21,8 +21,13 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 - **Mark available**: a request for something that's in the library already can be marked available instead of approved, so nothing is downloaded. Trove points out the ones it seems to have. On the website and in the apps.
 - **Sign-up links show who used them**, and when, in Settings under Users.
 - **Personal libraries** can be turned on or off for each person right in the list of users. When it's off, My libraries leaves the menus of the website and the apps. What someone already has stays readable.
+- **Downloads ask first**: pick a folder that isn't a library under Settings → Sources → Where downloads go, and Trove asks whether to make it a library, scanned and watched, or only save there.
+- **Audiobook downloads** are filed as Author, then Book, then the files, also when the search result named no author: the audio files say who wrote it. A book on several discs keeps every file, when they were numbered from 1 on each.
+- **qBittorrent** can be connected with an API key (qBittorrent 5.2 or newer) instead of a username and password.
+- Search results no longer show web code in place of a title, which also ended up in the names of saved files.
 - **Report a problem**, in the menu under your name and in the apps' Settings, puts together the versions and the kind of device for you to send. Your name, your server's address and your library aren't in it.
 - The apps say when your server is too old for something, and Settings shows its version.
+- Android: the keyboard no longer covers what you're typing when signing in.
 - Android: the music player fits the screen of a Galaxy Z Flip and other short, wide screens.
 
 ## 0.40.3
