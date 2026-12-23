@@ -32,6 +32,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import kotlinx.coroutines.Dispatchers
@@ -46,8 +47,13 @@ import java.io.IOException
 
 @Composable fun HideBars(hidden: Boolean) {
     val view = LocalView.current; val window = (view.context as Activity).window
-    LaunchedEffect(hidden) { WindowCompat.getInsetsController(window, view).run { if (hidden) hide(WindowInsetsCompat.Type.systemBars()) else show(WindowInsetsCompat.Type.systemBars()) } }
-    DisposableEffect(Unit) { onDispose { WindowCompat.getInsetsController(window, view).show(WindowInsetsCompat.Type.systemBars()) } }
+    // Again on coming back to the window: pulling down the shade can leave the bars showing over the page.
+    val here = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(hidden, here) { WindowCompat.getInsetsController(window, view).run {
+        systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        if (hidden) hide(WindowInsetsCompat.Type.systemBars()) else show(WindowInsetsCompat.Type.systemBars())
+    } }
+    DisposableEffect(Unit) { onDispose { WindowCompat.getInsetsController(window, view).run { systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT; show(WindowInsetsCompat.Type.systemBars()) } } }
 }
 
 /** Holds the newest place and sends it a moment after you stop moving, or at once on leaving. */

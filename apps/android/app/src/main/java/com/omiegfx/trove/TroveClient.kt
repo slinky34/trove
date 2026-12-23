@@ -137,6 +137,35 @@ class TroveClient(val base: HttpUrl, @Volatile private var credential: Credentia
     suspend fun removeDriveFolder(library: Int) = delete("/my/libraries/$library/drive")
     private suspend fun delete(path: String) { call(Request.Builder().url(url(path)).delete().build()) }
 
+    // Music. Trove 0.40 and later.
+    /** Asked for by name, because versions of the app from before music can't read this kind of library. */
+    suspend fun hasMusic(): Boolean = get<JsonArray>("/libraries", "music" to 1).any { l -> (l as JsonObject).let { (it["media_type"] as? JsonPrimitive)?.content == "music" && (it["enabled"] as? JsonPrimitive)?.content != "false" } }
+    suspend fun musicHome(): MusicHome = get("/music/home")
+    suspend fun artists(q: String? = null, offset: Int = 0, limit: Int = 100): ArtistPage = get("/music/artists", "q" to q, "offset" to offset, "limit" to limit)
+    suspend fun artist(id: Int): ArtistDetail = get("/music/artists/$id")
+    suspend fun albums(sort: String = "title", q: String? = null, offset: Int = 0, limit: Int = 100): AlbumPage = get("/music/albums", "sort" to sort, "q" to q, "offset" to offset, "limit" to limit)
+    suspend fun album(id: Int): Album = get("/music/albums/$id")
+    suspend fun songs(sort: String = "title", q: String? = null, loved: Boolean = false, artist: Int? = null, offset: Int = 0, limit: Int = 100): SongPage = get("/music/tracks", "sort" to sort, "q" to q, "loved" to if (loved) true else null, "artist_id" to artist, "offset" to offset, "limit" to limit)
+    suspend fun searchMusic(q: String): MusicFound = get("/music/search", "q" to q)
+    suspend fun love(id: Int, on: Boolean) { call(Request.Builder().url(url("/music/tracks/$id/love")).method(if (on) "PUT" else "DELETE", if (on) "".toRequestBody() else null).build()) }
+    suspend fun sendPlays(plays: List<SongPlay>) { send("POST", "/music/plays", mapOf("plays" to plays)) }
+    suspend fun nowPlaying(id: Int) { send("POST", "/music/now", mapOf("track_id" to id)) }
+    suspend fun playlists(): List<Playlist> = get("/music/playlists")
+    suspend fun playlist(id: Int): Playlist = get("/music/playlists/$id")
+    suspend fun createPlaylist(name: String, songs: List<Int>): Playlist = decode(send("POST", "/music/playlists", buildJsonObject { put("name", name); put("track_ids", JsonArray(songs.map { JsonPrimitive(it) })) }))
+    suspend fun renamePlaylist(id: Int, name: String) { send("PATCH", "/music/playlists/$id", buildJsonObject { put("name", name) }) }
+    suspend fun sharePlaylist(id: Int, on: Boolean) { send("PATCH", "/music/playlists/$id", buildJsonObject { put("shared", on) }) }
+    suspend fun followPlaylist(id: Int, on: Boolean) { send("PATCH", "/music/playlists/$id", buildJsonObject { put("follow", on) }) }
+    suspend fun checkPlaylist(id: Int) { send("POST", "/music/playlists/$id/check", JsonObject(emptyMap())) }
+    suspend fun deletePlaylist(id: Int) = delete("/music/playlists/$id")
+    suspend fun addToPlaylist(id: Int, songs: List<Int>) { send("POST", "/music/playlists/$id/tracks", mapOf("track_ids" to songs)) }
+    suspend fun removeFromPlaylist(id: Int, entry: Int) = delete("/music/playlists/$id/entries/$entry")
+    suspend fun orderPlaylist(id: Int, entries: List<Int>) { send("PUT", "/music/playlists/$id/order", mapOf("entry_ids" to entries)) }
+    fun songFile(id: Int, to: String? = null) = url("/music/tracks/$id/stream", "as" to to).toString()
+    fun albumCover(id: Int, cover: String) = url("/music/albums/$id/cover", "w" to 600, "v" to cover).toString()
+    /** The website's page for joining Plex, Spotify and Last.fm. */
+    fun website(page: String) = base.toString().trimEnd('/') + "/#" + page
+
     suspend fun requests(): List<MediaRequest> = get("/requests")
     suspend fun searchRequests(kind: RequestKind, q: String): SearchResults = get("/requests/search", "kind" to kind.name, "q" to q)
     suspend fun request(kind: RequestKind, h: SearchHit) { send("POST", "/requests", NewRequest(kind.name, h.title, h.creator, h.cover, h.year, h.payload)) }

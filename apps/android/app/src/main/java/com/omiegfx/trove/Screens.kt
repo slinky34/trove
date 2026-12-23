@@ -142,7 +142,7 @@ private fun LazyListScope.shelf(title: String, list: List<Item>, all: (() -> Uni
         Column(Modifier.widthIn(max = 460.dp).fillMaxWidth(), Arrangement.spacedBy(14.dp), Alignment.CenterHorizontally) {
             Box(Modifier.size(96.dp).clip(RoundedCornerShape(22.dp)).background(Brush.linearGradient(listOf(Color(0xFFFF6A5C), Ruby, Color(0xFFB8123A))))) { Image(painterResource(R.drawable.ic_gem), null, Modifier.fillMaxSize()) }
             Text("Trove", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
-            Text("Your books, audiobooks and comics, from your own server.", color = Muted, textAlign = TextAlign.Center)
+            Text("Your books, audiobooks, comics and music, from your own server.", color = Muted, textAlign = TextAlign.Center)
             val s = server; val done = KeyboardActions(onGo = { if (s == null) find() else enter() })
             if (session.choosing != null) {
                 var fresh by remember { mutableStateOf("") }; var again by remember { mutableStateOf("") }
@@ -212,6 +212,7 @@ private var lastHome: Pair<TroveClient, HomeData>? = null
         LazyColumn(Modifier.fillMaxSize()) {
             items(libs ?: emptyList()) { l -> Line(when (l.mediaType) { MediaType.BOOK -> Icons.Outlined.Book; MediaType.AUDIOBOOK -> Icons.Outlined.Headphones; MediaType.COMIC -> Icons.Outlined.AutoStories; MediaType.PODCAST -> Icons.Outlined.Mic }, l.name, "${l.itemCount}", if (l.owner == null) null else if (!l.mine) "Shared by ${l.owner}" else if (l.shared) "Yours, shared" else "Only you") { nav.go(Screen.LibraryItems(l)) } }
             item { Line(Icons.Outlined.CreateNewFolder, "My libraries", "") { nav.go(Screen.MyLibraries) } }
+            if (session.hasMusic) item { Line(Icons.Outlined.AddComment, "Requests", "") { nav.go(Screen.Requests) } }
             items(shelves ?: emptyList()) { s -> Line(Icons.Outlined.CollectionsBookmark, s.name, "${s.count}") { nav.go(Screen.ShelfItems(s)) } }
             item { Line(Icons.Outlined.Download, "Downloads", "${session.downloads.saved.size}") { nav.go(Screen.Downloads) } }
             if (libs == null && problem != null) item { Empty("That didn't load", problem) }

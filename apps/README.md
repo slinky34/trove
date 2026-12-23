@@ -34,6 +34,7 @@ They ask the server for news every half hour or so, and right after you stop rea
 - `cd apple/TroveKit && swift test`
 - `cd android && ./gradlew :app:testDebugUnitTest`
 - `cd desktop && npm test`, and `npm run smoke` with the throwaway server running
+- `CarTest.kt` plays books and music through Android Auto's side of the app in an emulator, against a server you name
 - `android/tools/drive.py` taps through the Android app in an emulator
 
 ## Releases
