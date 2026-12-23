@@ -220,8 +220,16 @@ class MusicScanner:
 
     async def _store(self, folder: Path, found: list[tuple], known: dict[str, Track]) -> None:
         songs = [s for _, _, s in found]
-        touched: dict[int, tuple[Album, Path]] = {}
-        for (path, st, song), whose in zip(found, album_artists(songs), strict=True):
+        owners = album_artists(songs)
+        # Pictures are read before anything is written: reading them can be slow, and
+        # nothing else can save while this holds the database.
+        firsts: dict[tuple[str, str], Path] = {}
+        for (path, _, song), whose in zip(found, owners, strict=True):
+            firsts.setdefault((key(whose), key(song.album or "Unknown Album")), path)
+        beside = folder if len(firsts) == 1 else None
+        pictures = {k: await self._picture(beside, p) for k, p in firsts.items()}
+        touched: dict[int, tuple[Album, bytes | None]] = {}
+        for (path, st, song), whose in zip(found, owners, strict=True):
             title = song.album or "Unknown Album"
             album, singer = await self._album(title, whose), await self._artist(song.main_artist)
             track = known.get(str(path)) or self._was_elsewhere(song, title)
@@ -239,17 +247,16 @@ class MusicScanner:
             track.bitrate, track.sample_rate, track.bit_depth = song.bitrate, song.sample_rate, song.bit_depth
             track.track_gain, track.album_gain = song.track_gain, song.album_gain
             known[str(path)] = track
-            touched.setdefault(album.id, (album, path))
+            touched.setdefault(album.id, (album, pictures[(key(whose), key(title))]))
         await self.session.flush()
-        one_album = len(touched) == 1
-        for album, first in touched.values():
+        for album, picture in touched.values():
             years = Counter(s.year for s in songs if s.year and key(s.album) == key(album.title))
             genres = Counter(s.genre for s in songs if s.genre and key(s.album) == key(album.title))
             album.year = years.most_common(1)[0][0] if years else album.year
             album.genre = genres.most_common(1)[0][0] if genres else album.genre
-            await self._cover(album, folder if one_album else None, first)
+            await self._cover(album, picture)
 
-    async def _cover(self, album: Album, folder: Path | None, song: Path) -> None:
+    async def _picture(self, folder: Path | None, song: Path) -> bytes | None:
         """A picture beside the songs wins, when the folder is that one album's, over the
         one inside them."""
 
@@ -263,9 +270,11 @@ class MusicScanner:
             return songtags.picture(song)
 
         try:
-            data = await asyncio.wait_for(asyncio.to_thread(find), READ_TIMEOUT)
+            return await asyncio.wait_for(asyncio.to_thread(find), READ_TIMEOUT)
         except TimeoutError:
-            return
+            return None
+
+    async def _cover(self, album: Album, data: bytes | None) -> None:
         if not data:
             return
         # Named after what's in it, so a changed cover has a new address and isn't cached.

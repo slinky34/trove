@@ -116,9 +116,10 @@ async def send_waiting() -> None:
     async with get_sessionmaker()() as session:
         key, secret = await app(session)
         # Too old for Last.fm to take, or nobody to send them for any more.
-        await session.execute(update(Play).where(Play.to_send.is_(True), Play.played_at < dt.datetime.now(dt.UTC) - OLDEST)
-                              .values(to_send=False))
-        await session.commit()
+        old = (Play.to_send.is_(True), Play.played_at < dt.datetime.now(dt.UTC) - OLDEST)
+        if await session.scalar(select(Play.id).where(*old).limit(1)):
+            await session.execute(update(Play).where(*old).values(to_send=False))
+            await session.commit()
         if not key or not secret:
             return
         rows = list(await session.scalars(select(UserIntegration).where(

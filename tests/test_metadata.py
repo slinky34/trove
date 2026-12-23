@@ -6,6 +6,7 @@ import asyncio
 import datetime as dt
 
 import pytest
+from sqlalchemy import event
 
 from trove.metadata import cache
 from trove.metadata.base import score_match
@@ -147,3 +148,19 @@ def test_cache_key_hashes_long_inputs():
     assert short == "search|dune"
     long_key = cache.make_key("search", "x" * 900)
     assert len(long_key) == 64  # sha256 hex
+
+
+async def test_lookups_leave_the_database_free(session):
+    """Asking one provider after another must not hold SQLite's only writer."""
+    began = []
+    event.listen(session.bind.sync_engine, "before_cursor_execute",
+                 lambda _c, _cur, sql, *_: began.append(sql) if sql.startswith(("INSERT", "UPDATE", "DELETE")) else None)
+    await cache.put(session, "p", "a", {"n": 1})
+    await cache.put(session, "p", "a", {"n": 2})
+    await cache.put(session, "p", "b", None)
+    assert await cache.get(session, "p", "a") == {"n": 2}
+    assert await cache.get(session, "p", "b") is None
+    assert began == []
+    await session.commit()
+    assert len(began) >= 1
+    assert await cache.get(session, "p", "a") == {"n": 2}

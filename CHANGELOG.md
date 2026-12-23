@@ -6,6 +6,7 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 ## 0.40.2
 
 - Settings → Account & metadata opens again. It turned the whole page blank, since 0.36.4.
+- Fewer "database is locked" errors: looking up details online, downloading podcast episodes and reading album covers no longer stop everything else from saving. The log now names anything that holds the database for more than five seconds.
 - If part of a page breaks, it now says so where it was, and the menus and the rest keep working.
 
 ## 0.40.1
