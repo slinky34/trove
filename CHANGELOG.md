@@ -28,6 +28,7 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 - **Report a problem**, in the menu under your name and in the apps' Settings, puts together the versions and the kind of device for you to send. Your name, your server's address and your library aren't in it.
 - The apps say when your server is too old for something, and Settings shows its version.
 - Android: the keyboard no longer covers what you're typing when signing in.
+- iPhone, iPad and Mac: a podcast or audiobook without a cover no longer shows the last song's.
 - Android: the music player fits the screen of a Galaxy Z Flip and other short, wide screens.
 
 ## 0.40.3
