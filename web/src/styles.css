@@ -1573,6 +1573,12 @@ html.comic-open, html.comic-open body { background: #000; overscroll-behavior: n
 .panel-fold-head > button:hover:not(:disabled) { background: none; color: var(--accent-2); }
 .panel-fold-head h3 { margin: 0; flex: 1; min-width: 0; white-space: normal; }
 .panel-fold.open > .panel-fold-head .fold-chev { transform: rotate(90deg); }
+@media (max-width: 640px) {
+  /* What's beside the heading goes under it. */
+  .panel-fold-head { flex-wrap: wrap; row-gap: 0; }
+  .panel-fold-head > button { flex: 1 1 100%; }
+  .panel-fold.open > .panel-fold-head > :last-child:not(:first-child) { margin: 0 0 12px; }
+}
 .panel-fold-body { display: block; }
 .panel-fold-body > :first-child { margin-top: 0; }
 
