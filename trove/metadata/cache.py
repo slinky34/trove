@@ -31,19 +31,26 @@ def make_key(*parts: Any) -> str:
     return hashlib.sha256(raw.encode()).hexdigest()
 
 
-async def get(session: AsyncSession, provider: str, key: str) -> Any | None | object:
-    """Returns the cached value, None for a cached negative, or _MISS if absent."""
-    row = await session.scalar(
+async def _row(session: AsyncSession, provider: str, key: str) -> MetadataCache | None:
+    """Answers are saved with the caller's commit, not one by one: a flush here would hold
+    SQLite's only writer while the next provider is asked. So look among the unsaved too."""
+    for row in session.new:
+        if isinstance(row, MetadataCache) and (row.provider, row.cache_key) == (provider, key):
+            return row
+    return await session.scalar(
         select(MetadataCache).where(
             MetadataCache.provider == provider, MetadataCache.cache_key == key
         )
     )
+
+
+async def get(session: AsyncSession, provider: str, key: str) -> Any | None | object:
+    """Returns the cached value, None for a cached negative, or _MISS if absent."""
+    row = await _row(session, provider, key)
     if row is None:
         return _MISS
     if _aware(row.expires_at) <= _now():
-        await session.delete(row)
-        await session.flush()
-        return _MISS
+        return _MISS  # put() writes over it, or purge_expired() removes it
     if row.payload is None:
         return None
     try:
@@ -59,11 +66,7 @@ async def put(
     if ttl_days is None:
         ttl_days = settings.metadata_cache_ttl_days if value is not None else NEGATIVE_TTL_DAYS
     now = _now()
-    row = await session.scalar(
-        select(MetadataCache).where(
-            MetadataCache.provider == provider, MetadataCache.cache_key == key
-        )
-    )
+    row = await _row(session, provider, key)
     payload = json.dumps(value) if value is not None else None
     if row is None:
         row = MetadataCache(provider=provider, cache_key=key)
@@ -71,7 +74,6 @@ async def put(
     row.fetched_at = now
     row.expires_at = now + dt.timedelta(days=ttl_days)
     session.add(row)
-    await session.flush()
 
 
 async def purge_expired(session: AsyncSession) -> int:

@@ -301,6 +301,7 @@ async def _ext_series(session: AsyncSession, row: SourceFollow) -> Series:
         await session.flush()
     row.series_id = series.id
     if not series.cover_path:
+        await session.commit()  # don't hold the database while the picture comes
         from trove.covers import store_cover
         from trove.extensions import client
 

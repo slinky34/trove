@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -14,6 +16,9 @@ from sqlalchemy.ext.asyncio import (
 )
 
 from trove.config import get_settings
+
+log = logging.getLogger(__name__)
+SLOW_WRITE = 5  # seconds
 
 _engine: AsyncEngine | None = None
 _sessionmaker: async_sessionmaker[AsyncSession] | None = None
@@ -31,6 +36,7 @@ def get_engine() -> AsyncEngine:
         _engine = create_async_engine(settings.sqlalchemy_url, **kwargs)
         if settings.is_sqlite:
             _apply_sqlite_pragmas(_engine)
+            _name_slow_writers(_engine)
     return _engine
 
 
@@ -43,6 +49,24 @@ def _apply_sqlite_pragmas(engine: AsyncEngine) -> None:
         cur.execute("PRAGMA foreign_keys=ON")
         cur.execute("PRAGMA busy_timeout=30000")
         cur.close()
+
+
+def _name_slow_writers(engine: AsyncEngine) -> None:
+    """SQLite has one writer. Whoever holds it too long makes others fail with "database is
+    locked", and their error doesn't say who it was. This does."""
+
+    @event.listens_for(engine.sync_engine, "after_cursor_execute")
+    def _began(conn, _cursor, statement, _params, _context, _many):  # noqa: ANN001
+        if "writing" not in conn.info and statement.lstrip()[:6].upper() in ("INSERT", "UPDATE", "DELETE"):
+            conn.info["writing"] = (time.monotonic(), " ".join(statement.split())[:80])
+
+    def _ended(conn) -> None:  # noqa: ANN001
+        since, statement = conn.info.pop("writing", (None, ""))
+        if since is not None and (held := time.monotonic() - since) >= SLOW_WRITE:
+            log.warning("the database was held for %.0fs by a change that began: %s", held, statement)
+
+    event.listen(engine.sync_engine, "commit", _ended)
+    event.listen(engine.sync_engine, "rollback", _ended)
 
 
 def get_sessionmaker() -> async_sessionmaker[AsyncSession]:

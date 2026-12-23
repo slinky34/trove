@@ -403,8 +403,7 @@ class ProviderRegistry:
         if row is None:
             return
         row.last_error = message[:1000]
-        self.session.add(row)
-        await self.session.flush()
+        self.session.add(row)  # saved with the caller's commit: more lookups may follow
 
     # -- clients -----------------------------------------------------------
 

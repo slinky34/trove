@@ -269,12 +269,14 @@ async def _apply(
         new_items.append(item)
     feed.last_checked_at = dt.datetime.now(dt.UTC)
     feed.last_error = None
-    await session.flush()
+    # Saved now: downloads take minutes, and nothing else could save in the meantime.
+    await session.commit()
     # Auto-download only what is new since subscribing, never a whole back catalogue.
     if feed.auto_download and not first:
         for item in new_items:
             try:
                 await download_episode(session, item)
+                await session.commit()
             except PodcastError as exc:
                 log.warning("auto-download failed for %s: %s", item.title, exc)
     if new_items and not first:
