@@ -1,4 +1,4 @@
-"""Requests for books, audiobooks, music and manga, and the services that fulfil them."""
+"""Requests for books, audiobooks and manga."""
 
 from __future__ import annotations
 
@@ -15,16 +15,16 @@ from trove.api.deps import current_admin, current_user
 from trove.db import get_session, session_scope
 from trove.models import MediaRequest, User
 from trove.services import dispatch
-from trove.services.registry import ServiceError, ServiceStore, get_spec
+from trove.services.errors import ServiceError
 
 log = logging.getLogger(__name__)
 router = APIRouter(tags=["requests"])
 
-KINDS = ("book", "audiobook", "music", "manga")
+KINDS = ("book", "audiobook", "manga")
 
 
 class RequestIn(BaseModel):
-    kind: str = Field(pattern="^(book|audiobook|music|manga)$")
+    kind: str = Field(pattern="^(book|audiobook|manga)$")
     title: str = Field(min_length=1, max_length=1024)
     creator: str | None = Field(default=None, max_length=512)
     cover_url: str | None = Field(default=None, max_length=2048)
@@ -67,32 +67,15 @@ async def _names(session: AsyncSession) -> dict[int, str]:
 
 @router.get("/requests/search")
 async def search(
-    kind: str = Query(pattern="^(book|audiobook|music|manga)$"),
+    kind: str = Query(pattern="^(book|audiobook|manga)$"),
     q: str = Query(min_length=1, max_length=200),
-    type: str = Query("album", pattern="^(album|track|artist)$"),  # noqa: A002 - music only
     session: AsyncSession = Depends(get_session),
     _: User = Depends(current_user),
 ) -> dict[str, Any]:
     try:
-        return await dispatch.search(session, kind, q, music_type=type)
+        return await dispatch.search(session, kind, q)
     except ServiceError as exc:
         raise HTTPException(409, str(exc)) from exc
-
-
-@router.get("/music/artist/{artist_id}")
-async def music_artist(artist_id: int, _: User = Depends(current_user)) -> dict:
-    """Deezer artist page: profile, top tracks and every album/single/EP."""
-    import httpx
-
-    from trove.services.music import deezer_artist
-    from trove.services.registry import ServiceError
-
-    try:
-        return await deezer_artist(artist_id)
-    except ServiceError as exc:
-        raise HTTPException(404, str(exc)) from exc
-    except httpx.HTTPError as exc:
-        raise HTTPException(502, f"Couldn't reach Deezer: {exc}") from exc
 
 
 @router.get("/requests/capabilities")
@@ -247,53 +230,4 @@ async def delete_request(
     if not user.is_admin and (req.user_id != user.id or req.status != "pending"):
         raise HTTPException(403, "You can only withdraw your own pending requests")
     await session.delete(req)
-    await session.commit()
-
-
-# -- services -----------------------------------------------------------------
-
-
-class ServiceIn(BaseModel):
-    values: dict[str, Any] = {}
-    enabled: bool = True
-
-
-@router.get("/services")
-async def list_services(
-    session: AsyncSession = Depends(get_session), _: User = Depends(current_admin)
-):
-    return await ServiceStore(session).describe()
-
-
-@router.put("/services/{name}")
-async def save_service(
-    name: str,
-    payload: ServiceIn,
-    session: AsyncSession = Depends(get_session),
-    _: User = Depends(current_admin),
-):
-    store = ServiceStore(session)
-    try:
-        get_spec(name)
-        await store.save(name, payload.values, payload.enabled)
-        label = None
-        if payload.enabled:
-            try:
-                label = await dispatch.test(name, await store.config(name) or {})
-            except ServiceError as exc:
-                await store.record_error(name, str(exc))
-                await session.commit()
-                raise HTTPException(400, f"Saved, but the connection test failed: {exc}") from exc
-        await store.save(name, {}, payload.enabled, label=label)
-        await session.commit()
-    except ServiceError as exc:
-        raise HTTPException(400, str(exc)) from exc
-    return next(s for s in await store.describe() if s["name"] == name)
-
-
-@router.delete("/services/{name}", status_code=204)
-async def remove_service(
-    name: str, session: AsyncSession = Depends(get_session), _: User = Depends(current_admin)
-) -> None:
-    await ServiceStore(session).remove(name)
     await session.commit()

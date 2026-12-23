@@ -19,13 +19,12 @@ struct TVButton: View {
 
 extension AppSession {
     func picture(_ n: NowOnTV) -> URL? {
-        if let id = n.albumId { return art(id, n.cover) }
-        return n.itemId.flatMap { client?.coverURL($0) }
+        n.itemId.flatMap { client?.coverURL($0) }
     }
 }
 extension NowOnTV {
     var ratio: CGFloat { kind == .comic ? 2 / 3 : 1 }
-    var isSound: Bool { kind == .audio || kind == .song }
+    var isSound: Bool { kind == .audio }
 }
 
 /// Under every page while this device is a TV's remote.
@@ -113,11 +112,11 @@ struct RemoteView: View {
             }
         }
         HStack(spacing: 30) {
-            Button(n.kind == .song ? "Previous" : "Previous chapter", systemImage: "backward.end.fill") { tv.tap(.init(.previous)) }
+            Button("Previous chapter", systemImage: "backward.end.fill") { tv.tap(.init(.previous)) }
             Button("Back 15 seconds", systemImage: "gobackward.15") { tv.tap(.init(.skip, value: -15)) }.font(.title)
             Button(n.playing ? "Pause" : "Play", systemImage: n.playing ? "pause.fill" : "play.fill") { tv.tap(.init(.toggle)) }.font(.system(size: 46)).frame(width: 60, height: 60)
             Button("Forward 30 seconds", systemImage: "goforward.30") { tv.tap(.init(.skip, value: 30)) }.font(.title)
-            Button(n.kind == .song ? "Next" : "Next chapter", systemImage: "forward.end.fill") { tv.tap(.init(.next)) }
+            Button("Next chapter", systemImage: "forward.end.fill") { tv.tap(.init(.next)) }
         }.labelStyle(.iconOnly).buttonStyle(.plain).font(.title3)
     }
 

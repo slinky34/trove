@@ -156,7 +156,7 @@ fun List<Item>.onePerStory(): List<Item> { val seen = HashSet<Int>(); return fil
 @Serializable data class PodcastFeed(val id: Int, val seriesId: Int? = null, val title: String? = null, val description: String? = null, val imageUrl: String? = null, val episodes: Int = 0)
 @Serializable data class Shelf(val id: Int, val name: String, val count: Int = 0)
 
-enum class RequestKind { book, audiobook, manga, music }
+enum class RequestKind { book, audiobook, manga }
 @Serializable data class SearchHit(val id: String, val title: String, val creator: String? = null, val year: String? = null, val cover: String? = null, val subtitle: String? = null,
     /** Sent back exactly as it came: the server uses it to find the same release again. */
     val payload: JsonElement? = null)

@@ -41,10 +41,9 @@ class PodcastFeed(Base, TimestampMixin):
 
 
 class MediaRequest(Base, TimestampMixin):
-    """Someone asking for a book, audiobook, album/song or manga series.
+    """Someone asking for a book, audiobook or manga series.
 
-    `kind` decides which service fulfils it: Shelfmark for books/audiobooks,
-    Lidarr or deemix for music, Suwayomi for manga/manhwa/comics.
+    `kind` decides which source fulfils it (trove/services/dispatch.py).
     """
 
     __tablename__ = "media_requests"
@@ -53,7 +52,7 @@ class MediaRequest(Base, TimestampMixin):
     user_id: Mapped[int] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
     )
-    # book | audiobook | music | manga
+    # book | audiobook | manga (and music, from before 0.42)
     kind: Mapped[str] = mapped_column(String(16), index=True, nullable=False)
     title: Mapped[str] = mapped_column(String(1024), nullable=False)
     creator: Mapped[str | None] = mapped_column(String(512))  # author / artist

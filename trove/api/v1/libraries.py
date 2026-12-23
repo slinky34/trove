@@ -13,9 +13,10 @@ from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from trove.api.access import INCLUDE_RETIRED
 from trove.api.deps import current_admin, current_user
 from trove.db import get_session, session_scope
-from trove.models import Item, Library, MediaType, ScanJob, ScanStatus, Track, User
+from trove.models import Item, Library, MediaType, ScanJob, ScanStatus, User
 from trove.scanner import LibraryScanner
 from trove.schemas import (
     LibraryCreate,
@@ -55,16 +56,13 @@ _PREVIEW_EXTS = {
 
 @router.get("", response_model=list[LibraryOut])
 async def list_libraries(
-    # Apps from before the music library can't read a list with one in it, so it has to be asked for.
-    music: bool = False,
     session: AsyncSession = Depends(get_session), user: User = Depends(current_user)
 ) -> list[LibraryOut]:
     from trove.api.access import allowed_libraries
 
     rows = await session.execute(select(Library).order_by(Library.name))
     allowed = allowed_libraries(user)
-    libraries = [lib for lib in rows.scalars() if (allowed is None or lib.id in allowed)
-                 and (music or lib.media_type != MediaType.MUSIC)]
+    libraries = [lib for lib in rows.scalars() if (allowed is None or lib.id in allowed)]
     counts = dict(
         (
             await session.execute(
@@ -72,10 +70,6 @@ async def list_libraries(
             )
         ).all()
     )
-    if music:
-        counts.update((await session.execute(
-            select(Track.library_id, func.count(Track.id)).where(Track.missing.is_(False)).group_by(Track.library_id)
-        )).all())
     names = dict((await session.execute(
         select(User.id, func.coalesce(User.display_name, User.username))
         .where(User.id.in_([lib.owner_id for lib in libraries if lib.owner_id]))
@@ -98,6 +92,8 @@ async def create_library(
     session: AsyncSession = Depends(get_session),
     _: User = Depends(current_admin),
 ) -> LibraryOut:
+    if payload.media_type == MediaType.MUSIC:
+        raise HTTPException(400, "Trove no longer has music.")
     path = Path(payload.path).expanduser()
     if not path.is_dir():
         raise HTTPException(
@@ -119,7 +115,7 @@ async def create_library(
     people = userlibs.root().resolve()
     if Path(resolved) == people or people in Path(resolved).parents:
         raise HTTPException(400, "That folder holds people's personal libraries. Pick another one.")
-    clash = await session.scalar(select(Library).where(Library.path == resolved))
+    clash = await session.scalar(select(Library).where(Library.path == resolved), execution_options=INCLUDE_RETIRED)
     if clash is not None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -130,7 +126,7 @@ async def create_library(
         name=payload.name,
         path=resolved,
         media_type=payload.media_type,
-        fetch_metadata=payload.fetch_metadata and payload.media_type != MediaType.MUSIC,
+        fetch_metadata=payload.fetch_metadata,
         extensions=payload.extensions,
     )
     session.add(library)
@@ -271,12 +267,6 @@ async def delete_library(
             if library_id not in ACTIVE_SCANS:
                 break
             await asyncio.sleep(0.1)
-    if library.media_type == MediaType.MUSIC:
-        from trove.covers import delete_cover
-        from trove.music.scan import cover_files
-
-        for cover in await cover_files(session, library_id):
-            delete_cover(cover)
     await session.delete(library)
     # Don't leave download destinations pointing at a library that's gone.
     cfg = await source_settings.load(session)
@@ -510,7 +500,6 @@ STANDARD_LIBRARIES = (
     ("comics", "Comics", MediaType.COMIC, None),
     ("manga", "Manga & Manhwa", MediaType.COMIC, "manga_library_id"),
     ("podcasts", "Podcasts", MediaType.PODCAST, None),
-    ("music", "Music", MediaType.MUSIC, None),
 )
 
 
@@ -568,7 +557,7 @@ async def quick_setup(
         if library is None:
             library = Library(
                 name=name, path=resolved, media_type=media_type,
-                fetch_metadata=media_type not in (MediaType.PODCAST, MediaType.MUSIC),
+                fetch_metadata=media_type != MediaType.PODCAST,
             )
             session.add(library)
             await session.flush()

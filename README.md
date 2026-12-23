@@ -18,14 +18,12 @@ them.
 | **My libraries** | Everyone can have libraries of their own for books, comics and audiobooks: private until shared, filled by uploads or from a [Google Drive folder](#google-drive) that Trove watches. |
 | **Ebooks** | EPUB reader in the browser, PDF download, OPDS catalog, Kobo sync, KOReader sync. |
 | **Audiobooks** | Multi-file books play as one timeline: chapters (M4B chapter atoms or one per file), speed, skip, resume, a persistent player bar, lock-screen controls. |
-| **Music** | Your own songs as artists, albums and playlists, with a queue, favourites and next to no gap between songs. Playlists come in from Plex, Spotify, Apple Music and Deezer and can be followed; plays go to each person's Last.fm. |
 | **Podcasts** | Search Apple's podcast directory or paste an RSS URL; episodes stream immediately, download on demand or automatically into the podcast folder. |
 | **Comics / manga / manhwa** | CBZ, CBR, CB7. Page-by-page reader: left-to-right, right-to-left (manga) and vertical webtoon (manhwa), remembered per series; "next chapter". |
-| **Requests** | Books, audiobooks, music, manga. Non-admins' requests wait for approval unless the user is set to auto-approve. Requests turn "Available" by themselves when the item shows up in a library. |
+| **Requests** | Books, audiobooks, manga. Non-admins' requests wait for approval unless the user is set to auto-approve. Requests turn "Available" by themselves when the item shows up in a library. |
 | **Built-in book downloads** (Shelfmark-style) | Library Genesis search + direct download, Anna's Archive fast downloads with a member key, and Prowlarr → qBittorrent / SABnzbd for audiobooks (and ebooks not found directly). Finished downloads are filed into your libraries as `Author/Title`. Settings → Sources. |
 | **Built-in manga downloads** (Suwayomi-style) | MangaDex out of the box. Turn on **manga extensions** (Settings → Sources) to add Mihon/Tachiyomi repositories such as Keiyoushi (`https://github.com/keiyoushi/extensions/raw/repo/index.pb`), install extensions, and search them all. Trove runs the extensions itself with a bundled, private Suwayomi engine (starts only when enabled). Followed series download as CBZ into the manga library; new chapters are checked every 6 hours. |
 | **Metadata** (BookOrbit-style) | Google Books, Open Library, Audible (narrators, series, runtime), AniList (manga/manhwa) work with no account; Hardcover and MangaUpdates too. New items are matched automatically after each scan (per library "Auto metadata"). Every item has **Edit** (all fields, people, series, tags, cover upload/URL; edits lock the item), **Find metadata** (search all providers, pick one) and **Refresh**. Libraries have **Refresh metadata**. |
-| **Music requests** (Jukebox-style) | Deezer search; albums/artists go to Lidarr, single songs to deemix (`docker compose --profile music up -d`). |
 | **KOReader** | kosync-compatible progress sync at `/kosync`, OPDS at `/opds`, and a Trove plugin (Settings → KOReader & Kobo → download) that sets both up in one step and sends reading status and highlights back to Trove. |
 | **Apps** | iPhone, iPad, Mac, Apple TV, Android, Windows and Linux, with downloads for offline use in the phone, tablet and Mac apps. The source is in [`apps/`](apps/README.md). |
 | **Users** | Admins add users or invite them with a sign-up link that expires, reset passwords, set admin / auto-approve. |
@@ -450,7 +448,7 @@ book, so it runs in the background and never blocks reading or saving.
 - **Percentages lag on first open.** Until epub.js finishes generating locations
   the reader shows 0%, though the exact position is already being saved.
 - **Some integrations are untested against real services:** Library Genesis and Anna's
-  Archive downloads, Prowlarr, qBittorrent, SABnzbd, Lidarr, deemix, and the KOReader
+  Archive downloads, Prowlarr, qBittorrent, SABnzbd, and the KOReader
   plugin on a physical device. Please open an issue if one of them misbehaves.
 
 ## Disclaimer
@@ -461,7 +459,7 @@ Trove is an independent project and is not affiliated with, endorsed by or spons
 
 You are responsible for complying with the terms of service of any service you connect, and with the laws that apply to you. Third-party APIs can change or stop working without notice.
 
-Trove doesn't host, upload or supply any books, comics, audiobooks or music, and none come with it. The download features are tools that connect to sources and services you choose and set up. Some of those sources may offer material that you don't have the right to download where you live. Only download content that you own, that's in the public domain, or that you're otherwise legally allowed to download. The maintainer does not condone piracy, and how you use these features is your responsibility.
+Trove doesn't host, upload or supply any books, comics or audiobooks, and none come with it. The download features are tools that connect to sources and services you choose and set up. Some of those sources may offer material that you don't have the right to download where you live. Only download content that you own, that's in the public domain, or that you're otherwise legally allowed to download. The maintainer does not condone piracy, and how you use these features is your responsibility.
 
 Mihon/Tachiyomi extension repositories are third-party code. Trove runs them through the bundled Suwayomi engine only after you turn the feature on and add a repository. Only add repositories you trust.
 

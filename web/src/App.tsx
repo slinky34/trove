@@ -30,7 +30,6 @@ import {
   Users,
   Highlighter,
   FolderHeart,
-  Music,
 } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -38,7 +37,6 @@ import { Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate, useNa
 
 import ActivityMenu from "./components/Activity";
 import Oops from "./components/Oops";
-import MusicBar from "./components/MusicBar";
 import PlayerBar from "./components/PlayerBar";
 import ReadingBar from "./components/ReadingBar";
 import { ShelfDialog } from "./components/Shelves";
@@ -56,14 +54,12 @@ import {
   type User,
 } from "./lib/api";
 import { ACCENTS, applyTheme, currentAccent, currentTheme } from "./lib/theme";
-import { type Album, albumCover, type Artist, artistPicture, music, musicPlayer, type Song, useMusic } from "./lib/music";
 import { PlayerProvider, usePlayer } from "./lib/player";
 import ComicReader from "./pages/ComicReader";
 import Dashboard from "./pages/Dashboard";
 import ItemDetailPage from "./pages/ItemDetail";
 import LibraryPage from "./pages/Library";
 import LoginPage from "./pages/Login";
-import MusicPages from "./pages/Music";
 import { ChoosePasswordPage, JoinPage } from "./pages/Welcome";
 import PdfReader from "./pages/PdfReader";
 import PodcastsPage from "./pages/Podcasts";
@@ -78,14 +74,12 @@ import SettingsPage from "./pages/Settings";
 import StatsPage from "./pages/Stats";
 import TvPage from "./pages/Tv";
 import AboutPage from "./pages/About";
-import ArtistPage from "./pages/Artist";
 
 const ICON: Record<MediaType, typeof BookOpen> = {
   book: BookOpen,
   audiobook: Headphones,
   comic: Layers,
   podcast: Mic,
-  music: Music,
 };
 const GROUP: { type: MediaType; label: string }[] = [
   { type: "book", label: "Books" },
@@ -97,7 +91,6 @@ const GROUP: { type: MediaType; label: string }[] = [
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [libraries, setLibraries] = useState<Library[]>([]);
-  const [musicIds, setMusicIds] = useState<number[]>([]);
   const [ready, setReady] = useState(false);
   const navigate = useNavigate();
   const { pathname, search } = useLocation();
@@ -121,10 +114,9 @@ export default function App() {
     }
     try {
       const me = await api.me();
-      const libs = me.must_change_password ? [] : await api.allLibraries();
+      const libs = me.must_change_password ? [] : await api.libraries();
       setUser(me);
-      setMusicIds(libs.filter((l) => l.media_type === "music" && l.enabled).map((l) => l.id));
-      setLibraries(libs.filter((l) => l.media_type !== "music"));
+      setLibraries(libs);
     } catch {
       auth.clear();
     } finally {
@@ -172,7 +164,7 @@ export default function App() {
 
   return (
     <PlayerProvider>
-      <Shell user={user} libraries={libraries} musicIds={musicIds} reload={load} onSignOut={() => setUser(null)} />
+      <Shell user={user} libraries={libraries} reload={load} onSignOut={() => setUser(null)} />
     </PlayerProvider>
   );
 }
@@ -180,24 +172,16 @@ export default function App() {
 function Shell({
   user,
   libraries,
-  musicIds,
   reload,
   onSignOut,
 }: {
   user: User;
   libraries: Library[];
-  musicIds: number[];
   reload: () => Promise<void>;
   onSignOut: () => void;
 }) {
   const navigate = useNavigate();
   const player = usePlayer();
-  const songs = useMusic();
-  const hasMusic = musicIds.length > 0;
-  // One thing plays at a time: a book and a song each put the other away.
-  const { close: closeBook } = player;
-  useEffect(() => { if (songs.playing) closeBook(); }, [songs.playing]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (player.playing) musicPlayer.close(); }, [player.playing]);
   const [menuOpen, setMenuOpen] = useState(false);
   const here = useLocation();
   // Any navigation (a tab, a link, back) closes the phone/tablet menu.
@@ -210,7 +194,6 @@ function Shell({
 
   function signOut() {
     player.close();
-    musicPlayer.close();
     auth.clear();
     onSignOut();
     navigate("/login");
@@ -225,7 +208,7 @@ function Shell({
       <Route
         path="*"
         element={
-          <div className={`app${player.item || songs.queue.length ? " with-player" : ""}`}>
+          <div className={`app${player.item ? " with-player" : ""}`}>
             {menuOpen && <div className="sidebar-scrim" onClick={() => setMenuOpen(false)} aria-hidden="true" />}
             <aside className={`sidebar${menuOpen ? " open" : ""}${rail ? " rail" : ""}`} onClick={() => setMenuOpen(false)}>
               <div className="brand">
@@ -245,7 +228,6 @@ function Shell({
                 <NavItem to="/" end icon={Home} label="Home" />
                 <NavItem to="/reading" icon={Clock} label="In progress" />
                 <NavItem to="/all" icon={LibraryBig} label="Browse all" />
-                {hasMusic && <NavItem to="/music" icon={Music} label="Music" />}
                 <NavItem to="/authors" icon={Users} label="Authors" />
                 <NavItem to="/series-all" icon={LibraryIcon} label="Series" />
                 <NavItem to="/want-to-read" icon={BookmarkPlus} label="Want to read" />
@@ -310,7 +292,7 @@ function Shell({
                   <Menu size={20} />
                 </button>
                 <HistoryButtons />
-                <GlobalSearch hasMusic={hasMusic} />
+                <GlobalSearch />
                 <ActivityMenu />
                 <UserMenu user={user} onSignOut={signOut} />
               </header>
@@ -320,7 +302,7 @@ function Shell({
                   <Route path="/" element={<Dashboard libraries={libraries} user={user} />} />
                   <Route path="/all" element={<LibraryPage />} />
                   <Route path="/reading" element={<LibraryPage readingOnly />} />
-                  <Route path="/library/:libraryId" element={<LibraryRoute libraries={libraries} musicIds={musicIds} isAdmin={user.is_admin} />} />
+                  <Route path="/library/:libraryId" element={<LibraryRoute libraries={libraries} isAdmin={user.is_admin} />} />
                   <Route path="/item/:itemId" element={<ItemDetailPage user={user} />} />
                   <Route path="/series/:seriesId" element={<SeriesPage user={user} />} />
                   <Route path="/shelf/:shelfId" element={<ShelfPage user={user} />} />
@@ -333,8 +315,6 @@ function Shell({
                   <Route path="/stats" element={<StatsPage />} />
                   <Route path="/tv" element={<TvPage user={user} />} />
                   <Route path="/about" element={<AboutPage />} />
-                  <Route path="/music/artist/:artistId" element={<ArtistPage />} />
-                  <Route path="/music/*" element={<MusicPages isAdmin={user.is_admin} />} />
                   <Route path="/author/:authorId" element={<AuthorPage user={user} />} />
                   <Route path="/podcasts" element={<Navigate to="/requests?tab=podcasts" replace />} />
                   <Route path="/podcasts/:feedId" element={<PodcastsPage user={user} libraries={libraries} onLibrariesChanged={reload} />} />
@@ -345,9 +325,9 @@ function Shell({
                 </Oops>
               </main>
             </div>
-            {player.item ? <PlayerBar /> : <MusicBar />}
+            <PlayerBar />
             <ReadingBar />
-            <MobileTabs music={hasMusic} onMore={() => setMenuOpen((o) => !o)} />
+            <MobileTabs onMore={() => setMenuOpen((o) => !o)} />
           </div>
         }
       />
@@ -356,12 +336,11 @@ function Shell({
 }
 
 /** Phones: a tab bar along the bottom (like an app) instead of reaching for the menu. */
-function MobileTabs({ onMore, music }: { onMore: () => void; music: boolean }) {
+function MobileTabs({ onMore }: { onMore: () => void }) {
   const tabs = [
     { to: "/", icon: Home, label: "Home", end: true },
     { to: "/reading", icon: Clock, label: "Reading" },
     { to: "/all", icon: LibraryBig, label: "Browse" },
-    ...(music ? [{ to: "/music", icon: Music, label: "Music" }] : []),
   ];
   return (
     <nav className="mobile-tabs" aria-label="Main">
@@ -557,26 +536,22 @@ const SWATCH: Record<string, string> = {
   red: "#fa2d48", violet: "#8b7cf6", blue: "#5b9cff", teal: "#2dd4bf", green: "#4ade80", amber: "#f5a524", rose: "#f472b6",
 };
 
-/** A library's page. Music has pages of its own, and a library can be gone. */
-function LibraryRoute({ libraries, musicIds, isAdmin }: { libraries: Library[]; musicIds: number[]; isAdmin: boolean }) {
+/** A library's page. A library can be gone. */
+function LibraryRoute({ libraries, isAdmin }: { libraries: Library[]; isAdmin: boolean }) {
   const { libraryId } = useParams();
-  if (musicIds.some((id) => String(id) === libraryId)) return <Navigate to="/music" replace />;
   if (!libraries.some((l) => String(l.id) === libraryId)) {
     return <div className="notice">This library was removed, or it isn't shared with you. <Link to="/">Go home</Link></div>;
   }
   return <LibraryPage libraries={libraries} isAdmin={isAdmin} />;
 }
 
-const NO_MUSIC = { artists: [] as Artist[], albums: [] as Album[], tracks: [] as Song[] };
-
-/** Top-bar search across items, series and music, with keyboard navigation. */
-function GlobalSearch({ hasMusic }: { hasMusic: boolean }) {
+/** Top-bar search across items and series, with keyboard navigation. */
+function GlobalSearch() {
   const navigate = useNavigate();
   const [q, setQ] = useState("");
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<Item[]>([]);
   const [series, setSeries] = useState<SeriesCard[]>([]);
-  const [heard, setHeard] = useState(NO_MUSIC);
   const [searched, setSearched] = useState("");
   const box = useRef<HTMLDivElement | null>(null);
 
@@ -584,7 +559,6 @@ function GlobalSearch({ hasMusic }: { hasMusic: boolean }) {
     if (q.trim().length < 2) {
       setItems([]);
       setSeries([]);
-      setHeard(NO_MUSIC);
       return;
     }
     let old = false; // an answer to what was typed before this
@@ -593,11 +567,10 @@ function GlobalSearch({ hasMusic }: { hasMusic: boolean }) {
       void Promise.all([
         found(api.items({ q, limit: 8 }).then((p) => p.items), [], setItems),
         found(api.seriesList({ q, limit: 5 }).then((p) => p.items), [], setSeries),
-        found(hasMusic ? music.search(q) : Promise.resolve(NO_MUSIC), NO_MUSIC, setHeard),
       ]).then(() => { if (!old) setSearched(q); });
     }, 200);
     return () => { old = true; clearTimeout(t); };
-  }, [q, hasMusic]);
+  }, [q]);
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -623,7 +596,6 @@ function GlobalSearch({ hasMusic }: { hasMusic: boolean }) {
   }
 
   const show = open && q.trim().length >= 2;
-  const heardAny = heard.artists.length + heard.albums.length + heard.tracks.length > 0;
   return (
     // Safari (iPad, iPhone) doesn't move focus to a tapped link, so the blur
     // carries no relatedTarget: closing straight away unmounted the results
@@ -646,7 +618,6 @@ function GlobalSearch({ hasMusic }: { hasMusic: boolean }) {
           if (e.key === "Enter" && searched === q) {
             if (items[0]) go(`/item/${items[0].id}`);
             else if (series[0]) go(`/series/${series[0].id}`);
-            else if (heardAny) go(`/music/search?q=${encodeURIComponent(q.trim())}`);
           }
         }}
         placeholder="Search your library…  ⌘K"
@@ -673,39 +644,12 @@ function GlobalSearch({ hasMusic }: { hasMusic: boolean }) {
               </div>
             </a>
           ))}
-          {heardAny && <div className="group">Music</div>}
-          {heard.artists.slice(0, 3).map((a) => (
-            <MusicHit key={`r${a.id}`} to={`/music/artist/${a.id}`} go={go} picture={artistPicture(a)} title={a.name} sub="Artist" round />
-          ))}
-          {heard.albums.slice(0, 4).map((a) => (
-            <MusicHit key={`l${a.id}`} to={`/music/album/${a.id}`} go={go} picture={albumCover(a.id, a.cover, 100)} title={a.title} sub={`Album · ${a.artist}`} />
-          ))}
-          {heard.tracks.slice(0, 5).map((t) => (
-            <MusicHit key={`t${t.id}`} to={`/music/album/${t.album_id}`} go={go} picture={albumCover(t.album_id, t.cover, 100)} title={t.title} sub={`Song · ${t.artist}`} />
-          ))}
-          {heardAny && (
-            <a className="search-hit small" href={`#/music/search?q=${encodeURIComponent(q.trim())}`}
-              onClick={(e) => { e.preventDefault(); go(`/music/search?q=${encodeURIComponent(q.trim())}`); }}>All music for “{q.trim()}”</a>
-          )}
-          {items.length === 0 && series.length === 0 && !heardAny && (
+          {items.length === 0 && series.length === 0 && (
             <div className="muted small" style={{ padding: 12 }}>{searched === q ? "No matches." : "Searching…"}</div>
           )}
         </div>
       )}
     </div>
-  );
-}
-
-function MusicHit({ to, go, picture, title, sub, round }: { to: string; go: (path: string) => void; picture: string | null; title: string; sub: string; round?: boolean }) {
-  const shape = { height: 32, borderRadius: round ? 99 : 4 };
-  return (
-    <a className="search-hit" href={`#${to}`} onClick={(e) => { e.preventDefault(); go(to); }}>
-      {picture ? <img src={picture} alt="" style={shape} /> : <div className="ph" style={shape} />}
-      <div style={{ minWidth: 0 }}>
-        <div className="t">{title}</div>
-        <div className="s">{sub}</div>
-      </div>
-    </a>
   );
 }
 

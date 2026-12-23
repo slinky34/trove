@@ -39,7 +39,7 @@ struct HomeView: View {
         .overlay {
             if !loaded { ProgressView() }
             else if going.isEmpty, recent.values.allSatisfy(\.isEmpty), !session.offline {
-                ContentUnavailableView("Nothing here yet", systemImage: "books.vertical", description: Text(session.hasMusic ? "Your songs are under Music. Books, comics and podcasts show up here." : "Add a library on your Trove server and it shows up here."))
+                ContentUnavailableView("Nothing here yet", systemImage: "books.vertical", description: Text("Add a library on your Trove server and it shows up here."))
             }
         }
         .refreshable { await session.refresh(); await load() }

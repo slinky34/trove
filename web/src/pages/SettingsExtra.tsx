@@ -26,101 +26,11 @@ import {
   type ReaderFont,
   fontFaceCss,
   type SeriesCard,
-  type Service,
   type User,
 } from "../lib/api";
 import InvitesSection from "./InvitesSection";
 
 const msg = (err: unknown, fallback: string) => (err instanceof ApiError ? err.message : fallback);
-
-// -- Services ------------------------------------------------------------------
-
-export function ServicesPanel() {
-  const [services, setServices] = useState<Service[]>([]);
-  const refresh = () => api.services().then(setServices).catch(() => undefined);
-  useEffect(() => {
-    void refresh();
-  }, []);
-  return (
-    <PanelFold id="music-services" title="Music services">
-      <p className="muted">
-        Music requests are passed to Lidarr (albums, artists) or deemix (songs, albums). URLs are as seen from
-        the Trove container. With <code>docker compose --profile music</code> that's the service name, e.g.{" "}
-        <code>http://lidarr:8686</code>.
-      </p>
-      {services.map((s) => (
-        <ServiceCard key={s.name} service={s} onChanged={refresh} />
-      ))}
-    </PanelFold>
-  );
-}
-
-function ServiceCard({ service, onChanged }: { service: Service; onChanged: () => void }) {
-  const [values, setValues] = useState<Record<string, string>>(() =>
-    Object.fromEntries(service.fields.map((f) => [f.name, f.secret ? "" : String(service.values[f.name] ?? "")])),
-  );
-  const [open, setOpen] = useState(!service.connected);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  async function save(e: FormEvent) {
-    e.preventDefault();
-    setBusy(true);
-    setError(null);
-    try {
-      await api.saveService(service.name, values, true);
-      setOpen(false);
-    } catch (err) {
-      setError(msg(err, "Couldn't save"));
-    } finally {
-      setBusy(false);
-      onChanged();
-    }
-  }
-
-  return (
-    <div className="provider">
-      <div className="row">
-        <strong>{service.label}</strong>
-        <span className="muted small">{service.summary}</span>
-        <span style={{ flex: 1 }} />
-        {service.connected && !service.last_error && <span className="ok small">● {service.account_label || "connected"}</span>}
-        {service.last_error && <span className="error small">● {service.last_error}</span>}
-        <button onClick={() => setOpen((o) => !o)}>{open ? "Close" : service.connected ? "Edit" : "Connect"}</button>
-        {service.connected && (
-          <button className="danger" onClick={() => api.removeService(service.name).then(onChanged)}>
-            Disconnect
-          </button>
-        )}
-      </div>
-      {open && (
-        <form className="subpanel stack" onSubmit={save}>
-          {service.fields.map((f) => (
-            <label key={f.name} className="stack" style={{ gap: 4 }}>
-              <span className="small">
-                {f.label}
-                {!f.required && <span className="muted"> (optional)</span>}
-              </span>
-              <input
-                type={f.secret ? "password" : "text"}
-                value={values[f.name] ?? ""}
-                onChange={(e) => setValues((v) => ({ ...v, [f.name]: e.target.value }))}
-                placeholder={f.secret && service.values[f.name] ? "•••••• (stored, leave blank to keep)" : f.placeholder}
-                required={f.required && !(f.secret && service.values[f.name])}
-              />
-              {f.help && <span className="muted small">{f.help}</span>}
-            </label>
-          ))}
-          <div className="row">
-            <button className="primary" disabled={busy}>{busy ? "Testing…" : "Save and test"}</button>
-            <a href={service.docs_url} target="_blank" rel="noreferrer" className="small">Docs</a>
-          </div>
-          {error && <div className="error">{error}</div>}
-        </form>
-      )}
-    </div>
-  );
-}
 
 // -- Users -----------------------------------------------------------------------
 
@@ -139,7 +49,7 @@ export function UsersPanel({ me }: { me: User }) {
   const refresh = () => api.users().then(setUsers).catch(() => undefined);
   useEffect(() => {
     void refresh();
-    api.allLibraries().then(setLibs).catch(() => undefined);
+    api.libraries().then(setLibs).catch(() => undefined);
     api.sourceSettings().then((c) => setEveryoneChapters(Boolean(c.chapter_upload_everyone))).catch(() => undefined);
   }, []);
 
@@ -916,7 +826,7 @@ function ApiKeysSection() {
   const [libs, setLibs] = useState<number[]>([]);
   const [libraries, setLibraries] = useState<Library[]>([]);
   useEffect(() => {
-    api.allLibraries().then(setLibraries).catch(() => undefined);
+    api.libraries().then(setLibraries).catch(() => undefined);
   }, []);
   const load = () => api.apiKeys().then(setKeys).catch((e) => setErr(msg(e, "Couldn't load keys")));
   useEffect(() => {
@@ -1959,6 +1869,7 @@ const SOURCE_INFO: Record<string, { name: string; desc: string }> = {
   libgen: { name: "Library Genesis", desc: "Ebook search + direct download from your mirrors" },
   prowlarr: { name: "Prowlarr", desc: "Your indexers → qBittorrent / SABnzbd (ebooks and audiobooks)" },
   audiobookbay: { name: "AudiobookBay", desc: "Audiobook releases → qBittorrent" },
+  gutenberg: { name: "Project Gutenberg", desc: "Free ebooks out of copyright, nothing to set up" },
 };
 
 function SourceOrder({ values, set }: {

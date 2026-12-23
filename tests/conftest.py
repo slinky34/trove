@@ -19,6 +19,14 @@ import pytest_asyncio
 os.environ.setdefault("TROVE_SECRET_KEY", "test-secret-key-not-for-production")
 
 
+@pytest.fixture(autouse=True)
+def _no_gutenberg(monkeypatch: pytest.MonkeyPatch):
+    """Project Gutenberg needs no setup, so a test could ask the real site by accident."""
+    from trove.sources import gutenberg
+
+    monkeypatch.setattr(gutenberg, "SITE", "http://127.0.0.1:9")
+
+
 @pytest.fixture
 def data_dir(tmp_path: Path) -> Path:
     return tmp_path / "data"

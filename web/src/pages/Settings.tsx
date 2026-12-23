@@ -1,4 +1,4 @@
-import { ChevronRight, DownloadCloud, FolderOpen, HardDrive, Music, Search, Tablet, UserCog, Users } from "lucide-react";
+import { ChevronRight, DownloadCloud, FolderOpen, HardDrive, Search, Tablet, UserCog, Users } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 
 import { OPEN_PANEL, PanelFold } from "../components/Fold";
@@ -17,7 +17,6 @@ import {
   ExtensionsPanel,
   KoreaderOverviewPanel,
   KoreaderPanel,
-  ServicesPanel,
   ChapterOrderPanel,
   SourcesPanel,
   TrackingSection,
@@ -26,23 +25,21 @@ import {
 import { useLocation } from "react-router-dom";
 import Oops from "../components/Oops";
 import SsoPanel from "./SsoPanel";
-import { MusicAccounts, MusicServicesPanel } from "./MusicConnect";
 import PersonalLibrariesPanel from "./PersonalLibrariesPanel";
 
 
-type Tab = "libraries" | "sources" | "services" | "users" | "devices" | "account" | "system";
+type Tab = "libraries" | "sources" | "users" | "devices" | "account" | "system";
 
 /** The settings tabs in groups, so the list reads as Reading / Library / Admin. */
 const GROUPS: { label: string; tabs: Tab[] }[] = [
   { label: "You", tabs: ["account", "devices"] },
-  { label: "Library", tabs: ["libraries", "sources", "services"] },
+  { label: "Library", tabs: ["libraries", "sources"] },
   { label: "Admin", tabs: ["users", "system"] },
 ];
 
 /** What Settings search finds: a tab, the panel to open, and words people type. */
 const SETTINGS_INDEX: { tab: Tab; panel?: string; admin?: boolean; title: string; words: string }[] = [
   { tab: "account", title: "Account & password", words: "account password name email theme profile" },
-  { tab: "account", panel: "integrations", title: "Your music accounts (Plex, Spotify, Last.fm)", words: "music plex spotify last.fm lastfm apple music playlists connect integrations scrobble" },
   { tab: "account", panel: "integrations", title: "Tracking (Hardcover, StoryGraph, AniList)", words: "tracking hardcover storygraph anilist mangaupdates goodreads readwise tracker" },
   { tab: "account", title: "API keys", words: "api key keys token opds" },
   { tab: "account", panel: "metadata-sources", admin: true, title: "Metadata sources", words: "metadata google books key amazon goodreads integrations provider" },
@@ -55,8 +52,6 @@ const SETTINGS_INDEX: { tab: Tab; panel?: string; admin?: boolean; title: string
   { tab: "sources", panel: "sources", title: "Sources & publisher sign-ins", words: "sources cookie lezhin tappytoon manta mangadex sign-in download folder" },
   { tab: "sources", panel: "official-chapter-order", title: "Official chapter order", words: "chapter order official side stories bonus" },
   { tab: "sources", panel: "manga-extensions", title: "Manga extensions", words: "extensions suwayomi manga source repo" },
-  { tab: "services", panel: "music-services", title: "Music services", words: "music lidarr services" },
-  { tab: "services", panel: "music-accounts", title: "Last.fm & Spotify", words: "music lastfm last.fm scrobble spotify playlists" },
   { tab: "users", panel: "single-sign-on", title: "Single sign-on (SSO)", words: "sso single sign-on oidc openid authentik authelia pocket id latchkey keycloak proxy login" },
   { tab: "users", panel: "users", title: "Users & access", words: "users access invite link sign up magic password admin libraries permissions" },
   { tab: "system", panel: "move-in-from-another-app", title: "Import from another app", words: "import calibre audiobookshelf kavita bookorbit move" },
@@ -78,7 +73,6 @@ export default function SettingsPage({
   const tabs: { id: Tab; label: string; icon: typeof FolderOpen; admin?: boolean }[] = [
     { id: "libraries", label: "Libraries", icon: FolderOpen, admin: true },
     { id: "sources", label: "Sources & downloads", icon: DownloadCloud, admin: true },
-    { id: "services", label: "Music services", icon: Music, admin: true },
     { id: "users", label: "Users", icon: Users, admin: true },
     { id: "devices", label: "KOReader & Kobo", icon: Tablet },
     { id: "account", label: "Account & integrations", icon: UserCog },
@@ -103,7 +97,7 @@ export default function SettingsPage({
     const want = new URLSearchParams(window.location.hash.split("?")[1] ?? "").get("tab") as Tab | null;
     return want && visible.some((v) => v.id === want) ? want : visible[0].id;
   });
-  // A link can name the tab and the panel to open, like the one Spotify comes back to.
+  // A link can name the tab and the panel to open.
   const { search } = useLocation();
   useEffect(() => {
     const want = new URLSearchParams(search);
@@ -170,7 +164,6 @@ export default function SettingsPage({
               <ExtensionsPanel />
             </>
           )}
-          {tab === "services" && <><MusicServicesPanel /><ServicesPanel /></>}
           {tab === "users" && (
             <>
               <UsersPanel me={user} />
@@ -300,7 +293,6 @@ const TYPE_LABEL: Record<MediaType, string> = {
   audiobook: "Audiobooks",
   comic: "Comics / manga / manhwa",
   podcast: "Podcasts",
-  music: "Music",
 };
 
 const DEFAULT_PATH: Record<MediaType, string> = {
@@ -308,7 +300,6 @@ const DEFAULT_PATH: Record<MediaType, string> = {
   audiobook: "/library/audiobooks",
   comic: "/library/comics",
   podcast: "/library/podcasts",
-  music: "/library/music",
 };
 
 const EMOJIS = ["📚", "📖", "📕", "📗", "📘", "📙", "📓", "📔", "🎧", "🎙️", "📻", "🦸", "💥", "🐉", "🗡️", "🧙", "🔮",
@@ -360,7 +351,7 @@ function Libraries({ onChanged }: { onChanged: () => void }) {
   const [busy, setBusy] = useState(false);
 
   // People's own libraries have a panel of their own below.
-  const refresh = () => api.allLibraries().then((all) => setLibraries(all.filter((l) => !l.owner))).catch(() => undefined);
+  const refresh = () => api.libraries().then((all) => setLibraries(all.filter((l) => !l.owner))).catch(() => undefined);
   useEffect(() => {
     void refresh();
   }, []);
@@ -461,11 +452,11 @@ function Libraries({ onChanged }: { onChanged: () => void }) {
             <span className="badge">{TYPE_LABEL[library.media_type]}</span>
             <code>{library.path}</code>
             <span className="muted small">
-              {library.item_count} {library.media_type === "music" ? "songs" : "items"} ·{" "}
+              {library.item_count} items ·{" "}
               {library.last_scan_at ? `scanned ${localTime(library.last_scan_at)}` : "never scanned"}
             </span>
             <span style={{ flex: 1 }} />
-            {library.media_type !== "podcast" && library.media_type !== "music" && (
+            {library.media_type !== "podcast" && (
               <label className="row small" title="Match new items with metadata providers after each scan">
                 <input
                   type="checkbox"
@@ -501,7 +492,7 @@ function Libraries({ onChanged }: { onChanged: () => void }) {
                 Scan
               </button>
             )}
-            {library.media_type !== "podcast" && library.media_type !== "music" && (
+            {library.media_type !== "podcast" && (
               <button
                 className={library.bookdrop_path ? "primary" : ""}
                 title={library.bookdrop_path
@@ -523,18 +514,10 @@ function Libraries({ onChanged }: { onChanged: () => void }) {
                 Bookdrop{library.bookdrop_path ? " ✓" : ""}
               </button>
             )}
-            {library.media_type !== "music" && <button title="Which metadata providers this library uses, in what order" onClick={() => setSourcesFor(library)}>
+            <button title="Which metadata providers this library uses, in what order" onClick={() => setSourcesFor(library)}>
               Sources
-            </button>}
-            {library.media_type === "music" && <button
-              title="Look for missing covers, years, genres and pictures of artists. Nothing that is already there is changed."
-              onClick={() => api.refreshLibraryMetadata(library.id)
-                .then(() => setNotice(`Looking for what's missing in ${library.name}. Activity shows how far it is.`))
-                .catch((err) => fail(err, "Couldn't start looking"))}
-            >
-              Fill in missing metadata
-            </button>}
-            {library.media_type !== "music" && <button
+            </button>
+            <button
               title="Re-match every unlocked item with the metadata providers"
               onClick={() =>
                 api
@@ -544,7 +527,7 @@ function Libraries({ onChanged }: { onChanged: () => void }) {
               }
             >
               Refresh metadata
-            </button>}
+            </button>
             <button
               className="danger"
               onClick={() =>
@@ -589,9 +572,6 @@ function MyIntegrations() {
   return (
     <PanelFold id="integrations" title="Integrations">
       <p className="muted">Your own accounts. Only you use what you connect here.</p>
-      <h4>Music</h4>
-      <MusicAccounts />
-      <h4>Books and comics</h4>
       <TrackingSection />
     </PanelFold>
   );

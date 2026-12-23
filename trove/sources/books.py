@@ -27,7 +27,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from trove.models import Library, MediaRequest
-from trove.sources import audiobookbay, direct
+from trove.sources import audiobookbay, direct, gutenberg
 
 log = logging.getLogger(__name__)
 UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
@@ -49,7 +49,11 @@ def safe_name(name: str) -> str:
     return re.sub(r"\s+", " ", cleaned)[:150] or "Unknown"
 
 
-SOURCE_IDS = ["annas_fast", "libgen", "prowlarr", "audiobookbay"]
+# A request that only Project Gutenberg could be asked about, and it had nothing.
+NOT_FREE = ("Approved. Project Gutenberg doesn't have it; it will be fetched automatically once "
+            "another download source is set up (Settings → Sources).")
+
+SOURCE_IDS = ["annas_fast", "libgen", "prowlarr", "audiobookbay", "gutenberg"]
 
 
 def source_order(cfg: dict[str, Any]) -> list[str]:
@@ -70,6 +74,7 @@ def enabled_sources(cfg: dict[str, Any], kind: str | None = None) -> list[str]:
         "prowlarr": bool(cfg.get("prowlarr_url") and cfg.get("prowlarr_api_key")),
         "audiobookbay": kind in (None, "audiobook") and bool((cfg.get("abb_hostname") or "").strip())
         and bool(cfg.get("qbittorrent_url")),
+        "gutenberg": kind != "audiobook",
     }
     return [sid for sid in source_order(cfg) if ready.get(sid) and source_on(cfg, sid)]
 
@@ -119,6 +124,8 @@ async def search(cfg: dict[str, Any], kind: str, q: str) -> tuple[list[dict[str,
             tasks[source] = prowlarr_search(cfg, q, kind)
         elif source == "audiobookbay":
             tasks[source] = abb_search(cfg, q)
+        elif source == "gutenberg":
+            tasks[source] = gutenberg.search(q, _languages(cfg))
     results: list[dict[str, Any]] = []
     errors: list[str] = []
     if not tasks:
@@ -128,6 +135,9 @@ async def search(cfg: dict[str, Any], kind: str, q: str) -> tuple[list[dict[str,
             return await openlibrary_search(q, kind), []
         except httpx.HTTPError as exc:
             return [], [f"Open Library: {exc}"]
+    if list(tasks) == ["gutenberg"]:
+        # It has only old books. Newer ones can still be requested from the catalogue.
+        tasks["openlibrary"] = openlibrary_search(q, kind)
     outcomes = await asyncio.gather(*tasks.values(), return_exceptions=True)
     for source, outcome in zip(tasks, outcomes, strict=True):
         if isinstance(outcome, Exception):
@@ -352,7 +362,7 @@ async def _destination(session: AsyncSession, cfg: dict[str, Any], kind: str) ->
         # Asked for as a plain folder: saved there, never scanned. Not added to the database.
         return Library(name=folder, path=folder)
     if library is None:
-        from trove.services.registry import ServiceNotConnected
+        from trove.services.errors import ServiceNotConnected
 
         raise ServiceNotConnected(
             f"Approved. Pick an {'audiobook' if kind == 'audiobook' else 'ebook'} download library in Settings → Sources."
@@ -371,6 +381,17 @@ async def fetch(
         try:
             target = await direct.download(cfg, payload, Path(library.path), req.creator, req.title)
         except direct.DirectError as exc:
+            raise BookSourceError(str(exc)) from exc
+        req.note = f"Saved {target.name}"
+        await session.commit()
+        await _rescan(library.id)
+        return
+    if source == "gutenberg":
+        req.status, req.service, req.note = "processing", source, "Downloading…"
+        await session.commit()
+        try:
+            target = await gutenberg.download(payload, Path(library.path), req.creator, req.title)
+        except gutenberg.GutenbergError as exc:
             raise BookSourceError(str(exc)) from exc
         req.note = f"Saved {target.name}"
         await session.commit()
@@ -404,9 +425,10 @@ async def fetch(
         return
     # A request without a picked file (typed in, or picked from the Open Library
     # catalogue): search the download sources and take the best match.
-    from trove.services.registry import ServiceNotConnected
+    from trove.services.errors import ServiceNotConnected
 
-    if not enabled_sources(cfg, req.kind):
+    usable = enabled_sources(cfg, req.kind)
+    if not usable:
         raise ServiceNotConnected(
             "Approved. Waiting for a download source (Settings → Sources); "
             "it will be fetched automatically once one is set up."
@@ -414,6 +436,9 @@ async def fetch(
     query = f"{req.title} {req.creator or ''}".strip()
     results, errors = await search(cfg, req.kind, query)
     results = [r for r in results if r["payload"].get("source") != "openlibrary"]
+    results = [r for r in results if r["payload"].get("source") != "gutenberg" or gutenberg.is_book(r, req.title, req.creator)]
+    if not results and usable == ["gutenberg"] and not errors:
+        raise ServiceNotConnected(NOT_FREE)
     if not results:
         raise BookSourceError("No download found. " + "; ".join(errors))
     await fetch(session, cfg, req, results[0]["payload"])

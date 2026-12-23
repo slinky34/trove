@@ -120,7 +120,6 @@ struct SettingsView: View {
             if session.client != nil { Section { Button("Sign in a TV") { tv = true } } footer: { Text("Approve the code Trove shows on an Apple TV.") } }
             Section("Downloads") {
                 NavigationLink(value: Route.downloads) { LabeledContent("On this device", value: session.downloads.totalBytes.formatted(.byteCount(style: .file))) }
-                if session.hasMusic { NavigationLink(value: Route.keptMusic) { LabeledContent("Music", value: session.music.total.formatted(.byteCount(style: .file))) } }
             }
             if let url = session.client?.baseURL { Section { Link("Open Trove on the web", destination: url) } footer: { Text("Libraries, metadata, sources and users are managed there.") } }
             Section { Button("Report a problem") { reporting = true } } footer: { Text("Write what went wrong and send it to whoever invited you.") }

@@ -17,11 +17,11 @@ struct TroveTVApp: App {
                 }
             }
             .environment(session).environment(router).tint(Theme.accent)
-            .task { session.player.makeArtwork = nowPlayingArtwork; session.songs.makeArtwork = nowPlayingArtwork; await session.start() }
+            .task { session.player.makeArtwork = nowPlayingArtwork; await session.start() }
             .onChange(of: scene) { _, now in
                 if now == .active { listen(); Task { await session.refresh() } }
                 // Trove only keeps running behind other apps while it plays.
-                if now == .background, !session.player.playing, !session.songs.playing { router.host.stop(leaving: true) }
+                if now == .background, !session.player.playing { router.host.stop(leaving: true) }
             }
             .onChange(of: session.phase) { listen() }
         }
@@ -39,7 +39,7 @@ extension TroveTVApp {
 }
 
 struct TVBook: Identifiable, Equatable { let id: Int }
-enum TVRoute: Hashable { case item(Int), series(Int), podcast(PodcastFeed), library(Library), artists, albums, loved, findMusic, album(Int), artist(Int), playlist(Int) }
+enum TVRoute: Hashable { case item(Int), series(Int), podcast(PodcastFeed), library(Library) }
 
 @MainActor @Observable
 final class TVRouter {
@@ -91,16 +91,15 @@ struct TVMain: View {
             ForEach(libraries) { l in
                 stack(Group { if l.mediaType == .podcast { TVPodcasts() } else { TVLibrary(library: l) } }).tabItem { Text(l.name) }
             }
-            if session.hasMusic { stack(TVMusic()).tabItem { Text("Music") } }
             stack(TVSearch()).tabItem { Image(systemName: "magnifyingglass").accessibilityLabel("Search") }
-            if session.player.item != nil || session.songs.active { TVPlayer().tabItem { Label("Playing", systemImage: "waveform") } }
+            if session.player.item != nil { TVPlayer().tabItem { Label("Playing", systemImage: "waveform") } }
             TVSettings().tabItem { Image(systemName: "gearshape").accessibilityLabel("Settings") }
         }
         .fullScreenCover(item: $router.comic) { TVComic(id: $0.id).environment(session).environment(router) }
         .fullScreenCover(isPresented: $router.showPlayer) { TVPlayer().environment(session).environment(router).background(.background) }
         .onChange(of: router.showPlayer) { _, open in if !open { router.saved(session.player.saveNow()) } }
         // Stopped from a remote.
-        .onChange(of: session.player.item == nil && !session.songs.active) { _, silent in if silent { router.showPlayer = false } }
+        .onChange(of: session.player.item == nil) { _, silent in if silent { router.showPlayer = false } }
         .task(id: session.offline) { if let l = try? await session.client?.libraries() { libraries = l.filter(\.enabled) } }
     }
 
@@ -113,13 +112,6 @@ struct TVMain: View {
                     case .series(let id): TVSeries(id: id)
                     case .podcast(let f): TVPodcast(feed: f)
                     case .library(let l): TVLibrary(library: l)
-                    case .artists: TVAllMusic(artists: true)
-                    case .albums: TVAllMusic(artists: false)
-                    case .loved: TVLoved()
-                    case .findMusic: TVFindMusic()
-                    case .album(let id): TVAlbumView(id: id)
-                    case .artist(let id): TVArtistView(id: id)
-                    case .playlist(let id): TVPlaylistView(id: id)
                     }
                 }
                 // With the menu showing, focus lands on it while a page loads, and Back then leaves the app.
@@ -147,7 +139,7 @@ struct TVSignIn: View {
             VStack(spacing: 30) {
                 AppMark(size: 240)
                 Text("Trove").font(.largeTitle.bold())
-                Text(session.notice ?? "Your audiobooks, podcasts, comics and music, from your own server.").foregroundStyle(.secondary).multilineTextAlignment(.center)
+                Text(session.notice ?? "Your audiobooks, podcasts and comics, from your own server.").foregroundStyle(.secondary).multilineTextAlignment(.center)
             }.frame(width: 560)
             VStack(alignment: .leading, spacing: 26) {
                 if session.choosing {

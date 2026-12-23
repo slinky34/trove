@@ -7,7 +7,7 @@ struct MiniPlayer: View {
     @Environment(Router.self) private var router
     var body: some View {
         let p = session.player
-        if let s = session.tv.screen { RemoteBar(screen: s) } else if session.songs.active, let song = session.songs.song { SongBar(song: song) } else if let item = p.item {
+        if let s = session.tv.screen { RemoteBar(screen: s) } else if let item = p.item {
             HStack(spacing: 12) {
                 Button { router.showPlayer = true } label: {
                     HStack(spacing: 12) {
@@ -48,10 +48,7 @@ struct PlayerView: View {
     @State private var dragging: Double?
     @State private var showChapters = false
     @State private var showMarks = false
-    @State private var showQueue = false
-    /// Songs, when they're what's on.
-    private var song: Song? { session.songs.active ? session.songs.song : nil }
-    private var something: Bool { song != nil || session.player.item != nil }
+    private var something: Bool { session.player.item != nil }
 
     var body: some View {
         Group { if let s = session.tv.screen { RemoteView(screen: s) } else { here } }
@@ -82,8 +79,6 @@ struct PlayerView: View {
         }
         .sheet(isPresented: $showChapters) { ChapterList().environment(session) }
         .sheet(isPresented: $showMarks) { BookmarkList().environment(session) }
-        .sheet(isPresented: $showQueue) { SongQueueList().environment(session) }
-        .modifier(MusicExtras(inPlayer: true))
     }
 
     private var top: some View {
@@ -91,16 +86,16 @@ struct PlayerView: View {
             Button("Close", systemImage: "chevron.down") { dismiss() }.labelStyle(.iconOnly).font(.title3.bold()).keyboardShortcut(.cancelAction)
             Spacer()
             TVButton().font(.title3)
-            AirPlay(player: song == nil ? session.player.airplay : session.songs.airplay).frame(width: 34, height: 34)
+            AirPlay(player: session.player.airplay).frame(width: 34, height: 34)
         }.buttonStyle(.plain)
     }
 
     private var art: some View {
-        let url: URL? = if let song { session.art(song.albumId, song.cover) } else { session.player.item.flatMap { Cover.url($0, session) } }
-        return Cover(url: url, title: song?.album ?? session.player.item?.title ?? "", ratio: 1, radius: 16, maxPixels: 1000).shadow(color: .black.opacity(0.4), radius: 24, y: 12)
+        let item = session.player.item
+        return Cover(url: item.flatMap { Cover.url($0, session) }, title: item?.title ?? "", ratio: 1, radius: 16, maxPixels: 1000).shadow(color: .black.opacity(0.4), radius: 24, y: 12)
     }
 
-    @ViewBuilder private var controls: some View { if let song { SongControls(song: song, showQueue: $showQueue) } else if let item = session.player.item { controls(item) } }
+    @ViewBuilder private var controls: some View { if let item = session.player.item { controls(item) } }
     @ViewBuilder private func controls(_ item: Item) -> some View {
         let p = session.player
         VStack(spacing: 4) {

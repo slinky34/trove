@@ -105,7 +105,6 @@ async def test_remote_wants_something_to_play_and_drops_old_commands(app, monkey
     path = f"/remote/screens/{TV}/commands"
     for bad in ({"do": "open"}, {"do": "songs"}, {"do": "seek"}, {"do": "format"}):
         assert (await _call(app, "POST", path, boss, json=bad)).status_code == 422
-    assert (await _call(app, "POST", path, boss, json={"do": "songs", "song_ids": [99]})).status_code == 404
     await _call(app, "POST", path, boss, json={"do": "toggle"})
     monkeypatch.setattr(remote, "STALE", 0)
     assert (await _call(app, "GET", path + "?wait=0", boss)).json()["commands"] == []
@@ -122,3 +121,11 @@ async def test_waiting_keeps_no_database_connection(app):  # noqa: F811
     await asyncio.sleep(1)
     assert get_engine().pool.checkedout() == 0
     await asyncio.gather(*waiting)
+
+
+async def test_a_tv_from_before_music_left_is_still_found(app):  # noqa: F811
+    boss = await _boss(app)
+    now = {"kind": "song", "title": "Blue", "album_id": 4, "cover": "c", "position": 5, "duration": 9}
+    assert (await _call(app, "PUT", f"/remote/screens/{TV}", boss, json={"name": "Den", "now": now})).status_code == 204
+    s = (await _call(app, "GET", "/remote/screens", boss)).json()["screens"][0]
+    assert (s["name"], s["now"]["kind"]) == ("Den", "none")

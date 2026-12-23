@@ -22,7 +22,7 @@ export interface User {
   must_change_password?: boolean;
 }
 
-export type MediaType = "book" | "audiobook" | "comic" | "podcast" | "music";
+export type MediaType = "book" | "audiobook" | "comic" | "podcast";
 
 export interface Progress {
   status: string;
@@ -104,7 +104,7 @@ export interface Stats {
   requests: Record<string, number>;
 }
 
-export type RequestKind = "book" | "audiobook" | "music" | "manga";
+export type RequestKind = "book" | "audiobook" | "manga";
 
 export interface SearchHit {
   id: string;
@@ -114,21 +114,6 @@ export interface SearchHit {
   cover: string | null;
   subtitle: string | null;
   payload: Record<string, unknown>;
-}
-
-export interface MusicHit {
-  type: "artist" | "album" | "track";
-  id: number;
-  title: string;
-  artist: string;
-  artist_id?: number | null;
-  album?: string;
-  cover: string | null;
-  link: string | null;
-  subtitle: string | null;
-  record_type?: string;
-  year?: string | null;
-  duration?: number | null;
 }
 
 export interface MediaRequest {
@@ -148,20 +133,6 @@ export interface MediaRequest {
   created_at: string;
   /** For admins, on waiting requests: the library seems to have it. */
   in_library?: boolean;
-}
-
-export interface Service {
-  name: string;
-  label: string;
-  summary: string;
-  kinds: RequestKind[];
-  docs_url: string;
-  fields: { name: string; label: string; secret: boolean; required: boolean; placeholder: string; help: string }[];
-  connected: boolean;
-  enabled: boolean;
-  last_error: string | null;
-  account_label: string | null;
-  values: Record<string, string | boolean>;
 }
 
 export interface PodcastFeed {
@@ -837,9 +808,7 @@ export const api = {
     }),
   me: () => request<User>("/auth/me"),
 
-  /** Everything but music libraries, whose songs aren't items. */
   libraries: () => request<Library[]>("/libraries"),
-  allLibraries: () => request<Library[]>("/libraries?music=1"),
   createLibrary: (body: { name: string; path: string; media_type: MediaType }) =>
     request<Library>("/libraries", { method: "POST", body: JSON.stringify(body) }),
   updateLibrary: (id: number, body: { name?: string; enabled?: boolean; fetch_metadata?: boolean; icon?: string | null; bookdrop_path?: string }) =>
@@ -977,9 +946,9 @@ export const api = {
     request<Record<RequestKind, { search: string | null; fulfil: boolean; services?: string[] }>>(
       "/requests/capabilities",
     ),
-  requestSearch: (kind: RequestKind, q: string, type?: string) =>
+  requestSearch: (kind: RequestKind, q: string) =>
     request<{ source: string; results: SearchHit[]; errors?: string[] }>(
-      `/requests/search?${qs({ kind, q, type })}`,
+      `/requests/search?${qs({ kind, q })}`,
     ),
   requests: (params: { status?: string; kind?: string; mine?: boolean } = {}) =>
     request<MediaRequest[]>(`/requests?${qs(params)}`),
@@ -1246,8 +1215,6 @@ export const api = {
     request<{ targets: string[]; capabilities: Record<string, boolean> }>(`/items/${id}/convert`),
   convertItem: (id: number, to: string) =>
     request<{ started: boolean }>(`/items/${id}/convert`, { method: "POST", body: JSON.stringify({ to }) }),
-  musicArtist: (id: number) =>
-    request<{ artist: MusicHit; fans: number | null; top: MusicHit[]; albums: MusicHit[] }>(`/music/artist/${id}`),
   about: () =>
     request<{
       version: string;
@@ -1344,11 +1311,6 @@ export const api = {
   extChange: (pkg: string, action: "install" | "update" | "uninstall") =>
     request<Extension>(`/sources/extensions/${encodeURIComponent(pkg)}/${action}`, { method: "POST" }),
 
-  // -- services ------------------------------------------------------------
-  services: () => request<Service[]>("/services"),
-  saveService: (name: string, values: Record<string, string>, enabled = true) =>
-    request<Service>(`/services/${name}`, { method: "PUT", body: JSON.stringify({ values, enabled }) }),
-  removeService: (name: string) => request<void>(`/services/${name}`, { method: "DELETE" }),
 
   lookupChapters: (id: number, asin?: string) =>
     request<{ chapters: Chapter[]; runtime: number; accurate: boolean; asin: string; duration: number | null; mismatch: boolean }>(

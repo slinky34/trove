@@ -6,9 +6,6 @@ struct TVPlayer: View {
     @FocusState private var focus: String?
 
     var body: some View {
-        if session.songs.active, let song = session.songs.song { TVSongPlayer(song: song) } else { book }
-    }
-    @ViewBuilder private var book: some View {
         let p = session.player
         HStack(spacing: 90) {
             if let item = p.item {

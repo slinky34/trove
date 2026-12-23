@@ -2,7 +2,6 @@
 
 * book / audiobook -> Trove's built-in book sources (trove/sources/books.py)
 * manga            -> Trove's built-in MangaDex downloader (trove/sources/manga.py)
-* music            -> Lidarr or deemix (external services)
 
 Lifecycle: pending -> approved -> processing -> available
                                    \\-> failed (with a note; admin can retry)
@@ -13,23 +12,21 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 from difflib import SequenceMatcher
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from trove.models import Item, Library, MediaRequest, MediaType, Series
-from trove.models.music import Album, MusicArtist, Track
-from trove.services.music import Deemix, Lidarr, deezer_search, similar
-from trove.services.registry import ServiceError, ServiceNotConnected, ServiceStore
+from trove.services.errors import ServiceError, ServiceNotConnected
 from trove.sources import books, mangadex
 from trove.sources import manga as manga_dl
 from trove.sources import settings as source_settings
 
 log = logging.getLogger(__name__)
 
-_CLASSES = {"lidarr": Lidarr, "deemix": Deemix}
 _MEDIA_FOR_KIND = {
     "book": MediaType.BOOK,
     "audiobook": MediaType.AUDIOBOOK,
@@ -37,20 +34,7 @@ _MEDIA_FOR_KIND = {
 }
 
 
-async def _client(session: AsyncSession, name: str):
-    cfg = await ServiceStore(session).config(name)
-    return _CLASSES[name](cfg) if cfg else None
-
-
-async def test(name: str, cfg: dict[str, Any]) -> str:
-    if name not in _CLASSES:
-        raise ServiceError(f"Unknown service {name}")
-    return await _CLASSES[name](cfg).test()
-
-
 async def capabilities(session: AsyncSession) -> dict[str, Any]:
-    store = ServiceStore(session)
-    have = {n for n in _CLASSES if await store.config(n)}
     cfg = await source_settings.load(session)
     book_sources = books.enabled_sources(cfg)
     return {
@@ -64,7 +48,6 @@ async def capabilities(session: AsyncSession) -> dict[str, Any]:
             "search": ",".join(s for s in book_sources if s == "prowlarr") or "openlibrary",
             "fulfil": bool("prowlarr" in book_sources and (cfg.get("audiobook_library_id") or cfg.get("audiobook_folder"))),
         },
-        "music": {"search": "deezer", "fulfil": bool(have), "services": sorted(have)},
         "manga": {
             "search": "mangadex",
             "fulfil": bool(await source_settings.manga_library(session, create=False)),
@@ -72,9 +55,7 @@ async def capabilities(session: AsyncSession) -> dict[str, Any]:
     }
 
 
-async def search(
-    session: AsyncSession, kind: str, q: str, music_type: str = "album"
-) -> dict[str, Any]:
+async def search(session: AsyncSession, kind: str, q: str) -> dict[str, Any]:
     if kind in ("book", "audiobook"):
         cfg = await source_settings.load(session)
         results, errors = await books.search(cfg, kind, q)
@@ -82,23 +63,6 @@ async def search(
             "source": ", ".join(books.enabled_sources(cfg, kind)) or "Open Library",
             "results": results,
             "errors": errors,
-        }
-    if kind == "music":
-        hits = await deezer_search(q, music_type)
-        return {
-            "source": "deezer",
-            "results": [
-                {
-                    "id": f"deezer:{h['type']}:{h['id']}",
-                    "title": h["title"],
-                    "creator": h["artist"],
-                    "cover": h.get("cover"),
-                    "subtitle": h.get("subtitle"),
-                    "year": None,
-                    "payload": h,
-                }
-                for h in hits
-            ],
         }
     if kind == "manga":
         return await _manga_search(session, q)
@@ -191,18 +155,6 @@ async def fulfil(session: AsyncSession, req: MediaRequest) -> None:
         if req.kind in ("book", "audiobook"):
             cfg = await source_settings.load(session)
             await books.fetch(session, cfg, req, payload)
-        elif req.kind == "music":
-            lidarr = await _client(session, "lidarr")
-            deemix = await _client(session, "deemix")
-            # Single songs: deemix (Lidarr only does albums). Albums/artists:
-            # Lidarr if present, since it keeps watching for upgrades.
-            order = [deemix, lidarr] if payload.get("type") == "track" else [lidarr, deemix]
-            service = next((s for s in order if s is not None), None)
-            if service is None:
-                raise ServiceNotConnected("Approved. Neither Lidarr nor deemix is connected.")
-            req.note = await service.request(payload)
-            req.service = service.name
-            req.status = "processing"
         elif req.kind == "manga":
             cfg = await source_settings.load(session)
             library = await source_settings.manga_library(session)
@@ -240,6 +192,15 @@ async def fulfil(session: AsyncSession, req: MediaRequest) -> None:
     await session.commit()
 
 
+def _norm(s: str) -> str:
+    s = re.sub(r"\s*[\(\[].*?[\)\]]", "", (s or "").lower())
+    return re.sub(r"[^a-z0-9]+", " ", s).strip()
+
+
+def similar(a: str, b: str) -> float:
+    return SequenceMatcher(None, _norm(a), _norm(b)).ratio()
+
+
 def _close(a: str, b: str) -> float:
     m = SequenceMatcher(None, a.lower(), b.lower())
     # The quick one is never too low, and spares the slow one for names that are nothing alike.
@@ -256,8 +217,6 @@ def _for_requester(user_id: int):
 
 async def in_library(session: AsyncSession, req: MediaRequest) -> bool:
     """Does the person who asked already have this, as far as the titles tell?"""
-    if req.kind == "music":
-        return await _music_here(session, req)
     media_type = _MEDIA_FOR_KIND.get(req.kind)
     if media_type is None:
         return False
@@ -279,21 +238,6 @@ async def in_library(session: AsyncSession, req: MediaRequest) -> bool:
     return any(similar(t, req.title) > 0.8 for t in rows.scalars())
 
 
-async def _music_here(session: AsyncSession, req: MediaRequest) -> bool:
-    """An album or song by the same artist. Without an artist, or for a whole artist, it can't be told."""
-    kind = (json.loads(req.payload) if req.payload else {}).get("type", "album")
-    if not req.creator or kind not in ("album", "track"):
-        return False
-    what = Album if kind == "album" else Track
-    rows = await session.execute(
-        select(what.title, MusicArtist.name)
-        .join(MusicArtist, MusicArtist.id == what.artist_id)
-        .where(func.lower(what.title).startswith(req.title.lower()[:12], autoescape=True))
-        .limit(200)
-    )
-    return any(similar(title, req.title) > 0.9 and similar(artist, req.creator) > 0.8 for title, artist in rows)
-
-
 async def check_requests() -> None:
     """Retry approved-but-stalled requests and spot arrivals in libraries."""
     from trove.db import session_scope
@@ -302,9 +246,16 @@ async def check_requests() -> None:
         rows = await session.execute(
             select(MediaRequest).where(MediaRequest.status.in_(("approved", "processing")))
         )
+        only_free = books.enabled_sources(await source_settings.load(session), "book") == ["gutenberg"]
+        asked = False
         for req in list(rows.scalars()):
             try:
                 if req.status == "approved":
+                    # Project Gutenberg asks apps to go easy: each is looked for there once, one a round.
+                    if only_free and req.kind == "book" and req.service is None:
+                        if asked or req.note == books.NOT_FREE:
+                            continue
+                        asked = True
                     # Only retry ones that were waiting for something to be set up.
                     if req.service is None and await _can_fulfil(session, req.kind):
                         await fulfil(session, req)
@@ -330,7 +281,6 @@ def parse_manga_link(q: str) -> dict[str, str] | None:
     {"title"} when a series name can be read from the link's path; otherwise
     {"message"} explaining why the link can't be used.
     """
-    import re
     from urllib.parse import unquote, urlparse
 
     text = q.strip()

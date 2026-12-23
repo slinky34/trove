@@ -4,7 +4,7 @@ import { Fragment, type ReactNode, useEffect, useState } from "react";
 
 import { useSearchParams } from "react-router-dom";
 
-import { Dialog } from "../components/MusicEdit";
+import Dialog from "../components/Dialog";
 import { api } from "../lib/api";
 
 type About = Awaited<ReturnType<typeof api.about>>;

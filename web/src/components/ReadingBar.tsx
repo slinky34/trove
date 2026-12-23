@@ -9,7 +9,6 @@ import { useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 
 import { api, coverUrl, hitCover, type Item, seriesCoverUrl } from "../lib/api";
-import { useMusic } from "../lib/music";
 import { usePlayer } from "../lib/player";
 import { openPath } from "./ItemCard";
 
@@ -18,7 +17,6 @@ const HIDDEN = "trove.readingbar.hidden";
 export default function ReadingBar() {
   const { pathname } = useLocation();
   const player = usePlayer();
-  const songs = useMusic();
   const [item, setItem] = useState<Item | null>(null);
   const [hidden, setHidden] = useState(() => sessionStorage.getItem(HIDDEN) === "1");
 
@@ -34,7 +32,7 @@ export default function ReadingBar() {
     return () => { cancelled = true; };
   }, [pathname, hidden]);
 
-  if (hidden || !item || player.item || songs.queue.length || pathname === "/" || pathname.startsWith("/music")) return null;
+  if (hidden || !item || player.item || pathname === "/") return null;
   const open = openPath(item) ?? `/item/${item.id}`;
   if (pathname === open) return null;
   const comicSeries = item.media_type === "comic" && item.series_id;

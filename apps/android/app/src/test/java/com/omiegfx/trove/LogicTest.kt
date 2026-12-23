@@ -63,30 +63,6 @@ class LogicTest {
         val m = TroveJson.decodeFromString<MyLibraries>("""{"allowed":true,"used_bytes":5,"limit_bytes":null,"libraries":[{"id":3,"name":"Mine","media_type":"comic","icon":null,"shared":false,"item_count":2,"size_bytes":5,"scanning":false,"drive":{"folder_id":"f","folder_name":"Comics","watch":true,"last_sync_at":null,"last_error":null,"syncing":true}}]}""")
         assertTrue(m.libraries[0].busy); assertFalse(DriveEntry.TOP[0].usable); assertTrue(DriveEntry("f", "x").usable)
     }
-    private fun song(id: Int) = Song(id, "S$id", "A", 1, "B", 1)
-    @Test fun queue() {
-        val q = Queue.of(listOf(1, 2, 3, 4).map(::song), 1, false); fun Queue.ids() = list.map { it.song.id }
-        assertEquals(2, q.current!!.song.id)
-        val mixed = q.shuffled(true) { it.reversed() }
-        assertEquals(listOf(2, 4, 3, 1), mixed.ids()); assertEquals(0, mixed.index)
-        // Added while shuffled, it still follows the song it was put after once the order is back.
-        val more = mixed.adding(listOf(song(9), song(10)), true)
-        assertEquals(listOf(2, 9, 10, 4, 3, 1), more.ids())
-        val back = more.shuffled(false); assertEquals(listOf(1, 2, 9, 10, 3, 4), back.ids()); assertEquals(1, back.index)
-        assertEquals(listOf(1, 2, 3, 4, 2), q.adding(listOf(song(2)), false).ids())
-        assertEquals(5, q.adding(listOf(song(2)), false).list.map { it.key }.distinct().size)
-        val less = q.removing(q.list[0].key); assertEquals(listOf(2, 3, 4), less.ids()); assertEquals(2, less.current!!.song.id)
-        assertEquals(q, q.removing(q.current!!.key))
-        val long = Queue.of((1..5000).map(::song), 4990, false).trimmed(); assertEquals(1000, long.list.size); assertEquals(4991, long.current!!.song.id)
-        assertEquals(q, TroveJson.decodeFromString<Queue>(TroveJson.encodeToString(q)))
-        assertEquals(listOf(7), Queue().adding(listOf(song(7)), true).ids())
-    }
-    @Test fun music() {
-        assertEquals(7 to "album:3", CarId.songIn(CarId.song(7, CarId.album(3)))); assertEquals(7 to null, CarId.songIn("song:7")); assertNull(CarId.songIn("item:7"))
-        assertEquals("FLAC 24-bit / 96 kHz", song(1).copy(fmt = "flac", lossless = true, bitDepth = 24, sampleRate = 96000).quality)
-        assertEquals("FLAC 16-bit / 44.1 kHz", song(1).copy(fmt = "flac", lossless = true, bitDepth = 16, sampleRate = 44100).quality)
-        assertEquals("AAC 256 kbps", song(1).copy(fmt = "m4a", bitrate = 255_800).quality)
-    }
     @Test fun json() {
         val i = TroveJson.decodeFromString<Item>("""{"id":3,"library_id":1,"media_type":"comic","title":"T","series_id":2,"series_item_count":4,"formats":[],"has_cover":true,"progress":null,"new_field":1}""")
         val row = listOf(i, i.copy(id = 4), i.copy(id = 5, seriesId = null), i.copy(id = 6, seriesId = null), i.copy(id = 7, mediaType = MediaType.BOOK), i.copy(id = 8, mediaType = MediaType.BOOK))
@@ -103,11 +79,6 @@ class LogicTest {
 }
 
 class RemoteTest {
-    @org.junit.Test fun `a long queue is cut around the song that's on`() {
-        val (list, at) = Remote.part((0 until 2000).toList(), 700)
-        org.junit.Assert.assertEquals(500, list.size); org.junit.Assert.assertEquals(700, list[at])
-        org.junit.Assert.assertEquals(listOf(7, 8) to 1, Remote.part(listOf(7, 8), 1))
-    }
     @org.junit.Test fun `the time runs on between what the TV says`() {
         val n = NowOnTv("audio", playing = true, position = 100.0, duration = 110.0, rate = 2.0)
         org.junit.Assert.assertEquals(106.0, Remote.position(n, 3.0), 0.01); org.junit.Assert.assertEquals(110.0, Remote.position(n, 30.0), 0.01)

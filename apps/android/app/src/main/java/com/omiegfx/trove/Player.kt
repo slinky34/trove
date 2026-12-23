@@ -94,7 +94,7 @@ class Player(private val session: Session) {
         throw e
     }
     private suspend fun prepare(summary: Item, at: Double?): MediaSession.MediaItemsWithStartPosition {
-        session.songs.rest(); save(true); exo.stop(); exo.clearMediaItems()
+        save(true); exo.stop(); exo.clearMediaItems()
         item = summary; timeline = null; position = 0.0; error = null; loading = true; retries = 0
         val local = session.downloads.saved[summary.id]; val client = session.client ?: throw TroveError(401, "Sign in to Trove first.")
         val detail = if (local != null) local.item.copy(progress = runCatching { if (session.offline) null else client.progress(summary.id) }.getOrNull() ?: local.item.progress) else client.item(summary.id)
@@ -128,7 +128,7 @@ class Player(private val session: Session) {
         }
     }
     fun toggle() = if (playing) pause() else resume()
-    fun resume() { if (timeline != null) { session.songs.rest(); error = null; retries = 0; if (exo.playbackState == Media3Player.STATE_IDLE) exo.prepare(); if (exo.playbackState == Media3Player.STATE_ENDED) seek(0.0); exo.play() } else item?.let { val i = it; item = null; play(i) } }
+    fun resume() { if (timeline != null) { error = null; retries = 0; if (exo.playbackState == Media3Player.STATE_IDLE) exo.prepare(); if (exo.playbackState == Media3Player.STATE_ENDED) seek(0.0); exo.play() } else item?.let { val i = it; item = null; play(i) } }
     fun pause() = exo.pause()
     fun seek(s: Double) { val t = timeline ?: return; val (track, offset) = t.locate(s); exo.seekTo(track, (offset * 1000).toLong()); position = t.clamp(s); if (sleep == Sleep.CHAPTER) sleepChapter = t.chapterIndex(position) ?: -1; save(true) }
     fun skip(d: Double) = seek(position + d)

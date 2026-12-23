@@ -43,7 +43,8 @@ class MediaType(str, enum.Enum):
     AUDIOBOOK = "audiobook"
     COMIC = "comic"  # covers comics, manga, manhwa, manhua
     PODCAST = "podcast"
-    # Songs live in tables of their own: see models/music.py.
+    # Not used any more: music moved to an app of its own after 0.41. Libraries of this kind
+    # stay in the database, out of sight (see `api/access.py`), and so do the `music_*` tables.
     MUSIC = "music"
 
 
