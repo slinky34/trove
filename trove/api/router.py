@@ -19,14 +19,17 @@ from trove.api.v1 import (
     media,
     metadata,
     music,
+    music_details,
     music_links,
     mylibraries,
     oidc,
     podcasts,
     progress,
+    remote,
     requests,
     series,
     shelves,
+    signincode,
     sources,
     stats,
     tools,
@@ -36,6 +39,7 @@ from trove.api.v1 import (
 
 api_router = APIRouter(prefix="/api/v1")
 api_router.include_router(auth.router)
+api_router.include_router(signincode.router)
 api_router.include_router(oidc.router)
 api_router.include_router(libraries.router)
 api_router.include_router(items.router)
@@ -63,4 +67,6 @@ api_router.include_router(fonts.router)
 api_router.include_router(mylibraries.router)
 api_router.include_router(drive.router)
 api_router.include_router(music.router)
+api_router.include_router(music_details.router)
 api_router.include_router(music_links.router)
+api_router.include_router(remote.router)

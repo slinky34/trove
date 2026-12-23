@@ -101,3 +101,17 @@ class LogicTest {
         assertEquals("""{"camelKey":[1,null,"a"],"snake_key":true}""", TroveJson.decodeFromString<SearchHit>(raw).payload.toString())
     }
 }
+
+class RemoteTest {
+    @org.junit.Test fun `a long queue is cut around the song that's on`() {
+        val (list, at) = Remote.part((0 until 2000).toList(), 700)
+        org.junit.Assert.assertEquals(500, list.size); org.junit.Assert.assertEquals(700, list[at])
+        org.junit.Assert.assertEquals(listOf(7, 8) to 1, Remote.part(listOf(7, 8), 1))
+    }
+    @org.junit.Test fun `the time runs on between what the TV says`() {
+        val n = NowOnTv("audio", playing = true, position = 100.0, duration = 110.0, rate = 2.0)
+        org.junit.Assert.assertEquals(106.0, Remote.position(n, 3.0), 0.01); org.junit.Assert.assertEquals(110.0, Remote.position(n, 30.0), 0.01)
+        org.junit.Assert.assertEquals(100.0, Remote.position(n.copy(playing = false), 30.0), 0.01)
+    }
+    @org.junit.Test fun `a code can be typed any way`() = org.junit.Assert.assertEquals("AB2CD3", Remote.tidy(" ab2-cd3x"))
+}

@@ -10,6 +10,8 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate, @preconcu
 
     func templateApplicationScene(_ scene: CPTemplateApplicationScene, didConnect controller: CPInterfaceController) {
         car = controller
+        // In the car, it plays in the car.
+        session.tv.pick(nil)
         let now = CPNowPlayingTemplate.shared
         now.add(self)
         show()

@@ -7,7 +7,7 @@ struct MiniPlayer: View {
     @Environment(Router.self) private var router
     var body: some View {
         let p = session.player
-        if session.songs.active, let song = session.songs.song { SongBar(song: song) } else if let item = p.item {
+        if let s = session.tv.screen { RemoteBar(screen: s) } else if session.songs.active, let song = session.songs.song { SongBar(song: song) } else if let item = p.item {
             HStack(spacing: 12) {
                 Button { router.showPlayer = true } label: {
                     HStack(spacing: 12) {
@@ -21,6 +21,8 @@ struct MiniPlayer: View {
                 }.buttonStyle(.plain).accessibilityLabel("Now playing: \(item.title)").accessibilityHint("Opens the player")
                 Button("Back 15 seconds", systemImage: "gobackward.15") { p.skip(-15) }
                 PlayButton().font(.title2)
+                AirPlay(player: p.airplay).frame(width: 26, height: 26)
+                TVButton()
                 Button("Close player", systemImage: "xmark") { p.close() }.foregroundStyle(.secondary)
             }
             .labelStyle(.iconOnly).buttonStyle(.plain).font(.title3).padding(.horizontal, 12).padding(.vertical, 8)
@@ -52,9 +54,16 @@ struct PlayerView: View {
     private var something: Bool { song != nil || session.player.item != nil }
 
     var body: some View {
+        Group { if let s = session.tv.screen { RemoteView(screen: s) } else { here } }
+        #if os(macOS)
+        .frame(width: 460, height: 700)
+        #endif
+    }
+    private var here: some View {
         GeometryReader { g in
             let size = g.size, fold = Fold.active(g)
-            if something, fold != nil || (size.width >= 560 && size.width > size.height * 0.85) {
+            // Side by side when lying down, but not in an iPad's nearly square sheet: a half of that is too narrow.
+            if something, fold != nil || (size.width >= (size.height < 560 ? 560 : 700) && size.width > size.height * 0.85) {
                 // Stood half open on a table, the cover is on the upright half and the controls lie flat.
                 Halves {
                     VStack(spacing: 12) { top; Spacer(minLength: 0); art.frame(maxWidth: 460); Spacer(minLength: 0) }.padding(24)
@@ -71,9 +80,6 @@ struct PlayerView: View {
                 .padding(24).frame(width: size.width)
             }
         }
-        #if os(macOS)
-        .frame(width: 460, height: 700)
-        #endif
         .sheet(isPresented: $showChapters) { ChapterList().environment(session) }
         .sheet(isPresented: $showMarks) { BookmarkList().environment(session) }
         .sheet(isPresented: $showQueue) { SongQueueList().environment(session) }
@@ -84,9 +90,8 @@ struct PlayerView: View {
         HStack {
             Button("Close", systemImage: "chevron.down") { dismiss() }.labelStyle(.iconOnly).font(.title3.bold()).keyboardShortcut(.cancelAction)
             Spacer()
-            #if os(iOS)
-            AirPlay().frame(width: 34, height: 34)
-            #endif
+            TVButton().font(.title3)
+            AirPlay(player: song == nil ? session.player.airplay : session.songs.airplay).frame(width: 34, height: 34)
         }.buttonStyle(.plain)
     }
 
@@ -214,9 +219,25 @@ struct BookmarkList: View {
     }
 }
 
+/// Sends the sound to a speaker or TV with AirPlay.
 #if os(iOS)
 struct AirPlay: UIViewRepresentable {
+    /// Only the Mac needs to know which one.
+    let player: AVPlayer
     func makeUIView(context: Context) -> AVRoutePickerView { let v = AVRoutePickerView(); v.activeTintColor = UIColor(Theme.accent); v.tintColor = .label; return v }
     func updateUIView(_: AVRoutePickerView, context: Context) {}
+}
+#else
+struct AirPlay: NSViewRepresentable {
+    let player: AVPlayer
+    func makeNSView(context: Context) -> AVRoutePickerView {
+        let v = AVRoutePickerView()
+        v.isRoutePickerButtonBordered = false
+        v.setRoutePickerButtonColor(NSColor(Theme.accent), for: .active)
+        v.setRoutePickerButtonColor(.labelColor, for: .normal)
+        v.player = player
+        return v
+    }
+    func updateNSView(_ v: AVRoutePickerView, context: Context) { if v.player !== player { v.player = player } }
 }
 #endif

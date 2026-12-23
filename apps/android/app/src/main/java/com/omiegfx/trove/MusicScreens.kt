@@ -364,7 +364,7 @@ private var lastMusic: Pair<TroveClient, MusicHome>? = null
         Row(Modifier.fillMaxWidth().clickable(onClickLabel = "Open the player", onClick = open).padding(start = 12.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Cover(art(s.albumId, s.cover), "", 1f, Modifier.width(44.dp), 6.dp)
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) { Text(s.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium); Text(p.error ?: s.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = if (p.error != null) MaterialTheme.colorScheme.error else Muted) }
-            PlaySong(); IconButton({ p.next() }, enabled = p.hasNext) { Icon(Icons.Filled.SkipNext, "Next") }
+            TvButton(); PlaySong(); IconButton({ p.next() }, enabled = p.hasNext) { Icon(Icons.Filled.SkipNext, "Next") }
         }
     } }
 }
@@ -413,14 +413,14 @@ private var lastMusic: Pair<TroveClient, MusicHome>? = null
             BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Start + if (fold?.across == true) WindowInsetsSides.End else WindowInsetsSides.Bottom)).padding(24.dp), Alignment.Center) { Cover(cover, s.album, 1f, Modifier.width(minOf(maxWidth, maxHeight, 460.dp)), 16.dp) }
             Box(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Start)).padding(8.dp)) { down() }
         }, second = {
-            Column(Modifier.align(Alignment.Center).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.End + if (fold?.across == true) WindowInsetsSides.Start else WindowInsetsSides.Top)).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 12.dp), Arrangement.spacedBy(10.dp), Alignment.CenterHorizontally) { words(false); buttons() }
+            Column(Modifier.align(Alignment.Center).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.End + if (fold?.across == true) WindowInsetsSides.Start else WindowInsetsSides.Top)).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 12.dp), Arrangement.spacedBy(10.dp), Alignment.CenterHorizontally) { Box(Modifier.align(Alignment.End)) { TvButton() }; words(false); buttons() }
         })
         else if (maxHeight < 560.dp) Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp), Arrangement.spacedBy(4.dp), Alignment.CenterHorizontally) {
             Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) { down(); Cover(cover, "", 1f, Modifier.width(64.dp), 8.dp); Box(Modifier.weight(1f)) { words(true) } }
             buttons()
         }
         else Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp), Arrangement.spacedBy(14.dp), Alignment.CenterHorizontally) {
-            Row(Modifier.fillMaxWidth()) { down() }
+            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) { down(); TvButton() }
             Cover(cover, s.album, 1f, Modifier.widthIn(max = minOf(360.dp, tall * .45f, tall - 480.dp).coerceAtLeast(tall * .24f)).fillMaxWidth(), 16.dp)
             words(false); buttons()
         }

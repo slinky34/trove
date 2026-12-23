@@ -334,3 +334,34 @@ final class TroveKitTests: XCTestCase {
         XCTAssertEqual(ch.count, 43); XCTAssertEqual(a.verifier.count, 43); XCTAssertNotEqual(ch, a.verifier)
     }
 }
+
+final class RemoteTests: XCTestCase {
+    func testTheTVOnlySpeaksUpWhenSomethingChanged() {
+        var a = NowOnTV(); a.kind = .audio; a.playing = true; a.position = 100; a.rate = 2
+        var b = a; b.position = 110
+        XCTAssertFalse(TVHost.differs(a, b, after: 5))
+        b.position = 140; XCTAssertTrue(TVHost.differs(a, b, after: 5))
+        b.position = 110; b.playing = false; XCTAssertTrue(TVHost.differs(a, b, after: 5))
+    }
+    func testAnOldServerIsAskedRarely() {
+        XCTAssertEqual(TVHost.pause(TroveError.http(405, "")), 60)
+        XCTAssertEqual(TVHost.pause(TroveError.http(200, "")), 60)
+        XCTAssertEqual(TVHost.pause(TroveError.offline("")), 5)
+        // The TV hasn't said what's on yet.
+        XCTAssertEqual(TVHost.pause(TroveError.http(404, ""), soon: 1), 1)
+    }
+    func testCodes() throws {
+        XCTAssertEqual(TroveClient.tidyCode(" ab2-cd3x"), "AB2CD3")
+        let code = try TroveJSON.decoder.decode(TVCode.self, from: Data(#"{"code":"ABC-D23","secret":"s","expires_in":600}"#.utf8))
+        XCTAssertEqual(TroveClient.approvalPage(URL(string: "http://trove.lan:11881/books")!, code).absoluteString, "http://trove.lan:11881/books/tv?code=ABCD23")
+    }
+    @MainActor func testATVThatHasGoneIsLetGo() throws {
+        let tv = TVRemote()
+        let here = try TroveJSON.decoder.decode(TroveClient.Screens.self, from: Data(#"{"version":2,"screens":[{"id":"aaaaaaaa","name":"Den","now":{"kind":"song","title":"T","subtitle":"","chapter":"","item_id":null,"album_id":4,"cover":"c","playing":true,"position":5,"duration":9,"rate":1,"page":null,"pages":null}}]}"#.utf8))
+        tv.took(here); tv.pick("bbbbbbbb"); XCTAssertNil(tv.picked)
+        tv.pick("aaaaaaaa"); XCTAssertEqual(tv.screen?.now.albumId, 4)
+        XCTAssertEqual(tv.position(tv.screen!, at: Date().addingTimeInterval(60)), 9)
+        tv.took(try TroveJSON.decoder.decode(TroveClient.Screens.self, from: Data(#"{"version":3,"screens":[]}"#.utf8)))
+        XCTAssertNil(tv.picked)
+    }
+}

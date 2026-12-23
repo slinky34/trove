@@ -1,12 +1,13 @@
 /** Pieces the music pages share: covers, album cards, song rows and "Add to playlist". */
-import { ArrowDown, ArrowUp, Disc3, Download, Heart, ListEnd, ListPlus, ListStart, MicVocal, MoreHorizontal, Pause, Play, Plus, Trash2, Volume2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Disc3, Download, Heart, ListEnd, ListPlus, ListStart, MicVocal, MoreHorizontal, Pause, Pencil, Play, Plus, Trash2, Volume2 } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
 
 import { auth } from "../lib/api";
-import { type Album, albumCover, type Artist, clock, type CoverRef, music, musicPlayer, onLoved, type Playlist, setLoved, type Song, useMusic } from "../lib/music";
+import { type Album, albumCover, type Artist, artistPicture, clock, type CoverRef, music, musicPlayer, onLoved, type Playlist, setLoved, type Song, useMusic } from "../lib/music";
 import GenCover from "./GenCover";
+import { EditSong } from "./MusicEdit";
 
 export function Art({ album, w = 400 }: { album: { id: number; title: string; artist?: string; cover: string | null }; w?: number }) {
   const [broken, setBroken] = useState(false);
@@ -40,7 +41,7 @@ export function AlbumCard({ album, sub }: { album: Album; sub?: string }) {
 }
 
 export function ArtistCard({ artist }: { artist: Artist }) {
-  const src = artist.cover ? albumCover(artist.cover.album_id, artist.cover.cover) : null;
+  const src = artistPicture(artist);
   return (
     <Link to={`/music/by/${artist.id}`} className="card artist-card">
       {src ? <img className="cover square round" src={src} alt="" loading="lazy" />
@@ -136,6 +137,7 @@ export interface RowExtra { onRemove?: () => void; onUp?: () => void; onDown?: (
 
 export function SongMenu({ song, extra = {} }: { song: Song; extra?: RowExtra }) {
   const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState(false);
   return (
     <>
       <MenuButton title={`More for ${song.title}`} className="row-more">
@@ -149,6 +151,7 @@ export function SongMenu({ song, extra = {} }: { song: Song; extra?: RowExtra })
               <Link role="menuitem" to={`/music/album/${song.album_id}`} onClick={close}><Disc3 size={15} /> Go to album</Link>
               <Link role="menuitem" to={`/music/by/${song.artist_id}`} onClick={close}><MicVocal size={15} /> Go to artist</Link>
               <a role="menuitem" href={`/api/v1/music/tracks/${song.id}/stream?download=true&access_token=${auth.access ?? ""}`} onClick={close}><Download size={15} /> Download the file</a>
+              {song.can_edit && <button role="menuitem" onClick={act(() => setEditing(true))}><Pencil size={15} /> Edit details…</button>}
               {extra.onUp && <button role="menuitem" onClick={act(extra.onUp)}><ArrowUp size={15} /> Move up</button>}
               {extra.onDown && <button role="menuitem" onClick={act(extra.onDown)}><ArrowDown size={15} /> Move down</button>}
               {extra.onRemove && <button role="menuitem" className="danger" onClick={act(extra.onRemove)}><Trash2 size={15} /> Remove from playlist</button>}
@@ -157,6 +160,7 @@ export function SongMenu({ song, extra = {} }: { song: Song; extra?: RowExtra })
         }}
       </MenuButton>
       {adding && <AddToPlaylist songs={[song]} onClose={() => setAdding(false)} />}
+      {editing && <EditSong song={song} onClose={() => setEditing(false)} onDone={() => setEditing(false)} />}
     </>
   );
 }

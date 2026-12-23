@@ -177,7 +177,7 @@ class Songs(private val session: Session) {
     }
 
     fun play(songs: List<Song>, index: Int = 0, shuffle: Boolean = false) {
-        if (songs.isEmpty() || session.client == null) return
+        if (songs.isEmpty() || session.client == null || session.remote.divert(songs, index, shuffle)) return
         val from = line(songs, index, shuffle)
         exo.setMediaItems(from.mediaItems, from.startIndex, from.startPositionMs); exo.prepare(); exo.play()
     }

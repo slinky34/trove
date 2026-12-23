@@ -73,9 +73,19 @@ struct TVComic: View {
             }
         }
         .preferredColorScheme(.dark)
-        .task { if model == nil { let m = ComicModel(session: session, id: id); model = m; await m.open(); reading = true } }
+        .task { if model == nil { let m = ComicModel(session: session, id: id); model = m; follow(m); await m.open(); reading = true } }
         .onExitCommand { if controls { controls = false; reading = true } else { dismiss() } }
-        .onDisappear { router.saved(model?.flush()) }
+        .onDisappear { router.host.comic = nil; router.saved(model?.flush()) }
+    }
+
+    /// A phone or computer can turn the pages too.
+    private func follow(_ m: ComicModel) {
+        router.host.comic = .init(now: {
+            var n = NowOnTV()
+            n.kind = .comic; n.title = m.item?.title ?? ""; n.subtitle = m.item?.seriesName ?? ""; n.itemId = m.item?.id ?? id
+            if m.count > 0 { n.page = m.page + 1; n.pages = m.count }
+            return n
+        }, turn: { way in controls = false; turn(m, way) }, close: { dismiss() })
     }
 
     private func pages(_ m: ComicModel) -> some View {

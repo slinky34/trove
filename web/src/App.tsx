@@ -75,6 +75,7 @@ import MyLibrariesPage from "./pages/MyLibraries";
 import UploadPage from "./pages/Upload";
 import SettingsPage from "./pages/Settings";
 import StatsPage from "./pages/Stats";
+import TvPage from "./pages/Tv";
 import AboutPage from "./pages/About";
 import ArtistPage from "./pages/Artist";
 
@@ -98,7 +99,19 @@ export default function App() {
   const [hasMusic, setHasMusic] = useState(false);
   const [ready, setReady] = useState(false);
   const navigate = useNavigate();
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
+
+  // A TV's code opened while signed out is still there after signing in, wherever that ends up.
+  useEffect(() => {
+    if (!ready || user?.must_change_password) return;
+    if (!user) {
+      if (pathname === "/tv") sessionStorage.setItem("trove.next", pathname + search);
+      return;
+    }
+    const next = sessionStorage.getItem("trove.next");
+    sessionStorage.removeItem("trove.next");
+    if (next && pathname !== "/tv") navigate(next, { replace: true });
+  }, [ready, user]);
 
   async function load() {
     if (!auth.access) {
@@ -316,6 +329,7 @@ function Shell({
                   <Route path="/series-all" element={<SeriesBrowsePage />} />
                   <Route path="/highlights" element={<HighlightsPage />} />
                   <Route path="/stats" element={<StatsPage />} />
+                  <Route path="/tv" element={<TvPage user={user} />} />
                   <Route path="/about" element={<AboutPage />} />
                   <Route path="/music/artist/:artistId" element={<ArtistPage />} />
                   <Route path="/music/*" element={<MusicPages isAdmin={user.is_admin} />} />

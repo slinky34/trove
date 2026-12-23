@@ -130,6 +130,7 @@ class Session(val app: Application) {
     lateinit var outbox: Outbox private set
     val player = Player(this)
     val songs = Songs(this)
+    val remote = Remote(this)
     /** The server has a music library this account can open. */
     var hasMusic by mutableStateOf(false); private set
 
@@ -165,7 +166,7 @@ class Session(val app: Application) {
     }
     fun signOut(removeDownloads: Boolean, why: String? = null) {
         val base = client?.base ?: return
-        player.close(); songs.leave(); hasMusic = false; downloads.stop()
+        player.close(); songs.leave(); remote.forget(); hasMusic = false; downloads.stop()
         vault.remove("sign-in"); prefs.edit().remove("user").remove("music").apply()
         client = null; user = null; notice = why; phase = Phase.SIGNED_OUT; scope.launch { Feed.changed(app) }
         scope.launch(Dispatchers.IO) { File(app.cacheDir, "covers").deleteRecursively(); if (removeDownloads) folder(base).deleteRecursively() }

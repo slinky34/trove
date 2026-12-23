@@ -15,6 +15,8 @@ public final class AppSession {
     public private(set) var downloads: Downloads
     public let player = AudioPlayer()
     public let songs = SongPlayer()
+    /// The TVs this device can be the remote for.
+    public let tv = TVRemote()
     /// The server has a music library this account can open.
     public private(set) var hasMusic = false
     public private(set) var outbox: ProgressOutbox
@@ -41,6 +43,9 @@ public final class AppSession {
         // One of them plays at a time.
         player.willPlay = { [weak songs] in songs?.rest() }
         songs.willPlay = { [weak player] in player?.close() }
+        tv.session = self
+        player.divert = { [weak tv] item, at in tv?.divert(item, at: at) ?? false }
+        songs.divert = { [weak tv] list, at, shuffle in tv?.divert(list, at: at, shuffle: shuffle) ?? false }
     }
 
     public func start() async {
@@ -137,6 +142,7 @@ public final class AppSession {
         downloads.pause()
         player.attach(client: nil, outbox: nil, downloads: nil)
         songs.detach(forget: false)
+        tv.forget()
         client = nil; user = nil; hasMusic = false; phase = .signedOut
     }
 }

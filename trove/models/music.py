@@ -20,6 +20,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    false,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -36,6 +37,15 @@ class MusicArtist(Base, TimestampMixin):
     sort_name: Mapped[str] = mapped_column(String(512), index=True, nullable=False)
     # The name without case, accents or punctuation, so "Beyoncé" and "Beyonce" are one.
     key: Mapped[str] = mapped_column(String(512), nullable=False)
+    picture_path: Mapped[str | None] = mapped_column(String(512))
+    # Someone chose these details, so a scan leaves them as they are.
+    locked: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false(), nullable=False)
+    # The names chosen, folded for searching. `key` keeps what the files say, because that
+    # is how a scan finds this again.
+    words: Mapped[str | None] = mapped_column(String(1536))
+    # Where the details came from, like "deezer:109301", and when that was last tried.
+    source: Mapped[str | None] = mapped_column(String(128))
+    checked_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class Album(Base, TimestampMixin):
@@ -52,6 +62,14 @@ class Album(Base, TimestampMixin):
     year: Mapped[int | None] = mapped_column(Integer, index=True)
     genre: Mapped[str | None] = mapped_column(String(128), index=True)
     cover_path: Mapped[str | None] = mapped_column(String(512))
+    # Someone chose these details, so a scan leaves them as they are.
+    locked: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false(), nullable=False)
+    # The names chosen, folded for searching. `key` keeps what the files say, because that
+    # is how a scan finds this again.
+    words: Mapped[str | None] = mapped_column(String(1536))
+    # Where the details came from, like "deezer:109301", and when that was last tried.
+    source: Mapped[str | None] = mapped_column(String(128))
+    checked_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
     added_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True, nullable=False)
 
     artist: Mapped[MusicArtist] = relationship(lazy="joined", innerjoin=True)
@@ -91,6 +109,8 @@ class Track(Base, TimestampMixin):
     # unplugged or a folder that was put back. No index: nearly every row says no, and
     # SQLite would choose it over the useful ones.
     missing: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # Someone chose these details, so a scan leaves them as they are.
+    locked: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false(), nullable=False)
     added_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True, nullable=False)
 
     album: Mapped[Album] = relationship(lazy="joined", innerjoin=True)

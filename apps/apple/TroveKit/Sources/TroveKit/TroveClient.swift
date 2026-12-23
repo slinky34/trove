@@ -214,7 +214,7 @@ public final class TroveClient: Sendable {
         return .tokens(pair, expires: Date().addingTimeInterval(TimeInterval(pair.expiresIn)))
     }
 
-    private static func post(_ url: URL, _ body: some Encodable, method: String = "POST") -> URLRequest {
+    static func post(_ url: URL, _ body: some Encodable, method: String = "POST") -> URLRequest {
         var r = URLRequest(url: url)
         r.httpMethod = method
         r.setValue("application/json", forHTTPHeaderField: "Content-Type")

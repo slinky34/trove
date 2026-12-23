@@ -511,6 +511,14 @@ function Libraries({ onChanged }: { onChanged: () => void }) {
             {library.media_type !== "music" && <button title="Which metadata providers this library uses, in what order" onClick={() => setSourcesFor(library)}>
               Sources
             </button>}
+            {library.media_type === "music" && <button
+              title="Look for missing covers, years, genres and pictures of artists. Nothing that is already there is changed."
+              onClick={() => api.refreshLibraryMetadata(library.id)
+                .then(() => setNotice(`Looking for what's missing in ${library.name}. Activity shows how far it is.`))
+                .catch((err) => fail(err, "Couldn't start looking"))}
+            >
+              Fill in missing metadata
+            </button>}
             {library.media_type !== "music" && <button
               title="Re-match every unlocked item with the metadata providers"
               onClick={() =>

@@ -671,6 +671,8 @@ struct SongBar: View {
             }.buttonStyle(.plain).accessibilityLabel("Now playing: \(song.title), \(song.artist)").accessibilityHint("Opens the player")
             PlaySong().font(.title2).frame(width: 28)
             Button("Next", systemImage: "forward.fill") { p.next() }.disabled(!p.hasNext)
+            AirPlay(player: p.airplay).frame(width: 26, height: 26)
+            TVButton()
             Button("Close player", systemImage: "xmark") { p.close() }.foregroundStyle(.secondary)
         }
         .labelStyle(.iconOnly).buttonStyle(.plain).font(.title3).padding(.horizontal, 12).padding(.vertical, 8)

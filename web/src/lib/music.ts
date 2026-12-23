@@ -23,6 +23,7 @@ export interface Song {
   bit_depth: number | null;
   lossless: boolean;
   loved: boolean;
+  can_edit?: boolean;
 }
 export interface Album {
   id: number;
@@ -33,10 +34,16 @@ export interface Album {
   genre: string | null;
   cover: string | null;
 }
-export interface AlbumDetail extends Album { duration: number; tracks: Song[] }
+export interface AlbumDetail extends Album { duration: number; tracks: Song[]; can_edit: boolean; locked: boolean; source: string | null }
+/** An album or artist found online. */
+export interface AlbumMatch {
+  source: string; ref: string; label: string; title: string; artist: string; year: number | null; genre: string | null;
+  cover: string | null; thumb: string | null; songs: number | null; kind: string | null; link: string | null; score: number;
+}
+export interface ArtistMatch { source: string; ref: string; label: string; name: string; picture: string; thumb: string | null; note: string | null }
 export interface CoverRef { album_id: number; cover: string }
-export interface Artist { id: number; name: string; albums?: number; plays?: number; cover?: CoverRef | null }
-export interface ArtistDetail { id: number; name: string; albums: Album[]; appears_on: Album[]; top: Song[] }
+export interface Artist { id: number; name: string; albums?: number; plays?: number; cover?: CoverRef | null; picture?: string | null }
+export interface ArtistDetail { id: number; name: string; picture: string | null; can_edit: boolean; albums: Album[]; appears_on: Album[]; top: Song[] }
 export interface MusicHome {
   added: Album[];
   recent: Album[];
@@ -85,6 +92,12 @@ const query = (q: Query) => {
 };
 const send = (method: string, body?: unknown): RequestInit => ({ method, body: body === undefined ? undefined : JSON.stringify(body) });
 
+/** A picture chosen on this device, or the address of one. */
+const sendPicture = (p: File | string): RequestInit =>
+  typeof p === "string" ? send("POST", { url: p }) : { method: "POST", body: p, headers: { "Content-Type": p.type || "application/octet-stream" } };
+
+/** Fired after a song's details were changed. */
+export const MUSIC_EVENT = "trove:music-changed";
 /** Fired after a playlist is made, changed or deleted. */
 export const PLAYLISTS_EVENT = "trove:playlists-changed";
 const changed = <T,>(r: T) => { window.dispatchEvent(new Event(PLAYLISTS_EVENT)); return r; };
@@ -98,6 +111,19 @@ export const music = {
   songs: (q: Query = {}) => request<{ total: number; tracks: Song[] }>(`/music/tracks${query(q)}`),
   genres: () => request<{ name: string; songs: number }[]>("/music/genres"),
   search: (q: string) => request<{ artists: Artist[]; albums: Album[]; tracks: Song[] }>(`/music/search${query({ q })}`),
+  albumMatches: (id: number, title: string, artist: string) =>
+    request<{ matches: AlbumMatch[]; problems: string[]; songs: number }>(`/music/albums/${id}/matches?${new URLSearchParams({ title, artist })}`),
+  useMatch: (id: number, body: { source: string; ref: string; replace: boolean; cover: boolean; songs: boolean }) =>
+    request<{ album: AlbumDetail; songs_changed: number; no_cover: boolean }>(`/music/albums/${id}/match`, send("POST", body)),
+  changeAlbum: (id: number, body: { title?: string; artist?: string; year?: number | null; genre?: string | null; locked?: boolean }) =>
+    request<AlbumDetail>(`/music/albums/${id}`, send("PATCH", body)),
+  albumPicture: (id: number, picture: File | string) => request<AlbumDetail>(`/music/albums/${id}/cover`, sendPicture(picture)),
+  resetAlbum: (id: number) => request<AlbumDetail>(`/music/albums/${id}/reset`, send("POST")),
+  artistMatches: (id: number, name: string) => request<{ matches: ArtistMatch[] }>(`/music/artists/${id}/matches${query({ name })}`),
+  renameArtist: (id: number, name: string) => request<ArtistDetail>(`/music/artists/${id}`, send("PATCH", { name })),
+  artistPicture: (id: number, picture: File | string) => request<ArtistDetail>(`/music/artists/${id}/picture`, sendPicture(picture)),
+  changeSong: (id: number, body: { title: string; artist: string; number: number | null; disc: number; genre: string | null }) =>
+    request<AlbumDetail>(`/music/tracks/${id}`, send("PATCH", body)).then((r) => { window.dispatchEvent(new Event(MUSIC_EVENT)); return r; }),
   love: (id: number, on: boolean) => request<void>(`/music/tracks/${id}/love`, send(on ? "PUT" : "DELETE")),
   plays: (plays: Play[]) => request<{ saved: number }>("/music/plays", send("POST", { plays })),
   playlists: () => request<Playlist[]>("/music/playlists"),
@@ -130,6 +156,11 @@ export const music = {
 
 export const albumCover = (albumId: number, cover: string | null | undefined, w = 400) =>
   cover ? `/api/v1/music/albums/${albumId}/cover?w=${w}&v=${cover}&access_token=${auth.access ?? ""}` : null;
+
+/** An artist's own picture, else the cover of an album of theirs. */
+export const artistPicture = (a: Pick<Artist, "id" | "picture" | "cover">, w = 400) =>
+  a.picture ? `/api/v1/music/artists/${a.id}/picture?w=${w}&v=${a.picture}&access_token=${auth.access ?? ""}`
+    : a.cover ? albumCover(a.cover.album_id, a.cover.cover, w) : null;
 
 /** 3:07, or 1:02:45. */
 export function clock(seconds: number): string {

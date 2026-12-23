@@ -408,9 +408,14 @@ async def enrich_in_background(library_id: int, refresh: bool = False) -> None:
             with activity.task("metadata", "Fetching metadata",
                                await activity.label(session, library_id, lib.name if lib else None)) as t:
                 t["cancellable"] = True
-                applied = await EnrichmentService(session).enrich_library(
-                    library_id, None, limit=5000, refresh=refresh, task=t
-                )
+                if lib is not None and lib.media_type == MediaType.MUSIC:
+                    from trove.music.details import fill_library
+
+                    applied = await fill_library(session, lib, refresh, t)
+                else:
+                    applied = await EnrichmentService(session).enrich_library(
+                        library_id, None, limit=5000, refresh=refresh, task=t
+                    )
         log.info("metadata for library %s: %d item(s) updated", library_id, applied)
     except activity.Cancelled:
         log.info("metadata for library %s cancelled", library_id)

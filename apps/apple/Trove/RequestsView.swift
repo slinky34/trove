@@ -96,6 +96,7 @@ struct RequestsView: View {
 struct SettingsView: View {
     @Environment(AppSession.self) private var session
     @State private var confirm = false
+    @State private var tv = false
     var body: some View {
         Form {
             Section("Signed in") {
@@ -109,6 +110,7 @@ struct SettingsView: View {
             if session.client != nil {
                 Section { NavigationLink("My libraries", value: Route.mine) } footer: { Text("Add your own books, comics and audiobooks, from this device or Google Drive.") }
             }
+            if session.client != nil { Section { Button("Sign in a TV") { tv = true } } footer: { Text("Approve the code Trove shows on an Apple TV.") } }
             Section("Downloads") {
                 NavigationLink(value: Route.downloads) { LabeledContent("On this device", value: session.downloads.totalBytes.formatted(.byteCount(style: .file))) }
             }
@@ -117,6 +119,7 @@ struct SettingsView: View {
             Section { LabeledContent("Version", value: "\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "") (\(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? ""))") } footer: { Text("EPUBs are laid out with epub.js (BSD) and JSZip (MIT).") }
         }
         .formStyle(.grouped).navigationTitle("Settings")
+        .sheet(isPresented: $tv) { TVCodeView().environment(session) }
         .confirmationDialog("Sign out of Trove?", isPresented: $confirm) {
             Button("Sign out, keep downloads") { session.signOut(removeDownloads: false) }
             Button("Sign out and remove downloads", role: .destructive) { session.signOut(removeDownloads: true) }

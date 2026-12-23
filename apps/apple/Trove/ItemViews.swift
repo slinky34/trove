@@ -81,8 +81,15 @@ struct ItemView: View {
                 Button { router.open(item, session) } label: { Label(verb(item), systemImage: item.mediaType.isAudio ? "play.fill" : "book.fill").bold().padding(.horizontal, 6) }
                     .buttonStyle(.borderedProminent).disabled(item.readerKind == nil)
                 DownloadButton(item: item)
+                if item.mediaType.isAudio { TVButton().buttonStyle(.bordered) }
                 Menu("More", systemImage: "ellipsis") {
                     if item.mediaType.isAudio { Button("Play after this", systemImage: "text.append") { session.player.enqueue(item) } }
+                    if item.readerKind == .comic {
+                        ForEach(session.tv.screens) { s in Button("Read on \(s.name)", systemImage: "appletv") { Task {
+                            session.tv.pick(s.id)
+                            if await session.tv.send(.init(.open, item: id)) { router.showPlayer = true } else { actionProblem = session.tv.problem }
+                        } } }
+                    }
                     Button("Mark as finished", systemImage: "checkmark.circle") { act { try await $0.setStatus([id], status: "finished") } }
                     Button("Want to read", systemImage: "bookmark") { act { try await $0.setStatus([id], status: "want_to_read") } }
                     Button("Mark as not started", systemImage: "arrow.counterclockwise") { act { try await $0.setStatus([id], status: "unread") } }

@@ -18,8 +18,23 @@ struct TroveTVApp: App {
             }
             .environment(session).environment(router).tint(Theme.accent)
             .task { session.player.makeArtwork = nowPlayingArtwork; session.songs.makeArtwork = nowPlayingArtwork; await session.start() }
-            .onChange(of: scene) { _, now in if now == .active { Task { await session.refresh() } } }
+            .onChange(of: scene) { _, now in
+                if now == .active { listen(); Task { await session.refresh() } }
+                // Trove only keeps running behind other apps while it plays.
+                if now == .background, !session.player.playing, !session.songs.playing { router.host.stop(leaving: true) }
+            }
+            .onChange(of: session.phase) { listen() }
         }
+    }
+}
+
+extension TroveTVApp {
+    /// Follows the remotes on this account's phones and computers.
+    private func listen() {
+        guard session.phase == .ready else { router.host.stop(); return }
+        router.host.open = { [router, session] in router.open($0, session, at: $1) }
+        router.host.showPlayer = { [router] in router.player() }
+        router.host.start(session)
     }
 }
 
@@ -31,6 +46,24 @@ final class TVRouter {
     var comic: TVBook?
     var showPlayer = false
     private(set) var closed = 0
+    static var name: String { UIDevice.current.name }
+    @ObservationIgnored let host = TVHost(name: TVRouter.name)
+    @ObservationIgnored private var turn: Task<Void, Never>?
+
+    /// What a remote picked, in place of whatever is on the screen: one has to go before the next can come.
+    func open(_ item: Item, _ session: AppSession, at start: Double?) {
+        if comic?.id == item.id { return }
+        if item.readerKind == .audio { Task { await session.player.play(item, at: start) }; player(); return }
+        session.player.pause()
+        change(from: comic != nil || showPlayer) { $0.open(item, session) }
+    }
+    func player() { if !showPlayer { change(from: comic != nil) { $0.showPlayer = true } } }
+    private func change(from busy: Bool, _ then: @escaping (TVRouter) -> Void) {
+        comic = nil; showPlayer = false
+        turn?.cancel()
+        turn = Task { if busy { try? await Task.sleep(for: .seconds(0.8)) }; if !Task.isCancelled { then(self) } }
+    }
+
     func open(_ item: Item, _ session: AppSession) {
         switch item.readerKind {
         case .audio: Task { await session.player.play(item) }; showPlayer = true
@@ -66,6 +99,8 @@ struct TVMain: View {
         .fullScreenCover(item: $router.comic) { TVComic(id: $0.id).environment(session).environment(router) }
         .fullScreenCover(isPresented: $router.showPlayer) { TVPlayer().environment(session).environment(router).background(.background) }
         .onChange(of: router.showPlayer) { _, open in if !open { router.saved(session.player.saveNow()) } }
+        // Stopped from a remote.
+        .onChange(of: session.player.item == nil && !session.songs.active) { _, silent in if silent { router.showPlayer = false } }
         .task(id: session.offline) { if let l = try? await session.client?.libraries() { libraries = l.filter(\.enabled) } }
     }
 
@@ -98,6 +133,7 @@ struct TVSignIn: View {
     @Environment(AppSession.self) private var session
     @AppStorage("server.address") private var address = ""
     @State private var server: URL?
+    @State private var typing = false
     @State private var useKey = false
     @State private var username = ""
     @State private var secret = ""
@@ -127,6 +163,9 @@ struct TVSignIn: View {
                         Button("Cancel") { session.stopChoosing(); fresh = ""; again = ""; problem = nil }
                     }
                     Text("The one you were given is temporary.").font(.caption).foregroundStyle(.secondary)
+                } else if let server, !typing {
+                    TVCodePanel(server: server) { typing = true }
+                    Button("Different server") { self.server = nil; problem = nil }
                 } else if let server {
                     Text("\(server.host ?? "")\(server.port.map { ":\($0)" } ?? "")").font(.headline)
                     Picker("Sign in with", selection: $useKey) { Text("Password").tag(false); Text("API key").tag(true) }.pickerStyle(.segmented)
@@ -142,7 +181,8 @@ struct TVSignIn: View {
                             secret = ""
                             await session.signIn(server, c)
                         } }.disabled(busy || secret.isEmpty || (!useKey && username.isEmpty))
-                        Button("Different server") { self.server = nil; problem = nil }
+                        Button("Use a code instead") { typing = false; problem = nil }
+                        Button("Different server") { self.server = nil; typing = false; problem = nil }
                     }
                     Text("The keyboard also appears on a nearby iPhone or iPad, which makes this quicker.").font(.caption).foregroundStyle(.secondary)
                 } else {

@@ -57,7 +57,7 @@ fun clock(s: Double): String { val t = maxOf(0.0, s).toLong(); val h = t / 3600;
 fun day(at: java.time.Instant): String = java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.MEDIUM).withZone(java.time.ZoneId.systemDefault()).format(at)
 fun length(s: Double): String { val m = (s / 60).toLong(); return if (m >= 60) "${m / 60} hr ${m % 60} min" else "${maxOf(1, m)} min" }
 fun plain(html: String) = Html.fromHtml(html, Html.FROM_HTML_MODE_COMPACT).toString().trim()
-private fun number(d: Double) = if (d % 1.0 == 0.0) d.toLong().toString() else d.toString()
+internal fun number(d: Double) = if (d % 1.0 == 0.0) d.toLong().toString() else d.toString()
 val Muted @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
 
 /** Loads something for a screen, again whenever a key changes, keeping what's there meanwhile. */
@@ -386,8 +386,10 @@ private var lastHome: Pair<TroveClient, HomeData>? = null
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Button({ nav.open(item) }, enabled = item.readerKind != null) { Icon(if (item.mediaType.isAudio) Icons.Filled.PlayArrow else Icons.AutoMirrored.Filled.MenuBook, null); Spacer(Modifier.width(8.dp)); Text(if (item.mediaType.isAudio) (if (going) "Resume" else "Play") else if (going) "Continue" else "Read") }
                     DownloadButton(item)
+                    if (item.mediaType.isAudio) TvButton()
                     Box { FilledTonalIconButton({ menu = true }) { Icon(Icons.Filled.MoreHoriz, "More") }
                         DropdownMenu(menu, { menu = false }) { listOf("finished" to "Mark as finished", "want_to_read" to "Want to read", "unread" to "Mark as not started").forEach { (s, t) -> DropdownMenuItem({ Text(t) }, { act { it.setStatus(id, status = s) } }) }
+                            if (item.mediaType == MediaType.COMIC) session.remote.screens.forEach { tv -> DropdownMenuItem({ Text("Read on ${tv.name}") }, { menu = false; scope.launch { session.remote.pick(tv.id); if (session.remote.send(TvCommand("open", itemId = id))) nav.player = true else failed = session.remote.problem } }) }
                             if (item.mine) DropdownMenuItem({ Text("Delete from my library", color = MaterialTheme.colorScheme.error) }, { menu = false; deleting = true }) } }
                 }
                 Row { val r = item.progress?.rating ?: 0.0; (1..5).forEach { n -> IconButton({ act { it.setStatus(id, rating = n.toDouble()) } }, Modifier.size(40.dp)) { Icon(if (r >= n) Icons.Filled.Star else if (r >= n - .5) Icons.AutoMirrored.Filled.StarHalf else Icons.Outlined.StarOutline, "Rate $n of 5", tint = if (r > 0) Ruby else Muted) } } }
@@ -519,16 +521,18 @@ private var lastHome: Pair<TroveClient, HomeData>? = null
 }
 
 @Composable fun SettingsScreen() {
-    val nav = LocalNav.current; val context = LocalContext.current; var ask by remember { mutableStateOf(false) }
+    val nav = LocalNav.current; val context = LocalContext.current; var tv by remember { mutableStateOf(false) }; var ask by remember { mutableStateOf(false) }
     Page("Settings") { Column(Modifier.verticalScroll(rememberScrollState())) {
         ListItem({ Text("Account") }, trailingContent = { Text(session.user?.name ?: "—") })
         ListItem({ Text("Server") }, supportingContent = { Text(session.client?.base.toString()) }, trailingContent = { Text(if (session.offline) "Can't reach it" else "Connected") })
         ListItem({ Text("Tracking") }, Modifier.clickable { nav.go(Screen.Tracking) }, supportingContent = { Text("Keep MangaUpdates, AniList, Hardcover and others up to date as you read.") })
         ListItem({ Text("My libraries") }, Modifier.clickable { nav.go(Screen.MyLibraries) }, supportingContent = { Text("Add your own books, comics and audiobooks, from this device or Google Drive.") })
         ListItem({ Text("Downloads") }, Modifier.clickable { nav.go(Screen.Downloads) }, trailingContent = { Text(Formatter.formatShortFileSize(context, session.downloads.total)) })
+        ListItem({ Text("Sign in a TV") }, Modifier.clickable { tv = true }, supportingContent = { Text("Approve the code Trove shows on an Apple TV.") })
         ListItem({ Text("Open Trove on the web") }, Modifier.clickable { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(session.client!!.base.toString()))) }, supportingContent = { Text("Libraries, metadata, sources and users are managed there.") })
         ListItem({ Text("Sign out", color = MaterialTheme.colorScheme.error) }, Modifier.clickable { ask = true })
         ListItem({ Text("Version") }, supportingContent = { Text("EPUBs are laid out with epub.js (BSD) and JSZip (MIT).") }, trailingContent = { Text(BuildConfig.VERSION_NAME) })
     } }
+    if (tv) TvCodeDialog { tv = false }
     if (ask) AlertDialog({ ask = false }, { TextButton({ ask = false; session.signOut(false) }) { Text("Sign out, keep downloads") } }, dismissButton = { TextButton({ ask = false; session.signOut(true) }) { Text("Sign out and remove downloads") } }, title = { Text("Sign out of Trove?") })
 }

@@ -78,7 +78,8 @@ class MainActivity : ComponentActivity() {
         }
     }
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); handle(intent) }
-    override fun onStart() { super.onStart(); session.refresh() }
+    override fun onStart() { super.onStart(); session.refresh(); session.remote.start() }
+    override fun onStop() { super.onStop(); session.remote.stop() }
     private fun handle(i: Intent?) {
         val u = i?.data ?: return; if (u.scheme != "trove") return
         // A book picked from a widget.
@@ -102,6 +103,8 @@ class MainActivity : ComponentActivity() {
         // Its page says what's wrong, and has a way to try again.
         else { nav.reading = null; nav.player = false; nav.go(Screen.Detail(id)) }
     }
+    // Signed in after the app was opened.
+    LaunchedEffect(session.client) { session.remote.start() }
     // The widgets on the home screen show your new place.
     LaunchedEffect(session.saves) { if (session.saves > 0) Feed.changed(session.app) }
     CompositionLocalProvider(LocalNav provides nav, LocalFold provides currentFold()) {
@@ -113,11 +116,11 @@ class MainActivity : ComponentActivity() {
                 Column(Modifier.weight(1f)) {
                     Box(Modifier.weight(1f)) { val s = nav.current; holder.SaveableStateProvider("${nav.tabIndex}/${nav.depth}/$s") { ScreenFor(s) } }
                     val bar = if (wide) Modifier.navigationBarsPadding() else Modifier
-                    if (session.player.item != null) MiniPlayer(bar) { nav.player = true } else SongBar(bar) { nav.player = true }
+                    if (session.remote.screen != null) TvBar(bar) { nav.player = true } else if (session.player.item != null) MiniPlayer(bar) { nav.player = true } else SongBar(bar) { nav.player = true }
                     if (!wide) NavigationBar { nav.shown.forEach { i -> val t = Tab.entries[i]; NavigationBarItem(nav.tabIndex == i, { nav.choose(i) }, { Icon(t.icon, null) }, label = { Text(t.label, maxLines = 1) }) } }
                 }
             }
-            if (nav.player) { if (session.player.item == null && session.songs.song != null) SongScreen { nav.player = false } else PlayerScreen { nav.player = false } }
+            if (nav.player) { if (session.remote.screen != null) RemoteScreen { nav.player = false } else if (session.player.item == null && session.songs.song != null) SongScreen { nav.player = false } else PlayerScreen { nav.player = false } }
             nav.reading?.let { (id, kind) ->
                 val close = { nav.reading = null }
                 key(id) { when (kind) { ReaderKind.COMIC, ReaderKind.EPUB -> WebReader(id, kind, { nav.reading = it to ReaderKind.PDF }, close); ReaderKind.PDF -> PdfReader(id, close); ReaderKind.AUDIO -> {} } }

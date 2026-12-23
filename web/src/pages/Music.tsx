@@ -5,9 +5,10 @@ import { Link, NavLink, Route, Routes, useNavigate, useParams, useSearchParams }
 
 import { AddToPlaylist, AlbumCard, Art, ArtistCard, MenuButton, Mosaic, SongList, SongRow } from "../components/MusicParts";
 import {
-  type Album, type AlbumDetail, type Artist, type ArtistDetail, clock, length, music, type MusicHome, musicPlayer,
+  type Album, type AlbumDetail, type Artist, type ArtistDetail, artistPicture, clock, length, music, MUSIC_EVENT, type MusicHome, musicPlayer,
   onLoved, type Playlist, type PlaylistDetail, PLAYLISTS_EVENT, quality, type Song,
 } from "../lib/music";
+import { EditAlbum, EditArtist, FindAlbum } from "../components/MusicEdit";
 import MusicConnect from "./MusicConnect";
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
@@ -24,6 +25,7 @@ function useLoad<T>(load: () => Promise<T>, deps: unknown[]): [T | null, string 
       (e) => { if (mine === turn.current) setError(e instanceof Error ? e.message : "Couldn't load this"); });
   }, deps);
   useEffect(() => { setValue(null); run(); }, [run]);
+  useEffect(() => { window.addEventListener(MUSIC_EVENT, run); return () => window.removeEventListener(MUSIC_EVENT, run); }, [run]);
   return [value, error, setValue, run];
 }
 
@@ -222,7 +224,10 @@ function PlayButtons({ songs, children }: { songs: Song[]; children?: ReactNode 
 
 function AlbumPage() {
   const { id } = useParams();
-  const [album, error] = useLoad<AlbumDetail>(() => music.album(Number(id)), [id]);
+  const [album, error, setAlbum] = useLoad<AlbumDetail>(() => music.album(Number(id)), [id]);
+  const [open, setOpen] = useState<"find" | "edit" | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  useEffect(() => setNote(null), [id]);
   if (!album) return <Wait error={error} />;
   const discs = [...new Set(album.tracks.map((t) => t.disc))];
   const kinds = [...new Set(album.tracks.map(quality))];
@@ -235,8 +240,17 @@ function AlbumPage() {
           <Link className="album-by" to={`/music/by/${album.artist_id}`}>{album.artist}</Link>
           <p className="muted">{[album.genre, album.year, plural(album.tracks.length, "song"), length(album.duration), kinds.length === 1 ? kinds[0] : null].filter(Boolean).join(" · ")}</p>
           <PlayButtons songs={album.tracks} />
+          {album.can_edit && (
+            <div className="row music-actions music-fix">
+              <button onClick={() => setOpen("find")}><Search size={15} /> Find metadata</button>
+              <button onClick={() => setOpen("edit")}><Pencil size={15} /> Edit</button>
+            </div>
+          )}
+          {note && <p className="muted small" role="status">{note}</p>}
         </div>
       </div>
+      {open === "find" && <FindAlbum album={album} onClose={() => setOpen(null)} onDone={(a, n) => { setAlbum(a); setNote(n); setOpen(null); }} />}
+      {open === "edit" && <EditAlbum album={album} onClose={() => setOpen(null)} onDone={(a, n) => { setAlbum(a); setNote(n); setOpen(null); }} />}
       {discs.map((d) => (
         <div key={d}>
           {discs.length > 1 && <h4 className="disc">Disc {d}</h4>}
@@ -251,15 +265,22 @@ function AlbumPage() {
 
 function ArtistPage() {
   const { id } = useParams();
-  const [a, error] = useLoad<ArtistDetail>(() => music.artist(Number(id)), [id]);
+  const [a, error, setArtist] = useLoad<ArtistDetail>(() => music.artist(Number(id)), [id]);
+  const [editing, setEditing] = useState(false);
+  const navigate = useNavigate();
   if (!a) return <Wait error={error} />;
   const all = (sort: string) => music.songs({ artist_id: a.id, sort, limit: 1000 }).then((r) => musicPlayer.play(r.tracks));
   return (
     <>
-      <div className="page-head"><h2>{a.name}</h2></div>
+      <div className="page-head artist-head">{a.picture && <img src={artistPicture(a) ?? ""} alt="" />}<h2>{a.name}</h2></div>
+      {editing && <EditArtist artist={a} onClose={() => setEditing(false)} onDone={(now) => {
+        setEditing(false);
+        if (now.id === a.id) setArtist(now); else navigate(`/music/by/${now.id}`, { replace: true });
+      }} />}
       <div className="row music-actions">
         <button className="primary" onClick={() => void all("artist")}><Play size={15} fill="currentColor" /> Play</button>
         <button onClick={() => void all("random")}><Shuffle size={15} /> Shuffle</button>
+        {a.can_edit && <button onClick={() => setEditing(true)}><Pencil size={15} /> Edit</button>}
       </div>
       {a.top.length > 0 && <Section title="You play these most"><SongList songs={a.top} whose={a.name} /></Section>}
       {a.albums.length > 0 && <Section title="Albums"><div className="grid">{a.albums.map((x) => <AlbumCard key={x.id} album={x} sub={x.year ? String(x.year) : ""} />)}</div></Section>}

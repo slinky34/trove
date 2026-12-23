@@ -76,6 +76,7 @@ class Player(private val session: Session) {
     val forCar by lazy { ChapterPlayer(this) }
 
     fun play(summary: Item, at: Double? = null) {
+        if (session.remote.divert(summary, at)) return
         if (item?.id == summary.id && timeline != null) { at?.let(::seek); resume(); return }
         opening?.cancel()
         opening = session.scope.launch {

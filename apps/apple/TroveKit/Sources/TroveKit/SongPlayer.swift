@@ -34,6 +34,9 @@ public final class SongPlayer {
     /// Turns image data into lock-screen art; the app supplies it so this file needs no UIKit.
     @ObservationIgnored public var makeArtwork: ((Data) -> MPMediaItemArtwork?)?
     @ObservationIgnored var willPlay: (() -> Void)?
+    /// Takes them to the TV instead, when this device is a TV's remote.
+    @ObservationIgnored var divert: (([Song], Int, Bool) -> Bool)?
+    public var airplay: AVPlayer { player }
 
     @ObservationIgnored private let player = AVQueuePlayer()
     @ObservationIgnored private var client: TroveClient?
@@ -119,7 +122,7 @@ public final class SongPlayer {
     // MARK: Starting
 
     public func play(_ songs: [Song], at index: Int = 0, shuffle: Bool = false) {
-        guard !songs.isEmpty, client != nil else { return }
+        guard !songs.isEmpty, client != nil, divert?(songs, index, shuffle) != true else { return }
         finish()
         queue = SongQueue(songs, at: index, shuffle: shuffle)
         retries = 0; skipped = 0
