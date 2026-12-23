@@ -3,7 +3,7 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
-## Unreleased
+## 0.40.1
 
 - **Music on Android** (app 1.7.0): its own tab, gapless playing, a queue that's still there after a restart, and Android Auto with playlists, albums, artists and voice search. Songs heard without a connection are counted once it's back. The iPhone, iPad, Mac and Apple TV apps don't have music yet.
 - Comics: touching the screen to stop a scroll no longer counts as a tap, which jumped most of a screen ahead. A tap that does move the page no longer starts with a small jerk backwards. On the website and in the apps.
