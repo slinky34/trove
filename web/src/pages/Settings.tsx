@@ -22,6 +22,7 @@ import {
   SourcesPanel,
   UsersPanel,
 } from "./SettingsExtra";
+import Oops from "../components/Oops";
 import SsoPanel from "./SsoPanel";
 import { MusicServicesPanel } from "./MusicConnect";
 import PersonalLibrariesPanel from "./PersonalLibrariesPanel";
@@ -140,6 +141,7 @@ export default function SettingsPage({
           })}
         </nav>
         <div className="settings-body">
+          <Oops at={tab}>
           {tab === "libraries" && (
             <>
               <QuickSetup onChanged={onLibrariesChanged} />
@@ -186,6 +188,7 @@ export default function SettingsPage({
               <Integrations isAdmin={user.is_admin} />
             </>
           )}
+          </Oops>
         </div>
       </div>
       <SavedToast />

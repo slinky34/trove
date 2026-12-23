@@ -3,6 +3,11 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
+## 0.40.2
+
+- Settings → Account & metadata opens again. It turned the whole page blank, since 0.36.4.
+- If part of a page breaks, it now says so where it was, and the menus and the rest keep working.
+
 ## 0.40.1
 
 - **Music on Android** (app 1.7.0): its own tab, gapless playing, a queue that's still there after a restart, and Android Auto with playlists, albums, artists and voice search. Songs heard without a connection are counted once it's back. The iPhone, iPad, Mac and Apple TV apps don't have music yet.
