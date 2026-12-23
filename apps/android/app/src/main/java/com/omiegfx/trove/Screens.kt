@@ -137,7 +137,13 @@ private fun LazyListScope.shelf(title: String, list: List<Item>, all: (() -> Uni
     var address by rememberSaveable { mutableStateOf("") }; var server by remember { mutableStateOf<HttpUrl?>(null) }; var sso by remember { mutableStateOf(SsoConfig()) }
     var useKey by remember { mutableStateOf(false) }; var name by rememberSaveable { mutableStateOf("") }; var secret by remember { mutableStateOf("") }; var busy by remember { mutableStateOf(false) }
     fun attempt(work: suspend () -> Unit) { if (busy) return; busy = true; session.notice = null; scope.launch { try { work() } catch (e: TroveError) { session.notice = e.message } finally { busy = false } } }
-    fun find() = attempt { val u = TroveClient.parseAddress(address) ?: throw TroveError(400, "That doesn't look like a server address."); sso = TroveClient.probe(u); server = u }
+    val askHome = HomeNetwork.asker(context); var blocked by remember { mutableStateOf(false) }
+    fun find() = attempt {
+        val u = TroveClient.parseAddress(address) ?: throw TroveError(400, "That doesn't look like a server address.")
+        blocked = false; askHome(u.host)
+        sso = try { TroveClient.probe(u) } catch (e: TroveError) { if (e.offline && HomeNetwork.blocks(context, u.host)) { blocked = true; throw TroveError(0, HomeNetwork.WHY) }; throw e }
+        server = u
+    }
     fun enter() = attempt { val s = server!!; val c = if (useKey) TroveClient.signIn(s, secret.trim()) else TroveClient.signIn(s, name.trim(), secret); secret = ""; session.signIn(s, c) }
     // Room for the keyboard goes outside the scrolling, or the box being typed in ends up behind it.
     Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp), Arrangement.Center, Alignment.CenterHorizontally) {
@@ -170,6 +176,7 @@ private fun LazyListScope.shelf(title: String, list: List<Item>, all: (() -> Uni
                 Button({ enter() }, Modifier.fillMaxWidth(), enabled = !busy && secret.isNotEmpty() && (useKey || name.isNotBlank())) { Text(if (busy) "Signing in…" else "Sign in") }
             }
             session.notice?.let { Text(it, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center) }
+            if (blocked && session.notice != null) OutlinedButton({ HomeNetwork.settings(context) }) { Text("Open settings") }
         }
     }
 }
@@ -194,7 +201,11 @@ private var lastHome: Pair<TroveClient, HomeData>? = null
     Page("Home", { if (!session.offline) HomeStyleButton() }) {
         PullToRefreshBox(pulling, { scope.launch { pulling = true; session.refresh().join(); again(); turn++; delay(400); pulling = false } }, Modifier.fillMaxSize()) {
             if (session.bookshelf && !session.offline) Bookshelf(turn) else LazyColumn(Modifier.fillMaxSize()) {
-                if (session.offline) { item { Text("Can't reach your server. Downloads still work.", Modifier.fillMaxWidth().padding(16.dp).background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(12.dp)).padding(14.dp)) }; shelf("On this phone", session.downloads.saved.values.map { it.item }) }
+                if (session.offline) { item { val context = LocalContext.current
+                    Column(Modifier.fillMaxWidth().padding(16.dp).background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(12.dp)).padding(14.dp)) {
+                        Text(if (session.homeBlocked) "${HomeNetwork.WHY} Downloads still work." else "Can't reach your server. Downloads still work.")
+                        if (session.homeBlocked) TextButton({ HomeNetwork.settings(context) }) { Text("Open settings") }
+                    } }; shelf("On this phone", session.downloads.saved.values.map { it.item }) }
                 data?.let { d ->
                     shelf("Continue", d.going); shelf("New chapters", d.fresh)
                     d.recent.forEach { (l, i) -> shelf("New in ${l.name}", i) { nav.go(Screen.LibraryItems(l)) } }
