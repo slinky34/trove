@@ -3,6 +3,10 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
+## Unreleased
+
+- **Music in CarPlay** (iPhone app 1.7.1): playlists, favourites, artists, albums and what was added lately, with shuffle, repeat, favourite and the queue. With a music library the downloads move into Continue, because a car takes four tabs.
+
 ## 0.40.2
 
 - Settings → Account & metadata opens again. It turned the whole page blank, since 0.36.4.

@@ -23,6 +23,14 @@ final class MusicTests: XCTestCase {
         XCTAssertEqual(SongQueue([1, 2].map { Self.song($0) }, at: 9).index, 1)
         XCTAssertEqual(SongQueue([], at: 0).current, nil)
     }
+    func testCarStretches() {
+        let parts = CarStretch.split(from: 100, count: 5003, into: 12)
+        XCTAssertEqual(parts.count, 12); XCTAssertEqual(parts.map(\.count).reduce(0, +), 5003)
+        XCTAssertEqual(parts.first!.from, 100)
+        for (a, b) in zip(parts, parts.dropFirst()) { XCTAssertEqual(a.from + a.count, b.from) }
+        XCTAssertLessThanOrEqual(parts.map(\.count).max()! - parts.map(\.count).min()!, 1)
+        XCTAssertEqual(CarStretch.split(from: 0, count: 3, into: 12).map(\.count), [1, 1, 1])
+    }
     func testWhatFollows() {
         var q = SongQueue([1, 2].map { Self.song($0) })
         XCTAssertEqual(q.following(.off, onItsOwn: true), 1)

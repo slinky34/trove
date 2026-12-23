@@ -41,7 +41,11 @@ public struct Album: Codable, Sendable, Identifiable, Hashable {
     public let duration: Double?
     public let tracks: [Song]?
 }
-public struct CoverRef: Codable, Sendable, Hashable { public let albumId: Int; public let cover: String }
+public struct CoverRef: Codable, Sendable, Hashable {
+    public let albumId: Int
+    public let cover: String
+    public init(albumId: Int, cover: String) { self.albumId = albumId; self.cover = cover }
+}
 public struct Artist: Codable, Sendable, Identifiable, Hashable {
     public let id: Int
     public let name: String
@@ -163,6 +167,18 @@ public struct SongQueue: Codable, Sendable, Equatable {
         var q = self
         q.list = Array(list[from..<from + most]); q.index = index - from
         return q
+    }
+}
+
+/// Stretches of a list that's too long to show at once.
+public enum CarStretch {
+    public static func split(from: Int, count: Int, into most: Int) -> [(from: Int, count: Int)] {
+        let parts = max(1, min(most, count)), size = count / parts, extra = count % parts
+        var at = from
+        return (0..<parts).map { n in
+            defer { at += size + (n < extra ? 1 : 0) }
+            return (at, size + (n < extra ? 1 : 0))
+        }
     }
 }
 

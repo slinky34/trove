@@ -2,7 +2,7 @@
 import CarPlay
 import TroveKit
 
-/// Trove on the car's screen: what you're listening to, your audiobooks, podcasts and downloads.
+/// Trove on the car's screen: your music, what you're listening to, audiobooks, podcasts and downloads.
 @MainActor
 final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate, @preconcurrency CPNowPlayingTemplateObserver {
     private var car: CPInterfaceController?
@@ -12,8 +12,6 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate, @preconcu
         car = controller
         let now = CPNowPlayingTemplate.shared
         now.add(self)
-        now.upNextTitle = "Chapters"
-        now.updateNowPlayingButtons([CPNowPlayingPlaybackRateButton { [weak self] _ in self?.nextSpeed() }])
         show()
         Task { await session.start() }
         watchSignIn()
@@ -28,16 +26,32 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate, @preconcu
     // MARK: Following the app
 
     private func watchSignIn() {
-        withObservationTracking { _ = session.phase } onChange: { [weak self] in
+        withObservationTracking { _ = session.phase; _ = session.hasMusic } onChange: { [weak self] in
             Task { @MainActor in if let self, self.car != nil { self.show(); self.watchSignIn() } }
         }
     }
 
     private func watchPlayer() {
-        withObservationTracking { _ = session.player.timeline?.chapters.count } onChange: { [weak self] in
+        let songs = session.songs
+        withObservationTracking {
+            _ = session.player.timeline?.chapters.count
+            _ = songs.active; _ = songs.queue.list.count; _ = songs.song.map(songs.loved)
+        } onChange: { [weak self] in
             Task { @MainActor in if let self, self.car != nil { self.watchPlayer() } }
         }
-        CPNowPlayingTemplate.shared.isUpNextButtonEnabled = (session.player.timeline?.chapters.count ?? 0) > 1
+        let now = CPNowPlayingTemplate.shared
+        now.upNextTitle = songs.active ? "Playing Next" : "Chapters"
+        now.isUpNextButtonEnabled = (songs.active ? songs.queue.list.count : session.player.timeline?.chapters.count ?? 0) > 1
+        if songs.active, let song = songs.song {
+            // Shuffle and repeat show what the lock screen is told, which the player keeps right.
+            now.updateNowPlayingButtons([
+                CPNowPlayingShuffleButton { _ in songs.setShuffle(!songs.queue.shuffle) },
+                CPNowPlayingImageButton(image: UIImage(systemName: songs.loved(song) ? "heart.fill" : "heart")!) { _ in if let s = songs.song { songs.love(s, !songs.loved(s)) } },
+                CPNowPlayingRepeatButton { _ in songs.setRepeat(songs.mode == .off ? .all : songs.mode == .all ? .one : .off) },
+            ])
+        } else {
+            now.updateNowPlayingButtons([CPNowPlayingPlaybackRateButton { [weak self] _ in self?.nextSpeed() }])
+        }
     }
 
     private func show() {
@@ -47,14 +61,20 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate, @preconcu
             car?.setRootTemplate(wait, animated: false, completion: nil)
             return
         }
-        let tabs = CPTabBarTemplate(templates: [
-            list("Continue", "play.circle", empty: "Nothing on the go") { s, _ in s.rows(try await s.heard()) },
+        // A car takes four tabs from an audio app, so with music the downloads move into Continue.
+        let books = [
             list("Audiobooks", "headphones", empty: "No audiobooks") { s, _ in try await s.books() },
             list("Podcasts", "dot.radiowaves.left.and.right", empty: "No podcasts") { s, _ in try await s.podcasts() },
-            list("Downloads", "arrow.down.circle", empty: "No downloads") { s, _ in s.rows(s.saved) },
-        ])
-        car?.setRootTemplate(tabs, animated: false, completion: nil)
+        ]
+        let tabs = session.hasMusic
+            ? [list("Music", "music.note", empty: "No music") { s, _ in await s.music() },
+               list("Continue", "play.circle", empty: "Nothing on the go") { s, _ in try await s.heardAndSaved() }] + books
+            : [list("Continue", "play.circle", empty: "Nothing on the go") { s, _ in s.rows(try await s.heard()) }] + books
+                + [downloads()]
+        car?.setRootTemplate(CPTabBarTemplate(templates: Array(tabs.prefix(CPTabBarTemplate.maximumTabCount))), animated: false, completion: nil)
     }
+
+    private func downloads() -> CPListTemplate { list("Downloads", "arrow.down.circle", empty: "No downloads") { s, _ in s.rows(s.saved) } }
 
     // MARK: Lists
 
@@ -93,6 +113,12 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate, @preconcu
 
     private func heard() async throws -> [Item] { try await client().continueItems(limit: 40).filter(\.mediaType.isAudio) }
 
+    /// Downloads come first and don't need the server, so they're there on a road without a signal.
+    private func heardAndSaved() async throws -> [CPListItem] {
+        let kept = saved.isEmpty ? [] : [folder("Downloads", "arrow.down.circle") { $0.downloads() }]
+        do { return kept + rows(try await heard()) } catch { if kept.isEmpty { throw error }; return kept }
+    }
+
     private func books() async throws -> [CPListItem] {
         let libraries = try await client().libraries().filter { $0.mediaType == .audiobook && $0.enabled }
         if libraries.count == 1 { return rows(try await books(in: libraries[0].id)) }
@@ -123,8 +149,8 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate, @preconcu
         }
     }
 
-    private func folder(_ title: String, _ open: @escaping @MainActor (CarScene) -> CPListTemplate) -> CPListItem {
-        let row = CPListItem(text: title, detailText: nil)
+    private func folder(_ title: String, _ symbol: String? = nil, detail: String? = nil, _ open: @escaping @MainActor (CarScene) -> CPListTemplate) -> CPListItem {
+        let row = CPListItem(text: title, detailText: detail, image: symbol.flatMap { UIImage(systemName: $0) })
         row.accessoryType = .disclosureIndicator
         row.handler = { [weak self] _, done in
             if let self { self.car?.pushTemplate(open(self), animated: true, completion: nil) }
@@ -159,16 +185,131 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate, @preconcu
         return image
     }
 
+    // MARK: Music
+
+    private func music() async -> [CPListItem] {
+        var top: [CPListItem] = []
+        let songs = session.songs
+        if let song = songs.song, !songs.playing {
+            let row = CPListItem(text: "Carry On", detailText: "\(song.title) · \(song.artist)", image: UIImage(systemName: "play.fill"))
+            row.handler = { [weak self] _, done in songs.resume(); self?.nowPlaying(); done() }
+            top.append(row)
+        }
+        top += [
+            folder("Playlists", "music.note.list") { $0.playlists() },
+            folder("Favourites", "heart") { s in s.songs("Favourites", empty: "No favourites yet") { try await s.client().songs(.loved, loved: true, limit: 1000).tracks } },
+            folder("Artists", "music.mic") { s in
+                s.pages("Artists", empty: "No artists") { from, n in
+                    let page = try await s.client().artists(offset: from, limit: n)
+                    return (page.total, page.artists.map(\.name), page.artists.enumerated().map { i, a in s.folder(a.name, "music.mic", art: i < 100 ? a.cover : nil) { $0.artist(a) } })
+                }
+            },
+            folder("Albums", "square.stack") { s in
+                s.pages("Albums", empty: "No albums") { from, n in
+                    let page = try await s.client().albums(offset: from, limit: n)
+                    return (page.total, page.albums.map(\.title), s.albums(page.albums))
+                }
+            },
+            folder("Recently Added", "clock") { s in s.list("Recently Added", empty: "No albums") { s, _ in s.albums(try await s.client().albums(.added, limit: 50).albums) } },
+        ]
+        return top
+    }
+
+    private func playlists() -> CPListTemplate {
+        list("Playlists", empty: "No playlists") { s, _ in
+            try await s.client().playlists().map { p in
+                s.folder(p.name, "music.note.list", detail: p.songs == 1 ? "1 song" : "\(p.songs) songs", art: p.covers?.first) { s in
+                    s.songs(p.name, empty: "No songs") { try await s.client().playlist(p.id).entries?.compactMap(\.track) ?? [] }
+                }
+            }
+        }
+    }
+
+    private func artist(_ a: Artist) -> CPListTemplate {
+        list(a.name, empty: "No songs") { s, _ in
+            let found = try await s.client().artist(a.id)
+            let all = s.folder("All Songs", "music.note") { s in
+                s.songs(a.name, empty: "No songs") { try await s.client().songs(.title, artist: a.id, limit: 1000).tracks }
+            }
+            return [all] + s.albums(found.albums + found.appearsOn)
+        }
+    }
+
+    private func albums(_ list: [Album]) -> [CPListItem] {
+        list.enumerated().map { i, a in
+            folder(a.title, "square.stack", detail: a.artist, art: i < 100 ? a.cover.map { CoverRef(albumId: a.id, cover: $0) } : nil) { s in
+                s.songs(a.title, empty: "No songs") { try await s.client().album(a.id).tracks ?? [] }
+            }
+        }
+    }
+
+    private func folder(_ title: String, _ symbol: String, detail: String? = nil, art: CoverRef?, _ open: @escaping @MainActor (CarScene) -> CPListTemplate) -> CPListItem {
+        let row = folder(title, symbol, detail: detail, open)
+        if let art { Task { [weak self, weak row] in if let image = await self?.cover(art) { row?.setImage(image) } } }
+        return row
+    }
+
+    /// Songs to play from any one of them, or shuffled. All of them go in the queue, also those the car has no room to list.
+    private func songs(_ title: String, empty: String, _ load: @escaping @MainActor () async throws -> [Song]) -> CPListTemplate {
+        list(title, empty: empty) { s, _ in
+            let all = try await load(), player = s.session.songs
+            guard !all.isEmpty else { return [] }
+            let mix = CPListItem(text: "Shuffle", detailText: nil, image: UIImage(systemName: "shuffle"))
+            mix.handler = { [weak s] _, done in player.play(all, shuffle: true); s?.nowPlaying(); done() }
+            return [mix] + all.prefix(CPListTemplate.maximumItemCount - 1).enumerated().map { n, song in
+                let row = CPListItem(text: song.title, detailText: song.artist)
+                row.isPlaying = player.active && player.song?.id == song.id
+                row.handler = { [weak s] _, done in player.play(all, at: n); s?.nowPlaying(); done() }
+                return row
+            }
+        }
+    }
+
+    private typealias Page = @MainActor (_ from: Int, _ count: Int) async throws -> (total: Int, names: [String], rows: [CPListItem])
+
+    /// A list too long for the car opens as stretches of the alphabet, "Abba – Björk", as deep as it takes.
+    private func pages(_ title: String, empty: String, from: Int = 0, count: Int? = nil, _ page: @escaping Page) -> CPListTemplate {
+        list(title, empty: empty) { s, _ in
+            let most = min(500, CPListTemplate.maximumItemCount)
+            let first = try await page(from, min(most, count ?? most)), here = count ?? first.total
+            if here <= most { return first.rows }
+            let parts = CarStretch.split(from: from, count: here, into: min(12, most))
+            // Named after its first and last.
+            return try await withThrowingTaskGroup(of: (Int, String).self) { group in
+                for (n, p) in parts.enumerated() {
+                    group.addTask { @MainActor in
+                        let start = try await page(p.from, 1).names.first ?? "", end = try await page(p.from + p.count - 1, 1).names.first ?? ""
+                        return (n, start == end ? start : "\(start) – \(end)")
+                    }
+                }
+                var names: [Int: String] = [:]
+                for try await (n, name) in group { names[n] = name }
+                return parts.enumerated().map { n, p in s.folder(names[n] ?? title) { $0.pages(names[n] ?? title, empty: empty, from: p.from, count: p.count, page) } }
+            }
+        }
+    }
+
+    private static let sleeves = NSCache<NSString, UIImage>()
+    private func cover(_ c: CoverRef) async -> UIImage? {
+        let key = "\(c.albumId)-\(c.cover)" as NSString
+        if let kept = Self.sleeves.object(forKey: key) { return kept }
+        guard let data = try? await session.client?.data("/music/albums/\(c.albumId)/cover", ["w": "300", "v": c.cover]), let image = UIImage(data: data) else { return nil }
+        Self.sleeves.setObject(image, forKey: key)
+        return image
+    }
+
     // MARK: Playing
+
+    private func nowPlaying() {
+        if car?.topTemplate !== CPNowPlayingTemplate.shared { car?.pushTemplate(CPNowPlayingTemplate.shared, animated: true, completion: nil) }
+    }
 
     private func play(_ i: Item) async {
         await session.player.play(i)
         if let problem = session.player.error {
             let ok = CPAlertAction(title: "OK", style: .cancel) { [weak self] _ in self?.car?.dismissTemplate(animated: true, completion: nil) }
             car?.presentTemplate(CPAlertTemplate(titleVariants: [problem], actions: [ok]), animated: true, completion: nil)
-        } else if car?.topTemplate !== CPNowPlayingTemplate.shared {
-            car?.pushTemplate(CPNowPlayingTemplate.shared, animated: true, completion: nil)
-        }
+        } else { nowPlaying() }
     }
 
     private func nextSpeed() {
@@ -176,7 +317,20 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate, @preconcu
         session.player.rate = speeds.first { $0 > session.player.rate + 0.01 } ?? 1
     }
 
+    /// What follows, from the song that's on.
+    private func queue() {
+        let songs = session.songs
+        let rows = songs.queue.list.dropFirst(songs.queue.index).prefix(CPListTemplate.maximumItemCount).map { e in
+            let row = CPListItem(text: e.song.title, detailText: e.song.artist)
+            row.isPlaying = e.key == songs.queue.current?.key
+            row.handler = { [weak self] _, done in songs.jump(e.key); self?.car?.popTemplate(animated: true, completion: nil); done() }
+            return row
+        }
+        car?.pushTemplate(CPListTemplate(title: "Playing Next", sections: [CPListSection(items: Array(rows))]), animated: true, completion: nil)
+    }
+
     func nowPlayingTemplateUpNextButtonTapped(_ template: CPNowPlayingTemplate) {
+        if session.songs.active { return queue() }
         let player = session.player
         guard let chapters = player.timeline?.chapters else { return }
         let current = player.chapterIndex ?? 0
