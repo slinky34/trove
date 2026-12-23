@@ -3,12 +3,18 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
+## Unreleased
+
+- **Music on Android** (app 1.7.0): its own tab, gapless playing, a queue that's still there after a restart, and Android Auto with playlists, albums, artists and voice search. Songs heard without a connection are counted once it's back. The iPhone, iPad, Mac and Apple TV apps don't have music yet.
+- Comics: touching the screen to stop a scroll no longer counts as a tap, which jumped most of a screen ahead. A tap that does move the page no longer starts with a small jerk backwards. On the website and in the apps.
+- Android: the clock and navigation bars no longer stay over a comic or book after you swipe down from the top.
+
 ## 0.40.0
 
 - **Music.** Add a library of the type Music and Trove reads the songs' tags into artists, albums and songs. Play them on the website with a queue, shuffle, repeat, favourites, search and playlists you can share. The next song is loaded early, so one runs into the next with a gap of about two hundredths of a second at most. Files a browser can't play (ALAC, WMA) are converted on the way.
 - **Playlists from elsewhere.** Bring them in from Plex, Spotify, Apple Music and Deezer, and keep them up to date every day. Songs you don't have yet keep their place and join in when their files are added.
 - **Last.fm.** One API key in Settings serves the whole server. Each person connects their own account, and what they play goes to their profile.
-- **Music on Android** (app 1.7.0): its own tab, gapless playing, a queue that's still there after a restart, and Android Auto with playlists, albums, artists and voice search. Songs heard without a connection are counted once it's back. The iPhone, iPad, Mac and Apple TV apps don't have music yet.
+- Music isn't in the phone, tablet and TV apps yet.
 - A reading streak no longer shows 0 in the evening when the server's time zone is behind UTC.
 
 ## 0.39.1

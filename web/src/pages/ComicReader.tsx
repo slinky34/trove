@@ -86,6 +86,11 @@ export default function ComicReader() {
   const [wide, setWide] = useState<Set<number>>(() => new Set());
   const [error, setError] = useState<string | null>(null);
   const strip = useRef<HTMLDivElement | null>(null);
+  /** The move a tap started, and when it last moved the page. */
+  const glide = useRef<{ to: number; direction: number } | null>(null);
+  const glidedAt = useRef(-1000);
+  /** When a finger's scroll last moved the page, in the same clock as events. */
+  const scrolledAt = useRef(-1000);
   const [siblings, setSiblings] = useState<{ prev: number | null; next: number | null; nextLabel: string | null }>({
     prev: null,
     next: null,
@@ -337,14 +342,27 @@ export default function ComicReader() {
     }
     // Animated by hand: smooth scrollBy on a scrolling element is unreliable on iPad Safari.
     const from = el.scrollTop;
-    const to = Math.max(0, Math.min(el.scrollHeight - el.clientHeight, from + direction * el.clientHeight * 0.85));
-    const started = performance.now();
+    // A second tap before the first has finished goes on from where that one was heading.
+    const base = glide.current && glide.current.direction === direction ? glide.current.to : from;
+    const to = Math.max(0, Math.min(el.scrollHeight - el.clientHeight, base + direction * el.clientHeight * 0.85));
+    const mine = { to, direction };
+    glide.current = mine;
+    // Timed from the first frame: a frame's own time can be earlier than now, which started the move backwards.
+    let started: number | null = null;
     const step = (now: number) => {
+      if (glide.current !== mine) return; // a finger took over, or another tap
+      started ??= now;
       const t = Math.min(1, (now - started) / 220);
       el.scrollTop = from + (to - from) * (1 - (1 - t) * (1 - t));
+      glidedAt.current = now;
       if (t < 1) requestAnimationFrame(step);
+      else glide.current = null;
     };
     requestAnimationFrame(step);
+  }
+
+  function onScroll(e: React.UIEvent<HTMLDivElement>) {
+    if (!glide.current && e.timeStamp - glidedAt.current > 50) scrolledAt.current = e.timeStamp;
   }
 
   /** A tap, read from pointer events rather than "click": Safari on iPad doesn't
@@ -355,6 +373,11 @@ export default function ComicReader() {
     return {
       onPointerDown: (e: React.PointerEvent<HTMLDivElement>) => {
         if (!e.isPrimary || (e.pointerType === "mouse" && e.button !== 0)) return;
+        // Touching a page that's still moving stops it. That isn't a tap.
+        if (e.pointerType !== "mouse" && e.timeStamp - scrolledAt.current < 120) {
+          tapStart.current = null;
+          return;
+        }
         tapStart.current = { x: e.clientX, y: e.clientY, at: Date.now(), id: e.pointerId };
       },
       onPointerUp: (e: React.PointerEvent<HTMLDivElement>) => {
@@ -368,6 +391,7 @@ export default function ComicReader() {
       },
       onPointerCancel: () => {
         tapStart.current = null; // the browser took over to scroll
+        glide.current = null;
       },
     };
   }
@@ -560,7 +584,7 @@ export default function ComicReader() {
       )}
 
       {mode === "webtoon" ? (
-        <div className="webtoon" ref={strip} tabIndex={-1} {...tapHandlers(onStripTap)}>
+        <div className="webtoon" ref={strip} tabIndex={-1} onScroll={onScroll} {...tapHandlers(onStripTap)}>
           {Array.from({ length: count }, (_, i) => (
             <img key={i} data-index={i} src={pageUrl(id, i)} alt={`Page ${i + 1}`} loading="lazy" />
           ))}
@@ -579,6 +603,7 @@ export default function ComicReader() {
       ) : (
         <div
           className={`comic-stage fit-${fit}`}
+          onScroll={onScroll}
           {...tapHandlers(onTap)}
           onWheel={onWheel}
           onTouchStart={onTouchStart}
