@@ -6,6 +6,7 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 ## Unreleased
 
 - **Music in CarPlay** (iPhone app 1.7.1): playlists, favourites, artists, albums and what was added lately, with shuffle, repeat, favourite and the queue. With a music library the downloads move into Continue, because a car takes four tabs.
+- **Podcasts without a connection** (apps 1.7.2): download an episode from its row, or the newest five, everything unplayed or the ones you pick from the button at the top of the show. Downloads groups them by show, and what's saved plays with no connection.
 
 ## 0.40.3
 
