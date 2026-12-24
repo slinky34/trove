@@ -3,7 +3,7 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
-## Unreleased
+## 0.42.1
 
 - **Cancel a download**: books, audiobooks and manga that are being fetched have a Cancel button, in Requests and in the Activity list. It stops the download halfway and takes it out of qBittorrent or SABnzbd, with what was downloaded so far. Before, deleting a request only took it off the list and the book still arrived. If it had already finished, Trove says so.
 - **Delete a book, audiobook or comic** from its own page, with its files, in any library. For admins; in your own libraries you could already.
