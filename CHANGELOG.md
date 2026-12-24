@@ -3,6 +3,12 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
+## Unreleased
+
+- **Cancel a download**: books, audiobooks and manga that are being fetched have a Cancel button, in Requests and in the Activity list. It stops the download halfway and takes it out of qBittorrent or SABnzbd, with what was downloaded so far. Before, deleting a request only took it off the list and the book still arrived. If it had already finished, Trove says so.
+- **Delete a book, audiobook or comic** from its own page, with its files, in any library. For admins; in your own libraries you could already.
+- **Where a file is** on the server shows under Files on its page, for admins and in your own libraries.
+
 ## 0.42.0
 
 - **Music has left Trove**, to become an app of its own: the music library and player, downloads for listening offline, playlists from Plex, Spotify, Apple Music and Deezer, Last.fm, and music requests with Lidarr and deemix. Trove is books, audiobooks, podcasts and comics again. Your music files aren't touched. Playlists, favourites, plays and earlier music requests stay in Trove's database, out of sight, so nothing is lost and going back to 0.41.0 brings them back (the server's Spotify and Last.fm keys may need entering again).

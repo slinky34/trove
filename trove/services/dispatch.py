@@ -16,10 +16,11 @@ import re
 from difflib import SequenceMatcher
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from trove.models import Item, Library, MediaRequest, MediaType, Series
+from trove import activity
+from trove.models import Item, Library, MediaRequest, MediaType, Series, SourceFollow
 from trove.services.errors import ServiceError, ServiceNotConnected
 from trove.sources import books, mangadex
 from trove.sources import manga as manga_dl
@@ -150,11 +151,74 @@ async def _manga_search(session: AsyncSession, q: str) -> dict[str, Any]:
 
 async def fulfil(session: AsyncSession, req: MediaRequest) -> None:
     """Start fulfilling an approved request. Never raises: failures become a note."""
+    request_id = req.id
+    if books.is_busy(request_id):
+        return
+    with books.busy(request_id) as entry:
+        try:
+            await _fulfil(session, req, entry)
+        except Exception as exc:  # noqa: BLE001
+            if not entry.get("cancelled"):
+                raise
+            if not isinstance(exc, activity.Cancelled):
+                log.warning("request %s failed while it was being canceled: %s", request_id, exc)
+        if entry.get("cancelled"):
+            await session.rollback()
+            await session.execute(update(MediaRequest).where(MediaRequest.id == request_id, MediaRequest.status != "declined")
+                                  .values(status="canceled", note="Canceled"))
+            await session.commit()
+            if entry.get("client"):  # it took it just as it was canceled: take it out again
+                try:
+                    await books.remove_from_client(await source_settings.load(session), *entry["client"])
+                except books.BookSourceError as exc:
+                    log.warning("couldn't take request %s out again: %s", request_id, exc)
+
+
+# Download clients Trove hands a request to, and then waits for.
+CLIENTS = ("qbittorrent", "sabnzbd")
+
+
+async def cancel(session: AsyncSession, req: MediaRequest, status: str = "canceled", note: str = "Canceled") -> bool:
+    """Stop a request wherever it is. False when its files are in the library already:
+    then it only stops being followed."""
+    running = books.stop(req.id)
+    if running == "saved" or (
+            req.status == "processing" and running is None
+            and ("(imported)" in (req.service or "") or (req.note or "").startswith("Saved "))):
+        req.status = "available"
+        req.note = "It had finished downloading before it was canceled. You can delete it from its own page."
+        await session.commit()
+        return False
+    service, ref, request_id = req.service, req.external_ref, req.id
+    waiting = req.status == "processing" and service in CLIENTS and running is None
+    if req.kind == "manga":
+        # Only what this request started, not a series that was followed before it.
+        for row in list(await session.scalars(select(SourceFollow).where(
+                SourceFollow.request_id == request_id, SourceFollow.created_at >= req.created_at))):
+            await manga_dl.remove_virtual(session, row)
+            await session.delete(row)
+    req.status, req.note = status, note
+    if not waiting:
+        await session.commit()
+        return True
+    # Nothing may import it while the client is asked to drop it.
+    with books.busy(request_id, cancelled=True):
+        await session.commit()
+        try:
+            await books.remove_from_client(await source_settings.load(session), service, ref)
+        except books.BookSourceError as exc:
+            log.warning("couldn't take request %s out of %s: %s", request_id, service, exc)
+            req.note = f"{note}. {service} couldn't be reached, so remove it there too."
+            await session.commit()
+    return True
+
+
+async def _fulfil(session: AsyncSession, req: MediaRequest, entry: dict[str, Any]) -> None:
     payload: dict[str, Any] = json.loads(req.payload) if req.payload else {}
     try:
         if req.kind in ("book", "audiobook"):
             cfg = await source_settings.load(session)
-            await books.fetch(session, cfg, req, payload)
+            await books.fetch(session, cfg, req, payload, entry)
         elif req.kind == "manga":
             cfg = await source_settings.load(session)
             library = await source_settings.manga_library(session)
@@ -175,6 +239,7 @@ async def fulfil(session: AsyncSession, req: MediaRequest) -> None:
                 title=req.title,
                 download_mode=str(payload.get("mode") or "all"),
             )
+            activity.check(entry)  # nothing is committed yet, so the series isn't added
             req.service = "mangadex" if source == "mangadex" else "extension"
             req.external_ref = str(row.id)
             req.status = "processing"
@@ -185,7 +250,11 @@ async def fulfil(session: AsyncSession, req: MediaRequest) -> None:
         req.status, req.note, req.service = "approved", str(exc), None
     except (ServiceError, books.BookSourceError, manga_dl.MangaError) as exc:
         req.status, req.note = "failed", str(exc)[:1000]
+    except activity.Cancelled:
+        raise
     except Exception as exc:  # noqa: BLE001
+        if entry.get("cancelled"):
+            raise
         log.exception("fulfilling request %s failed", req.id)
         req.status, req.note = "failed", f"Unexpected error: {exc}"[:1000]
     session.add(req)
@@ -244,12 +313,16 @@ async def check_requests() -> None:
 
     async with session_scope() as session:
         rows = await session.execute(
-            select(MediaRequest).where(MediaRequest.status.in_(("approved", "processing")))
+            select(MediaRequest.id).where(MediaRequest.status.in_(("approved", "processing")))
         )
         only_free = books.enabled_sources(await source_settings.load(session), "book") == ["gutenberg"]
         asked = False
-        for req in list(rows.scalars()):
+        for request_id in list(rows.scalars()):
             try:
+                # Read afresh: a slow one before it leaves time to cancel or delete this one.
+                req = await session.get(MediaRequest, request_id, populate_existing=True)
+                if req is None or req.status not in ("approved", "processing"):
+                    continue
                 if req.status == "approved":
                     # Project Gutenberg asks apps to go easy: each is looked for there once, one a round.
                     if only_free and req.kind == "book" and req.service is None:
@@ -263,7 +336,7 @@ async def check_requests() -> None:
                 if await in_library(session, req):
                     req.status, req.note = "available", "In your library"
             except Exception:  # noqa: BLE001
-                log.exception("checking request %s failed", req.id)
+                log.exception("checking request %s failed", request_id)
 
 
 async def _can_fulfil(session: AsyncSession, kind: str) -> bool:

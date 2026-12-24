@@ -89,7 +89,7 @@ async def get_activity(session: AsyncSession = Depends(get_session), user: User 
             "kind": "request", "title": r.title,
             "detail": " · ".join(x for x in (r.kind, r.service, r.note) if x),
             "progress": None, "state": "processing", "started": _iso(r.updated_at),
-            "link": "/requests", "cover": r.cover_url,
+            "link": "/requests", "cover": r.cover_url, "cancel": f"/requests/{r.id}/cancel",
         })
 
     snap = activity.snapshot()

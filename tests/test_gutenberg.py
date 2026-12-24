@@ -53,7 +53,7 @@ async def test_search_and_download(site, tmp_path):
     body["book"] = b"<html>slow down</html>"
     with pytest.raises(gutenberg.GutenbergError, match="web page"):
         await gutenberg.download(hit["payload"], tmp_path, "Someone", "Frankenstein")
-    assert not list((tmp_path / "Someone").iterdir())
+    assert not (tmp_path / "Someone").exists()
     with pytest.raises(gutenberg.GutenbergError):
         await gutenberg.download({"number": "../../x"}, tmp_path, "A", "B")
 

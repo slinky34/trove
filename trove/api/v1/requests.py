@@ -167,9 +167,13 @@ async def approve(
     session: AsyncSession = Depends(get_session),
     admin: User = Depends(current_admin),
 ):
+    from trove.sources import books
+
     req = await session.get(MediaRequest, request_id)
     if req is None:
         raise HTTPException(404)
+    if books.is_busy(req.id):
+        raise HTTPException(409, "Trove is still busy with it. Try again in a moment.")
     req.status = "approved"
     req.decided_by = admin.id
     if body and body.note:
@@ -189,10 +193,25 @@ async def decline(
     req = await session.get(MediaRequest, request_id)
     if req is None:
         raise HTTPException(404)
-    req.status = "declined"
     req.decided_by = admin.id
-    req.note = (body.note if body else None) or "Declined"
-    await session.commit()
+    await dispatch.cancel(session, req, "declined", (body.note if body else None) or "Declined")
+    return _out(req, await _names(session))
+
+
+@router.post("/requests/{request_id}/cancel")
+async def cancel_request(
+    request_id: int,
+    session: AsyncSession = Depends(get_session),
+    user: User = Depends(current_user),
+):
+    """Stop it, also halfway through the download. When it had already finished, it comes
+    back as available with a note that says so."""
+    req = await session.get(MediaRequest, request_id)
+    if req is None or (not user.is_admin and req.user_id != user.id):
+        raise HTTPException(404, "Request not found")
+    if req.status not in ("pending", "approved", "processing"):
+        raise HTTPException(409, "There's nothing left to cancel")
+    await dispatch.cancel(session, req)
     return _out(req, await _names(session))
 
 
@@ -208,7 +227,7 @@ async def set_status(
     if req is None:
         raise HTTPException(404)
     status = body.get("status")
-    if status not in ("pending", "approved", "processing", "available", "failed", "declined"):
+    if status not in ("pending", "approved", "processing", "available", "failed", "declined", "canceled"):
         raise HTTPException(400, "Unknown status")
     if status == "available" and req.status != "available":
         req.note = "In your library"
@@ -229,5 +248,7 @@ async def delete_request(
         return
     if not user.is_admin and (req.user_id != user.id or req.status != "pending"):
         raise HTTPException(403, "You can only withdraw your own pending requests")
+    if req.status in ("approved", "processing"):
+        await dispatch.cancel(session, req)
     await session.delete(req)
     await session.commit()

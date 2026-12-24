@@ -159,11 +159,31 @@ async def scan_soon(library_id: int) -> None:
 
 def remove_files(library: Library, paths: list[str]) -> None:
     """Delete an item's files, and the folders left empty by it."""
+    _unlink(Path(library.path).resolve(), [p for p in map(Path, paths) if inside(library, p)])
+
+
+class CantDelete(Exception):
+    """Says why, for the person who asked."""
+
+
+def delete_files(library: Library, paths: list[str]) -> None:
+    """The same for any library, for an admin. Raises CantDelete instead of leaving a file behind unsaid."""
     folder = Path(library.path).resolve()
-    for raw in paths:
-        path = Path(raw)
-        if not inside(library, path):
-            continue
+    if not folder.is_dir():
+        raise CantDelete(f"Trove can't reach the library's folder ({library.path}) right now, so nothing was deleted.")
+    files = [Path(p) for p in paths]
+    for path in files:
+        if folder not in path.resolve().parents:
+            raise CantDelete(f"{path} isn't in the library's folder, so nothing was deleted.")
+    try:
+        _unlink(folder, files)
+    except OSError as exc:
+        raise CantDelete(f"The server couldn't delete the file: {exc.strerror or 'disk error'}. If the library is "
+                         f"mounted read-only (:ro), make it writable. It's in {exc.filename or library.path}") from exc
+
+
+def _unlink(folder: Path, files: list[Path]) -> None:
+    for path in files:
         path.unlink(missing_ok=True)
         for parent in path.resolve().parents:
             if parent == folder or folder not in parent.parents:

@@ -30,6 +30,7 @@ const STATUS_TEXT: Record<MediaRequest["status"], string> = {
   available: "Available",
   failed: "Failed",
   declined: "Declined",
+  canceled: "Canceled",
 };
 
 type Caps = Awaited<ReturnType<typeof api.requestCapabilities>>;
@@ -213,7 +214,7 @@ function RequestList({ rows, user, onChanged }: { rows: MediaRequest[]; user: Us
                 .filter(Boolean)
                 .join(" · ")}
             </div>
-            {r.note && <div className="small">{r.note}</div>}
+            {r.note && r.note !== STATUS_TEXT[r.status] && <div className="small">{r.note}</div>}
             {r.in_library && <div className="small ok">Looks like it's already in the library</div>}
           </div>
           <span className={`badge ${r.status}`}>{STATUS_TEXT[r.status]}</span>
@@ -233,11 +234,14 @@ function RequestList({ rows, user, onChanged }: { rows: MediaRequest[]; user: Us
                 </button>
               </>
             )}
-            {user.is_admin && (r.status === "failed" || r.status === "approved") && (
+            {user.is_admin && ["failed", "approved", "canceled"].includes(r.status) && (
               <button onClick={() => act(() => api.approveRequest(r.id))}>Retry</button>
             )}
             {user.is_admin && ["processing", "approved", "failed", "declined"].includes(r.status) && (
               <button onClick={() => act(() => api.setRequestStatus(r.id, "available"))}>Mark available</button>
+            )}
+            {(r.status === "processing" || r.status === "approved") && (user.is_admin || r.user_id === user.id) && (
+              <button className="danger" onClick={() => act(() => api.cancelRequest(r.id).then((x) => x.status === "available" && alert(x.note)))}>Cancel</button>
             )}
             {(user.is_admin || (r.user_id === user.id && r.status === "pending")) && (
               <button className="icon danger" title="Delete" onClick={() => act(() => api.deleteRequest(r.id))}><Trash2 size={16} /></button>

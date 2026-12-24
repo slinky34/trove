@@ -14,6 +14,7 @@ which ships none. Notes from Shelfmark's implementation:
 
 from __future__ import annotations
 
+import contextlib
 import html
 import logging
 import re
@@ -23,6 +24,8 @@ from typing import Any
 from urllib.parse import urljoin, urlparse
 
 import httpx
+
+from trove import activity
 
 log = logging.getLogger(__name__)
 UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
@@ -218,8 +221,11 @@ def _safe(name: str) -> str:
 
 
 async def download(
-    cfg: dict[str, Any], payload: dict[str, Any], library_root: Path, author: str | None, title: str
+    cfg: dict[str, Any], payload: dict[str, Any], library_root: Path, author: str | None, title: str,
+    entry: dict[str, Any] | None = None,
 ) -> Path:
+    """`entry` is how it's stopped halfway (trove.activity.check). It's marked "saved" once the
+    book is in place, after which stopping is too late."""
     md5 = payload.get("md5")
     if not md5 or not re.fullmatch(r"[0-9a-f]{32}", md5):
         raise DirectError("This result has no file id")
@@ -241,13 +247,15 @@ async def download(
     if url is None:
         raise DirectError("; ".join(errors) or "No source could provide this file")
 
+    activity.check(entry)
     folder = library_root / _safe(author or payload.get("author") or "Unknown Author")
     target = folder / f"{_safe(title)}.{fmt}"
     if target.exists():
         return target
+    tmp = target.with_suffix(target.suffix + ".part")
+    new_folder = not folder.exists()
     try:
         folder.mkdir(parents=True, exist_ok=True)
-        tmp = target.with_suffix(target.suffix + ".part")
         origin = urlparse(url)
         async with _client(f"{origin.scheme}://{origin.netloc}/") as client:
             async with client.stream("GET", url) as r:
@@ -259,13 +267,22 @@ async def download(
                         "rate-limiting or need a challenge); try again later or another mirror"
                     )
                 with tmp.open("wb") as fh:
-                    async for chunk in r.aiter_bytes(1 << 16):
+                    async for chunk in r.aiter_bytes():
+                        activity.check(entry)
                         fh.write(chunk)
+        activity.check(entry)
         tmp.replace(target)
+        if entry is not None:
+            entry["saved"] = True
     except PermissionError as exc:
         raise DirectError(f"Can't write to {folder}. Mount the ebook library read-write.") from exc
     except httpx.HTTPError as exc:
         raise DirectError(f"Download failed: {exc}") from exc
+    finally:
+        with contextlib.suppress(OSError):
+            tmp.unlink(missing_ok=True)
+            if new_folder and not target.exists():
+                folder.rmdir()
     return target
 
 

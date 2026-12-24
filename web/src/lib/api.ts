@@ -79,7 +79,9 @@ export interface ItemDetail extends Item {
   editions?: { id: number; media_type: MediaType; title: string; formats: string[]; narrators: string[] }[];
   chapter_kind: "volume" | "chapter" | "special" | null;
   volume_number: number | null;
-  files: { id: number; fmt: string; size_bytes: number; sequence: number; duration_seconds: number | null; missing: boolean }[];
+  files: { id: number; fmt: string; size_bytes: number; sequence: number; duration_seconds: number | null; missing: boolean; location?: string | null }[];
+  /** You may delete it, with its files. */
+  can_delete?: boolean;
 }
 
 export interface Chapter {
@@ -124,7 +126,7 @@ export interface MediaRequest {
   cover_url: string | null;
   year: string | null;
   source: string | null;
-  status: "pending" | "approved" | "processing" | "available" | "failed" | "declined";
+  status: "pending" | "approved" | "processing" | "available" | "failed" | "declined" | "canceled";
   service: string | null;
   note: string | null;
   user_note: string | null;
@@ -967,6 +969,7 @@ export const api = {
     request<MediaRequest>(`/requests/${id}/decline`, { method: "POST", body: JSON.stringify({ note }) }),
   setRequestStatus: (id: number, status: string) =>
     request<MediaRequest>(`/requests/${id}/status`, { method: "POST", body: JSON.stringify({ status }) }),
+  cancelRequest: (id: number) => request<MediaRequest>(`/requests/${id}/cancel`, { method: "POST" }),
   deleteRequest: (id: number) => request<void>(`/requests/${id}`, { method: "DELETE" }),
 
   // -- built-in sources ----------------------------------------------------
@@ -1068,6 +1071,7 @@ export const api = {
   deleteMyLibrary: (id: number) => request<void>(`/my/libraries/${id}`, { method: "DELETE" }),
   uploadToMyLibrary: (id: number, file: File, name: string, group: string, onProgress: (sent: number) => void) =>
     sendFile(`/my/libraries/${id}/upload`, file, name, group ? { "X-Group": encodeURIComponent(group) } : {}, onProgress),
+  deleteItem: (id: number) => request<void>(`/items/${id}`, { method: "DELETE" }),
   deleteMyItem: (id: number) => request<void>(`/my/items/${id}`, { method: "DELETE" }),
   deleteMySeries: (id: number) => request<void>(`/my/series/${id}`, { method: "DELETE" }),
   drive: () => request<DriveStatus>("/drive"),
@@ -1230,7 +1234,7 @@ export const api = {
     request<KoreaderPrefs>("/koreader/settings", { method: "PUT", body: JSON.stringify(body) }),
   refreshMetadata: (item_ids: number[]) =>
     request<{ queued: number }>("/metadata/items/refresh-metadata", { method: "POST", body: JSON.stringify({ item_ids }) }),
-  cancelActivity: (path: string) => request<{ cancelling: boolean }>(path, { method: "POST" }),
+  cancelActivity: (path: string) => request<{ cancelling?: boolean; status?: string; note?: string | null }>(path, { method: "POST" }),
   findMissingCovers: () => request<{ started: boolean }>("/library-health/covers", { method: "POST" }),
   readingStats: (days = 365) => request<ReadingStats>(`/stats?days=${days}`),
   duplicates: () => request<DuplicateGroup[]>("/duplicates"),
