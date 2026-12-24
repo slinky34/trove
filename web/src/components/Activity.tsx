@@ -71,7 +71,10 @@ export default function ActivityMenu() {
                       onClick={(e) => {
                         e.preventDefault();
                         e.stopPropagation();
-                        void api.cancelActivity(it.cancel!);
+                        api.cancelActivity(it.cancel!)
+                          // A request that had finished already comes back as available, with a note.
+                          .then((r) => r.status === "available" && r.note && alert(r.note))
+                          .catch((err) => alert(err instanceof Error ? err.message : "Couldn't cancel it"));
                       }}
                     >
                       Cancel

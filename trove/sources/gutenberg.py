@@ -7,6 +7,7 @@ more than a person browsing would. So a search is one request, and a download is
 
 from __future__ import annotations
 
+import contextlib
 import re
 import unicodedata
 import xml.etree.ElementTree as ET
@@ -16,7 +17,7 @@ from urllib.parse import urlparse
 
 import httpx
 
-from trove import __version__
+from trove import __version__, activity
 from trove.sources.direct import _safe
 
 SITE = "https://www.gutenberg.org"
@@ -89,7 +90,9 @@ def is_book(result: dict[str, Any], title: str, author: str | None) -> bool:
     return bool(author) and bool({w for w in _words(author) if len(w) > 2} & set(_words(result["creator"])))
 
 
-async def download(payload: dict[str, Any], library_root: Path, author: str | None, title: str) -> Path:
+async def download(payload: dict[str, Any], library_root: Path, author: str | None, title: str,
+                   entry: dict[str, Any] | None = None) -> Path:
+    """`entry`: as in direct.download."""
     try:
         number = int(payload.get("number") or 0)
     except (TypeError, ValueError):
@@ -110,13 +113,15 @@ async def download(payload: dict[str, Any], library_root: Path, author: str | No
         # The newer kind with pictures first, the kind for old readers last.
         best = min(links, key=lambda u: (".noimages" in u, ".epub3" not in u))
         part = target.with_suffix(".epub.part")
+        new_folder = not folder.exists()
         try:
             folder.mkdir(parents=True, exist_ok=True)
             async with client.stream("GET", best) as r:
                 r.raise_for_status()
                 size = 0
                 with part.open("wb") as fh:
-                    async for chunk in r.aiter_bytes(1 << 16):
+                    async for chunk in r.aiter_bytes():
+                        activity.check(entry)
                         size += len(chunk)
                         if size > MOST:
                             raise GutenbergError("That file is too large")
@@ -124,11 +129,17 @@ async def download(payload: dict[str, Any], library_root: Path, author: str | No
             with part.open("rb") as fh:
                 if fh.read(2) != b"PK":
                     raise GutenbergError("Project Gutenberg sent a web page instead of the book; try again later")
+            activity.check(entry)
             part.replace(target)
+            if entry is not None:
+                entry["saved"] = True
         except PermissionError as exc:
             raise GutenbergError(f"Can't write to {folder}. Mount the ebook library read-write.") from exc
         except httpx.HTTPError as exc:
             raise GutenbergError(f"Download failed: {exc}") from exc
         finally:
-            part.unlink(missing_ok=True)
+            with contextlib.suppress(OSError):
+                part.unlink(missing_ok=True)
+                if new_folder and not target.exists():
+                    folder.rmdir()
     return target

@@ -25,6 +25,7 @@ from trove.models import (
     Author,
     Item,
     ItemCredit,
+    Library,
     MediaType,
     ReadingProgress,
     Series,
@@ -241,6 +242,11 @@ async def get_item(
     await check_item_async(session, user, item)
     progress = await _progress_map(session, user.id, [item.id])
     base = _to_out(item, progress.get(item.id))
+    mine = owns_library(user, item.library_id)
+    files = [MediaFileOut.model_validate(f) for f in item.files]
+    if user.is_admin or mine:
+        for out, f in zip(files, item.files, strict=True):
+            out.location = f.path
     return ItemDetail(
         **base.model_dump(),
         description=item.description,
@@ -249,15 +255,42 @@ async def get_item(
         mangaupdates_id=item.mangaupdates_id,
         metadata_locked=item.metadata_locked,
         tags=[t.name for t in item.tags],
-        files=[MediaFileOut.model_validate(f) for f in item.files],
+        files=files,
         chapters=_chapters(item),
         enclosure_url=item.enclosure_url,
         chapter_kind=item.chapter_kind,
         volume_number=item.volume_number,
         editions=await _editions(session, user, item),
         custom_fields=_custom(item),
-        mine=owns_library(user, item.library_id),
+        mine=mine,
+        can_delete=mine or (user.is_admin and bool(files) and item.media_type != MediaType.PODCAST),
     )
+
+
+@router.delete("/items/{item_id}", status_code=204)
+async def delete_item(
+    item_id: int,
+    session: AsyncSession = Depends(get_session),
+    user: User = Depends(current_user),
+) -> None:
+    """Delete a book, audiobook or comic and its files from the server. For admins; everyone
+    else can do it in a library of their own (`/my/items`)."""
+    from trove import userlibs
+    from trove.api.access import check_item_async
+
+    if not user.is_admin:
+        raise HTTPException(403, "Administrator access required")
+    item = await session.get(Item, item_id, options=[selectinload(Item.files)])
+    await check_item_async(session, user, item)
+    if item.media_type == MediaType.PODCAST or not item.files:
+        raise HTTPException(409, "There's no file of its own to delete. Remove it from the podcast or series instead.")
+    library = await session.get(Library, item.library_id)
+    try:
+        await asyncio.to_thread(userlibs.delete_files, library, [f.path for f in item.files])
+    except userlibs.CantDelete as exc:
+        raise HTTPException(409, str(exc)) from exc
+    await session.execute(Item.__table__.delete().where(Item.id == item_id))
+    await session.commit()
 
 
 @router.get("/items/{item_id}/similar", response_model=list[ItemOut])

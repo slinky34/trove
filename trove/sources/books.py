@@ -19,6 +19,8 @@ import asyncio
 import logging
 import re
 import shutil
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -26,6 +28,7 @@ import httpx
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from trove import activity
 from trove.models import Library, MediaRequest
 from trove.sources import audiobookbay, direct, gutenberg
 
@@ -42,6 +45,37 @@ CAT_AUDIOBOOK = [3030]
 
 class BookSourceError(Exception):
     pass
+
+
+# Requests Trove is busy with right now, by id, so one can be stopped halfway.
+# "cancelled": asked to stop. "saved": the files are in the library, too late to stop.
+# "client": the download client that took it, and its name for it there.
+_busy: dict[int, dict[str, Any]] = {}
+
+
+@contextmanager
+def busy(request_id: int, **state: Any) -> Iterator[dict[str, Any]]:
+    entry = _busy[request_id] = dict(state)
+    try:
+        yield entry
+    finally:
+        if _busy.get(request_id) is entry:
+            del _busy[request_id]
+
+
+def is_busy(request_id: int) -> bool:
+    return request_id in _busy
+
+
+def stop(request_id: int) -> str | None:
+    """Stop fetching a request: "stopping", "saved" when it's too late, None if nothing runs."""
+    entry = _busy.get(request_id)
+    if entry is None:
+        return None
+    if entry.get("saved"):
+        return "saved"
+    entry["cancelled"] = True
+    return "stopping"
 
 
 def safe_name(name: str) -> str:
@@ -371,15 +405,18 @@ async def _destination(session: AsyncSession, cfg: dict[str, Any], kind: str) ->
 
 
 async def fetch(
-    session: AsyncSession, cfg: dict[str, Any], req: MediaRequest, payload: dict[str, Any]
+    session: AsyncSession, cfg: dict[str, Any], req: MediaRequest, payload: dict[str, Any],
+    entry: dict[str, Any] | None = None,
 ) -> None:
+    """Raises activity.Cancelled when `entry` (see `busy`) was asked to stop."""
     library = await _destination(session, cfg, req.kind)
+    activity.check(entry)
     source = payload.get("source")
     if source == "libgen":
         req.status, req.service, req.note = "processing", source, "Downloading…"
         await session.commit()
         try:
-            target = await direct.download(cfg, payload, Path(library.path), req.creator, req.title)
+            target = await direct.download(cfg, payload, Path(library.path), req.creator, req.title, entry)
         except direct.DirectError as exc:
             raise BookSourceError(str(exc)) from exc
         req.note = f"Saved {target.name}"
@@ -390,7 +427,7 @@ async def fetch(
         req.status, req.service, req.note = "processing", source, "Downloading…"
         await session.commit()
         try:
-            target = await gutenberg.download(payload, Path(library.path), req.creator, req.title)
+            target = await gutenberg.download(payload, Path(library.path), req.creator, req.title, entry)
         except gutenberg.GutenbergError as exc:
             raise BookSourceError(str(exc)) from exc
         req.note = f"Saved {target.name}"
@@ -404,10 +441,13 @@ async def fetch(
             magnet = await audiobookbay.magnet_for(cfg, payload.get("detail_url") or "", payload.get("title") or req.title)
         except audiobookbay.AbbError as exc:
             raise BookSourceError(str(exc)) from exc
+        activity.check(entry)
         async with _Qbit(cfg) as qb:
             await qb.add({"magnet": magnet}, tag=f"trove-{req.id}")
         req.service, req.external_ref = "qbittorrent", f"trove-{req.id}"
         req.status, req.note = "processing", "Sent to qbittorrent (AudiobookBay)"
+        if entry is not None:
+            entry["client"] = (req.service, req.external_ref)
         return
     if source == "prowlarr":
         _check_prowlarr_payload(cfg, payload)
@@ -422,6 +462,8 @@ async def fetch(
         else:
             raise BookSourceError(f"Unknown download protocol {protocol!r}")
         req.status, req.note = "processing", f"Sent to {req.service}"
+        if entry is not None:
+            entry["client"] = (req.service, req.external_ref)
         return
     # A request without a picked file (typed in, or picked from the Open Library
     # catalogue): search the download sources and take the best match.
@@ -441,7 +483,7 @@ async def fetch(
         raise ServiceNotConnected(NOT_FREE)
     if not results:
         raise BookSourceError("No download found. " + "; ".join(errors))
-    await fetch(session, cfg, req, results[0]["payload"])
+    await fetch(session, cfg, req, results[0]["payload"], entry)
 
 
 def _check_prowlarr_payload(cfg: dict[str, Any], payload: dict[str, Any]) -> None:
@@ -543,6 +585,29 @@ class _Qbit:
         r = await self.client.get(f"{self.base}/api/v2/torrents/info", params={"tag": tag})
         r.raise_for_status()
         return r.json()
+
+    async def remove(self, tag: str) -> None:
+        """Take out what Trove added under this tag, with what was downloaded of it."""
+        hashes = [t["hash"] for t in await self.by_tag(tag) if t.get("hash")]
+        if hashes:
+            r = await self.client.post(f"{self.base}/api/v2/torrents/delete",
+                                       data={"hashes": "|".join(hashes), "deleteFiles": "true"})
+            r.raise_for_status()
+
+
+async def remove_from_client(cfg: dict[str, Any], service: str | None, ref: str | None) -> None:
+    """Take a canceled request out of the download client, files included."""
+    if not ref:
+        return
+    try:
+        if service == "qbittorrent" and cfg.get("qbittorrent_url"):
+            async with _Qbit(cfg) as qb:
+                await qb.remove(ref)
+        elif service == "sabnzbd" and cfg.get("sabnzbd_url"):
+            for mode in ("queue", "history"):
+                await _sab(cfg, {"mode": mode, "name": "delete", "value": ref, "del_files": 1})
+    except (httpx.HTTPError, ValueError) as exc:
+        raise BookSourceError(f"{service} didn't answer as expected: {exc}") from exc
 
 
 # -- SABnzbd -------------------------------------------------------------------------
@@ -646,6 +711,17 @@ def import_download(
     return len(wanted)
 
 
+async def _still_wanted(session: AsyncSession, req: MediaRequest) -> bool:
+    """False when it was canceled or deleted while the download client was asked about it.
+    It's then let go of, so what was learned about it isn't written over that."""
+    with session.no_autoflush:
+        status = await session.scalar(select(MediaRequest.status).where(MediaRequest.id == req.id))
+    if status == "processing" and not is_busy(req.id):
+        return True
+    session.expunge(req)
+    return False
+
+
 async def poll_clients() -> None:
     from trove.db import session_scope
     from trove.sources import settings as source_settings
@@ -661,6 +737,8 @@ async def poll_clients() -> None:
         for req in list(rows.scalars()):
             try:
                 done_path = await _finished_path(cfg, req)
+                if not await _still_wanted(session, req):
+                    continue
                 if done_path is None:
                     continue
                 local = _local(cfg, done_path)
@@ -672,15 +750,20 @@ async def poll_clients() -> None:
                     )
                     continue
                 library = await _destination(session, cfg, req.kind)
-                count = await asyncio.to_thread(
-                    import_download, local, library, req.kind, req.creator, req.title
-                )
-                req.service = f"{req.service} (imported)"
-                req.note = f"Imported {count} file(s) into {library.name}"
-                await session.commit()
+                if is_busy(req.id):  # being canceled this very moment
+                    session.expunge(req)
+                    continue
+                with busy(req.id, saved=True):
+                    count = await asyncio.to_thread(
+                        import_download, local, library, req.kind, req.creator, req.title
+                    )
+                    req.service = f"{req.service} (imported)"
+                    req.note = f"Imported {count} file(s) into {library.name}"
+                    await session.commit()
                 await _rescan(library.id)
             except BookSourceError as exc:
-                req.status, req.note = "failed", str(exc)
+                if await _still_wanted(session, req):
+                    req.status, req.note = "failed", str(exc)
             except Exception:  # noqa: BLE001
                 log.exception("checking download for request %s failed", req.id)
 

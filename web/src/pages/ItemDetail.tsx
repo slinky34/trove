@@ -45,10 +45,12 @@ export default function ItemDetailPage({ user }: { user: User }) {
   const navigate = useNavigate();
   const mayEdit = canEdit || Boolean(item?.mine);
 
-  async function removeMine() {
-    if (!item || !confirm(`Delete “${item.title}” from your library? Its file is deleted from the server too.`)) return;
+  async function remove() {
+    if (!item) return;
+    const n = item.files.length;
+    if (!confirm(`Delete “${item.title}”? ${n > 1 ? `Its ${n} files are` : "Its file is"} deleted from the server too. This can't be undone.`)) return;
     try {
-      await api.deleteMyItem(item.id);
+      await (item.mine ? api.deleteMyItem(item.id) : api.deleteItem(item.id));
       navigate(`/library/${item.library_id}`, { replace: true });
     } catch (err) {
       setNote(err instanceof ApiError ? err.message : "Couldn't delete it");
@@ -278,7 +280,7 @@ export default function ItemDetailPage({ user }: { user: User }) {
             {mayEdit && <button onClick={() => setDialog("edit")}><Pencil size={16} /> Edit</button>}
             {mayEdit && <button onClick={() => setDialog("find")}><Search size={16} /> Find metadata</button>}
             {mayEdit && <button className="icon" title="Refresh metadata from its source" onClick={() => void refresh()}><RefreshCw size={16} /></button>}
-            {item.mine && <button className="icon danger" title="Delete from your library" aria-label="Delete from your library" onClick={() => void removeMine()}><Trash2 size={16} /></button>}
+            {(item.can_delete || item.mine) && <button className="danger" onClick={() => void remove()}><Trash2 size={16} /> Delete</button>}
           </div>
           <TrackingToggle itemId={item.id} media={item.media_type} libraryId={item.library_id} />
           {item.media_type === "audiobook" && <AudioTools item={item} isAdmin={user.is_admin} onChanged={() => setVersion((v) => v + 1)} />}
@@ -420,6 +422,7 @@ export default function ItemDetailPage({ user }: { user: User }) {
                 <div key={f.id} className="small" style={{ padding: "6px 0", borderTop: "1px solid var(--border)" }}>
                   <span className="badge" style={{ textTransform: "uppercase" }}>{f.fmt}</span>{" "}
                   <span className="muted">{(f.size_bytes / 1048576).toFixed(1)} MB{f.missing ? " · missing" : ""}</span>
+                  {f.location && <div className="muted" style={{ overflowWrap: "anywhere", marginTop: 4 }}>{f.location}</div>}
                 </div>
               ))}
             </>

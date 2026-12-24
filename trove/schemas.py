@@ -161,6 +161,8 @@ class MediaFileOut(ORMModel):
     duration_seconds: float | None
     page_count: int | None
     missing: bool
+    # Where it is on the server. Only for admins and the owner of a personal library.
+    location: str | None = None
 
 
 class ProgressOut(ORMModel):
@@ -220,6 +222,8 @@ class ItemDetail(ItemOut):
     custom_fields: dict[str, str] = {}
     # In a library of your own: you may edit it, and delete it with its files.
     mine: bool = False
+    # You may delete it, with its files.
+    can_delete: bool = False
 
 
 class ItemUpdate(BaseModel):
