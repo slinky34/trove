@@ -29,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 
 val Ruby = Color(0xFFFA2D48)
@@ -72,7 +73,7 @@ class MainActivity : ComponentActivity() {
                     when (session.phase) {
                         Session.Phase.STARTING -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
                         Session.Phase.SIGNED_OUT -> SignInScreen()
-                        Session.Phase.READY -> Main { if (Build.VERSION.SDK_INT >= 33) ask.launch(Manifest.permission.POST_NOTIFICATIONS) }
+                        Session.Phase.READY -> if (homeAsked()) Main { if (Build.VERSION.SDK_INT >= 33) ask.launch(Manifest.permission.POST_NOTIFICATIONS) }
                     }
                 }
             }
@@ -89,6 +90,14 @@ class MainActivity : ComponentActivity() {
         when (u.host) { "sso" -> session.finishSso(code, error); "drive" -> session.finishDrive(code, error); else -> return }
         i.data = null
     }
+}
+
+/** Android 17 asks about the home network first, or every screen would open on a server it can't reach. */
+@Composable private fun homeAsked(): Boolean {
+    val context = LocalContext.current; val ask = HomeNetwork.asker(context)
+    var done by remember { mutableStateOf(session.askedHome || HomeNetwork.allowed(context)) }
+    LaunchedEffect(Unit) { if (!done) { session.client?.let { ask(it.base.host) }; session.refresh(); done = true } }
+    return done
 }
 
 @OptIn(ExperimentalLayoutApi::class)
