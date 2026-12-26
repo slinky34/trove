@@ -82,6 +82,15 @@ final class TroveKitTests: XCTestCase {
         XCTAssertTrue(client().url("/items", ["q": "C++ & co"]).absoluteString.hasSuffix("q=C%2B%2B%20%26%20co"))
     }
 
+    func testATagIsAskedForByItsWholeName() async throws {
+        let c = client()
+        Stub.answer = { _ in (200, #"{"total":0,"items":[]}"#) }
+        _ = try await c.items(tag: "Fiction, romance & more")
+        let q = URLComponents(url: Stub.seen.last!.url!, resolvingAgainstBaseURL: false)!.queryItems!
+        XCTAssertEqual(q.first { $0.name == "tags" }?.value, "Fiction, romance & more")
+        XCTAssertFalse(q.contains { $0.name == "library_id" })
+    }
+
     func testDates() {
         XCTAssertEqual(TroveJSON.parseDate("2026-12-21T21:19:54.500000")!.timeIntervalSince(TroveJSON.parseDate("2026-12-21T21:19:54Z")!), 0.5, accuracy: 0.001)
         XCTAssertEqual(TroveJSON.parseDate("2026-12-21T16:19:54-05:00"), TroveJSON.parseDate("2026-12-21T21:19:54"))

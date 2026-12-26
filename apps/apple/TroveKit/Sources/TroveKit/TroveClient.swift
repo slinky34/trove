@@ -357,10 +357,10 @@ public final class TroveClient: Sendable {
     public func item(_ id: Int) async throws -> Item { try await get("/items/\(id)") }
     public func similar(_ id: Int) async throws -> [Item] { try await get("/items/\(id)/similar") }
 
-    public func items(library: Int? = nil, series: Int? = nil, type: MediaType? = nil, q: String? = nil, sort: String = "title",
+    public func items(library: Int? = nil, series: Int? = nil, type: MediaType? = nil, tag: String? = nil, q: String? = nil, sort: String = "title",
                       order: String = "asc", status: String? = nil, collapse: Bool = true, offset: Int = 0, limit: Int = 60) async throws -> ItemPage {
         try await get("/items", ["library_id": library.map(String.init), "series_id": series.map(String.init), "media_type": type?.rawValue,
-                                 "q": q, "sort": sort, "order": order, "statuses": status,
+                                 "tags": tag, "q": q, "sort": sort, "order": order, "statuses": status,
                                  "collapse_series": collapse ? "true" : nil, "offset": "\(offset)", "limit": "\(limit)"])
     }
     /// Every episode of a show, newest first.

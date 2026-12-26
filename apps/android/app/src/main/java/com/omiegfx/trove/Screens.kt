@@ -239,7 +239,10 @@ private var lastHome: Pair<TroveClient, HomeData>? = null
     if (library.mediaType == MediaType.PODCAST) { PodcastsScreen(library); return }
     // Comics open as their series, the way Trove's web pages do.
     val comic = library.mediaType == MediaType.COMIC; var each by rememberSaveable { mutableStateOf(false) }
-    if (comic && !each) { SeriesLibraryScreen(library) { each = true }; return }
+    if (comic && !each) SeriesLibraryScreen(library) { each = true } else TitlesScreen(library, back = if (comic) ({ each = false }) else null)
+}
+/** Every title in a library, or with a tag. `back` goes back to a comic library's series. */
+@Composable fun TitlesScreen(library: Library? = null, tag: String? = null, back: (() -> Unit)? = null) {
     val scope = rememberCoroutineScope(); var sort by rememberSaveable { mutableStateOf("title") }; var status by rememberSaveable { mutableStateOf("") }; var menu by remember { mutableStateOf(false) }
     var list by remember { mutableStateOf<List<Item>?>(null) }; var total by remember { mutableIntStateOf(Int.MAX_VALUE) }; var busy by remember { mutableStateOf(false) }; var problem by remember { mutableStateOf<String?>(null) }
     suspend fun more(fresh: Boolean) {
@@ -247,15 +250,15 @@ private var lastHome: Pair<TroveClient, HomeData>? = null
         if (!fresh && (busy || have.size >= total)) return
         busy = true
         try {
-            val p = session.client!!.items(library = library.id, sort = sort, order = if (sort == "title") "asc" else "desc", status = status.ifEmpty { null }, collapse = !comic, offset = have.size)
+            val p = session.client!!.items(library = library?.id, tag = tag, sort = sort, order = if (sort == "title") "asc" else "desc", status = status.ifEmpty { null }, collapse = back == null, offset = have.size)
             val ids = have.mapTo(HashSet()) { it.id }; val new = p.items.filter { it.id !in ids }
             list = have + new; total = if (new.isEmpty()) have.size else p.total; problem = null
         } catch (e: TroveError) { problem = e.message } finally { busy = false }
     }
     LaunchedEffect(sort, status, session.changes) { list = null; more(true) }
-    Page(library.name, { Box { IconButton({ menu = true }) { Icon(Icons.Filled.FilterList, "Sort and filter") }
+    Page(library?.name ?: tag ?: "", { Box { IconButton({ menu = true }) { Icon(Icons.Filled.FilterList, "Sort and filter") }
         DropdownMenu(menu, { menu = false }) {
-            if (comic) { DropdownMenuItem({ Text("Show as series") }, { each = false; menu = false }); HorizontalDivider() }
+            if (back != null) { DropdownMenuItem({ Text("Show as series") }, { back(); menu = false }); HorizontalDivider() }
             listOf("title" to "Title", "updated" to "Recently updated", "added" to "Recently added", "published" to "Published").forEach { (k, t) -> DropdownMenuItem({ Text(t) }, { sort = k; menu = false }, leadingIcon = { if (sort == k) Icon(Icons.Filled.Check, "Selected") }) }
             HorizontalDivider()
             listOf("" to "Everything", "reading" to "In progress", "unread" to "Not started", "finished" to "Finished", "want_to_read" to "Want to read").forEach { (k, t) -> DropdownMenuItem({ Text(t) }, { status = k; menu = false }, leadingIcon = { if (status == k) Icon(Icons.Filled.Check, "Selected") }) }
@@ -417,6 +420,7 @@ private var lastHome: Pair<TroveClient, HomeData>? = null
                 val size = item.files.filter { !it.missing }.sumOf { it.sizeBytes }
                 listOf("Length" to item.durationSeconds?.takeIf { it > 0 }?.let(::length), "Pages" to item.pageCount?.toString(), "Publisher" to item.publisher, "Language" to item.language?.let { Locale.forLanguageTag(it).displayLanguage },
                     "Format" to item.formats.joinToString(", ") { it.uppercase() }, "Size" to size.takeIf { it > 0 }?.let { Formatter.formatShortFileSize(context, it) }).filter { !it.second.isNullOrEmpty() }.forEach { (k, v) -> Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) { Text(k); Text(v!!, color = Muted) } }
+                if (item.tags.isNotEmpty()) { Text("Tags"); Tags(item.tags) }
             } }
             shelf("More like this", similar ?: emptyList())
           } }
@@ -427,6 +431,15 @@ private var lastHome: Pair<TroveClient, HomeData>? = null
     }
     if (deleting) ConfirmDelete("Delete “${item?.title}”?", "Its file is deleted from the server too, and can't be brought back.", { deleting = false }) { scope.launch { try { session.client!!.deleteMyItem(id); nav.back(); session.changes++ } catch (e: TroveError) { failed = e.message } } }
     failed?.let { AlertDialog({ failed = null }, { TextButton({ failed = null }) { Text("OK") } }, title = { Text("That didn't work") }, text = { Text(it) }) }
+}
+
+/** Each tag opens everything that has it. */
+@Composable private fun Tags(names: List<String>, modifier: Modifier = Modifier) {
+    val nav = LocalNav.current; var all by rememberSaveable(names) { mutableStateOf(false) }; val list = names.distinct(); val few = 12
+    FlowRow(modifier, Arrangement.spacedBy(8.dp)) {
+        (if (all || list.size <= few + 1) list else list.take(few)).forEach { t -> AssistChip({ nav.go(Screen.Tagged(t)) }, { Text(t, maxLines = 1, overflow = TextOverflow.Ellipsis) }) }
+        if (!all && list.size > few + 1) TextButton({ all = true }) { Text("${list.size - few} more") }
+    }
 }
 
 /** A description, three lines at first. Tap it for the rest. */
@@ -475,12 +488,13 @@ private var lastHome: Pair<TroveClient, HomeData>? = null
                 Cover(if (s.hasCover) session.client?.seriesCover(id) else null, s.name, (s.mediaType ?: MediaType.COMIC).coverRatio, Modifier.width(120.dp), 12.dp)
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(s.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold); if (s.writers.isNotEmpty()) Text(s.writers.take(3).joinToString(", "), color = Muted)
-                    Text("${s.readCount} of ${s.itemCount} read", color = Muted); if (s.genres.isNotEmpty()) Text(s.genres.take(5).joinToString(" · "), color = Muted, style = MaterialTheme.typography.bodySmall)
+                    Text("${s.readCount} of ${s.itemCount} read", color = Muted)
                     s.continueItemId?.let { Button({ open(it) }) { Text((if (s.readCount == 0 && s.readingOrder.none { (it.progress?.percent ?: 0.0) > 0 }) "Start " else "Continue ") + (s.continueLabel ?: "")) } }
                 }
             } }
             item { TrackingToggle("series/$id", s.mediaType ?: MediaType.COMIC, s.libraryId, Modifier.padding(horizontal = 16.dp)) }
             s.description?.takeIf { it.isNotEmpty() }?.let { item { Blurb(plain(it), Modifier.padding(horizontal = 16.dp)) } }
+            if (s.genres.isNotEmpty()) item { Tags(s.genres, Modifier.padding(16.dp, 8.dp)) }
           }
           val parts: LazyListScope.() -> Unit = {
             listOf((if (s.mediaType == MediaType.COMIC) "Volumes" else "Books") to s.volumes, "Chapters" to s.chapters, "Extras" to s.specials).forEach { (title, list) -> if (list.isNotEmpty()) {

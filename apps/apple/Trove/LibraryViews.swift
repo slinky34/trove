@@ -112,11 +112,12 @@ struct SeriesLibraryView: View {
     }
 }
 
-/// Every title in a library, a page at a time.
+/// Every title in a library, or with a tag, a page at a time.
 struct TitlesView: View {
     @Environment(AppSession.self) private var session
     @Environment(Router.self) private var router
-    let library: Library
+    var library: Library?
+    var tag: String?
     var each: Binding<Bool>?
     @State private var items: [Item] = []
     @State private var total: Int?
@@ -140,10 +141,10 @@ struct TitlesView: View {
             if items.isEmpty {
                 if let problem { Problem(message: problem) { Task { await reload() } } }
                 else if total == nil { ProgressView() }
-                else { ContentUnavailableView("Nothing matches", systemImage: library.mediaType.symbol) }
+                else { ContentUnavailableView("Nothing matches", systemImage: library?.mediaType.symbol ?? "tag") }
             }
         }
-        .navigationTitle(library.name)
+        .navigationTitle(library?.name ?? tag ?? "")
         .toolbar {
             Menu("Sort and filter", systemImage: "line.3.horizontal.decrease.circle") {
                 if let each { ShowAs(each: each) }
@@ -170,7 +171,7 @@ struct TitlesView: View {
         loading = true
         let mine = generation
         do {
-            let page = try await client.items(library: library.id, sort: sort, order: sort == "title" ? "asc" : "desc", status: status.isEmpty ? nil : status, collapse: each == nil, offset: items.count)
+            let page = try await client.items(library: library?.id, tag: tag, sort: sort, order: sort == "title" ? "asc" : "desc", status: status.isEmpty ? nil : status, collapse: each == nil, offset: items.count)
             guard mine == generation else { return }
             let have = Set(items.map(\.id))
             let new = page.items.filter { !have.contains($0.id) }

@@ -7,6 +7,7 @@ in the library filter bar can also be saved as a shelf, and vice versa.
 from __future__ import annotations
 
 import datetime as dt
+import re
 from typing import Any
 
 from sqlalchemy import and_, exists, func, or_, select
@@ -59,7 +60,9 @@ def conditions(user_id: int, f: dict[str, Any]) -> list[ColumnElement]:
     series_ids = [int(x) for x in _list(f.get("series_ids"))]
     if series_ids:
         out.append(Item.series_id.in_(series_ids))
-    tags = _list(f.get("tags"))
+    tags = f.get("tags")
+    # A comma with a space after it is part of a name, like "Fiction, romance".
+    tags = [t for t in re.split(r",(?!\s)", tags) if t.strip()] if isinstance(tags, str) else _list(tags)
     if tags:
         out.append(Item.id.in_(
             select(item_tags.c.item_id).join(Tag, Tag.id == item_tags.c.tag_id).where(Tag.name.in_(tags))

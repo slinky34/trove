@@ -134,9 +134,49 @@ struct ItemView: View {
             ("Length", item.durationSeconds.map { $0 > 0 ? length($0) : "" } ?? ""), ("Pages", item.pageCount.map(String.init) ?? ""),
             ("Publisher", item.publisher ?? ""), ("Published", item.publishedAt?.formatted(date: .abbreviated, time: .omitted) ?? ""),
             ("Language", item.language.flatMap { Locale.current.localizedString(forLanguageCode: $0) ?? $0 } ?? ""),
-            ("Format", item.formats.map { $0.uppercased() }.joined(separator: ", ")), ("Size", size > 0 ? size.formatted(.byteCount(style: .file)) : ""),
-            ("Tags", (item.tags ?? []).prefix(8).joined(separator: ", "))].filter { !$0.1.isEmpty }
-        return VStack(spacing: 8) { ForEach(rows, id: \.0) { r in LabeledContent(r.0, value: r.1) } }
+            ("Format", item.formats.map { $0.uppercased() }.joined(separator: ", ")), ("Size", size > 0 ? size.formatted(.byteCount(style: .file)) : "")].filter { !$0.1.isEmpty }
+        return VStack(spacing: 8) { ForEach(rows, id: \.0) { r in LabeledContent(r.0, value: r.1) }
+            if let t = item.tags, !t.isEmpty { VStack(alignment: .leading, spacing: 8) { Text("Tags"); Tags(names: t) }.frame(maxWidth: .infinity, alignment: .leading) }
+        }
+    }
+}
+
+/// Each tag opens everything that has it.
+struct Tags: View {
+    @Environment(Router.self) private var router
+    let names: [String]
+    @State private var all = false
+    private static let few = 12
+    var body: some View {
+        // The same tag can come from two places.
+        let list = names.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
+        Flow {
+            ForEach(all || list.count <= Self.few + 1 ? list : Array(list.prefix(Self.few)), id: \.self) { t in
+                Button { router.spot.go(.tag(t)) } label: { Text(t).lineLimit(1) }.accessibilityHint("Shows everything with this tag")
+            }
+            if !all, list.count > Self.few + 1 { Button("\(list.count - Self.few) more") { all = true }.tint(.secondary) }
+        }
+        .buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.small)
+    }
+}
+
+/// Side by side, carrying on underneath when a row is full.
+struct Flow: Layout {
+    var gap: CGFloat = 8
+    private func places(_ width: CGFloat, _ views: Subviews) -> ([CGRect], CGSize) {
+        var x: CGFloat = 0, y: CGFloat = 0, row: CGFloat = 0, widest: CGFloat = 0, out: [CGRect] = []
+        for v in views {
+            var s = v.sizeThatFits(.unspecified)
+            if s.width > width { s = v.sizeThatFits(.init(width: width, height: nil)) }
+            if x > 0, x + s.width > width { x = 0; y += row + gap; row = 0 }
+            out.append(CGRect(origin: CGPoint(x: x, y: y), size: s))
+            x += s.width + gap; row = max(row, s.height); widest = max(widest, x - gap)
+        }
+        return (out, CGSize(width: widest, height: y + row))
+    }
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { places(proposal.width ?? .infinity, subviews).1 }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (v, r) in zip(subviews, places(bounds.width, subviews).0) { v.place(at: CGPoint(x: bounds.minX + r.minX, y: bounds.minY + r.minY), proposal: .init(r.size)) }
     }
 }
 
@@ -264,7 +304,6 @@ struct SeriesView: View {
                             Text(s.name).font(.title2.bold())
                             if !s.writers.isEmpty { Text(s.writers.prefix(3).joined(separator: ", ")).foregroundStyle(.secondary) }
                             Text("\(s.readCount) of \(s.itemCount) read").font(.subheadline).foregroundStyle(.secondary)
-                            if !s.genres.isEmpty { Text(s.genres.prefix(5).joined(separator: " · ")).font(.caption).foregroundStyle(.secondary) }
                             if parts { start(s) }
                         }
                     }
@@ -272,6 +311,7 @@ struct SeriesView: View {
                     if !parts { start(s) }
                     TrackingToggle(what: .series(id), media: s.mediaType ?? .comic, library: s.libraryId)
                     if let d = s.description, !d.isEmpty { Blurb(text: plain(d)) }
+                    if !s.genres.isEmpty { Tags(names: s.genres) }
                 }.listRowSeparator(.hidden)
             }
             if let s = series, parts {
