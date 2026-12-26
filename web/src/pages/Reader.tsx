@@ -232,10 +232,20 @@ export default function ReaderPage() {
   const turn = useCallback((way: 1 | -1) => {
     const r = renditionRef.current;
     anchorRef.current = null;
-    void (way > 0 ? r?.next() : r?.prev());
+    turningRef.current = Promise.resolve(way > 0 ? r?.next() : r?.prev()).catch(() => undefined);
     // On a touch screen the bars lie over the page, so they make way for the text.
     if (prefsRef.current.mode === "pages" && window.matchMedia("(pointer: coarse)").matches) setBars(false);
   }, []);
+  /** Goes to a place in the book. */
+  const goTo = useCallback((target: string) => {
+    anchorRef.current = null;
+    void renditionRef.current?.display(target).then(() => holdRef.current?.(target));
+  }, []);
+  /** When scrolling: keeps a place at the top while the chapters around it load. */
+  const holdRef = useRef<((target: string) => Promise<void>) | null>(null);
+  /** The page turn under way, if any. */
+  const turningRef = useRef<Promise<unknown>>(Promise.resolve());
+  const probeRef = useRef<HTMLDivElement>(null);
   const onKeyRef = useRef<(event: KeyboardEvent) => void>(() => undefined);
   const headerRef = useRef<HTMLElement>(null);
   const [pageOf, setPageOf] = useState<{ page: number; total: number } | null>(null);
@@ -243,8 +253,9 @@ export default function ReaderPage() {
   const fileRef = useRef<{ id: number; buffer: ArrayBuffer; locations?: string } | null>(null);
   /** Where switching between pages and scrolling left off. */
   const resumeRef = useRef<{ id: number; cfi: string; percent: number } | null>(null);
-  /** The words being read when the look started to change: every change comes back to
-   * them, or the place would creep towards the front with each step of a slider. */
+  /** In pages mode, the words being read, until the reader moves: a new text size, a turned
+   * screen and a reopened book all come back to them. Going by the top of the page instead
+   * would creep towards the front of the book with every change. */
   const anchorRef = useRef<string | null>(null);
   const percentRef = useRef(0);
   percentRef.current = percent;
@@ -365,7 +376,9 @@ export default function ReaderPage() {
     setLoading(true);
     setPageOf(null);
     const flushLast = () => {
-      if (lastCfi && lastCfi !== openingCfi) flush(lastCfi, known?.cfi === lastCfi ? known.value : undefined);
+      if (!lastCfi || lastCfi === openingCfi) return;
+      const at = (paged && anchorRef.current) || lastCfi;
+      flush(at, known?.cfi === at ? known.value : undefined);
     };
 
     (async () => {
@@ -420,9 +433,26 @@ export default function ReaderPage() {
         });
         localRendition = rendition;
         renditionRef.current = rendition;
-        rendition.hooks.content.register((contents: { document: Document }) => {
-          addFontFaces(contents.document, facesFor(fontsRef.current, prefsRef.current.font));
-          return fontReady(contents.document, prefsRef.current.font);
+        // epub.js divides a chapter into pages, and finds the place in it, before it applies the
+        // text size and font. The place then lands on an earlier page the bigger the text is, so
+        // each chapter gets its look first.
+        rendition.on("started", () => {
+          type Styled = { contents: { document: Document }; load(html: string): Promise<unknown> };
+          const manager = (rendition as unknown as { manager: { View: new (...args: unknown[]) => Styled } }).manager;
+          const themes = rendition.themes as unknown as { inject(c: unknown): void; overrides(c: unknown): void };
+          const View = manager.View;
+          manager.View = class extends View {
+            async load(html: string) {
+              const loaded = await super.load(html);
+              if (!cancelled) {
+                addFontFaces(this.contents.document, facesFor(fontsRef.current, prefsRef.current.font));
+                themes.inject(this.contents);
+                themes.overrides(this.contents);
+                await fontReady(this.contents.document, prefsRef.current.font);
+              }
+              return loaded;
+            }
+          };
         });
         // Highlights from KOReader/Kobo: found by their text as each part of the book loads.
         rendition.hooks.content.register((contents: EpubContents) => placeHighlights(contents, highlightsRef.current));
@@ -487,7 +517,8 @@ export default function ReaderPage() {
         rendition.on("click", (event: MouseEvent) => {
           const win = (event.view ?? null) as Window | null;
           if (win?.getSelection()?.toString()) return;
-          if ((event.target as HTMLElement | null)?.closest?.("a")) return;
+          // A link goes to another place.
+          if ((event.target as HTMLElement | null)?.closest?.("a")) { anchorRef.current = null; return; }
           const frame = win?.frameElement?.getBoundingClientRect();
           const outer = viewportRef.current?.getBoundingClientRect();
           if (paged && frame && outer) {
@@ -504,6 +535,8 @@ export default function ReaderPage() {
           // swallowed by epub.js's emitter, so the save below would never run
           // and progress would be lost for the whole session.
           if (!settled || cfi === openingCfi) return;
+          // Another page only because the page changed size: still at the same words.
+          if (paged && anchorRef.current) cfi = anchorRef.current;
           let value: number | undefined;
           try {
             if (book.locations.length() > 0) value = Math.round((book.locations.percentageFromCfi(cfi) || 0) * 100);
@@ -535,6 +568,15 @@ export default function ReaderPage() {
           setChapter(chapterFor((location.start as unknown as { href?: string }).href));
         });
 
+        // currentLocation() returns a promise when the view is not ready yet, so
+        // it is always awaited.
+        const locate = async (): Promise<string | null> => {
+          const loc = (await Promise.resolve(rendition.currentLocation())) as unknown as {
+            start?: { cfi?: string };
+          };
+          return loc?.start?.cfi ?? null;
+        };
+
         // Resume exactly where the reader left off; a CFI is precise, a
         // percentage is not. Progress from elsewhere (a Kobo) has only a
         // percentage: that spot is found once the book's locations are known.
@@ -542,16 +584,77 @@ export default function ReaderPage() {
         const savedCfi = resume?.cfi ?? (detail.progress?.locator?.startsWith("epubcfi") ? detail.progress.locator : undefined);
         const startPct = resume?.percent ?? detail.progress?.percent ?? 0;
         placed = !!savedCfi || startPct < 1 || startPct > 99;
+        anchorRef.current = paged ? savedCfi ?? null : null;
+        // When scrolling, the chapter above loads after the place is shown and pushes it away, and
+        // epub.js makes up for that by the wrong amount. Hold the place until the chapters around
+        // it are there, or the reader starts to move.
+        let touched = 0;
+        if (!paged) {
+          const mine = () => { touched++; };
+          rendition.on("touchstart", mine);
+          rendition.on("mousedown", mine);
+          rendition.on("keydown", mine);
+          rendition.hooks.content.register((contents: EpubContents) => {
+            contents.document.addEventListener("wheel", mine, { passive: true });
+          });
+          holdRef.current = async (target) => {
+            const box = container.querySelector<HTMLElement>(".epub-container");
+            const index = (book.spine.get(target) as { index?: number } | null)?.index;
+            if (!box || index === undefined) return;
+            const from = ++touched;
+            let still = 0, tall = 0;
+            for (let i = 0; i < 60 && still < 8; i++) {
+              if (cancelled || touched !== from) return;
+              const shown = (rendition.getContents() as unknown as (EpubContents & { sectionIndex: number; range(cfi: string): Range | null })[])
+                .find((c) => c.sectionIndex === index);
+              const frame = shown?.document.defaultView?.frameElement?.getBoundingClientRect();
+              if (shown && frame) {
+                let top = 0;
+                try {
+                  if (target.startsWith("epubcfi")) {
+                    const range = shown.range(target);
+                    const node = range?.startContainer;
+                    // An empty range has no size, so measure the letter after it.
+                    if (range?.collapsed && node?.nodeType === 3 && range.startOffset < (node.textContent?.length ?? 0)) range.setEnd(node, range.startOffset + 1);
+                    top = range?.getBoundingClientRect().top ?? 0;
+                  } else if (target.includes("#")) {
+                    top = shown.document.getElementById(decodeURIComponent(target.split("#")[1]))?.getBoundingClientRect().top ?? 0;
+                  }
+                } catch { /* not a place in this chapter: its start will do */ }
+                const off = frame.top + top - box.getBoundingClientRect().top;
+                const before = box.scrollTop;
+                if (Math.abs(off) > 2) box.scrollTop += off;
+                still = Math.abs(box.scrollTop - before) <= 2 && box.scrollHeight === tall ? still + 1 : 0;
+                tall = box.scrollHeight;
+              }
+              await new Promise((done) => window.setTimeout(done, 50));
+            }
+          };
+        } else holdRef.current = null;
+        // A new size clears the page, and epub.js only draws it again once it knows the place.
+        // Turning the phone while a book opens would leave it blank.
+        rendition.on("resized", () => {
+          if (!cancelled && !(rendition.location as { start?: unknown } | undefined)?.start) void rendition.display(savedCfi);
+        });
         await rendition.display(savedCfi);
         if (cancelled) return;
         setLoading(false);
+        if (savedCfi) await holdRef.current?.(savedCfi);
+        if (cancelled) return;
         if (paged) {
           let last = room ? `${room.width}x${room.height}` : "";
           sized = new ResizeObserver(() => {
             const now = pageRoom(container, prefsRef.current.width);
             if (!now || cancelled || `${now.width}x${now.height}` === last) return;
             last = `${now.width}x${now.height}`;
-            rendition.resize(now.width, now.height);
+            // epub.js goes back to the last place it reported, which undoes a turn made just
+            // before: wait for the turn, and say where the reader is now.
+            void turningRef.current.then(async () => {
+              const at = (anchorRef.current ??= await locate());
+              // Its types leave out the third argument, the place to show.
+              const resize = rendition.resize.bind(rendition) as (w: number, h: number, cfi?: string) => void;
+              if (!cancelled) resize(now.width, now.height, at ?? undefined);
+            }).catch(() => undefined);
           });
           sized.observe(container);
           // The bars cover the first lines on a touch screen: show them, then get out of the way.
@@ -570,15 +673,6 @@ export default function ReaderPage() {
           loaded.forEach((c) => placeHighlights(c, mine));
         }).catch(() => undefined);
         void api.bookmarks(id).then((rows) => { if (!cancelled) setBookmarks(rows); }).catch(() => undefined);
-
-        // currentLocation() returns a promise when the view is not ready yet, so
-        // it is always awaited.
-        const locate = async (): Promise<string | null> => {
-          const loc = (await Promise.resolve(rendition.currentLocation())) as unknown as {
-            start?: { cfi?: string };
-          };
-          return loc?.start?.cfi ?? null;
-        };
 
         const opening = await locate();
         if (!cancelled && opening) {
@@ -613,7 +707,7 @@ export default function ReaderPage() {
               // Started elsewhere: go to that spot, and count it as the new start.
               const cfi = book.locations.cfiFromPercentage(startPct / 100);
               jumping = true;
-              void rendition.display(cfi).then(async () => {
+              void rendition.display(cfi).then(() => holdRef.current?.(cfi)).then(async () => {
                 const here = await locate();
                 if (here) { lastCfi = here; openingCfi = here; placed = true; }
               }).finally(() => { jumping = false; });
@@ -675,7 +769,8 @@ export default function ReaderPage() {
       await Promise.all(shown.map((d) => fontReady(d, prefs.font)));
       if (over || renditionRef.current !== r) return;
       const now = viewportRef.current && pageRoom(viewportRef.current, prefs.width);
-      if (now) r.resize(now.width, now.height);
+      // Still opening: there is no page to change yet.
+      if (now && (r as unknown as { manager?: unknown }).manager) r.resize(now.width, now.height);
       if (at) void r.display(at);
     }, 300);
     return () => { over = true; window.clearTimeout(timer); };
@@ -799,9 +894,6 @@ export default function ReaderPage() {
 
   const theme = THEMES[prefs.theme];
 
-  // Done changing the look: from here on the place is wherever the reader goes.
-  useEffect(() => { if (panel !== "look") anchorRef.current = null; }, [panel]);
-
   // A new selection starts with an empty note.
   const selCfi = selection?.cfi;
   useEffect(() => { setNote(""); }, [selCfi]);
@@ -828,6 +920,26 @@ export default function ReaderPage() {
     window.addEventListener("keyup", onKey);
     return () => window.removeEventListener("keyup", onKey);
   }, []);
+  // In the apps the status bar goes with the bars, and the safe area with it. The page keeps
+  // the room it had, or every tap would move the words to other pages.
+  useEffect(() => {
+    const probe = probeRef.current, root = rootRef.current;
+    if (!paged || !probe || !root) return;
+    let wide = 0, top = 0, bottom = 0;
+    const measure = () => {
+      const s = getComputedStyle(probe);
+      if (wide !== window.innerWidth) { wide = window.innerWidth; top = 0; bottom = 0; }
+      top = Math.max(top, parseFloat(s.paddingTop) || 0);
+      bottom = Math.max(bottom, parseFloat(s.paddingBottom) || 0);
+      root.style.setProperty("--page-top", `${top}px`);
+      root.style.setProperty("--page-bottom", `${bottom}px`);
+    };
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(probe, { box: "border-box" });
+    window.addEventListener("resize", measure);
+    return () => { watch.disconnect(); window.removeEventListener("resize", measure); };
+  }, [paged]);
   // The panels start under the top bar, which lies over the page on touch screens.
   useEffect(() => {
     const h = headerRef.current?.offsetHeight;
@@ -841,6 +953,7 @@ export default function ReaderPage() {
           ["--warm" as string]: String(prefs.warmth / 100), ["--dim" as string]: String(prefs.dim / 100),
         }} />
       )}
+      <div ref={probeRef} className="safe-probe" aria-hidden />
       <header ref={headerRef}>
         <Link to={`/item/${id}`} className="icon-btn" title="Back"><ArrowLeft size={18} /></Link>
         <div className="reader-titles">
@@ -928,7 +1041,7 @@ export default function ReaderPage() {
             <ul className="toc">
               {toc.map((t, n) => (
                 <li key={n} style={{ paddingLeft: t.depth * 14 }} className={t.label === chapter ? "on" : ""}>
-                  <button onClick={() => { void renditionRef.current?.display(t.href); setPanel("none"); }}>{t.label}</button>
+                  <button onClick={() => { goTo(t.href); setPanel("none"); }}>{t.label}</button>
                 </li>
               ))}
             </ul>
@@ -956,7 +1069,7 @@ export default function ReaderPage() {
               {bookmarks.map((b) => (
                 <li key={b.id} className="bm-row">
                   <button className="hl-text" disabled={!b.locator.startsWith("epubcfi")}
-                    onClick={() => { void renditionRef.current?.display(b.locator); setPanel("none"); }}>
+                    onClick={() => { goTo(b.locator); setPanel("none"); }}>
                     <strong>{b.title || "Bookmark"}</strong>{b.percent != null && <span className="muted"> · {Math.round(b.percent)}%</span>}
                   </button>
                   {b.note && <p className="hl-note">{b.note}</p>}
@@ -973,7 +1086,7 @@ export default function ReaderPage() {
               {highlights.map((h) => (
                 <li key={h.id} style={{ borderColor: HL_COLORS[h.color ?? "yellow"] }}>
                   <button className="hl-text" disabled={!whereIs(h)}
-                    onClick={() => { const at = whereIs(h); if (at) void renditionRef.current?.display(at); }}>
+                    onClick={() => { const at = whereIs(h); if (at) goTo(at); }}>
                     “{h.text}”
                   </button>
                   {h.note && <p className="hl-note">{h.note}</p>}

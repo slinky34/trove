@@ -548,7 +548,7 @@ details.panel[open] summary::before { transform: rotate(90deg); }
 .reader-panel .panel-head { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
 .reader-panel .panel-head strong { flex: 1; }
 .reader-panel label { font-size: 13px; font-weight: 600; margin-top: 8px; display: flex; justify-content: space-between; }
-.reader-panel input[type=range] { width: 100%; }
+.reader-panel input[type=range] { width: 100%; margin-inline: 0; }
 .theme-swatches { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
 .theme-swatches .swatch { border: 2px solid var(--border); border-radius: 12px; padding: 10px 0 6px; font-size: 18px; font-family: Georgia, serif; display: flex; flex-direction: column; align-items: center; gap: 2px; }
 .theme-swatches .swatch small { font-size: 10px; font-family: system-ui, sans-serif; opacity: .8; }
@@ -1581,12 +1581,13 @@ html.comic-open, html.comic-open body { background: #000; overscroll-behavior: n
 /* A page at a time: centred, and never scrolled by hand. */
 .reader.paged .viewport { display: flex; justify-content: center; overflow: hidden; }
 .reader.paged .viewport > .epub-container { flex: none; }
+.safe-probe { position: absolute; top: 0; width: 0; visibility: hidden; pointer-events: none; padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
 /* On touch screens the bars lie over the page, so showing them doesn't move the words to other pages. */
 @media (pointer: coarse) {
   .reader.paged header, .reader.paged footer { position: absolute; left: 0; right: 0; z-index: 4; }
   .reader.paged header { top: 0; }
   .reader.paged footer { bottom: 0; }
-  .reader.paged .viewport-wrap, .reader.paged.bars-hidden .viewport-wrap { padding-top: env(safe-area-inset-top) !important; padding-bottom: env(safe-area-inset-bottom) !important; }
+  .reader.paged .viewport-wrap { padding-top: var(--page-top, 0px) !important; padding-bottom: var(--page-bottom, 0px) !important; }
   .reader.paged .reader-panel { top: var(--bar-h, 0px); }
 }
 
