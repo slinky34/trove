@@ -3,7 +3,7 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
-## Unreleased
+## 0.42.2
 
 - **Tags you can tap** (apps 1.10.0): on a book's page in the iPhone, iPad and Mac apps each tag opens everything that has it, across your libraries, like on the website. A series' genres do the same. The Android app shows tags now too, and they work the same way.
 - **Tags with a comma in them**, like "Fiction, romance", showed nothing or the wrong books when they were picked, on the website too.
