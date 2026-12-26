@@ -3,8 +3,10 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
-## Unreleased
+## 0.42.2
 
+- **Tags you can tap** (apps 1.10.0): on a book's page in the iPhone, iPad and Mac apps each tag opens everything that has it, across your libraries, like on the website. A series' genres do the same. The Android app shows tags now too, and they work the same way.
+- **Tags with a comma in them**, like "Fiction, romance", showed nothing or the wrong books when they were picked, on the website too.
 - **Android app 1.9.1**: on Android 17 the app asks to reach devices on your network, which a server at home needs. Without that, Android quietly blocks it and the server looks like it's down. If it isn't allowed, the app now says so and opens the right settings page.
 
 ## 0.42.1

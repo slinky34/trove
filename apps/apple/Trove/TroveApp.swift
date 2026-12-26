@@ -51,7 +51,7 @@ extension AppSession {
 }
 
 enum Place: Hashable { case home, library(Library), podcasts, search, requests, downloads, mine, settings }
-enum Route: Hashable { case item(Int), series(Int), podcast(PodcastFeed), library(Library), shelf(Shelf), libraries, podcasts, downloads, tracking, mine, myLibrary(Int), downloaded(Int, String), parts(Int, String) }
+enum Route: Hashable { case item(Int), series(Int), podcast(PodcastFeed), library(Library), shelf(Shelf), tag(String), libraries, podcasts, downloads, tracking, mine, myLibrary(Int), downloaded(Int, String), parts(Int, String) }
 
 struct OpenBook: Equatable, Identifiable { let id: Int; let kind: ReaderKind }
 
@@ -138,6 +138,9 @@ struct Spot: Equatable {
     var path: [Route] = []
     /// Which of the two is showing. The other one may still report changes while it goes away: those don't count.
     var compact: Bool?
+
+    /// Opens a page on top of what's showing. For buttons in a list, where a link would become a row of its own.
+    mutating func go(_ r: Route) { if compact == false { path.append(r) } else { paths[tab, default: []].append(r) } }
 
     /// The sidebar's place for what the tabs show.
     mutating func open() {
@@ -269,6 +272,7 @@ struct RouteView: View {
         case .podcast(let f): PodcastView(feed: f)
         case .library(let l): if l.mediaType == .podcast { PodcastsView(library: l) } else { LibraryView(library: l) }
         case .shelf(let s): ShelfView(shelf: s)
+        case .tag(let t): TitlesView(tag: t)
         case .libraries: LibrariesView(libraries: [])
         case .podcasts: PodcastsView()
         case .downloads: DownloadsView()

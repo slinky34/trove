@@ -80,6 +80,7 @@ enum class ReaderKind { AUDIO, COMIC, EPUB, PDF }
     val progress: ReadProgress? = null, val seriesItemCount: Int? = null, val description: String? = null,
     val publisher: String? = null, val publishedAt: String? = null, val language: String? = null, val files: List<MediaFile> = emptyList(),
     val chapters: List<Chapter> = emptyList(), val enclosureUrl: String? = null, val editions: List<Edition> = emptyList(),
+    val tags: List<String> = emptyList(),
     /** In a library of your own. */
     val mine: Boolean = false,
 ) {
