@@ -17,6 +17,10 @@ class LogicTest {
         assertEquals("https://example.com/trove/api/v1/items?q=a%2Bb%20c", TroveClient.url(a("example.com/trove").let { TroveClient.parseAddress(it!!)!! }, "/items", "q" to "a+b c", "n" to null).toString())
     }
     /** The reader page can ask only for what reading needs. */
+    @Test fun homeAddresses() = kotlinx.coroutines.runBlocking {
+        for (h in listOf("192.168.1.10", "10.0.2.2", "172.20.0.3", "trove.local", "nas", "fd12:3456::1", "fe80::1")) assertTrue(h, HomeNetwork.isHome(h))
+        for (h in listOf("127.0.0.1", "localhost", "::1", "8.8.8.8", "100.101.102.103", "2606:4700::1111")) assertFalse(h, HomeNetwork.isHome(h))
+    }
     @Test fun olderServer() {
         assertTrue(TroveClient.unreadable("\n<!doctype html><html>").contains("newer Trove server"))
         assertFalse(TroveClient.unreadable("{\"a\": 1}").contains("newer Trove server"))

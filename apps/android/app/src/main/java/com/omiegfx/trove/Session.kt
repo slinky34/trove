@@ -123,6 +123,10 @@ class Session(val app: Application) {
     var client by mutableStateOf<TroveClient?>(null); private set
     var user by mutableStateOf<User?>(null); private set
     var offline by mutableStateOf(false); private set
+    /** The server is at home, and Android isn't letting the app reach it. */
+    var homeBlocked by mutableStateOf(false); private set
+    /** Asked once each time the app starts, not on every screen. */
+    var askedHome = false
     var notice by mutableStateOf<String?>(null)
     /** Goes up when a reader or the player has saved, so screens show your new place. */
     var saves by mutableIntStateOf(0); private set
@@ -163,12 +167,14 @@ class Session(val app: Application) {
         open(base, c); refresh(); scope.launch { Feed.changed(app) }
     }
     private var retry: Job? = null
+    private var tries = 0
     fun refresh(): Job = scope.launch {
-        val c = client ?: return@launch
-        try { val u = c.me(); user = u; offline = false; prefs.edit().putString("user", TroveJson.encodeToString(u)).apply(); downloads.carryOn(c); outbox.flush(c)
+        val c = client ?: return@launch; val mine = ++tries
+        try { val u = c.me(); user = u; offline = false; homeBlocked = false; prefs.edit().putString("user", TroveJson.encodeToString(u)).apply(); downloads.carryOn(c); outbox.flush(c)
             version = c.version(); (c.preferences()["home_style"] as? kotlinx.serialization.json.JsonPrimitive)?.let { keepStyle(it.content == "bookshelf") } } catch (e: TroveError) {
             // The server coming back is noticed without anyone asking.
-            if (e.temporary) { offline = true; retry?.cancel(); retry = scope.launch { kotlinx.coroutines.delay(20_000); if (offline && client === c) refresh() } }
+            // One that began before the home network was allowed may only now have run out of time.
+            if (e.temporary && mine == tries) { offline = true; homeBlocked = e.offline && HomeNetwork.blocks(app, c.base.host); retry?.cancel(); retry = scope.launch { kotlinx.coroutines.delay(20_000); if (offline && client === c) refresh() } }
         }
     }
     fun signOut(removeDownloads: Boolean, why: String? = null) {

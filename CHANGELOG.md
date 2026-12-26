@@ -3,6 +3,10 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
+## Unreleased
+
+- **Android app 1.9.1**: on Android 17 the app asks to reach devices on your network, which a server at home needs. Without that, Android quietly blocks it and the server looks like it's down. If it isn't allowed, the app now says so and opens the right settings page.
+
 ## 0.42.1
 
 - **Cancel a download**: books, audiobooks and manga that are being fetched have a Cancel button, in Requests and in the Activity list. It stops the download halfway and takes it out of qBittorrent or SABnzbd, with what was downloaded so far. Before, deleting a request only took it off the list and the book still arrived. If it had already finished, Trove says so.
