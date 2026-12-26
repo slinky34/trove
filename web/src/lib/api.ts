@@ -793,7 +793,7 @@ export interface ReaderFont {
 /** @font-face rules for the server's reader fonts. */
 export function fontFaceCss(fonts: ReaderFont[], origin = ""): string {
   return fonts.map((f) =>
-    `@font-face{font-family:${JSON.stringify(f.family)};src:url(${JSON.stringify(origin + f.url)}) format(${JSON.stringify(f.format)});` +
+    `@font-face{font-family:${JSON.stringify(f.family)};src:url(${JSON.stringify(f.url.startsWith("/") ? origin + f.url : f.url)}) format(${JSON.stringify(f.format)});` +
     `font-weight:${f.weight};font-style:${f.style};font-display:swap}`).join("\n");
 }
 

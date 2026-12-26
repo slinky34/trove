@@ -22,7 +22,8 @@ const licences: Plugin = {
       const file = readdirSync(p).find((f) => /^licen[sc]e/i.test(f));
       return `${name} ${version} (${license})\n\n${file ? readFileSync(`${p}/${file}`, "utf8").trim() : ""}`;
     }).join("\n\n----------------------------------------\n\n");
-    this.emitFile({ type: "asset", fileName: "reader-licences.txt", source: text + "\n" });
+    const literata = `Literata (OFL-1.1)\n\n${readFileSync("src/fonts/literata/OFL.txt", "utf8").trim()}`;
+    this.emitFile({ type: "asset", fileName: "reader-licences.txt", source: `${text}\n\n----------------------------------------\n\n${literata}\n` });
   },
 };
 
@@ -46,6 +47,8 @@ export default defineConfig({
     emptyOutDir: true,
     sourcemap: false,
     modulePreload: false,
+    // The apps serve three files and nothing else, so the fonts go inside the script.
+    assetsInlineLimit: Number.MAX_SAFE_INTEGER,
     rollupOptions: {
       input: "reader.html",
       output: { inlineDynamicImports: true, entryFileNames: "reader.js", assetFileNames: "reader[extname]" },

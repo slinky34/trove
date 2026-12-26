@@ -1578,6 +1578,18 @@ html.comic-open, html.comic-open body { background: #000; overscroll-behavior: n
 /* Full screen made by Trove: the page also fills the status bar strip. */
 .reader.immersive.bars-hidden .viewport-wrap { padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
 
+/* A page at a time: centred, and never scrolled by hand. */
+.reader.paged .viewport { display: flex; justify-content: center; overflow: hidden; }
+.reader.paged .viewport > .epub-container { flex: none; }
+/* On touch screens the bars lie over the page, so showing them doesn't move the words to other pages. */
+@media (pointer: coarse) {
+  .reader.paged header, .reader.paged footer { position: absolute; left: 0; right: 0; z-index: 4; }
+  .reader.paged header { top: 0; }
+  .reader.paged footer { bottom: 0; }
+  .reader.paged .viewport-wrap, .reader.paged.bars-hidden .viewport-wrap { padding-top: env(safe-area-inset-top) !important; padding-bottom: env(safe-area-inset-bottom) !important; }
+  .reader.paged .reader-panel { top: var(--bar-h, 0px); }
+}
+
 /* Comic reader: waiting for a chapter's pages */
 .comic-wait { display: flex; flex-direction: column; align-items: center; gap: 12px; max-width: 420px; text-align: center; }
 .comic-wait-title { font-weight: 650; font-size: 17px; }
