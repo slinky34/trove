@@ -191,11 +191,17 @@ struct ShelfView: View {
     var body: some View {
         ScrollView { CoverGrid { ForEach(items ?? []) { ItemCard(item: $0) } }.padding() }
             .overlay {
-                if let problem { Problem(message: problem) } else if items == nil { ProgressView() }
+                if items == nil { if let problem { Problem(message: problem) { Task { await load() } } } else { ProgressView() } }
                 else if items?.isEmpty == true { ContentUnavailableView("This shelf is empty", systemImage: "square.stack") }
             }
             .navigationTitle(shelf.name)
-            .task { do { items = try await session.client?.shelfItems(shelf.id).items } catch { problem = error.localizedDescription } }
+            .refreshable { await load() }
+            .task { await load() }
+    }
+    /// Leaving the page stops this partway, which isn't a failure. Coming back starts it again.
+    private func load() async {
+        problem = nil
+        do { if let v = try await session.client?.shelfItems(shelf.id).items { items = v } } catch is CancellationError {} catch { problem = error.localizedDescription }
     }
 }
 
@@ -257,11 +263,17 @@ struct PodcastsView: View {
             }.padding()
         }
         .overlay {
-            if let problem { Problem(message: problem) } else if feeds == nil { ProgressView() }
+            if feeds == nil { if let problem { Problem(message: problem) { Task { await load() } } } else { ProgressView() } }
             else if feeds?.isEmpty == true { ContentUnavailableView("No podcasts yet", systemImage: "mic", description: Text("An admin can add them on your Trove server.")) }
         }
         .navigationTitle(library?.name ?? "Podcasts")
-        .task { do { feeds = try await session.client?.podcasts(library: library?.id) } catch { problem = error.localizedDescription } }
+        .refreshable { await load() }
+        .task { await load() }
+    }
+    /// Runs again each time you come back to the page. Leaving stops it partway, which isn't a failure.
+    private func load() async {
+        problem = nil
+        do { if let v = try await session.client?.podcasts(library: library?.id) { feeds = v } } catch is CancellationError {} catch { problem = error.localizedDescription }
     }
 }
 
