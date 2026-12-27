@@ -621,7 +621,10 @@ details.panel[open] summary::before { transform: rotate(90deg); }
 /* No double-tap zoom in the reader: on iPad it swallowed every second quick tap. */
 .webtoon, .comic-stage { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 .webtoon { flex: 1; overflow-y: auto; display: flex; flex-direction: column; align-items: center; }
-.webtoon img { width: min(100vw, 900px); height: auto; flex: none; display: block; min-height: 200px; object-fit: contain; }
+.webtoon img { width: min(100vw, 900px); height: auto; flex: none; display: block; }
+/* Room for a page that's still on its way. Once it's there it has its own height: a
+   strip cut into short slices got black bars above and below each one. */
+.webtoon img:not([data-ready]) { min-height: 200px; }
 .next-chapter { margin: 24px auto 120px; }
 
 /* --------------------------------------------------------------------------

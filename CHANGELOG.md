@@ -9,6 +9,8 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 - Fixed: an ebook read to its last page stayed at "Reading" instead of becoming Finished.
 - Opening a finished book from an earlier page makes it Rereading, and it still counts as finished on the day you finished it. Rereading, when you pick it yourself, starts the book from the beginning.
 - A status you pick on a book's page now goes to Hardcover, StoryGraph and your other trackers right away. Before, only reading itself did that. On hold is Paused on Hardcover, and stays "currently reading" on StoryGraph.
+- Fixed: in the comic reader's vertical mode, short pages had black bars above and below them, which cut speech bubbles in half.
+- Fixed: in vertical mode, going on to a chapter with exactly as many pages as the last one stopped the page number and your place from being kept.
 - Fixed: on the website, a menu opened at the bottom of a book's header was cut off.
 
 ## 0.43.0

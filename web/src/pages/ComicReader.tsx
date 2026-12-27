@@ -292,9 +292,10 @@ export default function ComicReader() {
     );
     el.querySelectorAll("img").forEach((img) => io.observe(img));
     return () => io.disconnect();
-    // Re-run only when switching into webtoon or when the page count arrives.
+    // Re-run only when switching into webtoon or when a chapter arrives. Going by the
+    // page count alone missed a next chapter with just as many pages.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, count]);
+  }, [mode, count, item]);
 
   /** The page slider. In vertical mode the strip has to scroll there too;
    * the scroll watcher above then keeps the number in step. */
@@ -586,7 +587,8 @@ export default function ComicReader() {
       {mode === "webtoon" ? (
         <div className="webtoon" ref={strip} tabIndex={-1} onScroll={onScroll} {...tapHandlers(onStripTap)}>
           {Array.from({ length: count }, (_, i) => (
-            <img key={i} data-index={i} src={pageUrl(id, i)} alt={`Page ${i + 1}`} loading="lazy" />
+            <img key={i} data-index={i} src={pageUrl(id, i)} alt={`Page ${i + 1}`} loading="lazy"
+              onLoad={(e) => { e.currentTarget.dataset.ready = ""; }} />
           ))}
           {siblings.next && (
             <button
