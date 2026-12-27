@@ -5,6 +5,7 @@ import { Link, useParams } from "react-router-dom";
 
 import { api, auth, type BookmarkRow, fontFaceCss, type Highlight, type ReaderFont } from "../lib/api";
 import { LITERATA } from "../lib/readerFonts";
+import { steadyScroll } from "../lib/steadyScroll";
 
 /** The part of epub.js's Contents this page uses (one loaded part of the book). */
 type EpubContents = { document: Document; cfiFromRange: (range: Range) => string };
@@ -361,6 +362,11 @@ export default function ReaderPage() {
     let localRendition: Rendition | null = null;
     let poll: number | undefined;
     let lastCfi: string | null = null;
+    /** The place being held at the top while chapters load around it. */
+    let held: string | null = null;
+    const scroller: { current?: () => void } = {};
+    let settling = false;
+    let holding: number | undefined;
     // Nothing is saved until the reader actually moves: just opening a book
     // must never overwrite progress made elsewhere (a Kobo at 64%, or a book
     // marked finished) with "reading, 0%".
@@ -440,6 +446,7 @@ export default function ReaderPage() {
           type Styled = { contents: { document: Document }; load(html: string): Promise<unknown> };
           const manager = (rendition as unknown as { manager: { View: new (...args: unknown[]) => Styled } }).manager;
           const themes = rendition.themes as unknown as { inject(c: unknown): void; overrides(c: unknown): void };
+          if (!paged) scroller.current = steadyScroll(manager, container);
           const View = manager.View;
           manager.View = class extends View {
             async load(html: string) {
@@ -534,7 +541,7 @@ export default function ReaderPage() {
           // locations are generated. Thrown inside the "relocated" handler it is
           // swallowed by epub.js's emitter, so the save below would never run
           // and progress would be lost for the whole session.
-          if (!settled || cfi === openingCfi) return;
+          if (!settled || settling || cfi === openingCfi) return;
           // Another page only because the page changed size: still at the same words.
           if (paged && anchorRef.current) cfi = anchorRef.current;
           let value: number | undefined;
@@ -559,7 +566,7 @@ export default function ReaderPage() {
 
         // Registered before display(), which fires the first "relocated" itself.
         rendition.on("relocated", (location: { start: { cfi: string } }) => {
-          if (cancelled || !location?.start?.cfi) return;
+          if (cancelled || settling || !location?.start?.cfi) return;
           if (paged) setPageOf((location.start as unknown as { displayed?: { page: number; total: number } }).displayed ?? null);
           lastCfi = location.start.cfi;
           setHere({ start: location.start.cfi, end: (location as unknown as { end?: { cfi?: string } }).end?.cfi ?? location.start.cfi });
@@ -581,64 +588,95 @@ export default function ReaderPage() {
         // percentage is not. Progress from elsewhere (a Kobo) has only a
         // percentage: that spot is found once the book's locations are known.
         const resume = resumeRef.current?.id === id ? resumeRef.current : null;
-        const savedCfi = resume?.cfi ?? (detail.progress?.locator?.startsWith("epubcfi") ? detail.progress.locator : undefined);
+        await book.opened;
+        if (cancelled) return;
+        const storedCfi = resume?.cfi ?? (detail.progress?.locator?.startsWith("epubcfi") ? detail.progress.locator : undefined);
+        // The file may have changed since: a place in a chapter that isn't there would open blank.
+        const savedCfi = storedCfi && book.spine.get(storedCfi) ? storedCfi : undefined;
         const startPct = resume?.percent ?? detail.progress?.percent ?? 0;
         placed = !!savedCfi || startPct < 1 || startPct > 99;
         anchorRef.current = paged ? savedCfi ?? null : null;
         // When scrolling, the chapter above loads after the place is shown and pushes it away, and
         // epub.js makes up for that by the wrong amount. Hold the place until the chapters around
-        // it are there, or the reader starts to move.
-        let touched = 0;
+        // it are there, and after that until the reader moves.
         if (!paged) {
-          const mine = () => { touched++; };
-          rendition.on("touchstart", mine);
-          rendition.on("mousedown", mine);
-          rendition.on("keydown", mine);
+          const release = () => { held = null; settling = false; settle(); };
+          let settle = () => {};
+          let still = 0, tall = 0, top = 0;
+          rendition.on("touchstart", release);
+          rendition.on("mousedown", release);
+          rendition.on("keydown", release);
           rendition.hooks.content.register((contents: EpubContents) => {
-            contents.document.addEventListener("wheel", mine, { passive: true });
+            contents.document.addEventListener("wheel", release, { passive: true });
           });
-          holdRef.current = async (target) => {
+          const tick = () => {
             const box = container.querySelector<HTMLElement>(".epub-container");
+            if (!box || !held) return;
+            // Moved, with everything still the same height: that was the reader.
+            if (still > 0 && box.scrollHeight === tall && Math.abs(box.scrollTop - top) > 2) { release(); return; }
+            const target = held;
             const index = (book.spine.get(target) as { index?: number } | null)?.index;
-            if (!box || index === undefined) return;
-            const from = ++touched;
-            let still = 0, tall = 0;
-            for (let i = 0; i < 60 && still < 8; i++) {
-              if (cancelled || touched !== from) return;
-              const shown = (rendition.getContents() as unknown as (EpubContents & { sectionIndex: number; range(cfi: string): Range | null })[])
-                .find((c) => c.sectionIndex === index);
-              const frame = shown?.document.defaultView?.frameElement?.getBoundingClientRect();
-              if (shown && frame) {
-                let top = 0;
-                try {
-                  if (target.startsWith("epubcfi")) {
-                    const range = shown.range(target);
-                    const node = range?.startContainer;
-                    // An empty range has no size, so measure the letter after it.
-                    if (range?.collapsed && node?.nodeType === 3 && range.startOffset < (node.textContent?.length ?? 0)) range.setEnd(node, range.startOffset + 1);
-                    top = range?.getBoundingClientRect().top ?? 0;
-                  } else if (target.includes("#")) {
-                    top = shown.document.getElementById(decodeURIComponent(target.split("#")[1]))?.getBoundingClientRect().top ?? 0;
-                  }
-                } catch { /* not a place in this chapter: its start will do */ }
-                const off = frame.top + top - box.getBoundingClientRect().top;
-                const before = box.scrollTop;
-                if (Math.abs(off) > 2) box.scrollTop += off;
-                still = Math.abs(box.scrollTop - before) <= 2 && box.scrollHeight === tall ? still + 1 : 0;
-                tall = box.scrollHeight;
+            if (index === undefined) { release(); return; }
+            const shown = (rendition.getContents() as unknown as (EpubContents & { sectionIndex: number; range(cfi: string): Range | null })[])
+              .find((c) => c.sectionIndex === index);
+            const frame = shown?.document.defaultView?.frameElement?.getBoundingClientRect();
+            if (!shown || !frame) return;
+            let at = 0;
+            try {
+              if (target.startsWith("epubcfi")) {
+                const range = shown.range(target);
+                const node = range?.startContainer;
+                // An empty range has no size, so measure the letter after it.
+                if (range?.collapsed && node?.nodeType === 3 && range.startOffset < (node.textContent?.length ?? 0)) range.setEnd(node, range.startOffset + 1);
+                at = range?.getBoundingClientRect().top ?? 0;
+              } else if (target.includes("#")) {
+                at = shown.document.getElementById(decodeURIComponent(target.split("#")[1]))?.getBoundingClientRect().top ?? 0;
               }
-              await new Promise((done) => window.setTimeout(done, 50));
-            }
+            } catch { /* not a place in this chapter: its start will do */ }
+            const off = frame.top + at - box.getBoundingClientRect().top;
+            const before = box.scrollTop;
+            if (Math.abs(off) > 2) box.scrollTop += off;
+            still = Math.abs(box.scrollTop - before) <= 2 && box.scrollHeight === tall ? still + 1 : 0;
+            tall = box.scrollHeight;
+            top = box.scrollTop;
+            settling = still < 6;
+            if (!settling) settle();
           };
+          holding = window.setInterval(tick, 60);
+          holdRef.current = (target) => new Promise((resolve) => {
+            settle();
+            held = target;
+            still = 0;
+            settling = true;
+            // Whatever happens, never keep the book waiting.
+            const limit = window.setTimeout(() => settle(), 3000);
+            settle = () => { window.clearTimeout(limit); settle = () => {}; settling = false; resolve(); };
+          });
         } else holdRef.current = null;
+        const keep = () => {
+          const place = held ?? lastCfi ?? savedCfi;
+          if (place) void holdRef.current?.(place);
+        };
         // A new size clears the page, and epub.js only draws it again once it knows the place.
         // Turning the phone while a book opens would leave it blank.
         rendition.on("resized", () => {
-          if (!cancelled && !(rendition.location as { start?: unknown } | undefined)?.start) void rendition.display(savedCfi);
+          if (cancelled) return;
+          if (!(rendition.location as { start?: unknown } | undefined)?.start) void rendition.display(savedCfi);
+          keep();
         });
         await rendition.display(savedCfi);
         if (cancelled) return;
         setLoading(false);
+        if (!paged) {
+          // Another width breaks the lines elsewhere, and the text runs on past the place.
+          let last = container.clientWidth;
+          sized = new ResizeObserver(() => {
+            if (cancelled || container.clientWidth === last || !container.clientWidth) return;
+            last = container.clientWidth;
+            keep();
+          });
+          sized.observe(container);
+        }
         if (savedCfi) await holdRef.current?.(savedCfi);
         if (cancelled) return;
         if (paged) {
@@ -686,7 +724,7 @@ export default function ReaderPage() {
           if (cancelled) return;
           try {
             const cfi = await locate();
-            if (cfi && cfi !== lastCfi) {
+            if (cfi && !settling && cfi !== lastCfi) {
               lastCfi = cfi;
               const loc = (await Promise.resolve(rendition.currentLocation())) as unknown as { end?: { cfi?: string }; atEnd?: boolean };
               setHere({ start: cfi, end: loc?.end?.cfi ?? cfi });
@@ -735,6 +773,9 @@ export default function ReaderPage() {
       cancelled = true;
       document.removeEventListener("visibilitychange", onHide);
       window.clearInterval(poll);
+      window.clearInterval(holding);
+      scroller.current?.();
+      holdRef.current = null;
       window.clearTimeout(hide);
       sized?.disconnect();
       if (lastCfi && (placed || lastCfi !== openingCfi)) resumeRef.current = { id, cfi: (paged || lastCfi === openingCfi ? anchorRef.current : null) ?? lastCfi, percent: percentRef.current };
