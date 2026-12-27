@@ -3,6 +3,16 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
+## 0.43.0
+
+- **Pages in the book reader** (website, and apps 1.11.0): under Text and theme you can now choose Pages instead of Scroll. Tap the sides or swipe to turn a page, and tap the middle for the bars; arrow keys, space and Page Up/Down work too. A wide screen shows two pages side by side. The bottom bar says which page of the chapter you're on. Switching, or changing the text size, keeps your place.
+- **Literata**, the book font Google made for Play Books, is built into the reader, on the website and in the apps, under Text and theme. In the apps it works offline too.
+- Fixed: when scrolling, a book reopened some paragraphs before or after where you stopped, further off the larger the text. It now opens on the same line.
+- Fixed: scrolling through a book could show a blank page between chapters. Chapters now load ahead of you.
+- Fixed: on iPhone and iPad, flicking up past the start of a chapter jumped to the start of the one before it.
+- Fixed: turning the device, or changing the text size or font, while scrolling a book lost your place.
+- Fixed: a book whose file had been replaced could open on a blank page.
+
 ## 0.42.2
 
 - **Tags you can tap** (apps 1.10.0): on a book's page in the iPhone, iPad and Mac apps each tag opens everything that has it, across your libraries, like on the website. A series' genres do the same. The Android app shows tags now too, and they work the same way.
