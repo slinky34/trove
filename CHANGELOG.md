@@ -10,7 +10,7 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 - Fixed: when scrolling, a book reopened some paragraphs before or after where you stopped, further off the larger the text. It now opens on the same line.
 - Fixed: scrolling through a book could show a blank page between chapters. Chapters now load ahead of you.
 - Fixed: on iPhone and iPad, flicking up past the start of a chapter jumped to the start of the one before it.
-- Fixed: turning the device while scrolling a book lost your place.
+- Fixed: turning the device, or changing the text size or font, while scrolling a book lost your place.
 - Fixed: a book whose file had been replaced could open on a blank page.
 
 ## 0.42.2

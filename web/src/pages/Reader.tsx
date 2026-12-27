@@ -243,7 +243,7 @@ export default function ReaderPage() {
     void renditionRef.current?.display(target).then(() => holdRef.current?.(target));
   }, []);
   /** When scrolling: keeps a place at the top while the chapters around it load. */
-  const holdRef = useRef<((target: string) => Promise<void>) | null>(null);
+  const holdRef = useRef<((target: string, keepHeld?: boolean) => Promise<void>) | null>(null);
   /** The page turn under way, if any. */
   const turningRef = useRef<Promise<unknown>>(Promise.resolve());
   const probeRef = useRef<HTMLDivElement>(null);
@@ -643,9 +643,9 @@ export default function ReaderPage() {
             if (!settling) settle();
           };
           holding = window.setInterval(tick, 60);
-          holdRef.current = (target) => new Promise((resolve) => {
+          holdRef.current = (target, keepHeld) => new Promise((resolve) => {
             settle();
-            held = target;
+            if (!keepHeld || !held) held = target;
             still = 0;
             settling = true;
             // Whatever happens, never keep the book waiting.
@@ -801,10 +801,14 @@ export default function ReaderPage() {
     if (!r) return;
     const shown = ((r as unknown as { getContents?: () => { document: Document }[] }).getContents?.() ?? []).map((c) => c.document);
     for (const d of shown) addFontFaces(d, facesFor(fontsRef.current, prefs.font));
+    // Bigger or smaller text moves everything: stay with the same words.
+    const reading = hereRef.current?.start;
     applyPrefs(r, prefs);
-    if (prefs.mode !== "pages") return;
-    // Bigger or smaller text moves everything to other pages: stay with the same words.
-    const at = (anchorRef.current ??= hereRef.current?.start ?? null);
+    if (prefs.mode !== "pages") {
+      if (reading) void holdRef.current?.(reading, true);
+      return;
+    }
+    const at = (anchorRef.current ??= reading ?? null);
     let over = false;
     const timer = window.setTimeout(async () => {
       await Promise.all(shown.map((d) => fontReady(d, prefs.font)));
