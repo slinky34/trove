@@ -4,7 +4,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 
 import { isAudio } from "../components/ItemCard";
 import { EditMetadataDialog, FindMetadataDialog } from "../components/MetadataDialogs";
-import { ShelfMenu, StarRating, STATUS_LABEL } from "../components/Shelves";
+import { isDone, ReadingDates, ShelfMenu, StarRating, statusLabel, StatusMenu } from "../components/Shelves";
 import {
   ApiError,
   api,
@@ -104,7 +104,7 @@ export default function ItemDetailPage({ user }: { user: User }) {
   return (
     <>
       <div className="detail-hero">
-        {cover && <div className="hero-backdrop" style={{ backgroundImage: `url("${cover}")` }} />}
+        {cover && <div className="hero-clip"><div className="hero-backdrop" style={{ backgroundImage: `url("${cover}")` }} /></div>}
         {cover ? (
           <img className={`detail-cover${audio ? " square" : ""}`} src={cover} alt="" />
         ) : (
@@ -143,12 +143,13 @@ export default function ItemDetailPage({ user }: { user: User }) {
               ))}
             </div>
           )}
-          {percent > 0 && (
+          {percent > 0 && !isDone(item.progress?.status) && (
             <div style={{ maxWidth: 420 }}>
               <div className="progress-bar"><div style={{ width: `${Math.min(100, percent)}%` }} /></div>
-              <div className="muted small">{item.progress?.status === "finished" ? "Finished" : `${Math.round(percent)}% complete`}</div>
+              <div className="muted small">{Math.round(percent)}% complete</div>
             </div>
           )}
+          <ReadingDates progress={item.progress} />
 
           <div className="actions">
             {readable && (
@@ -228,17 +229,19 @@ export default function ItemDetailPage({ user }: { user: User }) {
                 <button><Download size={16} /> {fmt.toUpperCase()}</button>
               </a>
             ))}
-            <select
-              value={review?.status ?? item.progress?.status ?? "unread"}
-              onChange={async (e) => {
-                await api.setStatus([item.id], { status: e.target.value });
-                setNote(`Marked as “${STATUS_LABEL[e.target.value]}”.`);
-                reload();
+            <StatusMenu
+              status={item.progress?.status ?? "unread"}
+              media={item.media_type}
+              onPick={async (status) => {
+                try {
+                  await api.setStatus([item.id], { status });
+                  setNote(`Marked as “${statusLabel(status, item.media_type)}”.`);
+                  reload();
+                } catch (err) {
+                  setNote(err instanceof ApiError ? err.message : "Couldn't save that");
+                }
               }}
-              title="Your reading status"
-            >
-              {Object.entries(STATUS_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-            </select>
+            />
             <ShelfMenu itemIds={[item.id]} onDone={setNote} />
             {(item.media_type === "book" || item.media_type === "comic") && item.formats.length > 0 && (
               <button

@@ -147,7 +147,7 @@ export default function SeriesPage({ user }: { user: User }) {
   return (
     <>
       <div className="series-hero">
-        <div className="hero-backdrop" style={{ backgroundImage: `url("${seriesCoverUrl(s.id)}")` }} />
+        <div className="hero-clip"><div className="hero-backdrop" style={{ backgroundImage: `url("${seriesCoverUrl(s.id)}")` }} /></div>
         <img className="series-cover" src={seriesCoverUrl(s.id)} alt="" onError={(e) => ((e.target as HTMLImageElement).style.visibility = "hidden")} />
         <div className="series-info">
           <h2>{s.name}</h2>

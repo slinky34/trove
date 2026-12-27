@@ -7,12 +7,13 @@ import json
 import uuid as uuidlib
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from trove import reading
 from trove.api.deps import current_user
 from trove.api.v1.filters import FILTER_KEYS, conditions
 from trove.api.v1.items import (
@@ -248,6 +249,9 @@ async def item_shelves(item_id: int, session: AsyncSession = Depends(get_session
 # -- status, rating, review (bulk-capable) --------------------------------------------
 
 
+STATUS_SYNC_LIMIT = 10
+
+
 class StatusIn(BaseModel):
     item_ids: list[int]
     status: ReadStatus | None = None
@@ -257,9 +261,9 @@ class StatusIn(BaseModel):
 
 
 @router.post("/items/status")
-async def set_status(body: StatusIn, session: AsyncSession = Depends(get_session),
+async def set_status(body: StatusIn, background: BackgroundTasks, session: AsyncSession = Depends(get_session),
                      user: User = Depends(current_user)) -> dict:
-    """Set reading status (want to read, reading, finished, abandoned, unread),
+    """Set reading status (any ReadStatus),
     a star rating and/or a review on one or many items."""
     now = dt.datetime.now(dt.UTC)
     existing = await _progress_map(session, user.id, body.item_ids)
@@ -272,14 +276,7 @@ async def set_status(body: StatusIn, session: AsyncSession = Depends(get_session
             p = ReadingProgress(user_id=user.id, item_id=iid)
             session.add(p)
         if body.status is not None:
-            p.status = body.status
-            if body.status == ReadStatus.FINISHED:
-                p.percent, p.finished_at = 100.0, p.finished_at or now
-                p.started_at = p.started_at or now
-            elif body.status == ReadStatus.UNREAD:
-                p.percent, p.page, p.locator, p.finished_at, p.audio_position_seconds = 0.0, 0, None, None, None
-            elif body.status == ReadStatus.READING:
-                p.started_at = p.started_at or now
+            reading.choose(p, body.status, now)
             p.last_read_at = now if body.status != ReadStatus.WANT_TO_READ else p.last_read_at
             p.source = "web"
         if body.rating is not None:
@@ -289,6 +286,12 @@ async def set_status(body: StatusIn, session: AsyncSession = Depends(get_session
         if body.review is not None:
             p.review = body.review.strip() or None
     await session.commit()
+    if body.status is not None:
+        from trove import tracking
+
+        # Each is a call to the tracker, so marking a whole shelf only sends the first few.
+        for iid in [i for i in body.item_ids if i in valid][:STATUS_SYNC_LIMIT]:
+            background.add_task(tracking.sync_in_background, user.id, iid)
     return {"updated": len(valid)}
 
 

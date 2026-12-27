@@ -99,6 +99,8 @@ def conditions(user_id: int, f: dict[str, Any]) -> list[ColumnElement]:
         mine = and_(ReadingProgress.item_id == Item.id, ReadingProgress.user_id == user_id)
         parts = []
         real = [ReadStatus(s) for s in statuses if s in ReadStatus._value2member_map_ and s != "unread"]
+        if ReadStatus.READING in real:  # "In progress" in the apps, so a second time through belongs too
+            real.append(ReadStatus.REREADING)
         if real:
             parts.append(exists().where(mine, ReadingProgress.status.in_(real)))
         if "unread" in statuses:

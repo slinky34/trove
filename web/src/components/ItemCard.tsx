@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 
 import { coverUrl, formatDuration, type Item, seriesCoverUrl, byline } from "../lib/api";
 import { usePlayer } from "../lib/player";
+import { isDone, STATUS_LABEL } from "./Shelves";
 import QuickEdit from "./QuickEdit";
 import GenCover from "./GenCover";
 
@@ -61,7 +62,7 @@ export default function ItemCard({ item, wide = false }: { item: Item; wide?: bo
       </div>
     );
   }
-  const finished = item.progress?.status === "finished";
+  const finished = isDone(item.progress?.status);
   const fmt = item.formats[0];
   return (
     <div className={`card${wide ? " wide" : ""}`}>
@@ -74,7 +75,7 @@ export default function ItemCard({ item, wide = false }: { item: Item; wide?: bo
           )}
           {fmt && !audio && <span className="format-badge">{fmt}</span>}
           <QuickEdit itemId={item.id} />
-          {finished && <span className="read-badge" title="Finished"><Check size={14} /></span>}
+          {finished && <span className="read-badge" title={STATUS_LABEL[item.progress!.status]}><Check size={14} /></span>}
           {percent > 0 && !finished && (
             <div className="cover-progress"><div style={{ width: `${Math.min(100, percent)}%` }} /></div>
           )}

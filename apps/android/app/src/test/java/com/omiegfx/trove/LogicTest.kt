@@ -51,6 +51,13 @@ class LogicTest {
         assertTrue(t.handles(MediaType.COMIC)); assertFalse(t.handles(MediaType.BOOK)); assertTrue(t.covers(2)); assertFalse(t.covers(3)); assertTrue(t.copy(libraryIds = null).covers(3))
         assertEquals("""{"sync":true,"library_ids":null}""", TroveJson.encodeToString(TroveClient.trackerBody(true, null)))
     }
+    @Test fun statusWithoutAConnection() {
+        fun after(was: String, percent: Double, u: ProgressUpdate) = ReadProgress(was, percent).with(u, 0).status
+        fun ebook(p: Double) = ProgressUpdate(p, "epubcfi(/6/8)", status = "reading")
+        assertEquals("finished", after("reading", 40.0, ebook(99.0))); assertEquals("reading", after("on_hold", 40.0, ebook(41.0)))
+        assertEquals("rereading", after("rereading", 0.0, ebook(5.0))); assertEquals("finished", after("finished", 100.0, ebook(95.0)))
+        assertEquals("rereading", after("finished", 100.0, ebook(5.0))); assertEquals("reading", after("finished", 100.0, ProgressUpdate(5.0, page = 1, status = "reading")))
+    }
     @Test fun dates() {
         assertEquals(Instant.parse("2026-12-21T10:00:00.123456Z"), parseDate("2026-12-21T10:00:00.123456"))
         assertEquals(Instant.parse("2026-12-21T08:00:00Z"), parseDate("2026-12-21T10:00:00+02:00"))

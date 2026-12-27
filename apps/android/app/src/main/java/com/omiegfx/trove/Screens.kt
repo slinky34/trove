@@ -106,7 +106,7 @@ fun coverOf(i: Item): Any? = i.comicSeriesId?.takeIf { !session.offline }?.let {
             val p = item.progress
             if (!item.isSeriesCard && p != null) {
                 if (p.going) LinearProgressIndicator({ (p.percent / 100).toFloat() }, Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(6.dp), color = Ruby, trackColor = Color.Black.copy(.55f), drawStopIndicator = {})
-                if (p.status == "finished") Icon(Icons.Filled.CheckCircle, "Finished", Modifier.align(Alignment.TopEnd).padding(6.dp).background(Color.White, RoundedCornerShape(50)), Ruby)
+                if (p.done) Icon(Icons.Filled.CheckCircle, "Finished", Modifier.align(Alignment.TopEnd).padding(6.dp).background(Color.White, RoundedCornerShape(50)), Ruby)
             }
         }
         Text(title, Modifier.padding(top = 6.dp), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
@@ -261,7 +261,7 @@ private var lastHome: Pair<TroveClient, HomeData>? = null
             if (back != null) { DropdownMenuItem({ Text("Show as series") }, { back(); menu = false }); HorizontalDivider() }
             listOf("title" to "Title", "updated" to "Recently updated", "added" to "Recently added", "published" to "Published").forEach { (k, t) -> DropdownMenuItem({ Text(t) }, { sort = k; menu = false }, leadingIcon = { if (sort == k) Icon(Icons.Filled.Check, "Selected") }) }
             HorizontalDivider()
-            listOf("" to "Everything", "reading" to "In progress", "unread" to "Not started", "finished" to "Finished", "want_to_read" to "Want to read").forEach { (k, t) -> DropdownMenuItem({ Text(t) }, { status = k; menu = false }, leadingIcon = { if (status == k) Icon(Icons.Filled.Check, "Selected") }) }
+            (library?.mediaType ?: MediaType.BOOK).let { m -> listOf("" to "Everything", "reading" to "In progress") + ReadingStatus.entries.filter { it != ReadingStatus.READING && it.fits(m) }.map { it.key to it.label(m) } }.forEach { (k, t) -> DropdownMenuItem({ Text(t) }, { status = k; menu = false }, leadingIcon = { if (status == k) Icon(Icons.Filled.Check, "Selected") }) }
         } } }) {
         list?.let { if (it.isEmpty()) Empty("Nothing matches") else CoverGrid(it) { scope.launch { more(false) } } }
         Waiting(list, problem) { scope.launch { more(true) } }
@@ -399,17 +399,18 @@ private var lastHome: Pair<TroveClient, HomeData>? = null
                 if (item.authors.isNotEmpty()) Text("by " + item.authors.joinToString(", "), color = Muted)
                 if (item.narrators.isNotEmpty()) Text("Read by " + item.narrators.joinToString(", "), color = Muted, style = MaterialTheme.typography.bodyMedium)
                 if (item.seriesId != null && item.seriesName != null && item.mediaType != MediaType.PODCAST) TextButton({ nav.go(Screen.Series(item.seriesId)) }, contentPadding = PaddingValues(0.dp)) { Text(item.seriesName + (item.seriesIndex?.let { " · ${number(it)}" } ?: "")) }
-                val going = item.progress?.going == true
+                val going = item.progress?.let { it.going || it.status == "on_hold" && it.percent > 0 } == true
                 if (going) Row(verticalAlignment = Alignment.CenterVertically) { LinearProgressIndicator({ (item.progress!!.percent / 100).toFloat() }, Modifier.width(200.dp), drawStopIndicator = {}); Text("  ${item.progress!!.percent.toInt()}%", color = Muted) }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Button({ nav.open(item) }, enabled = item.readerKind != null) { Icon(if (item.mediaType.isAudio) Icons.Filled.PlayArrow else Icons.AutoMirrored.Filled.MenuBook, null); Spacer(Modifier.width(8.dp)); Text(if (item.mediaType.isAudio) (if (going) "Resume" else "Play") else if (going) "Continue" else "Read") }
                     DownloadButton(item)
                     if (item.mediaType.isAudio) TvButton()
                     Box { FilledTonalIconButton({ menu = true }) { Icon(Icons.Filled.MoreHoriz, "More") }
-                        DropdownMenu(menu, { menu = false }) { listOf("finished" to "Mark as finished", "want_to_read" to "Want to read", "unread" to "Mark as not started").forEach { (s, t) -> DropdownMenuItem({ Text(t) }, { act { it.setStatus(id, status = s) } }) }
+                        DropdownMenu(menu, { menu = false }) { 
                             if (item.mediaType == MediaType.COMIC) session.remote.screens.forEach { tv -> DropdownMenuItem({ Text("Read on ${tv.name}") }, { menu = false; scope.launch { session.remote.pick(tv.id); if (session.remote.send(TvCommand("open", itemId = id))) nav.player = true else failed = session.remote.problem } }) }
                             if (item.mine) DropdownMenuItem({ Text("Delete from my library", color = MaterialTheme.colorScheme.error) }, { menu = false; deleting = true }) } }
                 }
+                StatusMenu(item.progress, item.mediaType) { s -> act { it.setStatus(id, status = s.key) } }
                 Row { val r = item.progress?.rating ?: 0.0; (1..5).forEach { n -> IconButton({ act { it.setStatus(id, rating = n.toDouble()) } }, Modifier.size(40.dp)) { Icon(if (r >= n) Icons.Filled.Star else if (r >= n - .5) Icons.AutoMirrored.Filled.StarHalf else Icons.Outlined.StarOutline, "Rate $n of 5", tint = if (r > 0) Ruby else Muted) } } }
                 item.editions.forEach { e -> TextButton({ nav.go(Screen.Detail(e.id)) }, contentPadding = PaddingValues(0.dp)) { Text(if (e.mediaType.isAudio) "Listen to the audiobook" else "Read the book") } }
                 TrackingToggle("items/$id", item.mediaType, item.libraryId)
@@ -431,6 +432,28 @@ private var lastHome: Pair<TroveClient, HomeData>? = null
     }
     if (deleting) ConfirmDelete("Delete “${item?.title}”?", "Its file is deleted from the server too, and can't be brought back.", { deleting = false }) { scope.launch { try { session.client!!.deleteMyItem(id); nav.back(); session.changes++ } catch (e: TroveError) { failed = e.message } } }
     failed?.let { AlertDialog({ failed = null }, { TextButton({ failed = null }) { Text("OK") } }, title = { Text("That didn't work") }, text = { Text(it) }) }
+}
+
+/** Your status, to see and to change, with when you started and finished. */
+@Composable private fun StatusMenu(progress: ReadProgress?, media: MediaType, pick: (ReadingStatus) -> Unit) {
+    var open by remember { mutableStateOf(false) }; val now = ReadingStatus.of(progress?.status)
+    fun icon(s: ReadingStatus) = when (s) {
+        ReadingStatus.UNREAD -> Icons.Outlined.Circle; ReadingStatus.WANT -> Icons.Outlined.BookmarkBorder; ReadingStatus.READING -> Icons.Outlined.Contrast; ReadingStatus.AGAIN -> Icons.Outlined.Replay
+        ReadingStatus.ON_HOLD -> Icons.Outlined.PauseCircle; ReadingStatus.FINISHED -> Icons.Outlined.CheckCircle; ReadingStatus.SKIMMED -> Icons.Outlined.FastForward; ReadingStatus.ABANDONED -> Icons.Outlined.Cancel
+    }
+    Box { OutlinedButton({ open = true }, Modifier.semantics { contentDescription = "Your status: ${now.label(media)}" }) { Icon(icon(now), null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(now.label(media)); Icon(Icons.Filled.ArrowDropDown, null) }
+        DropdownMenu(open, { open = false }) { ReadingStatus.entries.filter { it.fits(media) }.groupBy { it.group }.entries.forEachIndexed { n, (name, all) ->
+            if (n > 0) HorizontalDivider()
+            Text(name, Modifier.padding(horizontal = 12.dp, vertical = 6.dp).semantics { heading() }, color = Muted, style = MaterialTheme.typography.labelMedium)
+            all.forEach { s -> DropdownMenuItem({ Text(s.label(media)) }, { open = false; if (s != now) pick(s) }, leadingIcon = { Icon(icon(s), null) }, trailingIcon = { if (s == now) Icon(Icons.Filled.Check, "Selected") }) }
+        } } }
+    if (progress != null && now != ReadingStatus.UNREAD && now != ReadingStatus.WANT) {
+        val finished = parseDate(progress.finishedAt)?.let(::day); val parts = mutableListOf<String>()
+        if (progress.done && finished != null) parts += "${now.label(media)} $finished"
+        parseDate(progress.startedAt)?.let { parts += (if (parts.isEmpty()) "Started " else "started ") + day(it) }
+        if (now == ReadingStatus.AGAIN && finished != null) parts += "last finished $finished"
+        if (parts.isNotEmpty()) Text(parts.joinToString(" · "), color = Muted, style = MaterialTheme.typography.bodyMedium)
+    }
 }
 
 /** Each tag opens everything that has it. */

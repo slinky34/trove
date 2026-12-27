@@ -109,9 +109,17 @@ class Outbox(private val file: File) {
 
 /** This place once an update has been saved on top of it, the way the server works it out. */
 fun ReadProgress.with(u: ProgressUpdate, at: Long): ReadProgress {
-    val percent = u.percent ?: percent
+    val percent = u.percent ?: percent; val again = u.page == null && (status == "rereading" || done)
+    // The ebook reader (the one with a locator) says "reading" on the last page too.
+    val now = when {
+        u.status != null && u.status != "reading" -> u.status
+        percent >= 97 && (u.status == null || u.locator != null) -> "finished"
+        percent <= 0 && u.status == null -> status
+        done && again && percent >= 90 -> status
+        else -> if (again) "rereading" else "reading"
+    }
     return copy(percent = percent, locator = u.locator ?: locator, page = u.page ?: page, audioPositionSeconds = u.audioPositionSeconds ?: audioPositionSeconds,
-        status = u.status ?: if (percent >= 97) "finished" else if (percent > 0) "reading" else status, lastReadAt = Instant.ofEpochMilli(at).toString())
+        status = now, lastReadAt = Instant.ofEpochMilli(at).toString())
 }
 
 class Session(val app: Application) {

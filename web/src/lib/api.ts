@@ -32,6 +32,8 @@ export interface Progress {
   page: number | null;
   audio_position_seconds: number | null;
   last_read_at: string | null;
+  started_at?: string | null;
+  finished_at?: string | null;
 }
 
 export interface Item {

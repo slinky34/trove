@@ -16,8 +16,8 @@ android {
         applicationId = "com.omiegfx.trove"
         minSdk = 29
         targetSdk = 37
-        versionCode = 20
-        versionName = "1.11.0"
+        versionCode = 21
+        versionName = "1.12.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     signingConfigs {

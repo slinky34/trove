@@ -55,8 +55,24 @@ enum class ReaderKind { AUDIO, COMIC, EPUB, PDF }
 @Serializable data class ReadProgress(
     val status: String = "unread", val percent: Double = 0.0, val rating: Double? = null, val locator: String? = null,
     val page: Int? = null, val audioPositionSeconds: Double? = null, val lastReadAt: String? = null,
+    val startedAt: String? = null, val finishedAt: String? = null,
 ) {
-    val going get() = status == "reading" && percent > 0
+    /** Under way, with something to continue. */
+    val going get() = (status == "reading" || status == "rereading") && percent > 0
+    /** Finished, or as good as. */
+    val done get() = status == "finished" || status == "skimmed"
+}
+
+/** Your status for a title, in the order they're picked from. */
+enum class ReadingStatus(val key: String, private val read: String, private val heard: String = read, val group: String) {
+    UNREAD("unread", "Unread", "Not started", "Not started"), WANT("want_to_read", "Want to read", "Want to listen", "Not started"),
+    READING("reading", "Currently reading", "Currently listening", "In progress"), AGAIN("rereading", "Rereading", "Listening again", "In progress"), ON_HOLD("on_hold", "On hold", group = "In progress"),
+    FINISHED("finished", "Finished", group = "Done"), SKIMMED("skimmed", "Skimmed", group = "Done"), ABANDONED("abandoned", "Abandoned", group = "Done");
+
+    /** Only books and audiobooks have them all: a chapter or an episode is just read or not. */
+    fun fits(media: MediaType) = media == MediaType.BOOK || media == MediaType.AUDIOBOOK || this !in listOf(AGAIN, ON_HOLD, SKIMMED)
+    fun label(media: MediaType) = if (media.isAudio) heard else read
+    companion object { fun of(key: String?) = entries.find { it.key == key } ?: UNREAD }
 }
 
 @Serializable data class ProgressUpdate(

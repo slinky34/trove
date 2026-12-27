@@ -74,7 +74,7 @@ struct ItemView: View {
             if let sid = item.seriesId, let name = item.seriesName, item.mediaType != .podcast {
                 NavigationLink(value: Route.series(sid)) { Label(name + (item.seriesIndex.map { " · \($0.formatted())" } ?? ""), systemImage: "square.stack") }
             }
-            if let p = item.progress, p.status == "reading", p.percent > 0 {
+            if let p = item.progress, p.going || (p.status == "on_hold" && p.percent > 0) {
                 HStack { ProgressBar(value: p.percent / 100).frame(maxWidth: 220); Text("\(Int(p.percent))%").font(.caption).foregroundStyle(.secondary) }
             }
             HStack(spacing: 10) {
@@ -90,12 +90,10 @@ struct ItemView: View {
                             if await session.tv.send(.init(.open, item: id)) { router.showPlayer = true } else { actionProblem = session.tv.problem }
                         } } }
                     }
-                    Button("Mark as finished", systemImage: "checkmark.circle") { act { try await $0.setStatus([id], status: "finished") } }
-                    Button("Want to read", systemImage: "bookmark") { act { try await $0.setStatus([id], status: "want_to_read") } }
-                    Button("Mark as not started", systemImage: "arrow.counterclockwise") { act { try await $0.setStatus([id], status: "unread") } }
                     if item.mine == true { Divider(); Button("Delete from my library", systemImage: "trash", role: .destructive) { deleting = true } }
                 }.labelStyle(.iconOnly).buttonStyle(.bordered).fixedSize()
             }.controlSize(.large).padding(.top, 4)
+            StatusMenu(progress: item.progress, media: item.mediaType) { s in act { try await $0.setStatus([id], status: s.rawValue) } }
             Stars(rating: item.progress?.rating ?? 0) { r in act { try await $0.setStatus([id], rating: r) } }
             ForEach(item.editions ?? []) { e in
                 NavigationLink(value: Route.item(e.id)) { Label(e.mediaType.isAudio ? "Listen to the audiobook" : "Read the book", systemImage: e.mediaType.symbol) }
@@ -106,7 +104,7 @@ struct ItemView: View {
     }
 
     private func verb(_ item: Item) -> String {
-        let going = item.progress?.status == "reading" && (item.progress?.percent ?? 0) > 0
+        let going = item.progress?.going == true || (item.progress?.status == "on_hold" && (item.progress?.percent ?? 0) > 0)
         return item.mediaType.isAudio ? (going ? "Resume" : "Play") : (going ? "Continue" : "Read")
     }
 
@@ -177,6 +175,39 @@ struct Flow: Layout {
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { places(proposal.width ?? .infinity, subviews).1 }
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         for (v, r) in zip(subviews, places(bounds.width, subviews).0) { v.place(at: CGPoint(x: bounds.minX + r.minX, y: bounds.minY + r.minY), proposal: .init(r.size)) }
+    }
+}
+
+/// Your status, to see and to change, with when you started and finished.
+struct StatusMenu: View {
+    let progress: ReadProgress?
+    let media: MediaType
+    let pick: (ReadingStatus) -> Void
+
+    private var now: ReadingStatus { progress.flatMap { ReadingStatus(rawValue: $0.status) } ?? .unread }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Menu {
+                Picker("Your status", selection: Binding(get: { now }, set: { if $0 != now { pick($0) } })) {
+                    ForEach(ReadingStatus.groups, id: \.name) { g in
+                        Section(g.name) { ForEach(g.all.filter { $0.fits(media) }) { s in Label(s.label(media), systemImage: s.symbol).tag(s) } }
+                    }
+                }.pickerStyle(.inline).labelsHidden()
+            } label: { Label(now.label(media), systemImage: now.symbol) }
+                .buttonStyle(.bordered).fixedSize().accessibilityLabel("Your status").accessibilityValue(now.label(media))
+            if !dates.isEmpty { Text(dates).font(.subheadline).foregroundStyle(.secondary) }
+        }
+    }
+
+    private var dates: String {
+        guard let p = progress, now != .unread, now != .wantToRead else { return "" }
+        func day(_ d: Date) -> String { d.formatted(date: .abbreviated, time: .omitted) }
+        var parts: [String] = []
+        if p.done, let d = p.finishedAt { parts.append("\(now.label(media)) \(day(d))") }
+        if let d = p.startedAt { parts.append("\(parts.isEmpty ? "Started" : "started") \(day(d))") }
+        if now == .rereading, let d = p.finishedAt { parts.append("last finished \(day(d))") }
+        return parts.joined(separator: " · ")
     }
 }
 

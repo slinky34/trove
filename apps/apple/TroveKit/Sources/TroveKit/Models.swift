@@ -83,6 +83,45 @@ public struct DriveEntry: Codable, Sendable, Identifiable, Hashable {
     public var usable: Bool { !Self.top.contains { $0.id == id } }
 }
 
+/// Your status for a title, in the order they're picked from.
+public enum ReadingStatus: String, CaseIterable, Identifiable, Sendable {
+    case unread, wantToRead = "want_to_read", reading, rereading, onHold = "on_hold", finished, skimmed, abandoned
+    public var id: String { rawValue }
+
+    public static let groups: [(name: String, all: [ReadingStatus])] = [
+        ("Not started", [.unread, .wantToRead]), ("In progress", [.reading, .rereading, .onHold]), ("Done", [.finished, .skimmed, .abandoned])]
+
+    /// Only books and audiobooks have them all: a chapter or an episode is just read or not.
+    public func fits(_ media: MediaType) -> Bool { media == .book || media == .audiobook || ![.rereading, .onHold, .skimmed].contains(self) }
+
+    public func label(_ media: MediaType) -> String {
+        let audio = media.isAudio
+        switch self {
+        case .unread: return audio ? "Not started" : "Unread"
+        case .wantToRead: return audio ? "Want to listen" : "Want to read"
+        case .reading: return audio ? "Currently listening" : "Currently reading"
+        case .rereading: return audio ? "Listening again" : "Rereading"
+        case .onHold: return "On hold"
+        case .finished: return "Finished"
+        case .skimmed: return "Skimmed"
+        case .abandoned: return "Abandoned"
+        }
+    }
+
+    public var symbol: String {
+        switch self {
+        case .unread: "circle.dashed"
+        case .wantToRead: "bookmark.circle"
+        case .reading: "circle.lefthalf.filled"
+        case .rereading: "arrow.counterclockwise.circle"
+        case .onHold: "pause.circle"
+        case .finished: "checkmark.circle"
+        case .skimmed: "forward.circle"
+        case .abandoned: "xmark.circle"
+        }
+    }
+}
+
 public struct ReadProgress: Codable, Sendable, Hashable {
     public var status: String
     public var percent: Double
@@ -91,6 +130,13 @@ public struct ReadProgress: Codable, Sendable, Hashable {
     public var page: Int?
     public var audioPositionSeconds: Double?
     public var lastReadAt: Date?
+    public var startedAt: Date?
+    public var finishedAt: Date?
+
+    /// Under way, with something to continue.
+    public var going: Bool { (status == "reading" || status == "rereading") && percent > 0 }
+    /// Finished, or as good as.
+    public var done: Bool { status == "finished" || status == "skimmed" }
 
     public init(status: String = "unread", percent: Double = 0, rating: Double? = nil, locator: String? = nil,
                 page: Int? = nil, audioPositionSeconds: Double? = nil, lastReadAt: Date? = nil) {

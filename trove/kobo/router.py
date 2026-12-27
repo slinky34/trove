@@ -37,6 +37,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from trove import reading
 from trove.config import get_settings
 from trove.crypto import hash_token
 from trove.db import get_session
@@ -256,10 +257,9 @@ async def put_state(
 
         status = (state.get("StatusInfo") or {}).get("Status")
         if status == "Finished":
-            progress.status = ReadStatus.FINISHED
-            progress.finished_at = progress.finished_at or now
+            reading.finish(progress, now)
         elif status == "Reading":
-            progress.status = ReadStatus.READING
+            reading.read_on(progress, item.media_type, now)
         progress.source = "kobo"
         progress.last_read_at = now
         session.add(progress)
@@ -376,7 +376,10 @@ def _reading_state(item: Item, progress: ReadingProgress | None) -> dict:
     if progress is not None:
         status = {
             ReadStatus.READING: "Reading",
+            ReadStatus.REREADING: "Reading",
+            ReadStatus.ON_HOLD: "Reading",
             ReadStatus.FINISHED: "Finished",
+            ReadStatus.SKIMMED: "Finished",
         }.get(progress.status, "ReadyToRead")
     return {
         "EntitlementId": item.uuid,

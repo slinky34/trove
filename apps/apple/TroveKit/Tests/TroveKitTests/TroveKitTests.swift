@@ -169,6 +169,22 @@ final class TroveKitTests: XCTestCase {
         let n = await box.count; XCTAssertEqual(n, 0)
     }
 
+    func testStatusWithoutAConnection() async {
+        func after(_ was: String, _ percent: Double, _ u: ProgressUpdate) async -> String {
+            let c = client(), box = ProgressOutbox(file: temp())
+            Stub.answer = { _ in (0, "") }
+            await box.save(7, u, with: c)
+            return await box.resume(7, server: ReadProgress(status: was, percent: percent, lastReadAt: .distantPast)).status
+        }
+        func ebook(_ p: Double) -> ProgressUpdate { ProgressUpdate(percent: p, locator: "epubcfi(/6/8)", status: "reading") }
+        var s = await after("reading", 40, ebook(99)); XCTAssertEqual(s, "finished")
+        s = await after("on_hold", 40, ebook(41)); XCTAssertEqual(s, "reading")
+        s = await after("rereading", 0, ebook(5)); XCTAssertEqual(s, "rereading")
+        s = await after("finished", 100, ebook(95)); XCTAssertEqual(s, "finished")
+        s = await after("finished", 100, ebook(5)); XCTAssertEqual(s, "rereading")
+        s = await after("finished", 100, ProgressUpdate(percent: 5, page: 1, status: "reading")); XCTAssertEqual(s, "reading")
+    }
+
     @MainActor func testDownloadKeepsUpWithYourPlace() async throws {
         let root = temp(), dir = root.appending(path: "7"), c = client()
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

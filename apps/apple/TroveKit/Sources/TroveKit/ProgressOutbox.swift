@@ -84,7 +84,13 @@ extension ReadProgress {
         if let v = u.locator { p.locator = v }
         if let v = u.page { p.page = v }
         if let v = u.audioPositionSeconds { p.audioPositionSeconds = v }
-        p.status = u.status ?? (p.percent >= 97 ? "finished" : p.percent > 0 ? "reading" : p.status)
+        // The ebook reader (the one with a locator) says "reading" on the last page too.
+        if let s = u.status, s != "reading" { p.status = s }
+        else if p.percent >= 97, u.status == nil || u.locator != nil { p.status = "finished" }
+        else if p.percent > 0 || u.status != nil {
+            let again = u.page == nil && (p.status == "rereading" || p.done)
+            if !(p.done && again && p.percent >= 90) { p.status = again ? "rereading" : "reading" }
+        }
         p.lastReadAt = at
         return p
     }

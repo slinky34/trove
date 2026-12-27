@@ -14,7 +14,7 @@ struct TVCard: View {
                 Cover(url: Cover.url(item, session), title: title, ratio: item.mediaType.coverRatio, radius: 12)
                     .frame(width: width)
                     .overlay(alignment: .bottom) {
-                        if !item.isSeriesCard, let p = item.progress, p.status == "reading", p.percent > 0 {
+                        if !item.isSeriesCard, let p = item.progress, p.going {
                             Capsule().fill(.black.opacity(0.55)).frame(height: 8).overlay(alignment: .leading) { Capsule().fill(Theme.accent).frame(width: max(8, (width - 24) * min(1, p.percent / 100))) }.padding(12)
                         }
                     }
@@ -163,10 +163,10 @@ struct TVItem: View {
                                     Button { router.open(item, session) } label: { Label(verb(item), systemImage: item.mediaType.isAudio ? "play.fill" : "book.fill") }
                                 } else { Label("Open this one on your iPhone, iPad or Mac", systemImage: "ipad.and.iphone").foregroundStyle(.secondary) }
                                 if let sid = item.seriesId, item.mediaType != .podcast { NavigationLink("Series", value: TVRoute.series(sid)) }
-                                let finished = item.progress?.status == "finished"
+                                let finished = item.progress?.done == true
                                 Button(finished ? "Mark as not started" : "Mark as finished") { Task { try? await session.client?.setStatus([id], status: finished ? "unread" : "finished"); await load() } }
                             }.focusSection()
-                            if let p = item.progress, p.status == "reading", p.percent > 0 { Text("\(Int(p.percent))% done").foregroundStyle(Theme.accent) }
+                            if let p = item.progress, p.going { Text("\(Int(p.percent))% done").foregroundStyle(Theme.accent) }
                             ForEach((item.editions ?? []).filter { $0.mediaType.isAudio }) { e in NavigationLink("Listen to the audiobook", value: TVRoute.item(e.id)) }
                             if let d = item.durationSeconds, d > 0 { Text(length(d)).font(.caption).foregroundStyle(.secondary) }
                             if let d = item.description, !d.isEmpty { Text(plain(d)).font(.body).foregroundStyle(.secondary).lineLimit(12) }
@@ -178,7 +178,7 @@ struct TVItem: View {
         .task(id: router.closed) { await load() }
     }
     private func verb(_ i: Item) -> String {
-        let going = i.progress?.status == "reading" && (i.progress?.percent ?? 0) > 0
+        let going = i.progress?.going == true
         return i.mediaType.isAudio ? (going ? "Resume" : "Play") : (going ? "Continue" : "Read")
     }
     private func load() async {

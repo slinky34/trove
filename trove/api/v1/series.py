@@ -43,6 +43,7 @@ from trove.models import (
     User,
     item_tags,
 )
+from trove.reading import DONE, IN_PROGRESS, finish
 
 router = APIRouter(prefix="/series", tags=["series"])
 
@@ -142,7 +143,7 @@ async def _items(session: AsyncSession, series_id: int) -> list[Item]:
 
 
 def _is_read(p: ReadingProgress | None) -> bool:
-    return p is not None and p.status == ReadStatus.FINISHED
+    return p is not None and p.status in DONE
 
 
 async def _stats(session: AsyncSession, user_id: int, series_ids: list[int]) -> dict[int, dict]:
@@ -166,9 +167,9 @@ async def _stats(session: AsyncSession, user_id: int, series_ids: list[int]) -> 
     for sid, status, n in prog.all():
         if sid not in out:
             continue
-        if status == ReadStatus.FINISHED:
+        if status in DONE:
             out[sid]["read"] += n
-        elif status == ReadStatus.READING:
+        elif status in IN_PROGRESS:
             out[sid]["reading"] = True
     # Cover: the lowest-numbered file is usually volume/chapter 1.
     firsts = await session.execute(
@@ -336,7 +337,7 @@ async def series_detail(series_id: int, session: AsyncSession = Depends(get_sess
         entries.sort(key=_released, reverse=True)
 
     # Continue: the in-progress file read most recently, else the first unread.
-    reading = [e for e in entries if e["progress"] and e["progress"]["status"] == "reading"]
+    reading = [e for e in entries if e["progress"] and e["progress"]["status"] in IN_PROGRESS]
     reading.sort(key=lambda e: e["progress"]["last_read_at"] or "", reverse=True)
     # Main-story volumes and chapters come before side stories and extras.
     nxt = reading[0] if reading else (
@@ -493,7 +494,8 @@ async def mark_read(series_id: int, body: ReadMark, background: BackgroundTasks,
             p = ReadingProgress(user_id=user.id, item_id=iid, started_at=now)
             session.add(p)
         if body.read:
-            p.status, p.percent, p.finished_at = ReadStatus.FINISHED, 100.0, p.finished_at or now
+            finish(p, now)
+            p.percent = 100.0
         else:
             p.status, p.percent, p.page, p.finished_at, p.locator = ReadStatus.UNREAD, 0.0, 0, None, None
         p.last_read_at, p.source = now, "web"
