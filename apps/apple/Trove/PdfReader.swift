@@ -62,7 +62,7 @@ struct PdfReader: View {
             title = item.title
             page = place.status == "finished" ? 1 : min(max(1, place.page ?? 1), doc.pageCount)
             opened = page; document = doc
-        } catch { problem = error.localizedDescription }
+        } catch is CancellationError {} catch { problem = error.localizedDescription }
     }
 }
 

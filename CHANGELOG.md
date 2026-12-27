@@ -3,6 +3,10 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
+## Unreleased
+
+- Fixed (iPhone, iPad and Mac app 1.12.1): leaving the Podcasts page while it was refreshing left "That didn't load" under the podcasts when you came back. The same could happen on a shelf's page. Both can now be pulled down to refresh.
+
 ## 0.44.0
 
 - **More reading statuses** for books and audiobooks (website, and apps 1.12.0): Unread, Want to read, Currently reading, Rereading, On hold, Finished, Skimmed and Abandoned. A book's page shows your status and lets you change it, with the day you started and the day you finished. Libraries and smart shelves can be filtered by each one.
