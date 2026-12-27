@@ -244,7 +244,7 @@ async def test_kosync_two_way_sync_newest_wins(full_client, session, make_epub, 
                                       "updated": later}]})).json()
     assert r["sent"] == 1
     progress = (await full_client.get(f"/api/v1/progress/{item.id}", headers=_auth(token))).json()
-    assert progress["percent"] == 50.0 and progress["status"] == "reading"
+    assert progress["percent"] == 50.0 and progress["status"] == "rereading"  # it was finished before
     got = (await full_client.get(f"/kosync/syncs/progress/{doc}", headers=h)).json()
     assert got["progress"] == "/body/DocFragment[9]"
 

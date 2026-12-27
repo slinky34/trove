@@ -23,10 +23,10 @@ from trove.models import (
     MediaType,
     ReadingDay,
     ReadingProgress,
-    ReadStatus,
     Tag,
     User,
 )
+from trove.reading import FINISHED_ONCE, IN_PROGRESS
 
 router = APIRouter(tags=["stats"])
 
@@ -59,7 +59,7 @@ async def goal_finishes(session: AsyncSession, user_id: int) -> list[dt.datetime
     rows = (await session.execute(
         select(ReadingProgress.finished_at, Item.media_type)
         .join(Item, Item.id == ReadingProgress.item_id)
-        .where(ReadingProgress.user_id == user_id, ReadingProgress.status == ReadStatus.FINISHED,
+        .where(ReadingProgress.user_id == user_id, ReadingProgress.status.in_(FINISHED_ONCE),
                ReadingProgress.finished_at.is_not(None),
                Item.media_type.in_((MediaType.BOOK, MediaType.AUDIOBOOK)))
     )).all()
@@ -77,7 +77,7 @@ async def goal_finishes(session: AsyncSession, user_id: int) -> list[dt.datetime
         .join(ReadingProgress, ReadingProgress.item_id == Item.id)
         .join(total, total.c.series_id == Item.series_id)
         .join(Series, Series.id == Item.series_id)
-        .where(ReadingProgress.user_id == user_id, ReadingProgress.status == ReadStatus.FINISHED,
+        .where(ReadingProgress.user_id == user_id, ReadingProgress.status.in_(FINISHED_ONCE),
                ReadingProgress.finished_at.is_not(None), Item.media_type == MediaType.COMIC)
         .group_by(Item.series_id, total.c.n, Series.status)
     )).all()
@@ -118,7 +118,7 @@ async def my_stats(
         await session.execute(
             select(ReadingProgress.finished_at, Item.media_type, Item.id)
             .join(Item, Item.id == ReadingProgress.item_id)
-            .where(ReadingProgress.user_id == user.id, ReadingProgress.status == ReadStatus.FINISHED,
+            .where(ReadingProgress.user_id == user.id, ReadingProgress.status.in_(FINISHED_ONCE),
                    ReadingProgress.finished_at.is_not(None))
         )
     ).all()
@@ -179,7 +179,7 @@ async def my_stats(
 
     in_progress = await session.scalar(
         select(func.count()).select_from(ReadingProgress)
-        .where(ReadingProgress.user_id == user.id, ReadingProgress.status == ReadStatus.READING)
+        .where(ReadingProgress.user_id == user.id, ReadingProgress.status.in_(IN_PROGRESS))
     )
     return {
         "since": since.isoformat(),
@@ -242,7 +242,7 @@ async def year_in_review(year: int, session: AsyncSession = Depends(get_session)
     fin = (await session.execute(
         select(Item, ReadingProgress.finished_at, ReadingProgress.rating)
         .join(ReadingProgress, ReadingProgress.item_id == Item.id)
-        .where(ReadingProgress.user_id == user.id, ReadingProgress.status == ReadStatus.FINISHED,
+        .where(ReadingProgress.user_id == user.id, ReadingProgress.status.in_(FINISHED_ONCE),
                ReadingProgress.finished_at.is_not(None))
         .options(selectinload(Item.credits).selectinload(ItemCredit.author), selectinload(Item.series))
     )).all()

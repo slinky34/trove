@@ -149,7 +149,8 @@ struct TitlesView: View {
             Menu("Sort and filter", systemImage: "line.3.horizontal.decrease.circle") {
                 if let each { ShowAs(each: each) }
                 Picker("Sort", selection: $sort) { Text("Title").tag("title"); Text("Recently updated").tag("updated"); Text("Recently added").tag("added"); Text("Published").tag("published") }
-                Picker("Show", selection: $status) { Text("Everything").tag(""); Text("In progress").tag("reading"); Text("Not started").tag("unread"); Text("Finished").tag("finished"); Text("Want to read").tag("want_to_read") }
+                Picker("Show", selection: $status) { Text("Everything").tag(""); Text("In progress").tag("reading")
+                    ForEach(ReadingStatus.allCases.filter { $0 != .reading && $0.fits(library?.mediaType ?? .book) }) { Text($0.label(library?.mediaType ?? .book)).tag($0.rawValue) } }
             }
         }
         .refreshable { await reload() }

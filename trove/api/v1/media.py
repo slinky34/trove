@@ -23,9 +23,9 @@ from trove.models import (
     MediaRequest,
     MediaType,
     ReadingProgress,
-    ReadStatus,
     User,
 )
+from trove.reading import DONE, IN_PROGRESS
 from trove.safety import UNTRUSTED_MEDIA_HEADERS, image_type
 from trove.schemas import ItemOut
 
@@ -197,7 +197,7 @@ async def continue_items(
     stmt = (
         select(Item)
         .join(ReadingProgress, ReadingProgress.item_id == Item.id)
-        .where(ReadingProgress.user_id == user.id, ReadingProgress.status == ReadStatus.READING)
+        .where(ReadingProgress.user_id == user.id, ReadingProgress.status.in_(IN_PROGRESS))
         .order_by(ReadingProgress.last_read_at.desc())
         .limit(limit)
         .options(*_LIST_LOAD)
@@ -226,7 +226,7 @@ async def recent_finished(
     stmt = (
         select(Item)
         .join(ReadingProgress, ReadingProgress.item_id == Item.id)
-        .where(ReadingProgress.user_id == user.id, ReadingProgress.status == ReadStatus.FINISHED)
+        .where(ReadingProgress.user_id == user.id, ReadingProgress.status.in_(DONE))
         .order_by(ReadingProgress.finished_at.desc().nulls_last(), ReadingProgress.last_read_at.desc().nulls_last())
         .limit(limit)
         .options(*_LIST_LOAD)
@@ -307,12 +307,12 @@ async def stats(
     finished = await session.scalar(
         select(func.count())
         .select_from(ReadingProgress)
-        .where(ReadingProgress.user_id == user.id, ReadingProgress.status == ReadStatus.FINISHED)
+        .where(ReadingProgress.user_id == user.id, ReadingProgress.status.in_(DONE))
     )
     in_progress = await session.scalar(
         select(func.count())
         .select_from(ReadingProgress)
-        .where(ReadingProgress.user_id == user.id, ReadingProgress.status == ReadStatus.READING)
+        .where(ReadingProgress.user_id == user.id, ReadingProgress.status.in_(IN_PROGRESS))
     )
     listened = await session.scalar(
         select(func.coalesce(func.sum(ReadingProgress.audio_position_seconds), 0)).where(

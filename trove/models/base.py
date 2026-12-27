@@ -54,6 +54,9 @@ class ReadStatus(str, enum.Enum):
     FINISHED = "finished"
     ABANDONED = "abandoned"
     WANT_TO_READ = "want_to_read"
+    REREADING = "rereading"
+    ON_HOLD = "on_hold"
+    SKIMMED = "skimmed"
 
 
 class ScanStatus(str, enum.Enum):

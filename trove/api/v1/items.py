@@ -111,7 +111,7 @@ async def list_items(
     tags: str | None = Query(default=None, description="Comma-separated genres/tags"),
     authors: str | None = None,
     author_id: int | None = None,
-    statuses: str | None = Query(default=None, description="unread,reading,finished,want_to_read,abandoned"),
+    statuses: str | None = Query(default=None, description="unread,want_to_read,reading,rereading,on_hold,finished,skimmed,abandoned"),
     formats: str | None = None,
     min_rating: float | None = None,
     year_from: int | None = None,

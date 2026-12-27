@@ -1,15 +1,108 @@
-import { Bookmark, BookmarkCheck, Check, Plus, Sparkles, Star, X } from "lucide-react";
+import {
+  Bookmark, BookmarkCheck, BookOpen, Check, ChevronDown, CircleCheck, CircleDashed, CirclePause, CircleX, FastForward, Plus, RotateCcw,
+  Sparkles, Star, X, type LucideIcon,
+} from "lucide-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 
-import { ApiError, api, type Facets, type Library, type Shelf, type ShelfRules } from "../lib/api";
+import { ApiError, api, type Facets, type Library, type MediaType, type Progress, type Shelf, type ShelfRules } from "../lib/api";
 
 export const STATUS_LABEL: Record<string, string> = {
-  unread: "Not started",
+  unread: "Unread",
   want_to_read: "Want to read",
-  reading: "Reading",
+  reading: "Currently reading",
+  rereading: "Rereading",
+  on_hold: "On hold",
   finished: "Finished",
+  skimmed: "Skimmed",
   abandoned: "Abandoned",
 };
+
+/** Finished, or as good as. */
+export const isDone = (status?: string | null) => status === "finished" || status === "skimmed";
+
+const STATUS_GROUPS: [string, string[]][] = [
+  ["Not started", ["unread", "want_to_read"]],
+  ["In progress", ["reading", "rereading", "on_hold"]],
+  ["Done", ["finished", "skimmed", "abandoned"]],
+];
+const STATUS_ICON: Record<string, LucideIcon> = {
+  unread: CircleDashed, want_to_read: Bookmark, reading: BookOpen, rereading: RotateCcw,
+  on_hold: CirclePause, finished: CircleCheck, skimmed: FastForward, abandoned: CircleX,
+};
+/** Only books and audiobooks have these: a chapter or an episode is just read or not. */
+const BOOKS_ONLY = ["rereading", "on_hold", "skimmed"];
+
+export function statusLabel(status: string, media?: MediaType) {
+  const label = STATUS_LABEL[status] ?? status;
+  if (media !== "audiobook" && media !== "podcast") return label;
+  return { unread: "Not started", want_to_read: "Want to listen", reading: "Currently listening", rereading: "Listening again" }[status] ?? label;
+}
+
+/** Your status for one title: what it is now, and the others to pick from. */
+export function StatusMenu({ status, media, onPick }: { status: string; media: MediaType; onPick: (status: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
+    const key = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("mousedown", close);
+    document.addEventListener("keydown", key);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      document.removeEventListener("keydown", key);
+    };
+  }, [open]);
+  // Kept on the screen: on a phone the button can be at the right edge, or low down.
+  const place = (menu: HTMLDivElement | null) => {
+    if (!menu) return;
+    const box = menu.getBoundingClientRect();
+    if (box.right > document.documentElement.clientWidth - 8) menu.style.left = `${document.documentElement.clientWidth - 8 - box.right}px`;
+    menu.scrollIntoView({ block: "nearest" });
+  };
+  const Now = STATUS_ICON[status] ?? CircleDashed;
+  const books = media === "book" || media === "audiobook";
+  return (
+    <div className="popover-anchor" ref={ref}>
+      <button onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open} title="Your status">
+        <Now size={16} /> {statusLabel(status, media)} <ChevronDown size={14} />
+      </button>
+      {open && (
+        <div className="popover status-menu" role="menu" ref={place}>
+          {STATUS_GROUPS.map(([name, all]) => (
+            <div key={name} role="group" aria-label={name}>
+              <div className="muted small status-group">{name}</div>
+              {all.filter((s) => books || !BOOKS_ONLY.includes(s)).map((s) => {
+                const Icon = STATUS_ICON[s];
+                return (
+                  <button key={s} className="popover-item" role="menuitemradio" aria-checked={s === status}
+                    onClick={() => { setOpen(false); onPick(s); }}>
+                    <Icon size={16} />
+                    <span style={{ flex: 1, textAlign: "left" }}>{statusLabel(s, media)}</span>
+                    {s === status && <Check size={16} color="var(--accent)" />}
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** "Finished Sep 7, 2026 · started Aug 30, 2026", or as much of it as there is. */
+export function ReadingDates({ progress }: { progress?: Progress | null }) {
+  if (!progress) return null;
+  const { status } = progress;
+  const day = (d: string) => new Date(d).toLocaleDateString(undefined, { dateStyle: "medium" });
+  const parts: string[] = [];
+  if (isDone(status)) parts.push(`${STATUS_LABEL[status]}${progress.finished_at ? ` ${day(progress.finished_at)}` : ""}`);
+  if (progress.started_at && status !== "unread" && status !== "want_to_read")
+    parts.push(`${parts.length ? "started" : "Started"} ${day(progress.started_at)}`);
+  if (status === "rereading" && progress.finished_at) parts.push(`last finished ${day(progress.finished_at)}`);
+  return parts.length ? <div className="muted small">{parts.join(" · ")}</div> : null;
+}
 
 /** 0.5-step star rating. Click the current value again to clear it. */
 export function StarRating({

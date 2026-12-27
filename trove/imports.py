@@ -38,6 +38,7 @@ from trove.models import (
     ReadingProgress,
     ReadStatus,
 )
+from trove.reading import FINISHED_ONCE
 
 log = logging.getLogger(__name__)
 UA = f"Trove/{__version__} (+https://github.com/slinky34/trove)"
@@ -140,7 +141,7 @@ async def _progress(session: AsyncSession, user_id: int, item_id: int) -> Readin
 def _apply(row: ReadingProgress, *, finished: bool, percent: float | None, when: dt.datetime | None,
            audio_seconds: float | None = None, source: str) -> bool:
     """Take the other app's state unless Trove's own is further along."""
-    if row.status == ReadStatus.FINISHED and not finished:
+    if row.status in FINISHED_ONCE and not finished:
         return False
     if not finished and percent is not None and (row.percent or 0) >= percent:
         return False

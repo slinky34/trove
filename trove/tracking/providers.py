@@ -27,6 +27,7 @@ from trove.models import (
     Series,
     UserIntegration,
 )
+from trove.reading import IN_PROGRESS
 
 UA = f"Trove/{__version__} (+https://github.com/slinky34/trove)"
 
@@ -98,6 +99,7 @@ async def push_hardcover(session: AsyncSession, integration: UserIntegration, it
     from trove.metadata.hardcover import (
         STATUS_CURRENTLY_READING,
         STATUS_DID_NOT_FINISH,
+        STATUS_PAUSED,
         STATUS_READ,
         STATUS_WANT_TO_READ,
         HardcoverClient,
@@ -108,6 +110,9 @@ async def push_hardcover(session: AsyncSession, integration: UserIntegration, it
         return False
     status_id = {
         ReadStatus.READING: STATUS_CURRENTLY_READING,
+        ReadStatus.REREADING: STATUS_CURRENTLY_READING,
+        ReadStatus.ON_HOLD: STATUS_PAUSED,
+        ReadStatus.SKIMMED: STATUS_READ,
         ReadStatus.FINISHED: STATUS_READ,
         ReadStatus.ABANDONED: STATUS_DID_NOT_FINISH,
         ReadStatus.WANT_TO_READ: STATUS_WANT_TO_READ,
@@ -230,7 +235,10 @@ SG = "https://app.thestorygraph.com"
 SG_STATUS = {
     ReadStatus.WANT_TO_READ: "to-read",
     ReadStatus.READING: "currently-reading",
+    ReadStatus.REREADING: "currently-reading",
+    ReadStatus.ON_HOLD: "currently-reading",
     ReadStatus.FINISHED: "read",
+    ReadStatus.SKIMMED: "read",
     ReadStatus.ABANDONED: "did-not-finish",
 }
 
@@ -326,7 +334,7 @@ async def push_storygraph(session: AsyncSession, integration: UserIntegration, i
     page = await sg.get(f"/books/{book_id}")
     csrf = _csrf(page)
     await sg.post(f"/update-status.js?book_id={book_id}&status={status}", {}, csrf)
-    if progress.status == ReadStatus.READING and progress.percent:
+    if progress.status in IN_PROGRESS and progress.percent:
         pages = re.search(r'name="read_status\[book_num_of_pages\]"[^>]*value="(\d+)"', page)
         await sg.post("/update-progress", {
             "read_status[progress_number]": str(round(progress.percent)),

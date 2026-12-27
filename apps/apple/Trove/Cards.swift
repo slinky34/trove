@@ -14,10 +14,10 @@ struct ItemCard: View {
             VStack(alignment: .leading, spacing: 6) {
                 Cover(url: Cover.url(item, session), title: title, ratio: item.mediaType.coverRatio)
                     .overlay(alignment: .bottom) {
-                        if !item.isSeriesCard, let p = item.progress, p.percent > 0, p.status == "reading" { ProgressBar(value: p.percent / 100).padding(6) }
+                        if !item.isSeriesCard, let p = item.progress, p.going { ProgressBar(value: p.percent / 100).padding(6) }
                     }
                     .overlay(alignment: .topTrailing) {
-                        if !item.isSeriesCard, item.progress?.status == "finished" {
+                        if !item.isSeriesCard, item.progress?.done == true {
                             Image(systemName: "checkmark.circle.fill").symbolRenderingMode(.palette).foregroundStyle(.white, Theme.accent).padding(6)
                         }
                     }
@@ -29,7 +29,7 @@ struct ItemCard: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel([title, detail, item.progress?.status == "finished" ? "finished" : ""].filter { !$0.isEmpty }.joined(separator: ", "))
+        .accessibilityLabel([title, detail, item.progress?.done == true ? "finished" : ""].filter { !$0.isEmpty }.joined(separator: ", "))
         .accessibilityAddTraits(.isLink)
     }
 }

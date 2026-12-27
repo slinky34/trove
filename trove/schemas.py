@@ -173,6 +173,8 @@ class ProgressOut(ORMModel):
     page: int | None = None
     audio_position_seconds: float | None = None
     last_read_at: dt.datetime | None = None
+    started_at: dt.datetime | None = None
+    finished_at: dt.datetime | None = None
 
 
 class ItemOut(ORMModel):

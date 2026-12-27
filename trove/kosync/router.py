@@ -22,6 +22,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from trove import reading
 from trove.db import get_session
 from trove.models import (
     Item,
@@ -37,7 +38,6 @@ from trove.security import verify_password
 router = APIRouter(prefix="/kosync", tags=["kosync"], include_in_schema=False)
 
 MEDIA = "application/vnd.koreader.v1+json"
-FINISHED = 0.97
 _DOC_RE = re.compile(r"^[A-Za-z0-9_]+$")
 
 
@@ -239,11 +239,7 @@ async def _mirror(
     progress.percent = round(percentage * 100, 2)
     progress.source = "koreader"
     progress.last_read_at = now
-    if percentage >= FINISHED:
-        progress.status = ReadStatus.FINISHED
-        progress.finished_at = progress.finished_at or now
-    elif percentage > 0:
-        progress.status = ReadStatus.READING
+    reading.moved(progress, await session.scalar(select(Item.media_type).where(Item.id == item_id)), now)
     return item_id
 
 
@@ -256,7 +252,7 @@ _STATUS = {
     "finished": ReadStatus.FINISHED,
     "reading": ReadStatus.READING,
     "abandoned": ReadStatus.ABANDONED,
-    "on_hold": ReadStatus.ABANDONED,
+    "on_hold": ReadStatus.ON_HOLD,
 }
 
 
@@ -301,12 +297,12 @@ async def put_status(
     if progress is None:
         progress = ReadingProgress(user_id=user.id, item_id=item_id, started_at=now)
         session.add(progress)
-    progress.status = status
     progress.source = "koreader"
     progress.last_read_at = now
     if status == ReadStatus.FINISHED:
         progress.percent = 100.0
-        progress.finished_at = progress.finished_at or now
+    if not _agree(status, progress.status):
+        await _take(session, progress, status, now)
     await session.commit()
     from trove import tracking
 
@@ -314,8 +310,24 @@ async def put_status(
     return _json({"item_id": item_id, "status": status.value})
 
 
-_LOCAL_STATUS = {ReadStatus.FINISHED: "complete", ReadStatus.ABANDONED: "abandoned",
-                 ReadStatus.READING: "reading"}
+# KOReader has three, and calls its "abandoned" On hold.
+_LOCAL_STATUS = {ReadStatus.FINISHED: "complete", ReadStatus.SKIMMED: "complete",
+                 ReadStatus.ABANDONED: "abandoned", ReadStatus.ON_HOLD: "abandoned",
+                 ReadStatus.READING: "reading", ReadStatus.REREADING: "reading"}
+
+
+def _agree(a: ReadStatus, b: ReadStatus | None) -> bool:
+    """The same as far as KOReader can tell, so Trove's finer one stays."""
+    return a in _LOCAL_STATUS and _LOCAL_STATUS[a] == _LOCAL_STATUS.get(b)
+
+
+async def _take(session: AsyncSession, p: ReadingProgress, status: ReadStatus, now: dt.datetime) -> None:
+    if status == ReadStatus.FINISHED:
+        reading.finish(p, now)
+    elif status == ReadStatus.READING:
+        reading.read_on(p, await session.scalar(select(Item.media_type).where(Item.id == p.item_id)), now)
+    else:
+        p.status = status
 
 
 @router.post("/trove/sync")
@@ -387,7 +399,7 @@ async def sync_books(
         server_status = progress.status if progress else ReadStatus.UNREAD
         kobo_newer = updated > server_ts + 2
         differs = abs(pct * 100 - server_pct) >= 0.5 or (
-            local_status is not None and local_status != server_status)
+            local_status is not None and not _agree(local_status, server_status))
         if kobo_newer and differs and (pct > 0 or local_status is not None):
             when = dt.datetime.fromtimestamp(updated, dt.UTC)
             if progress is None:
@@ -396,16 +408,12 @@ async def sync_books(
             progress.percent = round(pct * 100, 2)
             progress.source = "koreader"
             progress.last_read_at = when
-            if local_status is not None:
-                progress.status = local_status
-            elif pct >= FINISHED:
-                progress.status = ReadStatus.FINISHED
-            elif pct > 0:
-                progress.status = ReadStatus.READING
-            if progress.status == ReadStatus.FINISHED:
-                if local_status == ReadStatus.FINISHED:
-                    progress.percent = 100.0
-                progress.finished_at = progress.finished_at or when
+            if local_status == ReadStatus.FINISHED:
+                progress.percent = 100.0
+            if local_status is None:
+                reading.moved(progress, item.media_type, when)
+            elif not _agree(local_status, server_status):
+                await _take(session, progress, local_status, when)
             if document and b.get("progress"):
                 row = await session.scalar(
                     select(KosyncDocument).where(
@@ -426,7 +434,7 @@ async def sync_books(
             out.append({"item_id": item_id, "result": "same"})
             continue
         same = abs(pct * 100 - server_pct) < 0.5 and (
-            local_status == server_status or (local_status is None and server_status != ReadStatus.FINISHED))
+            _agree(local_status, server_status) if local_status is not None else server_status not in reading.DONE)
         if same or kobo_newer:
             out.append({"item_id": item_id, "result": "same"})
             continue

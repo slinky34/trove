@@ -140,7 +140,7 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate, @preconcu
     private func rows(_ items: [Item]) -> [CPListItem] {
         items.map { i in
             let row = CPListItem(text: i.title, detailText: i.byline, image: UIImage(systemName: i.mediaType == .podcast ? "dot.radiowaves.left.and.right" : "headphones"))
-            let finished = i.progress?.status == "finished"
+            let finished = i.progress?.done == true
             row.playbackProgress = finished ? 1 : min(1, max(0, (i.progress?.percent ?? 0) / 100))
             row.isPlaying = session.player.item?.id == i.id
             row.handler = { [weak self] _, done in

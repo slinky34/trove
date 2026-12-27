@@ -9,17 +9,16 @@ from fastapi import APIRouter, BackgroundTasks, Depends, Request
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from trove import reading
 from trove.api.deps import current_user
 from trove.db import get_session
-from trove.models import Item, ReadingProgress, ReadStatus, User, UserIntegration
+from trove.models import Item, MediaType, ReadingProgress, ReadStatus, User, UserIntegration
 from trove.schemas import ProgressOut, ProgressUpdate
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/progress", tags=["progress"])
 
-# Past this, a book counts as finished. Ebooks rarely reach a true 100% because
-# the back matter (index, ads) is part of the file.
-FINISHED_THRESHOLD = 97.0
+FINISHED_THRESHOLD = reading.FINISHED_AT
 
 
 @router.get("/{item_id}", response_model=ProgressOut)
@@ -99,15 +98,18 @@ async def set_progress(
         payload.audio_position_seconds if payload.audio_position_seconds is not None else payload.percent, now,
     )
 
-    if payload.status is not None:
+    # The readers say "reading" on every page, also on the last one. Comics count
+    # their own pages and say "finished" themselves.
+    counts_itself = item.media_type == MediaType.COMIC
+    if payload.status == ReadStatus.FINISHED:
+        reading.finish(progress, now)
+    elif payload.status == ReadStatus.READING and (counts_itself or not progress.percent):
+        reading.read_on(progress, item.media_type, now)
+    elif payload.status in (None, ReadStatus.READING):
+        reading.moved(progress, item.media_type, now)
+    else:
         progress.status = payload.status
-    elif progress.percent >= FINISHED_THRESHOLD:
-        progress.status = ReadStatus.FINISHED
-    elif progress.percent > 0:
-        progress.status = ReadStatus.READING
 
-    if progress.status == ReadStatus.FINISHED and progress.finished_at is None:
-        progress.finished_at = now
     if progress.started_at is None:
         progress.started_at = now
 
@@ -147,7 +149,7 @@ async def list_reading(
         select(ReadingProgress)
         .where(
             ReadingProgress.user_id == user.id,
-            ReadingProgress.status == ReadStatus.READING,
+            ReadingProgress.status.in_(reading.IN_PROGRESS),
         )
         .order_by(ReadingProgress.last_read_at.desc())
         .limit(50)
@@ -176,6 +178,7 @@ async def push_to_hardcover(
     from trove.metadata.hardcover import (
         STATUS_CURRENTLY_READING,
         STATUS_DID_NOT_FINISH,
+        STATUS_PAUSED,
         STATUS_READ,
         STATUS_WANT_TO_READ,
         HardcoverClient,
@@ -197,6 +200,9 @@ async def push_to_hardcover(
 
     status_map = {
         ReadStatus.READING: STATUS_CURRENTLY_READING,
+        ReadStatus.REREADING: STATUS_CURRENTLY_READING,
+        ReadStatus.ON_HOLD: STATUS_PAUSED,
+        ReadStatus.SKIMMED: STATUS_READ,
         ReadStatus.FINISHED: STATUS_READ,
         ReadStatus.ABANDONED: STATUS_DID_NOT_FINISH,
         ReadStatus.WANT_TO_READ: STATUS_WANT_TO_READ,

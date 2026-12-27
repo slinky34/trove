@@ -175,7 +175,7 @@ class PlaybackService : MediaLibraryService() {
         val art = if (i.hasCover) Covers.uri(i.id) else null
         // The car draws the covers itself, so it's given leave to read these ones and no others.
         if (art != null && c.packageName != packageName) runCatching { grantUriPermission(c.packageName, art, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-        val percent = i.progress?.percent ?: 0.0; val finished = i.progress?.status == "finished"
+        val percent = i.progress?.percent ?: 0.0; val finished = i.progress?.done == true
         return MediaItem.Builder().setMediaId(CarId.item(i.id)).setMediaMetadata(MediaMetadata.Builder().setTitle(i.title).setArtist(i.byline).setSubtitle(i.byline).setArtworkUri(art).setIsBrowsable(false).setIsPlayable(true)
             .setMediaType(if (i.mediaType == MediaType.PODCAST) MediaMetadata.MEDIA_TYPE_PODCAST_EPISODE else MediaMetadata.MEDIA_TYPE_AUDIO_BOOK)
             .setExtras(Bundle().apply {

@@ -3,6 +3,16 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
+## 0.44.0
+
+- **More reading statuses** for books and audiobooks (website, and apps 1.12.0): Unread, Want to read, Currently reading, Rereading, On hold, Finished, Skimmed and Abandoned. A book's page shows your status and lets you change it, with the day you started and the day you finished. Libraries and smart shelves can be filtered by each one.
+- Fixed: an ebook read to its last page stayed at "Reading" instead of becoming Finished.
+- Opening a finished book from an earlier page makes it Rereading, and it still counts as finished on the day you finished it. Rereading, when you pick it yourself, starts the book from the beginning.
+- A status you pick on a book's page now goes to Hardcover, StoryGraph and your other trackers right away. Before, only reading itself did that. On hold is Paused on Hardcover, and stays "currently reading" on StoryGraph.
+- Fixed: in the comic reader's vertical mode, short pages had black bars above and below them, which cut speech bubbles in half.
+- Fixed: in vertical mode, going on to a chapter with exactly as many pages as the last one stopped the page number and your place from being kept.
+- Fixed: on the website, a menu opened at the bottom of a book's header was cut off.
+
 ## 0.43.0
 
 - **Pages in the book reader** (website, and apps 1.11.0): under Text and theme you can now choose Pages instead of Scroll. Tap the sides or swipe to turn a page, and tap the middle for the bars; arrow keys, space and Page Up/Down work too. A wide screen shows two pages side by side. The bottom bar says which page of the chapter you're on. Switching, or changing the text size, keeps your place.
