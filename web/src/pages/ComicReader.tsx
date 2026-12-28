@@ -20,6 +20,7 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 
 import { readerPath } from "../components/ItemCard";
 import { api, type BookmarkRow, type ItemDetail, pageUrl } from "../lib/api";
+import { LeaveReader, useLeaveReader } from "../lib/leaveReader";
 
 type Mode = "ltr" | "rtl" | "webtoon";
 type Fit = "height" | "width" | "original";
@@ -43,6 +44,8 @@ export default function ComicReader() {
   const [marks, setMarks] = useState<BookmarkRow[]>([]);
   const [showMarks, setShowMarks] = useState(false);
   const [item, setItem] = useState<ItemDetail | null>(null);
+  const home = item?.series_id ? `/series/${item.series_id}` : `/item/${id}`;
+  const leave = useLeaveReader(home, !!item);
   // While the pages are on their way: the chapter's name and how long it's been.
   const [waiting, setWaiting] = useState<{ title: string; since: number } | null>(null);
   const [, setTick] = useState(0);
@@ -235,11 +238,11 @@ export default function ComicReader() {
       const last = page + shown - 1;
       // Kavita-style continuous reading: paging past the end opens the next chapter.
       if (delta > 0 && last >= count - 1 && siblings.next) {
-        navigate(`/comic/${siblings.next}`);
+        navigate(`/comic/${siblings.next}`, { replace: true });
         return;
       }
       if (delta < 0 && page === 0 && siblings.prev) {
-        navigate(`/comic/${siblings.prev}`);
+        navigate(`/comic/${siblings.prev}`, { replace: true });
         return;
       }
       setPage((p) => Math.max(0, Math.min(count - 1, p + delta)));
@@ -261,19 +264,19 @@ export default function ComicReader() {
         // Space / Page keys move a screen at a time; the arrows scroll natively.
         if (e.key === " " || e.key === "PageDown") { e.preventDefault(); scrollScreen(e.shiftKey && e.key === " " ? -1 : 1); }
         else if (e.key === "PageUp") { e.preventDefault(); scrollScreen(-1); }
-        else if (e.key === "Escape") navigate(-1);
+        else if (e.key === "Escape") leave();
         return;
       }
       if (e.key === "ArrowRight" || e.key === "d") (mode === "rtl" ? back : forward)();
       else if (e.key === "ArrowLeft" || e.key === "a") (mode === "rtl" ? forward : back)();
       else if (e.key === " " || e.key === "PageDown") forward();
       else if (e.key === "PageUp") back();
-      else if (e.key === "Escape") navigate(-1);
+      else if (e.key === "Escape") leave();
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, forward, back, navigate, siblings, page, marks, item]);
+  }, [mode, forward, back, leave, siblings, page, marks, item]);
 
   // Webtoon: work out the current page from scroll position.
   useEffect(() => {
@@ -338,7 +341,7 @@ export default function ComicReader() {
     if (!el) return;
     const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 4;
     if (direction > 0 && atBottom && siblings.next) {
-      navigate(`/comic/${siblings.next}`);
+      navigate(`/comic/${siblings.next}`, { replace: true });
       return;
     }
     // Animated by hand: smooth scrollBy on a scrolling element is unreliable on iPad Safari.
@@ -478,7 +481,7 @@ export default function ComicReader() {
     const n = Number(m.locator.replace(/^page:/, ""));
     setShowMarks(false);
     if (m.item_id === id) jumpTo(Math.min(n, Math.max(0, count - 1)));
-    else navigate(`/comic/${m.item_id}?page=${n}`);
+    else navigate(`/comic/${m.item_id}?page=${n}`, { replace: true });
   }
 
   function changeControls(next: Controls) {
@@ -520,7 +523,7 @@ export default function ComicReader() {
           )}
           {(error || secs >= 12) && (
             <div className="row" style={{ justifyContent: "center" }}>
-              <button onClick={() => navigate(-1)}>Back</button>
+              <button onClick={leave}>Back</button>
               <button className="primary" onClick={() => setAttempt((a) => a + 1)}>Try again</button>
             </div>
           )}
@@ -533,13 +536,13 @@ export default function ComicReader() {
     <div className="comic">
       {chrome && (
         <header className="comic-bar">
-          <Link to={item.series_id ? `/series/${item.series_id}` : `/item/${item.id}`}><ChevronLeft size={18} /></Link>
+          <LeaveReader to={home} title="Back"><ChevronLeft size={18} /></LeaveReader>
           <strong className="comic-title">{item.title}</strong>
           <span className="spacer" />
-          <button disabled={!siblings.prev} onClick={() => siblings.prev && navigate(`/comic/${siblings.prev}`)} title="Previous chapter">
+          <button disabled={!siblings.prev} onClick={() => siblings.prev && navigate(`/comic/${siblings.prev}`, { replace: true })} title="Previous chapter">
             <SkipBack size={16} />
           </button>
-          <button disabled={!siblings.next} onClick={() => siblings.next && navigate(`/comic/${siblings.next}`)} title="Next chapter">
+          <button disabled={!siblings.next} onClick={() => siblings.next && navigate(`/comic/${siblings.next}`, { replace: true })} title="Next chapter">
             <SkipForward size={16} />
           </button>
           <button className={currentMark ? "primary" : ""} onClick={() => void toggleMark()} title={currentMark ? "Remove this page's bookmark (B)" : "Bookmark this page (B)"}>
@@ -595,7 +598,7 @@ export default function ComicReader() {
               className="primary big next-chapter"
               onClick={(e) => {
                 e.stopPropagation();
-                navigate(`/comic/${siblings.next}`);
+                navigate(`/comic/${siblings.next}`, { replace: true });
               }}
             >
               Next: {siblings.nextLabel} →
@@ -674,7 +677,7 @@ export default function ComicReader() {
             style={{ flex: 1, direction: mode === "rtl" ? "rtl" : "ltr" }}
           />
           {page + shown - 1 >= count - 1 && siblings.next && (
-            <Link to={`/comic/${siblings.next}`}>
+            <Link to={`/comic/${siblings.next}`} replace>
               <button className="primary">Next: {siblings.nextLabel} →</button>
             </Link>
           )}

@@ -5,6 +5,7 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 ## Unreleased
 
+- Fixed: on the website, closing a comic, book or PDF left the reader behind in Back, so Back on the series page opened the chapter again, over and over. Back now goes to the page you were on before the series. Going from chapter to chapter no longer adds a step for each one either.
 - Fixed (iPhone, iPad and Mac app 1.12.1): leaving the Podcasts page while it was refreshing left "That didn't load" under the podcasts when you came back. The same could happen on a shelf's page. Both can now be pulled down to refresh.
 
 ## 0.44.0

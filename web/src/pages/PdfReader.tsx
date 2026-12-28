@@ -8,9 +8,10 @@
  */
 import { ArrowLeft, Save } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { useParams } from "react-router-dom";
 
 import { api, auth } from "../lib/api";
+import { LeaveReader } from "../lib/leaveReader";
 
 export default function PdfReader() {
   const { itemId } = useParams();
@@ -70,7 +71,7 @@ export default function PdfReader() {
   return (
     <div className="reader-shell">
       <div className="reader-bar">
-        <Link to={`/item/${id}`} className="button"><ArrowLeft size={16} /> Back</Link>
+        <LeaveReader to={`/item/${id}`} className="button"><ArrowLeft size={16} /> Back</LeaveReader>
         <span className="reader-title" style={{ flex: 1 }}>{title}</span>
         <label className="row small">
           Page
