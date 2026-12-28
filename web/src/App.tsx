@@ -53,6 +53,7 @@ import {
   type Shelf,
   type User,
 } from "./lib/api";
+import { useTrail } from "./lib/leaveReader";
 import { ACCENTS, applyTheme, currentAccent, currentTheme } from "./lib/theme";
 import { PlayerProvider, usePlayer } from "./lib/player";
 import ComicReader from "./pages/ComicReader";
@@ -94,6 +95,7 @@ export default function App() {
   const [ready, setReady] = useState(false);
   const navigate = useNavigate();
   const { pathname, search } = useLocation();
+  useTrail();
 
   // A TV's code opened while signed out is still there after signing in, wherever that ends up.
   useEffect(() => {

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
 import { api, auth, type BookmarkRow, fontFaceCss, type Highlight, type ReaderFont } from "../lib/api";
+import { LeaveReader } from "../lib/leaveReader";
 import { LITERATA } from "../lib/readerFonts";
 import { steadyScroll } from "../lib/steadyScroll";
 
@@ -1000,7 +1001,7 @@ export default function ReaderPage() {
       )}
       <div ref={probeRef} className="safe-probe" aria-hidden />
       <header ref={headerRef}>
-        <Link to={`/item/${id}`} className="icon-btn" title="Back"><ArrowLeft size={18} /></Link>
+        <LeaveReader to={`/item/${id}`} className="icon-btn" title="Back"><ArrowLeft size={18} /></LeaveReader>
         <div className="reader-titles">
           <strong>{title}</strong>
           {chapter && <span className="muted">{chapter}</span>}
