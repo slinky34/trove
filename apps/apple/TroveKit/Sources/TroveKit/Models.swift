@@ -294,6 +294,14 @@ public struct SeriesEntry: Codable, Sendable, Identifiable, Hashable {
         default: return title
         }
     }
+    private var name: String { officialTitle ?? title }
+    /// The top line in a series: a book's title, or a comic's chapter number.
+    public var heading: String { mediaType == .comic || name.isEmpty ? label : name }
+    /// The small line under it: the other one of the two.
+    public var subheading: String? {
+        let other = heading == label ? name : label
+        return other.isEmpty || other == heading ? nil : other
+    }
 }
 
 public struct SeriesDetail: Codable, Sendable, Identifiable {

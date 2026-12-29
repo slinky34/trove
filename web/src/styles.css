@@ -436,6 +436,7 @@ details.panel[open] summary::before { transform: rotate(90deg); }
 .chapter-main { flex: 1; min-width: 0; color: var(--text); }
 .chapter-main:hover { text-decoration: none; }
 .chapter-title { font-weight: 600; }
+.chapter-under { display: block; }
 .is-read .chapter-title, .is-read .title { color: var(--muted); font-weight: 500; }
 .chapter-edit td { vertical-align: top; }
 .chapter-edit input, .chapter-edit select { padding: 6px 9px; font-size: 13px; }

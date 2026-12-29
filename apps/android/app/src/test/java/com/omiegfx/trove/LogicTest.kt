@@ -83,6 +83,12 @@ class LogicTest {
         assertTrue(i.isSeriesCard); assertEquals(ReaderKind.COMIC, i.readerKind)
         assertEquals("""{"percent":3.4,"page":2,"source":"app"}""", TroveJson.encodeToString(ProgressUpdate(ProgressUpdate.tidy(3.44), page = 2)))
         assertEquals("Chapter 10.5", SeriesEntry(1, MediaType.COMIC, "x", kind = "chapter", number = 10.5).label)
+        // A book's title comes first, a comic's chapter number does.
+        fun lines(m: MediaType, title: String, kind: String, official: String? = null) = SeriesEntry(1, m, title, official, kind, 6.0).let { it.heading to it.subheading }
+        assertEquals("Her Fated Mates" to "Book 6", lines(MediaType.BOOK, "Her Fated Mates", "volume"))
+        assertEquals("Her Fated Mates" to "Book 6", lines(MediaType.AUDIOBOOK, "Her Fated Mates", "volume"))
+        assertEquals("Book 6" to null, lines(MediaType.BOOK, "Book 6", "volume"))
+        assertEquals("Chapter 6" to "The Return", lines(MediaType.COMIC, "c006", "chapter", "The Return"))
         // A search result's payload goes back exactly as it came.
         val raw = """{"id":"1","title":"t","payload":{"camelKey":[1,null,"a"],"snake_key":true}}"""
         assertEquals("""{"camelKey":[1,null,"a"],"snake_key":true}""", TroveJson.decodeFromString<SearchHit>(raw).payload.toString())

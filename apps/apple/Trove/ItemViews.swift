@@ -382,8 +382,8 @@ struct SeriesView: View {
                         HStack {
                             if let now = picked, wants(e) { Image(systemName: now.contains(e.id) ? "checkmark.circle.fill" : "circle").foregroundStyle(now.contains(e.id) ? Theme.accent : .secondary) }
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(e.label).fontWeight(e.read ? .regular : .semibold)
-                                if let t = e.officialTitle ?? (e.title != e.label ? e.title : nil) { Text(t).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+                                Text(e.heading).fontWeight(e.read ? .regular : .semibold)
+                                if let t = e.subheading { Text(t).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
                             }
                             Spacer()
                             DownloadMark(id: e.id)
