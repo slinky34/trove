@@ -390,4 +390,16 @@ final class RemoteTests: XCTestCase {
         tv.took(try TroveJSON.decoder.decode(TroveClient.Screens.self, from: Data(#"{"version":3,"screens":[]}"#.utf8)))
         XCTAssertNil(tv.picked)
     }
+
+    func testABooksTitleComesFirstAndAComicsNumberDoes() throws {
+        func lines(_ media: String, _ title: String, _ kind: String, official: String? = nil) throws -> [String?] {
+            let o = official.map { "\"\($0)\"" } ?? "null"
+            let e = try TroveJSON.decoder.decode(SeriesEntry.self, from: Data(#"{"id":1,"media_type":"\#(media)","title":"\#(title)","official_title":\#(o),"kind":"\#(kind)","number":6,"side":false,"read":false,"streamed":false,"has_cover":false,"formats":[],"progress":null}"#.utf8))
+            return [e.heading, e.subheading]
+        }
+        XCTAssertEqual(try lines("book", "Her Fated Mates", "volume"), ["Her Fated Mates", "Book 6"])
+        XCTAssertEqual(try lines("audiobook", "Her Fated Mates", "volume"), ["Her Fated Mates", "Book 6"])
+        XCTAssertEqual(try lines("book", "Book 6", "volume"), ["Book 6", nil])
+        XCTAssertEqual(try lines("comic", "c006", "chapter", official: "The Return"), ["Chapter 6", "The Return"])
+    }
 }

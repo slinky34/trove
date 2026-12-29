@@ -118,6 +118,12 @@ export default function SeriesPage({ user }: { user: User }) {
   const books = !!s.media_type && s.media_type !== "comic";
   const podcast = s.media_type === "podcast"; // episodes come newest first
   const label = (e: SeriesEntry) => entryLabel(e, books);
+  // A book goes by its title, with its number under it. A comic's chapter goes by its number.
+  const heading = (e: SeriesEntry) => (books && (e.official_title || e.title)) || label(e);
+  const second = (e: SeriesEntry) => {
+    const other = books ? label(e) : e.official_title || e.title;
+    return other && other !== heading(e) ? other : null;
+  };
   const lists: Record<Tab, SeriesEntry[]> = { volumes: s.volumes, chapters: s.chapters, specials: s.specials };
   const entries = reverse ? [...lists[tab]].reverse() : lists[tab];
   const allRead = s.item_count > 0 && s.read_count >= s.item_count;
@@ -377,8 +383,9 @@ export default function SeriesPage({ user }: { user: User }) {
           {entries.map((e) => (
             <div key={e.id} id={`entry-${e.id}`} className={`card${e.read ? " is-read" : ""}`}>
               <Link to={chapterPath(e)} className="card-link">
-                {coverUrl(e) ? <img className="cover" src={coverUrl(e)!} alt="" loading="lazy" /> : <GenCover title={label(e)} />}
-                <div className="title">{label(e)}</div>
+                {coverUrl(e) ? <img className="cover" src={coverUrl(e)!} alt="" loading="lazy" /> : <GenCover title={heading(e)} />}
+                <div className="title">{heading(e)}</div>
+                {books && second(e) && <div className="byline">{second(e)}</div>}
                 <div className="byline">{e.read ? "Read" : e.streamed ? "Online" : e.page_count ? `${e.page_count} pages` : ""}</div>
               </Link>
               {(e.progress?.percent ?? 0) > 0 && !e.read && (
@@ -407,9 +414,9 @@ export default function SeriesPage({ user }: { user: User }) {
                 />
               )}
               <Link to={chapterPath(e)} className="chapter-main">
-                <span className="chapter-title">{label(e)}</span>
+                <span className="chapter-title">{heading(e)}</span>
                 {e.side && <span className="badge side-badge">Side story</span>}
-                {(e.official_title || e.title) && (e.official_title || e.title) !== label(e) && <span className="muted small"> {e.official_title || e.title}</span>}
+                {second(e) && <span className={`muted small${books ? " chapter-under" : ""}`}> {second(e)}</span>}
               </Link>
               {e.streamed && <span className="badge" title="Read from the source; not downloaded">online</span>}
               {!e.read && (e.progress?.percent ?? 0) > 0 && (

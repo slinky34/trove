@@ -212,8 +212,8 @@ struct TVSeries: View {
                             ForEach(newest ? s.readingOrder.reversed() : s.readingOrder) { e in
                                 Button { open(e.id) } label: {
                                     HStack {
-                                        Text(e.label)
-                                        if let t = e.officialTitle { Text(t).foregroundStyle(.secondary).lineLimit(1) }
+                                        Text(e.heading).lineLimit(1)
+                                        if let t = e.mediaType == .comic ? e.officialTitle : e.subheading { Text(t).foregroundStyle(.secondary).lineLimit(1) }
                                         Spacer()
                                         if e.read { Image(systemName: "checkmark").accessibilityLabel("Read") } else if let p = e.progress?.percent, p > 0 { Text("\(Int(p))%").foregroundStyle(Theme.accent) }
                                     }

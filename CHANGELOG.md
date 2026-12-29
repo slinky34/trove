@@ -3,6 +3,10 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
+## 0.44.2
+
+- In a series of books or audiobooks, each one is listed by its title with its number under it, instead of the other way round (website, and apps 1.12.2). Comics still go by chapter number.
+
 ## 0.44.1
 
 - Fixed: on the website, closing a comic, book or PDF left the reader behind in Back, so Back on the series page opened the chapter again, over and over. Back now goes to the page you were on before the series. Going from chapter to chapter no longer adds a step for each one either.

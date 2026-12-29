@@ -141,6 +141,11 @@ fun List<Item>.onePerStory(): List<Item> { val seen = HashSet<Int>(); return fil
         val n = number?.let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString().trimEnd('0') } ?: return title
         return when (kind) { "volume" -> if (mediaType == MediaType.COMIC) "Volume $n" else "Book $n"; "chapter" -> "Chapter $n"; else -> title }
     }
+    private val name get() = officialTitle ?: title
+    /** The top line in a series: a book's title, or a comic's chapter number. */
+    val heading get() = if (mediaType == MediaType.COMIC || name.isEmpty()) label else name
+    /** The small line under it: the other one of the two. */
+    val subheading get() = (if (heading == label) name else label).takeIf { it.isNotEmpty() && it != heading }
 }
 @Serializable data class SeriesDetail(
     val id: Int, val libraryId: Int? = null, val name: String, val mediaType: MediaType? = null, val description: String? = null, val writers: List<String> = emptyList(),
