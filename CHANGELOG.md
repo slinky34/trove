@@ -3,9 +3,9 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
-## Unreleased
+## 0.44.2
 
-- In a series of books or audiobooks, each one is listed by its title with its number under it, instead of the other way round (website, and the next app update). Comics still go by chapter number.
+- In a series of books or audiobooks, each one is listed by its title with its number under it, instead of the other way round (website, and apps 1.12.2). Comics still go by chapter number.
 
 ## 0.44.1
 
