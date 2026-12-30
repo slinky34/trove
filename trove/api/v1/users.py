@@ -288,7 +288,12 @@ async def change_password(
     from trove.api.v1.auth import _issue
 
     db_user = await session.get(User, user.id)
+    from trove import ratelimit
+
+    key = f"password:{user.id}"
+    ratelimit.check(key)
     if not db_user.must_change_password and not verify_password(payload.current_password or "", db_user.password_hash):
+        ratelimit.failed(key)
         raise HTTPException(400, "Current password is wrong")
     if db_user.must_change_password and verify_password(payload.new_password, db_user.password_hash):
         raise HTTPException(400, "Choose a different password from the one you were given")

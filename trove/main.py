@@ -11,7 +11,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 
@@ -299,6 +299,9 @@ def create_app() -> FastAPI:
         version=__version__,
         description="Self-hosted books, audiobooks, podcasts and comics, with requests and KOReader/Kobo sync.",
         lifespan=lifespan,
+        docs_url="/docs" if settings.api_docs else None,
+        redoc_url="/redoc" if settings.api_docs else None,
+        openapi_url="/openapi.json" if settings.api_docs else None,
     )
 
     # Same-origin in production (the SPA is served from this app); permissive in
@@ -325,7 +328,18 @@ def create_app() -> FastAPI:
         h.setdefault("Referrer-Policy", "no-referrer")
         h.setdefault("X-Frame-Options", "DENY")
         h.setdefault("Content-Security-Policy", CSP)
+        if request.headers.get("cf-ray") and request.headers.get("x-forwarded-proto") == "https":
+            # Once a browser has come by https, it never tries plain http here again.
+            h.setdefault("Strict-Transport-Security", "max-age=31536000")
         return response
+
+    @app.middleware("http")
+    async def https_from_the_internet(request: Request, call_next):
+        """Through Cloudflare, plain http is sent to https, so a password never
+        crosses the internet in the clear. The home network is left alone."""
+        if request.headers.get("cf-ray") and request.headers.get("x-forwarded-proto") == "http":
+            return RedirectResponse(str(request.url.replace(scheme="https")), status_code=308)
+        return await call_next(request)
 
     @app.middleware("http")
     async def log_slow_requests(request: Request, call_next):

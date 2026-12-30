@@ -83,7 +83,7 @@ async def _opds_user(request: Request, session: AsyncSession) -> User:
         # The cache is only valid for the password it was made with.
         if user is not None and user.is_active and user.password_hash == cached[2]:
             return user
-    keys = (ratelimit.client_ip(request), f"user:{username.lower()}")
+    keys = ratelimit.account_keys("user", username, request)
     ratelimit.check(*keys)
     from trove import apikeys
 
@@ -94,7 +94,7 @@ async def _opds_user(request: Request, session: AsyncSession) -> User:
         if user is None:
             ratelimit.failed(*keys)
             raise _challenge()
-        ratelimit.succeeded(*keys)
+        ratelimit.succeeded(keys[1])
         return user
     user = await session.scalar(select(User).where(func.lower(User.username) == username.lower()))
     if user is None or not user.is_active or not verify_password(password, user.password_hash):
@@ -103,7 +103,7 @@ async def _opds_user(request: Request, session: AsyncSession) -> User:
         raise _challenge()
     if user.must_change_password:  # a password someone else set: signing in to Trove comes first
         raise _challenge()
-    ratelimit.succeeded(*keys)
+    ratelimit.succeeded(keys[1])
     _auth_cache[header] = (user.id, now, user.password_hash)
     return user
 

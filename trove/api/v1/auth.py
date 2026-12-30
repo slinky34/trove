@@ -88,7 +88,7 @@ async def login(payload: LoginRequest, request: Request,
                 session: AsyncSession = Depends(get_session)) -> TokenPair:
     from trove import ratelimit
 
-    keys = (ratelimit.client_ip(request), f"user:{payload.username.lower()}")
+    keys = ratelimit.account_keys("user", payload.username, request)
     ratelimit.check(*keys)
     user = await session.scalar(
         select(User).where(func.lower(User.username) == payload.username.lower())
@@ -100,7 +100,7 @@ async def login(payload: LoginRequest, request: Request,
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="Incorrect username or password"
         )
-    ratelimit.succeeded(*keys)
+    ratelimit.succeeded(keys[1])  # only this pair: one good sign-in never clears a guesser's count
     from trove.api.v1.oidc import enabled as oidc_enabled
 
     if get_settings().oidc_only and oidc_enabled() and not user.is_admin:

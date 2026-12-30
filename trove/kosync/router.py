@@ -56,25 +56,26 @@ def _sync_allowed(user: User) -> bool:
 
 
 async def kosync_user(
+    request: Request,
     x_auth_user: str | None = Header(default=None),
     x_auth_key: str | None = Header(default=None),
     session: AsyncSession = Depends(get_session),
 ) -> User | None:
     from trove.api.access import bind_viewer
 
-    user = await _kosync_user(x_auth_user, x_auth_key, session)
+    user = await _kosync_user(x_auth_user, x_auth_key, session, request)
     return await bind_viewer(session, user) if user is not None else None
 
 
 async def _kosync_user(
-    x_auth_user: str | None, x_auth_key: str | None, session: AsyncSession
+    x_auth_user: str | None, x_auth_key: str | None, session: AsyncSession, request: Request
 ) -> User | None:
     if not x_auth_user or not x_auth_key:
         return None
     from trove import ratelimit
 
-    key = f"kosync:{x_auth_user.lower()}"
-    ratelimit.check(key)
+    keys = ratelimit.account_keys("kosync", x_auth_user, request)
+    ratelimit.check(*keys)
     user = await session.scalar(select(User).where(User.kosync_username == x_auth_user))
     # KOReader sends md5(password); that md5 is what we stored the hash of.
     if (
@@ -83,16 +84,16 @@ async def _kosync_user(
         and user.kosync_key_hash
         and verify_password(x_auth_key.lower(), user.kosync_key_hash)
     ):
-        ratelimit.succeeded(key)
+        ratelimit.succeeded(keys[1])
         return user if _sync_allowed(user) else None
     # Or an API key used as the sync password (the Trove plugin sets this up).
     from trove import apikeys
 
     by_key = await apikeys.user_for_sync(session, x_auth_user, x_auth_key)
     if by_key is not None:
-        ratelimit.succeeded(key)
+        ratelimit.succeeded(keys[1])
         return by_key if _sync_allowed(by_key) else None
-    ratelimit.failed(key)
+    ratelimit.failed(*keys)
     return None
 
 
