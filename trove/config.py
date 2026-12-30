@@ -43,6 +43,9 @@ class Settings(BaseSettings):
     # --- Auth -------------------------------------------------------------
     access_token_ttl_minutes: int = 60
     refresh_token_ttl_days: int = 30
+    # The interactive API pages (/docs, /redoc, /openapi.json). Off, so a server on
+    # the internet doesn't hand strangers a list of everything it can do.
+    api_docs: bool = False
     # When true, the first account created is an admin and registration then closes.
     open_registration: bool = False
 

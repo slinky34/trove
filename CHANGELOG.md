@@ -3,6 +3,12 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
+## 0.44.3
+
+- Security: a stranger typing wrong passwords for your username could lock you out for 15 minutes, and behind a tunnel or reverse proxy could lock out everyone. Wrong tries now count against the visitor who makes them. This covers the website, the apps, OPDS and KOReader sync.
+- Security: through Cloudflare, plain http is now sent to https.
+- The interactive API pages (`/docs`, `/redoc`, `/openapi.json`) are off unless you set `TROVE_API_DOCS=true`.
+
 ## 0.44.2
 
 - In a series of books or audiobooks, each one is listed by its title with its number under it, instead of the other way round (website, and apps 1.12.2). Comics still go by chapter number.
