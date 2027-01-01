@@ -27,8 +27,8 @@ export default function LibraryPage({
   const library = libraries.find((l) => String(l.id) === libraryId);
   const [saved] = useState(() => savedView(library));
   const [itemView, setView] = useState<"items" | "series" | null>(saved.view ?? null);
-  // Comic libraries open on series (Kavita-style); everything else on items.
-  const view = itemView ?? (library?.media_type === "comic" ? "series" : "items");
+  // Comic libraries open on series and podcasts on their shows; everything else on items.
+  const view = itemView ?? (library?.media_type === "comic" || library?.media_type === "podcast" ? "series" : "items");
   const [items, setItems] = useState<Item[]>([]);
   const [total, setTotal] = useState(0);
   const [offset, setOffset] = useState(0);
@@ -182,7 +182,7 @@ export default function LibraryPage({
         {!readingOnly && (
           <>
             <input
-              placeholder="Search title or author…"
+              placeholder={view === "series" && library?.media_type === "podcast" ? "Search shows…" : "Search title or author…"}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               style={{ minWidth: 240 }}
@@ -329,7 +329,7 @@ export default function LibraryPage({
       {view === "series" && library && library.media_type === "comic" ? (
         <SeriesLibrary library={library} query={query} />
       ) : view === "series" && library ? (
-        <SeriesGrid libraryId={library.id} query={query} />
+        <ShowGrid libraryId={library.id} query={query} />
       ) : layout === "table" ? (
         <ItemTable items={items} selecting={selecting} selected={selected}
           onToggle={(id) => setSelected((set) => {
@@ -393,52 +393,37 @@ interface SeriesRow {
   cover_item_id?: number | null;
 }
 
-/** A podcast library's shows, and one show's episodes: newest first. */
-function SeriesGrid({ libraryId, query }: { libraryId: number; query: string }) {
-  const [rows, setRows] = useState<SeriesRow[]>([]);
-  const [selected, setSelected] = useState<SeriesRow | null>(null);
-  const [items, setItems] = useState<Item[]>([]);
+/** A podcast library's shows, the one with the newest episode first. Each opens its own page of episodes. */
+function ShowGrid({ libraryId, query }: { libraryId: number; query: string }) {
+  const [rows, setRows] = useState<SeriesRow[] | null>(null);
 
   useEffect(() => {
-    const params = new URLSearchParams({ library_id: String(libraryId), limit: "200", sort: "released" });
+    let cancelled = false;
+    const params = new URLSearchParams({ library_id: String(libraryId), limit: "500", sort: "released" });
     if (query) params.set("q", query);
-    request<{ items: SeriesRow[] }>(`/series?${params}`)
-      .then((r) => setRows(r.items))
-      .catch(() => setRows([]));
+    const t = setTimeout(() => {
+      request<{ items: SeriesRow[] }>(`/series?${params}`)
+        .then((r) => !cancelled && setRows(r.items))
+        .catch(() => !cancelled && setRows([]));
+    }, query ? 250 : 0);
+    return () => {
+      cancelled = true;
+      clearTimeout(t);
+    };
   }, [libraryId, query]);
 
-  useEffect(() => {
-    if (!selected) return;
-    api
-      .items({ series_id: selected.id, sort: "published", order: "desc", limit: 200 })
-      .then((p) => setItems(p.items))
-      .catch(() => setItems([]));
-  }, [selected]);
-
-  if (selected) {
-    return (
-      <>
-        <div className="row" style={{ marginBottom: 12 }}>
-          <button onClick={() => setSelected(null)}>← All shows</button>
-          <strong>{selected.name}</strong>
-          <span className="muted">{items.length} {items.length === 1 ? "episode" : "episodes"}</span>
-        </div>
-        <div className="grid">
-          {items.map((item) => (
-            <ItemCard key={item.id} item={item} />
-          ))}
-        </div>
-      </>
-    );
+  if (rows === null) return <p className="muted">Loading…</p>;
+  if (rows.length === 0) {
+    return <div className="notice">{query ? "No shows match." : "No podcasts here yet. Add one in Requests → Podcasts, or scan this library for files you added yourself."}</div>;
   }
   return (
     <div className="grid">
       {rows.map((s) => (
-        <button key={s.id} className="card series-card" onClick={() => setSelected(s)}>
+        <Link key={s.id} to={`/series/${s.id}`} className="card series-card">
           <SeriesCover series={s} />
           <div className="title">{s.name}</div>
           {s.item_count != null && <div className="byline">{s.item_count} {s.item_count === 1 ? "episode" : "episodes"}</div>}
-        </button>
+        </Link>
       ))}
     </div>
   );
@@ -453,7 +438,7 @@ function SeriesCover({ series }: { series: SeriesRow }) {
       .catch(() => undefined);
   }, [series.id]);
   const url = item ? coverUrl(item) : null;
-  return url ? <img className="cover" src={url} alt="" loading="lazy" /> : <GenCover title={series.name} />;
+  return url ? <img className="cover square" src={url} alt="" loading="lazy" /> : <GenCover title={series.name} />;
 }
 
 
