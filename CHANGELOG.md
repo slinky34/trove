@@ -3,6 +3,10 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
+## Unreleased
+
+- Apple TV: only what it can open is shown. Ebook and PDF libraries are gone from the menu, and their titles from Home, search and series.
+
 ## 0.45.1
 
 - On the website, a podcast library opens on its shows, one tile each, instead of every episode. A show opens its own page with all its episodes, newest first. Episodes is still in the menu at the top.

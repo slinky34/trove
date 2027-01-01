@@ -76,7 +76,54 @@ final class TVRouter {
 
 extension Item {
     /// Apple TV has no web or PDF view, so books are for the other devices.
-    var opensOnTV: Bool { readerKind == .audio || readerKind == .comic }
+    var opensOnTV: Bool { readerKind?.opensOnTV == true }
+}
+extension SeriesEntry { var opensOnTV: Bool { readerKind?.opensOnTV == true } }
+extension ReaderKind { var opensOnTV: Bool { self == .audio || self == .comic } }
+
+/// Everything here leaves out what only the other devices can open.
+extension TroveClient {
+    /// One page of a library, and how many titles it went through to fill it.
+    func tvItems(_ library: Library, sort: String, order: String, offset: Int = 0, limit: Int = 60) async throws -> (items: [Item], read: Int, total: Int) {
+        let page = try await items(library: library.id, formats: library.mediaType == .book ? ReaderKind.comicFormats : [], sort: sort, order: order, offset: offset, limit: limit)
+        return (try await tvCards(page.items), page.items.count, page.total)
+    }
+
+    /// A comic's card carries the files of one chapter only, so a series whose first one doesn't open is asked about the others.
+    func tvCards(_ all: [Item]) async throws -> [Item] {
+        let unsure = all.filter { !$0.opensOnTV && $0.isSeriesCard }
+        let fine = try await withThrowingTaskGroup(of: Int?.self) { g in
+            for i in unsure { g.addTask { try await self.items(series: i.seriesId, formats: ReaderKind.comicFormats, limit: 1).total > 0 ? i.id : nil } }
+            return try await g.reduce(into: Set<Int>()) { if let id = $1 { $0.insert(id) } }
+        }
+        return all.filter { $0.opensOnTV || fine.contains($0.id) }
+    }
+
+    /// A book library is worth showing only for the comics in it, and a comic library unless it's all PDFs.
+    func opensOnTV(_ library: Library) async -> Bool {
+        if library.mediaType.isAudio { return true }
+        let book = library.mediaType == .book
+        if library.itemCount == 0 { return !book }
+        do {
+            if try await items(library: library.id, formats: ReaderKind.comicFormats, limit: 1).total > 0 { return true }
+            return book ? false : try await !tvItems(library, sort: "title", order: "asc").items.isEmpty
+        } catch { return !book }
+    }
+
+    func tvLibraries() async throws -> [Library] {
+        let all = try await libraries().filter(\.enabled)
+        let open = await withTaskGroup(of: Int?.self) { g in
+            for l in all { g.addTask { await self.opensOnTV(l) ? l.id : nil } }
+            return await g.reduce(into: Set<Int>()) { if let id = $1 { $0.insert(id) } }
+        }
+        return all.filter { open.contains($0.id) }
+    }
+
+    func tvSearch(_ q: String) async throws -> [Item] {
+        async let most = items(types: [.audiobook, .comic, .podcast], q: q).items
+        async let inBooks = items(types: [.book], formats: ReaderKind.comicFormats, q: q).items
+        return try await tvCards(most) + inBooks
+    }
 }
 
 struct TVMain: View {
@@ -100,7 +147,7 @@ struct TVMain: View {
         .onChange(of: router.showPlayer) { _, open in if !open { router.saved(session.player.saveNow()) } }
         // Stopped from a remote.
         .onChange(of: session.player.item == nil) { _, silent in if silent { router.showPlayer = false } }
-        .task(id: session.offline) { if let l = try? await session.client?.libraries() { libraries = l.filter(\.enabled) } }
+        .task(id: session.offline) { if let l = try? await session.client?.tvLibraries() { libraries = l } }
     }
 
     private func stack(_ root: some View) -> some View {
