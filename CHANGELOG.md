@@ -5,7 +5,7 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 ## Unreleased
 
-- Apple TV: only what it can open is shown. Ebook and PDF libraries are gone from the menu, and their titles from Home, search and series.
+- Apple TV 1.13.1: only what it can open is shown. Ebook and PDF libraries are gone from the menu, and their titles from Home, search and series.
 
 ## 0.45.1
 
