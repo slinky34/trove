@@ -302,8 +302,8 @@ function Shell({
                 <Oops at={here.pathname}>
                 <Routes>
                   <Route path="/" element={<Dashboard libraries={libraries} user={user} onLibrariesChanged={reload} />} />
-                  <Route path="/all" element={<LibraryPage />} />
-                  <Route path="/reading" element={<LibraryPage readingOnly />} />
+                  <Route path="/all" element={<LibraryPage key="all" />} />
+                  <Route path="/reading" element={<LibraryPage key="reading" readingOnly />} />
                   <Route path="/library/:libraryId" element={<LibraryRoute libraries={libraries} isAdmin={user.is_admin} />} />
                   <Route path="/item/:itemId" element={<ItemDetailPage user={user} />} />
                   <Route path="/series/:seriesId" element={<SeriesPage user={user} />} />
@@ -544,7 +544,8 @@ function LibraryRoute({ libraries, isAdmin }: { libraries: Library[]; isAdmin: b
   if (!libraries.some((l) => String(l.id) === libraryId)) {
     return <div className="notice">This library was removed, or it isn't shared with you. <Link to="/">Go home</Link></div>;
   }
-  return <LibraryPage libraries={libraries} isAdmin={isAdmin} />;
+  // Its own page for each library, so one's view doesn't carry over to the next.
+  return <LibraryPage key={libraryId} libraries={libraries} isAdmin={isAdmin} />;
 }
 
 /** Top-bar search across items and series, with keyboard navigation. */

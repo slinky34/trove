@@ -104,6 +104,8 @@ class LibraryOut(ORMModel):
     show_on_home: bool = True
     home_choice: bool | None = None
     on_home: bool = True
+    # How you last had this library's page on the website.
+    my_view: dict[str, str] | None = None
 
 
 class ScanJobOut(ORMModel):

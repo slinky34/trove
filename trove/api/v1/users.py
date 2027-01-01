@@ -21,7 +21,7 @@ from trove.security import hash_password, verify_password
 router = APIRouter(tags=["users"])
 
 # Preference keys only the server writes.
-SERVER_PREFS = ("feed_nonce", homelibs.KEY)
+SERVER_PREFS = ("feed_nonce", homelibs.KEY, homelibs.VIEWS)
 
 
 class UserAdminOut(BaseModel):
@@ -301,6 +301,40 @@ async def choose_home_libraries(
     db_user.preferences = json.dumps(prefs)
     await session.commit()
     return {"libraries": chosen}
+
+
+class LibraryView(BaseModel):
+    view: str | None = Field(default=None, pattern="^(items|series)$")
+    sort: str | None = Field(default=None, pattern="^(title|updated|added|published|series)$")
+    series_sort: str | None = Field(default=None, pattern="^(name|added|updated)$")
+    layout: str | None = Field(default=None, pattern="^(grid|table)$")
+
+
+@router.patch("/me/library-views/{library_id}")
+async def keep_library_view(
+    library_id: int,
+    payload: LibraryView,
+    session: AsyncSession = Depends(get_session),
+    user: User = Depends(current_user),
+) -> dict[str, str]:
+    """Remember how you have a library's page, so it opens that way next time. What you don't send stays."""
+    from trove.api.access import allowed_libraries
+
+    allowed = allowed_libraries(user)
+    known = await session.scalar(select(Library.id).where(Library.id == library_id))
+    if known is None or (allowed is not None and library_id not in allowed):
+        raise HTTPException(404, "Library not found")
+    db_user = await session.get(User, user.id)
+    views = homelibs.views(db_user)
+    views[str(library_id)] = {**views.get(str(library_id), {}), **payload.model_dump(exclude_none=True)}
+    try:
+        prefs = json.loads(db_user.preferences or "{}")
+    except json.JSONDecodeError:
+        prefs = {}
+    prefs[homelibs.VIEWS] = views
+    db_user.preferences = json.dumps(prefs)
+    await session.commit()
+    return views[str(library_id)]
 
 
 class PasswordChange(BaseModel):

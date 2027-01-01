@@ -126,6 +126,22 @@ async def test_choice_survives_other_preferences_and_goes_with_the_library(home)
     assert (await reader("GET", "/me/preferences"))["home_libraries"] == {}
 
 
+async def test_library_page_opens_as_you_left_it(home):
+    boss, reader, ids, _ = home
+    path = f"/me/library-views/{ids['Other']}"
+    await reader("PATCH", path, json={"view": "items", "sort": "added"})
+    await reader("PATCH", path, json={"sort": "updated"})
+    await reader("PUT", "/me/preferences", json={"home_style": "bookshelf"})
+    mine = {x["name"]: x["my_view"] for x in await reader("GET", "/libraries")}
+    assert mine == {"Main": None, "Other": {"view": "items", "sort": "updated"}}
+    assert all(x["my_view"] is None for x in await boss("GET", "/libraries"))
+    for bad, body in ((path, {"sort": "nonsense"}), ("/me/library-views/999", {"sort": "added"})):
+        with pytest.raises(AssertionError):
+            await reader("PATCH", bad, json=body)
+    await boss("DELETE", f"/libraries/{ids['Other']}")
+    assert (await reader("GET", "/me/preferences"))["library_views"] == {}
+
+
 async def test_only_libraries_you_can_see(home):
     _, reader, _, _ = home
     with pytest.raises(AssertionError, match="Library not found"):

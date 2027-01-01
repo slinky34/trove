@@ -75,10 +75,10 @@ async def list_libraries(
         select(User.id, func.coalesce(User.display_name, User.username))
         .where(User.id.in_([lib.owner_id for lib in libraries if lib.owner_id]))
     )).all()) if any(lib.owner_id for lib in libraries) else {}
-    chosen = homelibs.choices(user)
+    chosen, views = homelibs.choices(user), homelibs.views(user)
     return [
         LibraryOut.model_validate(lib).model_copy(
-            update={"home_choice": chosen.get(lib.id), "on_home": homelibs.on_home(lib, chosen),
+            update={"my_view": views.get(str(lib.id)), "home_choice": chosen.get(lib.id), "on_home": homelibs.on_home(lib, chosen),
                     "item_count": counts.get(lib.id, 0), "scanning": lib.id in ACTIVE_SCANS,
                     "owner": names.get(lib.owner_id), "mine": lib.owner_id == user.id,
                     # Where a personal library sits on the server is nobody's business.

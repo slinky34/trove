@@ -566,6 +566,15 @@ export interface Library {
   show_on_home?: boolean;
   home_choice?: boolean | null;
   on_home?: boolean;
+  /** How you last had this library's page. */
+  my_view?: LibraryView | null;
+}
+
+export interface LibraryView {
+  view?: "items" | "series";
+  sort?: string;
+  series_sort?: string;
+  layout?: "grid" | "table";
 }
 
 export type OwnType = "book" | "comic" | "audiobook";
@@ -893,6 +902,8 @@ export const api = {
   preferences: () => request<Record<string, unknown>>("/me/preferences"),
   savePreferences: (body: Record<string, unknown>) =>
     request<Record<string, unknown>>("/me/preferences", { method: "PUT", body: JSON.stringify(body) }),
+  keepLibraryView: (id: number, view: LibraryView) =>
+    request<LibraryView>(`/me/library-views/${id}`, { method: "PATCH", body: JSON.stringify(view) }),
   /** Which libraries your own home screen shows; null goes back to the server's setting. */
   chooseHomeLibraries: (libraries: Record<number, boolean | null>) =>
     request<unknown>("/me/home-libraries", { method: "PATCH", body: JSON.stringify({ libraries }) }),

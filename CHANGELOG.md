@@ -6,6 +6,7 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 ## Unreleased
 
 - Choose which libraries show on the home screen. Everyone picks for themselves under Home → Customize, and an admin sets what people start with under Settings → Libraries → On home screen. A library you turn off stays in the sidebar, in search and everywhere else.
+- On the website, each library's page opens the way you left it: series or chapters, sort order, covers or table. It's kept with your account, so it's the same in every browser. New sort: Recently updated.
 - Kobo plugin 3.36.1: its Home follows the same choice.
 
 ## 0.44.3

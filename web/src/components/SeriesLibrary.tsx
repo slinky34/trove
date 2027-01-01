@@ -2,21 +2,23 @@ import { Check } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
-import { api, seriesCoverUrl, type SeriesCard } from "../lib/api";
+import { api, type Library, seriesCoverUrl, type SeriesCard } from "../lib/api";
+import { keepView, savedView } from "../lib/libraryView";
 import QuickEdit from "./QuickEdit";
 import GenCover from "./GenCover";
 
 const PAGE = 60;
 
 /** Kavita-style library: series cards with unread badges, filters and sorting. */
-export default function SeriesLibrary({ libraryId, query }: { libraryId: number; query: string }) {
+export default function SeriesLibrary({ library, query }: { library: Library; query: string }) {
+  const libraryId = library.id;
   const [params, setParams] = useSearchParams();
   const [rows, setRows] = useState<SeriesCard[]>([]);
   const [total, setTotal] = useState(0);
   const [offset, setOffset] = useState(0);
   const [genres, setGenres] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
-  const sort = params.get("sort") ?? "name";
+  const sort = params.get("sort") ?? savedView(library).series_sort ?? "name";
   const read = params.get("read") ?? "";
   const genre = params.get("genre") ?? "";
   const status = params.get("status") ?? "";
@@ -56,7 +58,7 @@ export default function SeriesLibrary({ libraryId, query }: { libraryId: number;
   return (
     <>
       <div className="row filters">
-        <select value={sort} onChange={(e) => setParam("sort", e.target.value)}>
+        <select value={sort} onChange={(e) => { keepView(library, { series_sort: e.target.value }); setParam("sort", e.target.value); }}>
           <option value="name">Sort: A–Z</option>
           <option value="added">Sort: recently added</option>
           <option value="updated">Sort: recently updated</option>
