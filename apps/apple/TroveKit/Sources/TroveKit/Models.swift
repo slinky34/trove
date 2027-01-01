@@ -34,6 +34,8 @@ public struct Library: Codable, Sendable, Identifiable, Hashable {
     public let owner: String?
     public let mine: Bool?
     public let shared: Bool?
+    /// False when it's turned off for your home screen, on the website. Newer Trove servers only.
+    public var onHome: Bool? = nil
 }
 
 /// One of your own libraries.

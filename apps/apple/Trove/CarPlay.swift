@@ -95,7 +95,7 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate, @preconcu
         return c
     }
 
-    private func heard() async throws -> [Item] { try await client().continueItems(limit: 40).filter(\.mediaType.isAudio) }
+    private func heard() async throws -> [Item] { try await client().continueItems(limit: 40, everywhere: true).filter(\.mediaType.isAudio) }
 
     private func books() async throws -> [CPListItem] {
         let libraries = try await client().libraries().filter { $0.mediaType == .audiobook && $0.enabled }

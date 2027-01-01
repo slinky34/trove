@@ -3,6 +3,11 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
+## Unreleased
+
+- Choose which libraries show on the home screen. Everyone picks for themselves under Home → Customize, and an admin sets what people start with under Settings → Libraries → On home screen. A library you turn off stays in the sidebar, in search and everywhere else.
+- Kobo plugin 3.36.1: its Home follows the same choice.
+
 ## 0.44.3
 
 - Security: a stranger typing wrong passwords for your username could lock you out for 15 minutes, and behind a tunnel or reverse proxy could lock out everyone. Wrong tries now count against the visitor who makes them. This covers the website, the apps, OPDS and KOReader sync.

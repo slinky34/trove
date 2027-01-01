@@ -35,7 +35,9 @@ enum class ReaderKind { AUDIO, COMIC, EPUB, PDF }
     val mustChangePassword: Boolean = false)
 @Serializable data class Library(val id: Int, val name: String, val mediaType: MediaType, val enabled: Boolean = true, val itemCount: Int = 0,
     /** Personal libraries: whose it is, whether that's you, and whether everyone sees it. Trove 0.38 and later. */
-    val owner: String? = null, val mine: Boolean = false, val shared: Boolean = false)
+    val owner: String? = null, val mine: Boolean = false, val shared: Boolean = false,
+    /** False when it's turned off for your home screen, on the website. Newer Trove servers only. */
+    val onHome: Boolean = true)
 
 /** One of your own libraries. */
 @Serializable data class MyLibrary(val id: Int, val name: String, val mediaType: MediaType, val shared: Boolean = false, val itemCount: Int = 0, val sizeBytes: Long = 0, val scanning: Boolean = false, val drive: Drive? = null) {

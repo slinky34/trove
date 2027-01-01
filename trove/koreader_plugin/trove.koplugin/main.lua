@@ -2291,8 +2291,13 @@ function Trove:loadSections()
     end
     fetch("continue", "/api/v1/dashboard/continue", { limit = 12 })
     fetch("new", "/api/v1/dashboard/new-chapters", { days = 30, limit = 12 })
-    fetch("recent", "/api/v1/items", { sort = "added", order = "desc", collapse_series = "true", limit = 24 },
+    fetch("recent", "/api/v1/items", { sort = "added", order = "desc", collapse_series = "true", limit = 24, home = "true" },
         function(page) data.library_total = page.total return page.items end)
+    -- The library's size counts the libraries left off Home too.
+    if data.library_total then
+        local all = self.api:getCached("/api/v1/items", { collapse_series = "true", limit = 1 })
+        data.library_total = all and all.total or data.library_total
+    end
     -- Recently added = the last week (at least a few, so it's never empty).
     if data.recent and #data.recent > 0 then
         local week_ago = os.date("!%Y-%m-%dT%H:%M:%S", os.time() - 7 * 86400)
@@ -2302,7 +2307,7 @@ function Trove:loadSections()
         end
         data.recent = kept
     end
-    fetch("want", "/api/v1/want-to-read", nil)
+    fetch("want", "/api/v1/want-to-read", { home = "true" })
     if self:sectionOn("stats") then
         local got = self.api:getCached("/api/v1/stats", { days = 7 })
         self.home_stats = got and self:statCards(got) or nil
@@ -2314,7 +2319,7 @@ function Trove:loadSections()
         local shelves = self.api:getCached("/api/v1/shelves") or {}
         for _, sh in ipairs(shelves) do
             if sh.pinned and #shelf_rows < 3 then
-                local page = self.api:getCached(string.format("/api/v1/shelves/%d/items", sh.id), { limit = 12 })
+                local page = self.api:getCached(string.format("/api/v1/shelves/%d/items", sh.id), { limit = 12, home = "true" })
                 if page and page.items and #page.items > 0 then
                     table.insert(shelf_rows, { shelf = sh, items = page.items })
                 end

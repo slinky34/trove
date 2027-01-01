@@ -39,7 +39,8 @@ def color_of(b: Bookmark) -> str:
 
 
 async def list_highlights(session: AsyncSession, user_id: int, *, item_id: int | None = None,
-                          q: str | None = None, source: str | None = None, color: str | None = None) -> list[dict]:
+                          q: str | None = None, source: str | None = None, color: str | None = None,
+                          without_libraries: list[int] | None = None) -> list[dict]:
     stmt = (
         select(Bookmark, Item)
         .join(Item, Item.id == Bookmark.item_id)
@@ -49,6 +50,8 @@ async def list_highlights(session: AsyncSession, user_id: int, *, item_id: int |
     )
     if item_id:
         stmt = stmt.where(Bookmark.item_id == item_id)
+    if without_libraries:
+        stmt = stmt.where(Item.library_id.not_in(without_libraries))
     if q:
         like = f"%{q.strip()}%"
         stmt = stmt.where((Bookmark.highlight_text.ilike(like)) | (Bookmark.note.ilike(like)) | (Item.title.ilike(like)))

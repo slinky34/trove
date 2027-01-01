@@ -13,6 +13,7 @@ struct HomeView: View {
     @State private var recent: [Int: [Item]] = [:]
     @State private var loaded = false
 
+    private var shown: [Library] { libraries.filter { $0.onHome != false } }
     private var saved: [Item] { session.downloads.saved.values.sorted { $0.savedAt > $1.savedAt }.map(\.item) }
 
     var body: some View {
@@ -27,7 +28,7 @@ struct HomeView: View {
                 if session.offline { ShelfRow(title: "On this device", items: saved) }
                 ShelfRow(title: "Continue", items: going)
                 ShelfRow(title: "New chapters", items: fresh)
-                ForEach(libraries) { l in
+                ForEach(shown) { l in
                     ShelfRow(title: "New in \(l.name)", items: recent[l.id] ?? []) {
                         NavigationLink("See all", value: Route.library(l)).font(.subheadline)
                     }
@@ -43,17 +44,17 @@ struct HomeView: View {
             }
         }
         .refreshable { await session.refresh(); await load() }
-        .task(id: "\(libraries.map(\.id))\(router.closed)\(session.offline)\(known)") { await load() }
+        .task(id: "\(shown.map(\.id))\(router.closed)\(session.offline)\(known)") { await load() }
     }
 
     private func load() async {
         guard let client = session.client else { return }
-        async let a = client.continueItems(), b = client.newChapters(), c = client.wantToRead()
+        async let a = client.continueItems(), b = client.newChapters(), c = client.wantToRead(home: true)
         if let v = try? await a { going = v }
         if let v = try? await b { fresh = v }
         if let v = try? await c { wanted = v }
         await withTaskGroup(of: (Int, [Item]?).self) { g in
-            for l in libraries { g.addTask { (l.id, try? await client.items(library: l.id, sort: "updated", order: "desc", limit: 20).items) } }
+            for l in shown { g.addTask { (l.id, try? await client.items(library: l.id, sort: "updated", order: "desc", limit: 20).items) } }
             for await (id, items) in g { if let items { recent[id] = items } }
         }
         if known, !Task.isCancelled { loaded = true }

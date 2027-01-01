@@ -23,7 +23,7 @@ export default function ReadingBar() {
   useEffect(() => {
     if (hidden) return;
     let cancelled = false;
-    api.continueItems({ limit: 6 })
+    api.continueItems({ limit: 6, everywhere: true })
       .then((rows) => {
         if (cancelled) return;
         setItem(rows.find((i) => i.media_type !== "audiobook" && i.media_type !== "podcast") ?? null);

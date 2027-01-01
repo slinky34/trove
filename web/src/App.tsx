@@ -301,7 +301,7 @@ function Shell({
               <main className="main">
                 <Oops at={here.pathname}>
                 <Routes>
-                  <Route path="/" element={<Dashboard libraries={libraries} user={user} />} />
+                  <Route path="/" element={<Dashboard libraries={libraries} user={user} onLibrariesChanged={reload} />} />
                   <Route path="/all" element={<LibraryPage />} />
                   <Route path="/reading" element={<LibraryPage readingOnly />} />
                   <Route path="/library/:libraryId" element={<LibraryRoute libraries={libraries} isAdmin={user.is_admin} />} />

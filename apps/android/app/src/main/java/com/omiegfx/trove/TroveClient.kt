@@ -84,12 +84,13 @@ class TroveClient(val base: HttpUrl, @Volatile private var credential: Credentia
     suspend fun libraries(): List<Library> = get("/libraries")
     suspend fun item(id: Int): Item = get("/items/$id")
     suspend fun similar(id: Int): List<Item> = get("/items/$id/similar")
-    suspend fun items(library: Int? = null, series: Int? = null, tag: String? = null, q: String? = null, sort: String = "title", order: String = "asc", status: String? = null, collapse: Boolean = true, offset: Int = 0, limit: Int = 60): ItemPage =
-        get("/items", "library_id" to library, "series_id" to series, "tags" to tag, "q" to q, "sort" to sort, "order" to order, "statuses" to status, "collapse_series" to if (collapse) true else null, "offset" to offset, "limit" to limit)
-    suspend fun continueItems(most: Int = 20): List<Item> = get<List<Item>>("/dashboard/continue", "limit" to 100).onePerStory().take(most)
+    suspend fun items(library: Int? = null, series: Int? = null, tag: String? = null, q: String? = null, sort: String = "title", order: String = "asc", status: String? = null, collapse: Boolean = true, offset: Int = 0, limit: Int = 60, home: Boolean = false): ItemPage =
+        get("/items", "library_id" to library, "series_id" to series, "tags" to tag, "q" to q, "sort" to sort, "order" to order, "statuses" to status, "collapse_series" to if (collapse) true else null, "home" to if (home) true else null, "offset" to offset, "limit" to limit)
+    /** Libraries you turned off for Home are left out, unless it's from [everywhere]. */
+    suspend fun continueItems(most: Int = 20, everywhere: Boolean = false): List<Item> = get<List<Item>>("/dashboard/continue", "limit" to 100, "everywhere" to if (everywhere) true else null).onePerStory().take(most)
     suspend fun newChapters(): List<Item> = get("/dashboard/new-chapters")
-    suspend fun wantToRead(): List<Item> = get("/want-to-read")
-    suspend fun seriesList(library: Int?, sort: String, read: String?, offset: Int, limit: Int = 60): SeriesPage = get("/series", "library_id" to library, "sort" to sort, "read" to read, "offset" to offset, "limit" to limit)
+    suspend fun wantToRead(home: Boolean = false): List<Item> = get("/want-to-read", "home" to if (home) true else null)
+    suspend fun seriesList(library: Int?, sort: String, read: String?, offset: Int, limit: Int = 60, home: Boolean = false): SeriesPage = get("/series", "library_id" to library, "home" to if (home) true else null, "sort" to sort, "read" to read, "offset" to offset, "limit" to limit)
     suspend fun series(id: Int): SeriesDetail = get("/series/$id")
     suspend fun shelves(): List<Shelf> = get("/shelves")
     suspend fun shelfItems(id: Int): ItemPage = get("/shelves/$id/items", "limit" to 200)

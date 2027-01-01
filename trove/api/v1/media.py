@@ -16,6 +16,7 @@ from trove import comics
 from trove.api.deps import current_user, current_user_or_query_token
 from trove.api.v1.items import _progress_map, _to_out
 from trove.db import get_session
+from trove.homelibs import left_off
 from trove.models import (
     Item,
     ItemCredit,
@@ -191,6 +192,7 @@ async def continue_items(
     media_type: MediaType | None = None,
     library_id: int | None = None,
     limit: int = Query(20, ge=1, le=200),
+    everywhere: bool = Query(default=False, description="Also from libraries kept off the home screen"),
     session: AsyncSession = Depends(get_session),
     user: User = Depends(current_user),
 ) -> list[ItemOut]:
@@ -206,6 +208,8 @@ async def continue_items(
         stmt = stmt.where(Item.media_type == media_type)
     if library_id:
         stmt = stmt.where(Item.library_id == library_id)
+    elif not everywhere:
+        stmt = stmt.where(Item.library_id.not_in(await left_off(session, user)))
     from trove.api.access import library_condition
 
     if (limit_libs := library_condition(user)) is not None:
@@ -218,6 +222,7 @@ async def continue_items(
 @router.get("/dashboard/recent-finished", response_model=list[ItemOut])
 async def recent_finished(
     limit: int = Query(5, ge=1, le=50),
+    everywhere: bool = Query(default=False, description="Also from libraries kept off the home screen"),
     session: AsyncSession = Depends(get_session),
     user: User = Depends(current_user),
 ) -> list[ItemOut]:
@@ -231,6 +236,8 @@ async def recent_finished(
         .limit(limit)
         .options(*_LIST_LOAD)
     )
+    if not everywhere:
+        stmt = stmt.where(Item.library_id.not_in(await left_off(session, user)))
     from trove.api.access import library_condition
 
     if (limit_libs := library_condition(user)) is not None:
@@ -245,6 +252,7 @@ async def new_chapters(
     library_id: int | None = None,
     days: int = Query(30, ge=1, le=365),
     limit: int = Query(24, ge=1, le=60),
+    everywhere: bool = Query(default=False, description="Also from libraries kept off the home screen"),
     session: AsyncSession = Depends(get_session),
     user: User = Depends(current_user),
 ) -> list[ItemOut]:
@@ -271,6 +279,8 @@ async def new_chapters(
     )
     if library_id:
         stmt = stmt.where(Item.library_id == library_id)
+    elif not everywhere:
+        stmt = stmt.where(Item.library_id.not_in(await left_off(session, user)))
     if (limit_libs := library_condition(user)) is not None:
         stmt = stmt.where(limit_libs)
     rows = list((await session.execute(stmt)).scalars().unique())

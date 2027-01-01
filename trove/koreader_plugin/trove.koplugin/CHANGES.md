@@ -1,5 +1,9 @@
 # Trove plugin for KOReader
 
+## 3.36.1
+
+- Home leaves out the libraries you turned off for the home screen in Trove.
+
 ## 3.36.0
 
 - **Comic reading settings rolled back to KOReader's own:** Trove no longer switches comics to fit-to-width or continuous scroll on open, and no longer takes over pinch to zoom. A reading mode picked by hand for a series (Trove menu) still applies. The "fit to width again" menu item is gone.

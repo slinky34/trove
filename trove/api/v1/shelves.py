@@ -24,6 +24,7 @@ from trove.api.v1.items import (
     collapse_condition,
 )
 from trove.db import get_session
+from trove.homelibs import left_off
 from trove.models import (
     Collection,
     CollectionEntry,
@@ -139,6 +140,7 @@ async def delete_shelf(shelf_id: int, session: AsyncSession = Depends(get_sessio
 @router.get("/shelves/{shelf_id}/items")
 async def shelf_items(
     shelf_id: int,
+    home: bool = Query(default=False, description="For the home screen: leave out the libraries kept off it"),
     limit: int = Query(60, ge=1, le=500),
     offset: int = Query(0, ge=0),
     session: AsyncSession = Depends(get_session),
@@ -165,6 +167,8 @@ async def shelf_items(
             .order_by(CollectionEntry.position, CollectionEntry.id)
             .options(*_DETAIL_LOADERS)
         )
+    if home:
+        stmt = stmt.where(Item.library_id.not_in(await left_off(session, user)))
     total = await _count(session, user, c)
     items = list((await session.execute(stmt.offset(offset).limit(limit))).scalars().unique())
     progress = await _progress_map(session, user.id, [i.id for i in items])
@@ -325,12 +329,16 @@ async def my_review(item_id: int, session: AsyncSession = Depends(get_session),
 
 
 @router.get("/want-to-read", response_model=list[ItemOut])
-async def want_to_read(session: AsyncSession = Depends(get_session), user: User = Depends(current_user)):
+async def want_to_read(
+    home: bool = Query(default=False, description="For the home screen: leave out the libraries kept off it"),
+    session: AsyncSession = Depends(get_session), user: User = Depends(current_user),
+):
+    off = await left_off(session, user) if home else []
     rows = await session.execute(
         select(Item)
         .join(ReadingProgress, ReadingProgress.item_id == Item.id)
         .where(ReadingProgress.user_id == user.id, ReadingProgress.status == ReadStatus.WANT_TO_READ,
-               *_conds(user, {}))
+               Item.library_id.not_in(off), *_conds(user, {}))
         .order_by(ReadingProgress.updated_at.desc())
         .options(selectinload(Item.credits), *_DETAIL_LOADERS)
         .limit(200)

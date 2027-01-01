@@ -57,6 +57,7 @@ struct TVHome: View {
     @Environment(AppSession.self) private var session
     @Environment(TVRouter.self) private var router
     let libraries: [Library]
+    private var shown: [Library] { libraries.filter { $0.onHome != false } }
     @State private var going: [Item] = []
     @State private var fresh: [Item] = []
     @State private var recent: [Int: [Item]] = [:]
@@ -67,19 +68,19 @@ struct TVHome: View {
             VStack(alignment: .leading, spacing: 40) {
                 TVShelf(title: "Continue", items: going)
                 TVShelf(title: "New chapters", items: fresh)
-                ForEach(libraries) { l in TVShelf(title: "New in \(l.name)", items: recent[l.id] ?? []) }
+                ForEach(shown) { l in TVShelf(title: "New in \(l.name)", items: recent[l.id] ?? []) }
             }.frame(maxWidth: .infinity, alignment: .leading)
         }
         .overlay {
             if session.offline, going.isEmpty { TVProblem(message: "Trove can't reach your server.") { await session.refresh() } }
             else if !loaded { ProgressView() }
         }
-        .task(id: "\(libraries.map(\.id))\(router.closed)\(session.offline)") {
+        .task(id: "\(shown.map(\.id))\(router.closed)\(session.offline)") {
             guard let client = session.client else { return }
             if let v = try? await client.continueItems() { going = v.filter(\.opensOnTV) }
             if let v = try? await client.newChapters() { fresh = v }
             await withTaskGroup(of: (Int, [Item]?).self) { g in
-                for l in libraries where l.mediaType != .book { g.addTask { (l.id, try? await client.items(library: l.id, sort: "updated", order: "desc", limit: 20).items) } }
+                for l in shown where l.mediaType != .book { g.addTask { (l.id, try? await client.items(library: l.id, sort: "updated", order: "desc", limit: 20).items) } }
                 for await (id, items) in g { if let items { recent[id] = items } }
             }
             loaded = true

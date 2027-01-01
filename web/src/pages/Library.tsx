@@ -114,7 +114,7 @@ export default function LibraryPage({
       try {
         if (readingOnly) {
           // Everything you're partway through, most recent first, one card per comic series.
-          const rows = await api.continueItems({ limit: 200 });
+          const rows = await api.continueItems({ limit: 200, everywhere: true });
           if (cancelled) return;
           const seen = new Set<number>();
           const needle = query.trim().toLowerCase();

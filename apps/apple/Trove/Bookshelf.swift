@@ -45,9 +45,9 @@ struct BookshelfView: View {
         do {
             switch tab {
             case .reading: return
-            case .recent: rows[.recent] = Rows(items: try await c.items(sort: "added", order: "desc", limit: 96).items)
-            case .series: rows[.series] = Rows(series: try await c.series(sort: "added", limit: 96).items)
-            case .want: rows[.want] = Rows(items: try await c.wantToRead())
+            case .recent: rows[.recent] = Rows(items: try await c.items(sort: "added", order: "desc", home: true, limit: 96).items)
+            case .series: rows[.series] = Rows(series: try await c.series(sort: "added", home: true, limit: 96).items)
+            case .want: rows[.want] = Rows(items: try await c.wantToRead(home: true))
             }
             problem = nil
         } catch is CancellationError {} catch { if rows[tab] == nil { problem = error.localizedDescription } }

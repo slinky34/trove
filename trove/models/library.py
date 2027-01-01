@@ -13,6 +13,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    true,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -56,6 +57,9 @@ class Library(Base, TimestampMixin):
         ForeignKey("users.id", ondelete="CASCADE"), index=True
     )
     shared: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # Whether its titles turn up on the home screen, for everyone who hasn't chosen
+    # for themselves (see trove/homelibs.py).
+    show_on_home: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true(), nullable=False)
 
     scans: Mapped[list[ScanJob]] = relationship(
         back_populates="library", cascade="all, delete-orphan"

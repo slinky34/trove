@@ -78,6 +78,7 @@ class LibraryUpdate(BaseModel):
     name: str | None = None
     enabled: bool | None = None
     fetch_metadata: bool | None = None
+    show_on_home: bool | None = None
     extensions: str | None = None
     # "" turns the library's own Bookdrop folder off.
     bookdrop_path: str | None = None
@@ -99,6 +100,10 @@ class LibraryOut(ORMModel):
     owner: str | None = None
     mine: bool = False
     shared: bool = False
+    # Home screen: the server's setting, your own choice (null = none), and what that comes to.
+    show_on_home: bool = True
+    home_choice: bool | None = None
+    on_home: bool = True
 
 
 class ScanJobOut(ORMModel):

@@ -42,9 +42,9 @@ private val lastShelf = HashMap<ShelfTab, Pair<TroveClient, ShelfRows>>()
         val c = session.client!!
         when (tab) {
             ShelfTab.READING -> ShelfRows()
-            ShelfTab.RECENT -> ShelfRows(c.items(sort = "added", order = "desc", limit = 96).items)
-            ShelfTab.SERIES -> ShelfRows(series = c.seriesList(null, "added", null, 0, 96).items)
-            ShelfTab.WANT -> ShelfRows(c.wantToRead())
+            ShelfTab.RECENT -> ShelfRows(c.items(sort = "added", order = "desc", limit = 96, home = true).items)
+            ShelfTab.SERIES -> ShelfRows(series = c.seriesList(null, "added", null, 0, 96, home = true).items)
+            ShelfTab.WANT -> ShelfRows(c.wantToRead(home = true))
         }.also { if (tab != ShelfTab.READING) lastShelf[tab] = c to it }
     } }
     val now = going?.items?.firstOrNull(); val shown = if (tab == ShelfTab.READING) going?.let { ShelfRows(it.items.drop(1)) } else rows

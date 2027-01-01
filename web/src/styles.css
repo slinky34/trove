@@ -1721,3 +1721,9 @@ html.comic-open, html.comic-open body { background: #000; overscroll-behavior: n
 /* Tag chips on a book page open the library filtered by that tag. */
 a.chip-link { color: inherit; text-decoration: none; cursor: pointer; }
 a.chip-link:hover { border-color: var(--accent); color: var(--accent); }
+
+/* Home → Customize: which libraries Home shows */
+.home-libraries { margin-bottom: 14px; }
+.home-library-list { margin-top: 12px; gap: 10px 22px; }
+.home-library { display: inline-flex; align-items: center; gap: 9px; cursor: pointer; }
+.home-libraries ~ .panel.row > select { max-width: 100%; }

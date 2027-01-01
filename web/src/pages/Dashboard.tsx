@@ -162,7 +162,55 @@ function ShelfRow({ children }: { children: ReactNode }) {
   );
 }
 
-export default function Dashboard({ libraries, user }: { libraries: Library[]; user: User }) {
+/** Turn whole libraries off for your own Home. They stay in the sidebar, search and everywhere else. */
+function HomeLibraries({ libraries, onChanged }: { libraries: Library[]; onChanged: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const chosen = libraries.filter((l) => l.home_choice != null);
+
+  async function save(choice: Record<number, boolean | null>) {
+    setBusy(true);
+    setError("");
+    try {
+      await api.chooseHomeLibraries(choice);
+      await onChanged();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't save that");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="panel small home-libraries">
+      <div className="row">
+        <strong>Libraries on your home screen</strong>
+        <span className="muted">Only changes your Home. Everything stays in the sidebar and in search.</span>
+        {chosen.length > 0 && (
+          <button type="button" disabled={busy} style={{ marginLeft: "auto" }}
+            onClick={() => void save(Object.fromEntries(chosen.map((l) => [l.id, null])))}>Use the server's setting</button>
+        )}
+      </div>
+      <div className="row home-library-list">
+        {libraries.map((l) => (
+          <label key={l.id} className="home-library">
+            <span className="switch">
+              <input type="checkbox" disabled={busy} checked={l.on_home !== false}
+                onChange={(e) => void save({ [l.id]: e.target.checked })} />
+              <span />
+            </span>
+            {l.icon ? `${l.icon} ` : ""}{l.name}
+          </label>
+        ))}
+      </div>
+      {error && <div className="error" role="alert">{error}</div>}
+    </div>
+  );
+}
+
+export default function Dashboard({ libraries, user, onLibrariesChanged }: { libraries: Library[]; user: User; onLibrariesChanged: () => Promise<void> }) {
+  // Shelves load again when this changes.
+  const offHome = libraries.filter((l) => l.on_home === false).map((l) => l.id).join();
   const [layout, setLayout] = useState<Widget[] | null>(null);
   const [editing, setEditing] = useState(false);
   const [columns, setColumns] = useState<"wide" | "two">("wide");
@@ -279,10 +327,11 @@ export default function Dashboard({ libraries, user }: { libraries: Library[]; u
           <span className="muted">{homeStyle === "bookshelf" ? "The book you're reading, then tabs of covers." : "Shelves and cards you arrange yourself."}</span>
         </div>
       )}
+      {editing && libraries.length > 0 && <HomeLibraries libraries={libraries} onChanged={onLibrariesChanged} />}
     </>
   );
 
-  if (homeStyle === "bookshelf") return <HomeShelf head={head} />;
+  if (homeStyle === "bookshelf") return <HomeShelf key={offHome} head={head} />;
   if (!layout) return <p className="muted">Loading…</p>;
 
   function move(index: number, delta: number) {
@@ -331,14 +380,16 @@ export default function Dashboard({ libraries, user }: { libraries: Library[]; u
   );
 
   function renderSlot(w: Widget, i: number, layout: Widget[]) {
-        if (w.hidden && !editing) return null;
+        // Its library is off Home: gone, like a hidden shelf, until the library is back.
+        const off = libraries.some((l) => l.id === w.library_id && l.on_home === false);
+        if ((w.hidden || off) && !editing) return null;
         const folded = !editing && w.type === "continue" && emptyIds.has(w.id);
         const continueIds = layout.filter((x) => x.type === "continue").map((x) => x.id);
         const firstContinue = continueIds[0] === w.id;
         const allEmpty = continueIds.length > 0 && continueIds.every((id) => emptyIds.has(id));
         return (
         <div key={w.id}
-          className={`widget-slot${CARD_TYPES.includes(w.type) ? " card-slot" : ""}${folded ? " is-folded" : ""}${w.hidden ? " is-hidden" : ""}${dragOver === w.id ? " drag-over" : ""}`}
+          className={`widget-slot${CARD_TYPES.includes(w.type) ? " card-slot" : ""}${folded ? " is-folded" : ""}${w.hidden || off ? " is-hidden" : ""}${dragOver === w.id ? " drag-over" : ""}`}
           draggable={editing}
           onDragStart={(e) => { setDragging(w.id); e.dataTransfer.effectAllowed = "move"; }}
           onDragOver={(e) => { if (dragging && dragging !== w.id) { e.preventDefault(); setDragOver(w.id); } }}
@@ -364,6 +415,7 @@ export default function Dashboard({ libraries, user }: { libraries: Library[]; u
         <section className={`widget${folded ? " folded" : ""}${CARD_TYPES.includes(w.type) ? " card-widget" : ""}`} aria-hidden={folded || undefined}>
           <div className="widget-head">
             <h3>{titleOf(w, libraries)}</h3>
+            {off && <span className="muted small">This library is off your home screen</span>}
             {!editing && w.type === "new_chapters" && <span className="muted small">Released in the last 30 days</span>}
             {!editing && w.library_id && (w.type === "recent" || w.type === "library" || w.type === "series") && (
               <Link to={`/library/${w.library_id}`} className="small">See All ›</Link>
@@ -407,7 +459,7 @@ export default function Dashboard({ libraries, user }: { libraries: Library[]; u
             )}
           </div>
           <ROWS.Provider value={w.rows ?? 1}>
-            <WidgetBody widget={w} libraries={libraries} onEmpty={(e) => markEmpty(w.id, e)} />
+            <WidgetBody key={offHome} widget={w} libraries={libraries} onEmpty={(e) => markEmpty(w.id, e)} />
           </ROWS.Provider>
         </section>
         </div>
@@ -541,7 +593,7 @@ function UserShelf({ shelfId }: { shelfId?: number }) {
   const [items, setItems] = useState<Item[] | null>(null);
   useEffect(() => {
     if (!shelfId) return setItems([]);
-    api.shelfItems(shelfId, 0, 30).then((p) => setItems(p.items)).catch(() => setItems([]));
+    api.shelfItems(shelfId, 0, 30, true).then((p) => setItems(p.items)).catch(() => setItems([]));
   }, [shelfId]);
   if (!items) return <div className="shelf muted">Loading…</div>;
   if (items.length === 0) return <div className="shelf-empty muted">This shelf is empty (or was deleted).</div>;
@@ -576,6 +628,7 @@ function Shelf({ widget, onEmpty }: { widget: Widget; onEmpty?: (empty: boolean)
         sort: widget.type === "recent" ? "added" : "title",
         order: widget.type === "recent" ? "desc" : undefined,
         collapse_series: "true",
+        home: "true",
         limit: 24,
       });
       return page.items;
@@ -675,7 +728,7 @@ function SeriesShelf({ libraryId }: { libraryId?: number }) {
   const [rows, setRows] = useState<SeriesCard[] | null>(null);
   useEffect(() => {
     api
-      .seriesList({ library_id: libraryId, sort: "added", limit: 24 })
+      .seriesList({ library_id: libraryId, sort: "added", home: true, limit: 24 })
       .then((p) => setRows(p.items))
       .catch(() => setRows([]));
   }, [libraryId]);
@@ -759,7 +812,7 @@ function DiscoverShelf({ libraryId }: { libraryId?: number }) {
   const [items, setItems] = useState<Item[] | null>(null);
   const [spin, setSpin] = useState(0);
   useEffect(() => {
-    api.items({ library_id: libraryId, sort: "random", collapse_series: "true", limit: 20 })
+    api.items({ library_id: libraryId, sort: "random", collapse_series: "true", home: "true", limit: 20 })
       .then((p) => setItems(p.items)).catch(() => setItems([]));
   }, [libraryId, spin]);
   if (!items) return <div className="shelf muted">Loading…</div>;
@@ -774,7 +827,7 @@ function DiscoverShelf({ libraryId }: { libraryId?: number }) {
 function NeglectedShelf({ libraryId }: { libraryId?: number }) {
   const [items, setItems] = useState<Item[] | null>(null);
   useEffect(() => {
-    api.items({ library_id: libraryId, statuses: "unread", sort: "added", order: "asc", collapse_series: "true", limit: 20 })
+    api.items({ library_id: libraryId, statuses: "unread", sort: "added", order: "asc", collapse_series: "true", home: "true", limit: 20 })
       .then((p) => setItems(p.items)).catch(() => setItems([]));
   }, [libraryId]);
   if (!items) return <div className="shelf muted">Loading…</div>;
@@ -874,7 +927,7 @@ function GoalCard() {
 function HighlightCard() {
   const [h, setH] = useState<{ text: string; book: string; item_id: number } | null | undefined>(undefined);
   useEffect(() => {
-    api.allHighlights().then((rows) => {
+    api.homeHighlights().then((rows) => {
       const usable = rows.filter((r) => r.text && r.text.length > 20);
       if (!usable.length) return setH(null);
       const day = Math.floor(Date.now() / 86_400_000);
