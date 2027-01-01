@@ -3,6 +3,11 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
+## Unreleased
+
+- On the website, a podcast library opens on its shows, one tile each, instead of every episode. A show opens its own page with all its episodes, newest first. Episodes is still in the menu at the top.
+- Apps 1.13.0: Home leaves out the libraries you turned off for your home screen. Needs server 0.45.0.
+
 ## 0.45.0
 
 - Choose which libraries show on the home screen. Everyone picks for themselves under Home → Customize, and an admin sets what people start with under Settings → Libraries → On home screen. A library you turn off stays in the sidebar, in search and everywhere else.
