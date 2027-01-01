@@ -32,6 +32,7 @@ from trove.api.deps import current_admin, current_user, current_user_or_query_to
 from trove.api.v1.items import _progress_map, _to_out
 from trove.covers import cover_path, store_cover
 from trove.db import get_session
+from trove.homelibs import left_off
 from trove.models import (
     Item,
     ItemCredit,
@@ -221,6 +222,7 @@ async def list_series(
     read: str | None = Query(default=None, pattern="^(unread|reading|read)$"),
     genre: str | None = None,
     status: str | None = None,
+    home: bool = Query(default=False, description="For the home screen: leave out the libraries kept off it"),
     limit: int = Query(60, ge=1, le=500),
     offset: int = Query(0, ge=0),
     session: AsyncSession = Depends(get_session),
@@ -238,6 +240,8 @@ async def list_series(
         stmt = stmt.where(Series.id.in_(select(Item.series_id).where(library_condition(user))))
     if library_id is not None:
         stmt = stmt.where(Series.library_id == library_id)
+    elif home and (off := await left_off(session, user)):
+        stmt = stmt.where(Series.library_id.not_in(off))
     if q:
         stmt = stmt.where(Series.name.ilike(f"%{q.strip()}%"))
     if status:

@@ -562,6 +562,19 @@ export interface Library {
   owner?: string | null;
   mine?: boolean;
   shared?: boolean;
+  /** Home screen: the server's setting, your own choice (null: none), and what that comes to. */
+  show_on_home?: boolean;
+  home_choice?: boolean | null;
+  on_home?: boolean;
+  /** How you last had this library's page. */
+  my_view?: LibraryView | null;
+}
+
+export interface LibraryView {
+  view?: "items" | "series";
+  sort?: string;
+  series_sort?: string;
+  layout?: "grid" | "table";
 }
 
 export type OwnType = "book" | "comic" | "audiobook";
@@ -815,7 +828,7 @@ export const api = {
   libraries: () => request<Library[]>("/libraries"),
   createLibrary: (body: { name: string; path: string; media_type: MediaType }) =>
     request<Library>("/libraries", { method: "POST", body: JSON.stringify(body) }),
-  updateLibrary: (id: number, body: { name?: string; enabled?: boolean; fetch_metadata?: boolean; icon?: string | null; bookdrop_path?: string }) =>
+  updateLibrary: (id: number, body: { name?: string; enabled?: boolean; fetch_metadata?: boolean; show_on_home?: boolean; icon?: string | null; bookdrop_path?: string }) =>
     request<Library>(`/libraries/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
   deleteLibrary: (id: number) => request<void>(`/libraries/${id}`, { method: "DELETE" }),
   scanLibrary: (id: number) => request<unknown>(`/libraries/${id}/scan`, { method: "POST" }),
@@ -879,7 +892,7 @@ export const api = {
   pageCount: (id: number) => request<{ count: number }>(`/items/${id}/pages`),
   audio: (id: number) => request<AudioInfo>(`/items/${id}/audio`),
   highlights: (id: number) => request<Highlight[]>(`/items/${id}/highlights`),
-  continueItems: (params: { media_type?: MediaType; library_id?: number; limit?: number }) =>
+  continueItems: (params: { media_type?: MediaType; library_id?: number; limit?: number; everywhere?: boolean }) =>
     request<Item[]>(`/dashboard/continue?${qs(params)}`),
   newChapters: (params: { library_id?: number; days?: number; limit?: number }) =>
     request<Item[]>(`/dashboard/new-chapters?${qs(params)}`),
@@ -889,6 +902,11 @@ export const api = {
   preferences: () => request<Record<string, unknown>>("/me/preferences"),
   savePreferences: (body: Record<string, unknown>) =>
     request<Record<string, unknown>>("/me/preferences", { method: "PUT", body: JSON.stringify(body) }),
+  keepLibraryView: (id: number, view: LibraryView) =>
+    request<LibraryView>(`/me/library-views/${id}`, { method: "PATCH", body: JSON.stringify(view) }),
+  /** Which libraries your own home screen shows; null goes back to the server's setting. */
+  chooseHomeLibraries: (libraries: Record<number, boolean | null>) =>
+    request<unknown>("/me/home-libraries", { method: "PATCH", body: JSON.stringify({ libraries }) }),
   koreader: () => request<KoreaderInfo>("/me/koreader"),
   setKoreader: (username: string, password: string) =>
     request<KoreaderInfo>("/me/koreader", { method: "PUT", body: JSON.stringify({ username, password }) }),
@@ -994,7 +1012,7 @@ export const api = {
   unfollow: (id: number) => request<void>(`/sources/follows/${id}`, { method: "DELETE" }),
 
   // -- series (Kavita-style) ---------------------------------------------------
-  seriesList: (params: { library_id?: number; q?: string; sort?: string; read?: string; genre?: string; status?: string; limit?: number; offset?: number }) =>
+  seriesList: (params: { library_id?: number; q?: string; sort?: string; read?: string; genre?: string; status?: string; home?: boolean; limit?: number; offset?: number }) =>
     request<Paged<SeriesCard>>(`/series?${qs(params)}`),
   seriesGenres: (library_id?: number) => request<string[]>(`/series/genres?${qs({ library_id })}`),
   seriesDetail: (id: number) => request<SeriesDetail>(`/series/${id}`),
@@ -1033,8 +1051,8 @@ export const api = {
   updateShelf: (id: number, body: { name: string; description?: string | null; icon?: string | null; rules?: ShelfRules | null; shared?: boolean; pinned?: boolean }) =>
     request<Shelf>(`/shelves/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
   deleteShelf: (id: number) => request<void>(`/shelves/${id}`, { method: "DELETE" }),
-  shelfItems: (id: number, offset = 0, limit = 60) =>
-    request<Paged<Item> & { shelf: Shelf }>(`/shelves/${id}/items?offset=${offset}&limit=${limit}`),
+  shelfItems: (id: number, offset = 0, limit = 60, home = false) =>
+    request<Paged<Item> & { shelf: Shelf }>(`/shelves/${id}/items?offset=${offset}&limit=${limit}${home ? "&home=true" : ""}`),
   addToShelf: (id: number, item_ids: number[]) =>
     request<{ added: number }>(`/shelves/${id}/items`, { method: "POST", body: JSON.stringify({ item_ids }) }),
   removeFromShelf: (id: number, item_ids: number[]) =>
@@ -1043,7 +1061,7 @@ export const api = {
   setStatus: (item_ids: number[], body: { status?: string; rating?: number; review?: string; clear_rating?: boolean }) =>
     request<{ updated: number }>("/items/status", { method: "POST", body: JSON.stringify({ item_ids, ...body }) }),
   review: (id: number) => request<ReviewInfo>(`/items/${id}/review`),
-  wantToRead: () => request<Item[]>("/want-to-read"),
+  wantToRead: (home = false) => request<Item[]>(`/want-to-read${home ? "?home=true" : ""}`),
   /** Queue books for the Kobo: the plugin downloads them at its next sync. */
   sendToKobo: (item_ids: number[]) =>
     request<{ added: number; item_ids: number[] }>("/koreader/queue", { method: "POST", body: JSON.stringify({ item_ids }) }),
@@ -1173,6 +1191,7 @@ export const api = {
     ),
   seriesZipUrl: (id: number) => `/api/v1/series/${id}/zip?access_token=${auth.access ?? ""}`,
   allHighlights: (f: HighlightFilter = {}) => request<HighlightRow[]>(`/highlights?${hlQuery(f)}`),
+  homeHighlights: () => request<HighlightRow[]>("/highlights?home=true"),
   highlightsExportUrl: (format: "markdown" | "csv" | "json", f: HighlightFilter = {}) =>
     `/api/v1/highlights/export?format=${format}&${hlQuery(f)}&access_token=${auth.access ?? ""}`,
   addHighlight: (itemId: number, body: { locator: string; text: string; note?: string | null; chapter?: string | null; color?: string; percent?: number }) =>

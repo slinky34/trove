@@ -7,6 +7,7 @@ import SeriesLibrary from "../components/SeriesLibrary";
 import { ShelfMenu, STATUS_LABEL } from "../components/Shelves";
 import { ApiError, api, coverUrl, type Facets, type Item, type Library, request } from "../lib/api";
 import GenCover from "../components/GenCover";
+import { keepView, savedView } from "../lib/libraryView";
 
 const PAGE_SIZE = 60;
 
@@ -24,20 +25,23 @@ export default function LibraryPage({
   const [params] = useSearchParams();
   const tagParam = params.get("tag") || undefined;
   const library = libraries.find((l) => String(l.id) === libraryId);
-  const [itemView, setView] = useState<"items" | "series" | null>(null);
+  const [saved] = useState(() => savedView(library));
+  const [itemView, setView] = useState<"items" | "series" | null>(saved.view ?? null);
   // Comic libraries open on series (Kavita-style); everything else on items.
   const view = itemView ?? (library?.media_type === "comic" ? "series" : "items");
   const [items, setItems] = useState<Item[]>([]);
   const [total, setTotal] = useState(0);
   const [offset, setOffset] = useState(0);
   const [query, setQuery] = useState("");
-  const [pickedSort, setSort] = useState<string | null>(null);
+  const [pickedSort, setSort] = useState<string | null>(saved.sort ?? null);
   // Podcasts read newest first until you pick another order.
   const sort = pickedSort ?? (library?.media_type === "podcast" ? "published" : "title");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [filters, setFilters] = useState<{ statuses?: string; tags?: string; formats?: string; min_rating?: string; authors?: string; publishers?: string; languages?: string }>(() => (tagParam ? { tags: tagParam } : {}));
   const [layout, setLayout] = useState<"grid" | "table">(() => {
+    if (saved.layout) return saved.layout;
+    // From before each library had its own: the starting point until you pick one.
     try {
       return (localStorage.getItem("trove.librarylayout") as "grid" | "table") || "grid";
     } catch {
@@ -46,9 +50,7 @@ export default function LibraryPage({
   });
   const switchLayout = (next: "grid" | "table") => {
     setLayout(next);
-    try {
-      localStorage.setItem("trove.librarylayout", next);
-    } catch { /* private mode */ }
+    keepView(library, { layout: next });
   };
   const [showFilters, setShowFilters] = useState(Boolean(tagParam));
   const [facets, setFacets] = useState<Facets | null>(null);
@@ -114,7 +116,7 @@ export default function LibraryPage({
       try {
         if (readingOnly) {
           // Everything you're partway through, most recent first, one card per comic series.
-          const rows = await api.continueItems({ limit: 200 });
+          const rows = await api.continueItems({ limit: 200, everywhere: true });
           if (cancelled) return;
           const seen = new Set<number>();
           const needle = query.trim().toLowerCase();
@@ -135,7 +137,7 @@ export default function LibraryPage({
           q: query || undefined,
           sort,
           // Newest first is what "recently added" means; titles read A–Z.
-          order: sort === "added" || sort === "published" ? "desc" : "asc",
+          order: sort === "added" || sort === "updated" || sort === "published" ? "desc" : "asc",
           // Comics show once per series, not once per chapter.
           collapse_series: library?.media_type === "comic" ? undefined : "true",
           limit: PAGE_SIZE,
@@ -186,13 +188,18 @@ export default function LibraryPage({
               style={{ minWidth: 240 }}
             />
             {library && (library.media_type === "comic" || library.media_type === "podcast") && (
-              <select value={view} onChange={(e) => setView(e.target.value as "items" | "series")}>
+              <select value={view} onChange={(e) => {
+                const next = e.target.value as "items" | "series";
+                setView(next);
+                keepView(library, { view: next });
+              }}>
                 <option value="series">{library.media_type === "podcast" ? "Shows" : "Series"}</option>
                 <option value="items">{library.media_type === "podcast" ? "Episodes" : "All volumes / chapters"}</option>
               </select>
             )}
-            {view !== "series" && <select value={sort} onChange={(e) => setSort(e.target.value)}>
+            {view !== "series" && <select value={sort} onChange={(e) => { setSort(e.target.value); keepView(library, { sort: e.target.value }); }}>
               <option value="title">Title</option>
+              <option value="updated">Recently updated</option>
               <option value="added">Recently added</option>
               <option value="published">{library?.media_type === "podcast" ? "Release date" : "Publication date"}</option>
               <option value="series">Series order</option>
@@ -320,7 +327,7 @@ export default function LibraryPage({
       )}
 
       {view === "series" && library && library.media_type === "comic" ? (
-        <SeriesLibrary libraryId={library.id} query={query} />
+        <SeriesLibrary library={library} query={query} />
       ) : view === "series" && library ? (
         <SeriesGrid libraryId={library.id} query={query} />
       ) : layout === "table" ? (

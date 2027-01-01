@@ -140,7 +140,7 @@ class PlaybackService : MediaLibraryService() {
     private suspend fun find(id: Int) = client().let { c -> trove.downloads.saved[id]?.item ?: c.item(id) }
     private suspend fun search(q: String) = try { client().items(q = q, collapse = false, limit = 100).items.filter { it.mediaType.isAudio } }
         catch (e: TroveError) { if (e.temporary) downloads().filter { it.title.contains(q, true) || it.byline.contains(q, true) } else throw e }
-    private suspend fun heard() = try { client().continueItems().filter { it.mediaType.isAudio } } catch (e: TroveError) { if (e.temporary) downloads().filter { it.progress?.going == true } else throw e }
+    private suspend fun heard() = try { client().continueItems(everywhere = true).filter { it.mediaType.isAudio } } catch (e: TroveError) { if (e.temporary) downloads().filter { it.progress?.going == true } else throw e }
     /** What's already open carries on from where it is, which the server may not have heard yet. */
     private suspend fun start(i: Item) = trove.player.let { p -> p.open(i, p.position.takeIf { p.item?.id == i.id && p.timeline != null }) }
     private suspend fun last(): MediaSession.MediaItemsWithStartPosition {

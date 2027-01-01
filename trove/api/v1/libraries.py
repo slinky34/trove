@@ -13,6 +13,7 @@ from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from trove import homelibs
 from trove.api.access import INCLUDE_RETIRED
 from trove.api.deps import current_admin, current_user
 from trove.db import get_session, session_scope
@@ -74,9 +75,11 @@ async def list_libraries(
         select(User.id, func.coalesce(User.display_name, User.username))
         .where(User.id.in_([lib.owner_id for lib in libraries if lib.owner_id]))
     )).all()) if any(lib.owner_id for lib in libraries) else {}
+    chosen, views = homelibs.choices(user), homelibs.views(user)
     return [
         LibraryOut.model_validate(lib).model_copy(
-            update={"item_count": counts.get(lib.id, 0), "scanning": lib.id in ACTIVE_SCANS,
+            update={"my_view": views.get(str(lib.id)), "home_choice": chosen.get(lib.id), "on_home": homelibs.on_home(lib, chosen),
+                    "item_count": counts.get(lib.id, 0), "scanning": lib.id in ACTIVE_SCANS,
                     "owner": names.get(lib.owner_id), "mine": lib.owner_id == user.id,
                     # Where a personal library sits on the server is nobody's business.
                     **({"path": ""} if lib.owner_id else {})}
@@ -148,6 +151,8 @@ async def update_library(
     if library is None:
         raise HTTPException(status_code=404, detail="Library not found")
     changes = payload.model_dump(exclude_unset=True)
+    if changes.get("show_on_home", True) is None:
+        del changes["show_on_home"]
     if "bookdrop_path" in changes:
         changes["bookdrop_path"] = await _check_drop_folder(session, library, changes["bookdrop_path"])
     for field, value in changes.items():
@@ -268,6 +273,7 @@ async def delete_library(
                 break
             await asyncio.sleep(0.1)
     await session.delete(library)
+    await homelibs.forget(session, library_id)
     # Don't leave download destinations pointing at a library that's gone.
     cfg = await source_settings.load(session)
     stale = {k: None for k in ("book_library_id", "audiobook_library_id", "manga_library_id")

@@ -21,6 +21,7 @@ from trove.api.deps import (
 )
 from trove.covers import cover_path
 from trove.db import get_session
+from trove.homelibs import left_off
 from trove.models import (
     Author,
     Item,
@@ -120,6 +121,7 @@ async def list_items(
     publishers: str | None = None,
     languages: str | None = None,
     letters: bool = Query(default=False, description="On a title sort, also say where each letter starts"),
+    home: bool = Query(default=False, description="For the home screen: leave out the libraries kept off it"),
     session: AsyncSession = Depends(get_session),
     user: User = Depends(current_user),
 ) -> ItemPage:
@@ -133,6 +135,8 @@ async def list_items(
         filters.append(limit_libs)
     if library_id is not None:
         filters.append(Item.library_id == library_id)
+    elif home and (off := await left_off(session, user)):
+        filters.append(Item.library_id.not_in(off))
     if series_id is not None:
         filters.append(Item.series_id == series_id)
     if media_type is not None:

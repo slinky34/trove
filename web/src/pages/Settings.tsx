@@ -468,6 +468,14 @@ function Libraries({ onChanged }: { onChanged: () => void }) {
                 Auto metadata
               </label>
             )}
+            <label className="row small" title="Show this library's titles on the home screen. Everyone can change it for themselves under Home → Customize.">
+              <input
+                type="checkbox"
+                checked={library.show_on_home !== false}
+                onChange={(e) => change(() => api.updateLibrary(library.id, { show_on_home: e.target.checked }), "Update failed")}
+              />
+              On home screen
+            </label>
             <label className="row small">
               <input
                 type="checkbox"

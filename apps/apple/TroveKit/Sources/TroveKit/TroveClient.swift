@@ -358,10 +358,10 @@ public final class TroveClient: Sendable {
     public func similar(_ id: Int) async throws -> [Item] { try await get("/items/\(id)/similar") }
 
     public func items(library: Int? = nil, series: Int? = nil, type: MediaType? = nil, tag: String? = nil, q: String? = nil, sort: String = "title",
-                      order: String = "asc", status: String? = nil, collapse: Bool = true, offset: Int = 0, limit: Int = 60) async throws -> ItemPage {
+                      order: String = "asc", status: String? = nil, collapse: Bool = true, home: Bool = false, offset: Int = 0, limit: Int = 60) async throws -> ItemPage {
         try await get("/items", ["library_id": library.map(String.init), "series_id": series.map(String.init), "media_type": type?.rawValue,
                                  "tags": tag, "q": q, "sort": sort, "order": order, "statuses": status,
-                                 "collapse_series": collapse ? "true" : nil, "offset": "\(offset)", "limit": "\(limit)"])
+                                 "collapse_series": collapse ? "true" : nil, "home": home ? "true" : nil, "offset": "\(offset)", "limit": "\(limit)"])
     }
     /// Every episode of a show, newest first.
     public func episodes(of show: Int) async throws -> [Item] {
@@ -374,15 +374,16 @@ public final class TroveClient: Sendable {
         return all
     }
     /// What's being read, last read first. Trove lists every part-read chapter, so a comic is kept once, at the chapter read last.
-    public func continueItems(limit: Int = 20) async throws -> [Item] {
-        let all: [Item] = try await get("/dashboard/continue", ["limit": "\(min(200, limit * 5))"])
+    /// Libraries you turned off for Home are left out, unless it's from `everywhere`.
+    public func continueItems(limit: Int = 20, everywhere: Bool = false) async throws -> [Item] {
+        let all: [Item] = try await get("/dashboard/continue", ["limit": "\(min(200, limit * 5))", "everywhere": everywhere ? "true" : nil])
         var seen = Set<Int>()
         return Array(all.filter { $0.comicSeriesId.map { seen.insert($0).inserted } ?? true }.prefix(limit))
     }
     public func newChapters() async throws -> [Item] { try await get("/dashboard/new-chapters") }
-    public func wantToRead() async throws -> [Item] { try await get("/want-to-read") }
-    public func series(library: Int? = nil, q: String? = nil, sort: String = "name", read: String? = nil, offset: Int = 0, limit: Int = 60) async throws -> SeriesPage {
-        try await get("/series", ["library_id": library.map(String.init), "q": q, "sort": sort, "read": read, "offset": "\(offset)", "limit": "\(limit)"])
+    public func wantToRead(home: Bool = false) async throws -> [Item] { try await get("/want-to-read", ["home": home ? "true" : nil]) }
+    public func series(library: Int? = nil, q: String? = nil, sort: String = "name", read: String? = nil, home: Bool = false, offset: Int = 0, limit: Int = 60) async throws -> SeriesPage {
+        try await get("/series", ["library_id": library.map(String.init), "q": q, "sort": sort, "read": read, "home": home ? "true" : nil, "offset": "\(offset)", "limit": "\(limit)"])
     }
     public func seriesDetail(_ id: Int) async throws -> SeriesDetail { try await get("/series/\(id)") }
     public func shelves() async throws -> [Shelf] { try await get("/shelves") }

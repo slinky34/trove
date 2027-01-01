@@ -98,11 +98,11 @@ export default function HomeShelf({ head }: { head: ReactNode }) {
     if (tab === "reading") {
       if (reading) done(reading.slice(1));
     } else if (tab === "recent") {
-      api.items({ sort: "added", order: "desc", collapse_series: "true", limit: 96 }).then((p) => done(p.items)).catch(() => done([]));
+      api.items({ sort: "added", order: "desc", collapse_series: "true", home: "true", limit: 96 }).then((p) => done(p.items)).catch(() => done([]));
     } else if (tab === "want") {
-      api.wantToRead().then(done).catch(() => done([]));
+      api.wantToRead(true).then(done).catch(() => done([]));
     } else {
-      api.seriesList({ sort: "added", limit: 96 }).then((p) => { if (!cancelled) setSeries(p.items); }).catch(() => { if (!cancelled) setSeries([]); });
+      api.seriesList({ sort: "added", home: true, limit: 96 }).then((p) => { if (!cancelled) setSeries(p.items); }).catch(() => { if (!cancelled) setSeries([]); });
     }
     return () => { cancelled = true; };
   }, [tab, reading]);

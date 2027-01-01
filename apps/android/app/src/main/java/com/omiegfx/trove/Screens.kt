@@ -193,8 +193,8 @@ private var lastHome: Pair<TroveClient, HomeData>? = null
         val c = session.client!!
         if (session.bookshelf) return@load null
         coroutineScope {
-            val a = async { c.continueItems() }; val b = async { c.newChapters() }; val w = async { c.wantToRead() }
-            val r = c.libraries().filter { it.enabled }.map { l -> async { l to c.items(library = l.id, sort = "updated", order = "desc", limit = 20).items } }
+            val a = async { c.continueItems() }; val b = async { c.newChapters() }; val w = async { c.wantToRead(home = true) }
+            val r = c.libraries().filter { it.enabled && it.onHome }.map { l -> async { l to c.items(library = l.id, sort = "updated", order = "desc", limit = 20).items } }
             HomeData(a.await(), b.await(), w.await(), r.map { it.await() }).also { lastHome = c to it }
         }
     }

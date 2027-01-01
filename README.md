@@ -13,7 +13,7 @@ them.
 
 | Area | What it does |
 |---|---|
-| **Home dashboard** | Shelves you arrange per user (Customize): continue reading/listening/comics/podcasts, recently added per library, A–Z library shelves, stats, your requests. Saved on the server. |
+| **Home dashboard** | Shelves you arrange per user (Customize): continue reading/listening/comics/podcasts, recently added per library, A–Z library shelves, stats, your requests. Turn whole libraries off for your own Home; admins set the starting choice. Saved on the server. |
 | **Libraries** | Added, renamed, disabled and removed from the web UI (Settings → Libraries) with a server folder browser. Compose only decides which host folders the container can see. |
 | **My libraries** | Everyone can have libraries of their own for books, comics and audiobooks: private until shared, filled by uploads or from a [Google Drive folder](#google-drive) that Trove watches. |
 | **Ebooks** | EPUB reader in the browser, PDF download, OPDS catalog, Kobo sync, KOReader sync. |

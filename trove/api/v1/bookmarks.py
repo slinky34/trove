@@ -24,6 +24,7 @@ from trove.highlights import (
     push_readwise_background,
     source_of,
 )
+from trove.homelibs import left_off
 from trove.models import Bookmark, Item, User
 
 router = APIRouter(tags=["bookmarks"])
@@ -168,10 +169,13 @@ async def add_highlight(
 @router.get("/highlights")
 async def all_highlights(
     q: str | None = None, source: str | None = None, color: str | None = None, item_id: int | None = None,
+    home: bool = Query(default=False, description="For the home screen: leave out the libraries kept off it"),
     session: AsyncSession = Depends(get_session), user: User = Depends(current_user),
 ) -> list[dict[str, Any]]:
     """Every highlight and note this user made, in any reader, newest first."""
-    return await list_highlights(session, user.id, item_id=item_id, q=q, source=source, color=color)
+    off = await left_off(session, user) if home else None
+    return await list_highlights(session, user.id, item_id=item_id, q=q, source=source, color=color,
+                                 without_libraries=off)
 
 
 @router.get("/highlights/export")

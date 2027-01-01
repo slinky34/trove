@@ -11,16 +11,17 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from trove import homelibs
 from trove.api.deps import current_admin, current_session_user, current_user
 from trove.config import get_settings
 from trove.db import get_session
-from trove.models import User
+from trove.models import Library, User
 from trove.security import hash_password, verify_password
 
 router = APIRouter(tags=["users"])
 
 # Preference keys only the server writes.
-SERVER_PREFS = ("feed_nonce",)
+SERVER_PREFS = ("feed_nonce", homelibs.KEY, homelibs.VIEWS)
 
 
 class UserAdminOut(BaseModel):
@@ -269,6 +270,71 @@ async def put_preferences(
     db_user.preferences = raw
     await session.commit()
     return body
+
+
+class HomeLibraries(BaseModel):
+    # By library id: shown on Home or not. Null goes back to the server's setting.
+    libraries: dict[int, bool | None] = Field(max_length=1000)
+
+
+@router.patch("/me/home-libraries")
+async def choose_home_libraries(
+    payload: HomeLibraries,
+    session: AsyncSession = Depends(get_session),
+    user: User = Depends(current_user),
+) -> dict[str, dict[int, bool]]:
+    """Choose which libraries your own home screen shows. Ones you don't name stay as they were."""
+    from trove.api.access import allowed_libraries
+
+    allowed = allowed_libraries(user)
+    known = {i for i in (await session.execute(select(Library.id))).scalars() if allowed is None or i in allowed}
+    if not payload.libraries.keys() <= known:
+        raise HTTPException(404, "Library not found")
+    db_user = await session.get(User, user.id)
+    chosen = {**homelibs.choices(db_user), **payload.libraries}
+    chosen = {k: v for k, v in chosen.items() if v is not None}
+    try:
+        prefs = json.loads(db_user.preferences or "{}")
+    except json.JSONDecodeError:
+        prefs = {}
+    prefs[homelibs.KEY] = chosen
+    db_user.preferences = json.dumps(prefs)
+    await session.commit()
+    return {"libraries": chosen}
+
+
+class LibraryView(BaseModel):
+    view: str | None = Field(default=None, pattern="^(items|series)$")
+    sort: str | None = Field(default=None, pattern="^(title|updated|added|published|series)$")
+    series_sort: str | None = Field(default=None, pattern="^(name|added|updated)$")
+    layout: str | None = Field(default=None, pattern="^(grid|table)$")
+
+
+@router.patch("/me/library-views/{library_id}")
+async def keep_library_view(
+    library_id: int,
+    payload: LibraryView,
+    session: AsyncSession = Depends(get_session),
+    user: User = Depends(current_user),
+) -> dict[str, str]:
+    """Remember how you have a library's page, so it opens that way next time. What you don't send stays."""
+    from trove.api.access import allowed_libraries
+
+    allowed = allowed_libraries(user)
+    known = await session.scalar(select(Library.id).where(Library.id == library_id))
+    if known is None or (allowed is not None and library_id not in allowed):
+        raise HTTPException(404, "Library not found")
+    db_user = await session.get(User, user.id)
+    views = homelibs.views(db_user)
+    views[str(library_id)] = {**views.get(str(library_id), {}), **payload.model_dump(exclude_none=True)}
+    try:
+        prefs = json.loads(db_user.preferences or "{}")
+    except json.JSONDecodeError:
+        prefs = {}
+    prefs[homelibs.VIEWS] = views
+    db_user.preferences = json.dumps(prefs)
+    await session.commit()
+    return views[str(library_id)]
 
 
 class PasswordChange(BaseModel):
