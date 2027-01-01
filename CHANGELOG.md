@@ -3,7 +3,7 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
-## Unreleased
+## 0.45.1
 
 - On the website, a podcast library opens on its shows, one tile each, instead of every episode. A show opens its own page with all its episodes, newest first. Episodes is still in the menu at the top.
 - Apps 1.13.0: Home leaves out the libraries you turned off for your home screen. Needs server 0.45.0.
