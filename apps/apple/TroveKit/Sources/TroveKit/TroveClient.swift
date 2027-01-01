@@ -357,9 +357,10 @@ public final class TroveClient: Sendable {
     public func item(_ id: Int) async throws -> Item { try await get("/items/\(id)") }
     public func similar(_ id: Int) async throws -> [Item] { try await get("/items/\(id)/similar") }
 
-    public func items(library: Int? = nil, series: Int? = nil, type: MediaType? = nil, tag: String? = nil, q: String? = nil, sort: String = "title",
+    public func items(library: Int? = nil, series: Int? = nil, type: MediaType? = nil, types: [MediaType] = [], formats: [String] = [], tag: String? = nil, q: String? = nil, sort: String = "title",
                       order: String = "asc", status: String? = nil, collapse: Bool = true, home: Bool = false, offset: Int = 0, limit: Int = 60) async throws -> ItemPage {
         try await get("/items", ["library_id": library.map(String.init), "series_id": series.map(String.init), "media_type": type?.rawValue,
+                                 "media_types": types.isEmpty ? nil : types.map(\.rawValue).joined(separator: ","), "formats": formats.isEmpty ? nil : formats.joined(separator: ","),
                                  "tags": tag, "q": q, "sort": sort, "order": order, "statuses": status,
                                  "collapse_series": collapse ? "true" : nil, "home": home ? "true" : nil, "offset": "\(offset)", "limit": "\(limit)"])
     }

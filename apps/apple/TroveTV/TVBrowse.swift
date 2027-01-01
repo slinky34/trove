@@ -78,9 +78,9 @@ struct TVHome: View {
         .task(id: "\(shown.map(\.id))\(router.closed)\(session.offline)") {
             guard let client = session.client else { return }
             if let v = try? await client.continueItems() { going = v.filter(\.opensOnTV) }
-            if let v = try? await client.newChapters() { fresh = v }
+            if let v = try? await client.newChapters() { fresh = v.filter(\.opensOnTV) }
             await withTaskGroup(of: (Int, [Item]?).self) { g in
-                for l in shown where l.mediaType != .book { g.addTask { (l.id, try? await client.items(library: l.id, sort: "updated", order: "desc", limit: 20).items) } }
+                for l in shown { g.addTask { (l.id, try? await client.tvItems(l, sort: "updated", order: "desc", limit: 20).items) } }
                 for await (id, items) in g { if let items { recent[id] = items } }
             }
             loaded = true
@@ -103,6 +103,7 @@ struct TVLibrary: View {
     let library: Library
     @State private var items: [Item] = []
     @State private var total: Int?
+    @State private var read = 0
     @State private var loading = false
     @State private var problem: String?
 
@@ -115,12 +116,17 @@ struct TVLibrary: View {
     }
     private func more() async {
         guard !loading, let client = session.client else { return }
-        if let total, items.count >= total { return }
+        if let total, read >= total { return }
         loading = true; problem = nil
         do {
-            let page = try await client.items(library: library.id, sort: "title", order: "asc", offset: items.count)
-            let have = Set(items.map(\.id)), new = page.items.filter { !have.contains($0.id) }
-            items += new; total = new.isEmpty ? items.count : page.total
+            // A page can hold nothing that opens here: then the next one is read too.
+            var new: [Item] = []
+            repeat {
+                let page = try await client.tvItems(library, sort: "title", order: "asc", offset: read)
+                let have = Set(items.map(\.id))
+                new = page.items.filter { !have.contains($0.id) }
+                items += new; read += page.read; total = page.read == 0 ? read : page.total
+            } while new.isEmpty && read < (total ?? 0)
         } catch is CancellationError {} catch { problem = error.localizedDescription }
         loading = false
     }
@@ -137,7 +143,7 @@ struct TVSearch: View {
                 let q = text.trimmingCharacters(in: .whitespaces)
                 guard !q.isEmpty else { results = []; return }
                 try? await Task.sleep(for: .milliseconds(350))
-                if !Task.isCancelled, let r = try? await session.client?.items(q: q).items { results = r }
+                if !Task.isCancelled, let r = try? await session.client?.tvSearch(q) { results = r }
             }
     }
 }
@@ -205,12 +211,12 @@ struct TVSeries: View {
                     VStack(alignment: .leading, spacing: 20) {
                         Cover(url: s.hasCover ? session.client?.seriesCoverURL(id) : nil, title: s.name, ratio: (s.mediaType ?? .comic).coverRatio, radius: 20).frame(width: 400)
                         Text("\(s.readCount) of \(s.itemCount) read").foregroundStyle(.secondary)
-                        if let next = s.continueItemId, s.mediaType != .book { Button("Continue \(s.continueLabel ?? "")") { open(next) } }
-                        if s.itemCount > 1 { Button(newest ? "Newest first" : "Oldest first", systemImage: newest ? "arrow.up" : "arrow.down") { newest.toggle() } }
+                        if let next = s.continueItemId, entries(s).contains(where: { $0.id == next }) { Button("Continue \(s.continueLabel ?? "")") { open(next) } }
+                        if entries(s).count > 1 { Button(newest ? "Newest first" : "Oldest first", systemImage: newest ? "arrow.up" : "arrow.down") { newest.toggle() } }
                     }.focusSection()
                     List {
                         Section(s.name) {
-                            ForEach(newest ? s.readingOrder.reversed() : s.readingOrder) { e in
+                            ForEach(newest ? entries(s).reversed() : entries(s)) { e in
                                 Button { open(e.id) } label: {
                                     HStack {
                                         Text(e.heading).lineLimit(1)
@@ -227,6 +233,7 @@ struct TVSeries: View {
         }
         .task(id: router.closed) { do { series = try await session.client?.seriesDetail(id) } catch is CancellationError {} catch { if series == nil { problem = error.localizedDescription } } }
     }
+    private func entries(_ s: SeriesDetail) -> [SeriesEntry] { s.readingOrder.filter(\.opensOnTV) }
     private func open(_ item: Int) { Task { if let i = try? await session.client?.item(item) { router.open(i, session) } } }
 }
 

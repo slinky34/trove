@@ -199,18 +199,24 @@ public struct Item: Codable, Sendable, Identifiable, Hashable {
 
     /// Kobo's own kind of EPUB opens like any other.
     public var ebookFormat: String? { ["epub", "kepub"].first(where: formats.contains) }
-    public var readerKind: ReaderKind? {
-        if mediaType.isAudio { return .audio }
-        let f = Set(formats)
-        if !f.isDisjoint(with: ["cbz", "zip", "cbr", "rar", "cb7", "7z"]) { return .comic }
-        if ebookFormat != nil { return .epub }
-        if f.contains("pdf") { return .pdf }
-        // A comic chapter with no file is streamed from its source, page by page.
-        return mediaType == .comic && f.isEmpty ? .comic : nil
-    }
+    public var readerKind: ReaderKind? { ReaderKind(mediaType, formats) }
 }
 
-public enum ReaderKind: String, Codable, Sendable { case audio, comic, epub, pdf }
+public enum ReaderKind: String, Codable, Sendable {
+    case audio, comic, epub, pdf
+    public static let comicFormats = ["cbz", "zip", "cbr", "rar", "cb7", "7z"]
+
+    /// What opens a title of this type with these files, if anything does.
+    public init?(_ type: MediaType, _ formats: [String]) {
+        if type.isAudio { self = .audio }
+        else if formats.contains(where: Self.comicFormats.contains) { self = .comic }
+        else if formats.contains("epub") || formats.contains("kepub") { self = .epub }
+        else if formats.contains("pdf") { self = .pdf }
+        // A comic chapter with no file is streamed from its source, page by page.
+        else if type == .comic && formats.isEmpty { self = .comic }
+        else { return nil }
+    }
+}
 
 public struct MediaFile: Codable, Sendable, Hashable, Identifiable {
     public let id: Int
@@ -286,6 +292,7 @@ public struct SeriesEntry: Codable, Sendable, Identifiable, Hashable {
     public let hasCover: Bool
     public let formats: [String]
     public let progress: ReadProgress?
+    public var readerKind: ReaderKind? { ReaderKind(mediaType, formats) }
 
     public var label: String {
         guard let number else { return title }

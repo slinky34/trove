@@ -59,6 +59,22 @@ final class TroveKitTests: XCTestCase {
         XCTAssertTrue(Stub.seen.last!.url!.query!.contains("read=reading"))
     }
 
+    /// Apple TV leaves out what it can't open by this, and asks the server for the comics kept in a book library.
+    func testWhatOpensATitle() async throws {
+        XCTAssertEqual(ReaderKind(.book, ["epub"]), .epub)
+        XCTAssertEqual(ReaderKind(.book, ["pdf", "cbz"]), .comic)
+        XCTAssertEqual(ReaderKind(.comic, ["pdf"]), .pdf)
+        XCTAssertEqual(ReaderKind(.comic, []), .comic)
+        XCTAssertEqual(ReaderKind(.podcast, []), .audio)
+        XCTAssertNil(ReaderKind(.book, []))
+        let c = client()
+        Stub.answer = { _ in (200, #"{"total":0,"items":[]}"#) }
+        _ = try await c.items(types: [.audiobook, .comic], formats: ["cbz", "cbr"], q: "x")
+        let asked = URLComponents(url: Stub.seen.last!.url!, resolvingAgainstBaseURL: false)!.queryItems!
+        XCTAssertEqual(asked.first { $0.name == "media_types" }?.value, "audiobook,comic")
+        XCTAssertEqual(asked.first { $0.name == "formats" }?.value, "cbz,cbr")
+    }
+
     func testContinueShowsAStoryOnce() async throws {
         func item(_ id: Int, _ type: String, _ series: Int?) -> String { #"{"id":\#(id),"library_id":1,"media_type":"\#(type)","title":"T\#(id)","series_id":\#(series.map(String.init) ?? "null"),"series_name":"S","authors":[],"narrators":[],"formats":[],"has_cover":false}"# }
         let body = "[" + [item(9, "comic", 2), item(7, "comic", 2), item(5, "book", 3), item(4, "book", 3), item(3, "comic", nil), item(2, "comic", nil), item(1, "comic", 6)].joined(separator: ",") + "]"
