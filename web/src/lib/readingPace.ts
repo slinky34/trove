@@ -1,7 +1,7 @@
 /** How far into a book you are and how long is left, as the line under the page tells it. */
 
 /** What the line can say, in the order that pressing it goes through. */
-export const FOOT = ["chapter-page", "chapter-time", "book-time", "book-page", "none"] as const;
+export const FOOT = ["chapter-page", "chapter-left", "chapter-time", "book-left", "book-time", "percent-left", "book-page", "none"] as const;
 export type Foot = (typeof FOOT)[number];
 
 /** A book is measured in stretches of this many characters, about a printed page each. */
@@ -59,18 +59,26 @@ function time(stretches: number): string {
   return [h && `${h} hr${h > 1 ? "s" : ""}`, (m || !h) && `${m} min${m === 1 ? "" : "s"}`].filter(Boolean).join(" ");
 }
 
+const pagesLeft = (n: number, of: string) => (n < 1 ? `Last page of ${of}` : `${n.toLocaleString()} page${n === 1 ? "" : "s"} left in ${of}`);
+
 /** What the line says, or null if that can't be told (yet). */
-export function footText(foot: Foot, s: Spot | null, page: { page: number; total: number } | null): string | null {
+export function footText(foot: Foot, s: Spot | null, page: { page: number; total: number } | null, percent: number): string | null {
   if (foot === "chapter-page") return page && page.total > 0 ? `Page ${page.page} of ${page.total} in this chapter` : null;
+  // Turning pages, a chapter's pages are the ones on this screen.
+  const turns = page && page.total > 0 ? Math.max(0, page.total - page.page) : null;
+  if (foot === "chapter-left" && turns !== null) return pagesLeft(turns, "chapter");
   if (!s) return null;
+  const pages = s.printed || s.total;
+  const pageAt = (at: number) => Math.min(pages, Math.floor((at / s.total) * pages) + 1);
+  if (foot === "chapter-left") return pagesLeft(Math.max(0, Math.ceil(((s.chapterEnd - s.at) / s.total) * pages) - 1), "chapter");
+  // Never fewer than the chapter still has, though a small screen holds less than a printed page.
+  if (foot === "book-left") return pagesLeft(Math.max(turns ?? 0, pages - pageAt(s.at)), "book");
+  if (foot === "percent-left") return `${100 - percent}% left in book`;
   if (foot === "chapter-time") {
     const left = page && page.total > 0 ? (s.chapter * (page.total - page.page + 1)) / page.total : s.chapterEnd - s.at;
     return `${time(left)} left in chapter`;
   }
   if (foot === "book-time") return `${time(s.total - s.at)} left in book`;
-  if (foot === "book-page") {
-    const pages = s.printed || s.total;
-    return `Page ${Math.min(pages, Math.floor((s.at / s.total) * pages) + 1).toLocaleString()} of ${pages.toLocaleString()}`;
-  }
+  if (foot === "book-page") return `Page ${pageAt(s.at).toLocaleString()} of ${pages.toLocaleString()}`;
   return null;
 }

@@ -1020,7 +1020,7 @@ export default function ReaderPage() {
   // Pages in the chapter aren't known when scrolling: that stop is left out.
   const feet = FOOT.filter((f) => f !== "chapter-page" || paged);
   const foot = feet.includes(prefs.foot) ? prefs.foot : feet[0];
-  const says = footText(foot, spot, pageOf) ?? (foot === "none" || foot === "chapter-page" ? null : "Measuring the book…");
+  const says = footText(foot, spot, pageOf, percent) ?? (foot === "none" || foot === "chapter-page" ? null : "Measuring the book…");
   const nextFoot = () => setPrefs({ ...prefs, foot: feet[(feet.indexOf(foot) + 1) % feet.length] });
 
   return (
