@@ -13,7 +13,7 @@ from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from trove import homelibs
+from trove import booklog, homelibs
 from trove.api.access import INCLUDE_RETIRED
 from trove.api.deps import current_admin, current_user
 from trove.db import get_session, session_scope
@@ -272,6 +272,7 @@ async def delete_library(
             if library_id not in ACTIVE_SCANS:
                 break
             await asyncio.sleep(0.1)
+    await booklog.before_delete(session, Item.library_id == library.id)
     await session.delete(library)
     await homelibs.forget(session, library_id)
     # Don't leave download destinations pointing at a library that's gone.

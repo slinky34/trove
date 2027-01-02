@@ -3,7 +3,9 @@ import { BookOpen, Flame, Headphones, Image, Mic, Timer, Trophy } from "lucide-r
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 
-import { api, coverUrl, type ReadingStats as Stats, type YearReview } from "../lib/api";
+import { GoalsPanel, LogCharts } from "../components/LogCharts";
+import { api, type ReadingStats as Stats, type YearReview } from "../lib/api";
+import { cardPage, logCover } from "../lib/log";
 
 const TYPE_LABEL: Record<string, { label: string; icon: JSX.Element }> = {
   book: { label: "Reading books", icon: <BookOpen size={16} /> },
@@ -83,9 +85,11 @@ export default function StatsPage() {
         <div className="stat-tile"><BookOpen size={18} /><b>{stats.in_progress}</b><span>In progress</span></div>
       </div>
 
-      <GoalPanel goal={stats.goal} onSaved={() => api.readingStats(range).then(setStats)} />
+      <GoalsPanel />
 
       <YearInReview />
+
+      <LogCharts />
 
       <div className="panel" style={{ marginTop: 18, overflowX: "auto" }}>
         <h3 style={{ marginTop: 0 }}>Activity</h3>
@@ -148,52 +152,6 @@ export default function StatsPage() {
         </div>
       </div>
     </>
-  );
-}
-
-function GoalPanel({ goal, onSaved }: { goal: Stats["goal"]; onSaved: () => void }) {
-  const [editing, setEditing] = useState(false);
-  const [target, setTarget] = useState(goal.target || 12);
-  const pct = goal.target ? Math.min(100, (goal.done / goal.target) * 100) : 0;
-  const dayOfYear = Math.floor((Date.now() - new Date(goal.year, 0, 1).getTime()) / 86_400_000) + 1;
-  const expected = goal.target ? Math.round((goal.target * dayOfYear) / 365) : 0;
-
-  async function save() {
-    const prefs = await api.preferences();
-    await api.savePreferences({ ...prefs, reading_goal: target });
-    setEditing(false);
-    onSaved();
-  }
-
-  return (
-    <div className="panel" style={{ marginTop: 18 }}>
-      <div className="row" style={{ justifyContent: "space-between" }}>
-        <h3 style={{ margin: 0 }}>{goal.year} reading goal</h3>
-        {!editing && <button onClick={() => setEditing(true)}>{goal.target ? "Change" : "Set a goal"}</button>}
-      </div>
-      {editing ? (
-        <div className="row" style={{ marginTop: 10 }}>
-          Finish
-          <input type="number" min={1} max={1000} value={target} onChange={(e) => setTarget(Number(e.target.value))} style={{ width: 90 }} />
-          books and audiobooks this year
-          <button className="primary" onClick={() => void save()}>Save</button>
-          <button onClick={() => setEditing(false)}>Cancel</button>
-        </div>
-      ) : goal.target ? (
-        <>
-          <div className="row" style={{ alignItems: "baseline", gap: 8, marginTop: 8 }}>
-            <b style={{ fontSize: 26 }}>{goal.done}</b>
-            <span className="muted">of {goal.target}</span>
-            <span className="muted small" style={{ marginLeft: "auto" }}>
-              {goal.done >= goal.target ? "Goal reached 🎉" : goal.done >= expected ? "On track" : `${expected - goal.done} behind schedule`}
-            </span>
-          </div>
-          <div className="bar" style={{ height: 10, marginTop: 8 }}><div style={{ width: `${pct}%` }} /></div>
-        </>
-      ) : (
-        <p className="muted small">Pick how many books and audiobooks you want to finish this year.</p>
-      )}
-    </div>
   );
 }
 
@@ -261,15 +219,15 @@ function YearInReview() {
         {r.busiest_month && <div>Your biggest month was <b>{MONTH_NAMES[r.busiest_month - 1]}</b>.</div>}
         {r.top_authors[0] && <div>Most read author: <b>{r.top_authors[0].name}</b> ({r.top_authors[0].count})</div>}
         {r.top_series[0] && <div>Most read series: <b>{r.top_series[0].name}</b> ({r.top_series[0].count} chapters)</div>}
-        {r.longest && <div>Longest book: <Link to={`/item/${r.longest.id}`}>{r.longest.title}</Link> ({r.longest.pages} pages)</div>}
-        {r.first && <div>First finished: <Link to={`/item/${r.first.id}`}>{r.first.title}</Link></div>}
+        {r.longest && <div>Longest book: <Link to={cardPage(r.longest)}>{r.longest.title}</Link> ({r.longest.pages} pages)</div>}
+        {r.first && <div>First finished: <Link to={cardPage(r.first)}>{r.first.title}</Link></div>}
         {r.goal.target > 0 && <div>Goal: {r.goal.done} of {r.goal.target}{r.goal.done >= r.goal.target ? " 🎉" : ""}</div>}
       </div>
       {r.finished.length > 0 && (
         <div className="yr-covers">
           {r.finished.slice(0, 40).map((c) => (
-            <Link key={c.id} to={`/item/${c.id}`} title={c.title}>
-              {c.has_cover ? <img src={coverUrl({ id: c.id, has_cover: true }) ?? ""} alt={c.title} loading="lazy" /> : <span>{c.title}</span>}
+            <Link key={c.log_id} to={cardPage(c)} title={c.title}>
+              {c.cover ? <img src={logCover(c.cover, 200) ?? ""} alt={c.title} loading="lazy" /> : <span>{c.title}</span>}
             </Link>
           ))}
         </div>

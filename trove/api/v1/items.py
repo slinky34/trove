@@ -13,6 +13,7 @@ from sqlalchemy import case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased, selectinload
 
+from trove import booklog
 from trove.api.deps import (
     Pagination,
     current_user,
@@ -293,6 +294,7 @@ async def delete_item(
         await asyncio.to_thread(userlibs.delete_files, library, [f.path for f in item.files])
     except userlibs.CantDelete as exc:
         raise HTTPException(409, str(exc)) from exc
+    await booklog.before_delete(session, Item.id == item_id)
     await session.execute(Item.__table__.delete().where(Item.id == item_id))
     await session.commit()
 

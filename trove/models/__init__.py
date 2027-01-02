@@ -1,6 +1,7 @@
 """Import every model here so Base.metadata is complete for Alembic autogenerate."""
 
 from trove.models.base import Base, MediaType, ReadStatus, ScanStatus, utcnow
+from trove.models.booklog import LogBook, LogEntry, LogRead
 from trove.models.catalog import (
     Author,
     Item,
@@ -50,6 +51,9 @@ __all__ = [
     "KoreaderAlias",
     "KoreaderDevice",
     "Library",
+    "LogBook",
+    "LogEntry",
+    "LogRead",
     "MediaFile",
     "MediaRequest",
     "MediaType",

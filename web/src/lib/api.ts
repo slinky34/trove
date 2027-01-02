@@ -758,7 +758,8 @@ export async function request<T>(
 export const SAVED_EVENT = "trove:saved";
 
 /** A server time in this device's own zone. With SQLite the server leaves the zone off; it's always UTC. */
-export const localTime = (iso: string) => new Date(/(Z|[+-]\d\d:?\d\d)$/.test(iso) ? iso : `${iso}Z`).toLocaleString();
+export const asDate = (iso: string) => new Date(/(Z|[+-]\d\d:?\d\d)$/.test(iso) ? iso : `${iso}Z`);
+export const localTime = (iso: string) => asDate(iso).toLocaleString();
 
 /** Send one file as the request body. XHR rather than fetch, for upload progress. */
 async function sendFile(path: string, file: File, name: string, headers: Record<string, string>, onProgress: (sent: number) => void) {
@@ -1466,7 +1467,8 @@ export interface Tracker {
   last_error: string | null;
 }
 
-export interface YearCard { id: number; title: string; media_type: MediaType; authors: string[]; has_cover: boolean }
+/** `id` is the library's; null for a book that's only in the reading log, which has `log_id`. */
+export interface YearCard { id: number | null; log_id?: number; cover?: string | null; title: string; media_type: MediaType; authors: string[]; has_cover: boolean }
 export interface YearReview {
   year: number;
   seconds: number;

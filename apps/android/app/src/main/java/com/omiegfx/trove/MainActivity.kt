@@ -39,7 +39,8 @@ internal val Light = lightColorScheme(primary = Color(0xFFD81E3A), onPrimary = C
     background = Color.White, surface = Color.White, surfaceContainer = Color(0xFFF5F5F8), surfaceContainerHigh = Color(0xFFEFEFF3), surfaceContainerHighest = Color(0xFFE6E6EB))
 
 sealed interface Screen {
-    data object Home : Screen; data object Libraries : Screen; data object Search : Screen; data object Requests : Screen; data object Settings : Screen; data object Downloads : Screen; data object Tracking : Screen; data object MyLibraries : Screen
+    data object Home : Screen; data object Libraries : Screen; data object Search : Screen; data object Requests : Screen; data object Settings : Screen; data object Downloads : Screen; data object Tracking : Screen; data object MyLibraries : Screen; data object MyBooks : Screen
+    data class LogBook(val id: Int) : Screen
     data class MyLibraryDetail(val id: Int) : Screen; data class DownloadedSeries(val id: Int, val name: String, val media: MediaType = MediaType.COMIC) : Screen; data class DownloadParts(val id: Int, val name: String) : Screen; data class LibraryItems(val library: Library) : Screen; data class ShelfItems(val shelf: Shelf) : Screen; data class Tagged(val tag: String) : Screen; data class Detail(val id: Int) : Screen; data class Series(val id: Int) : Screen; data class Podcast(val feed: PodcastFeed) : Screen
 }
 private enum class Tab(val label: String, val icon: ImageVector, val root: Screen) {
@@ -143,7 +144,8 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable private fun ScreenFor(s: Screen) = when (s) {
-    Screen.Home -> HomeScreen(); Screen.Libraries -> LibrariesScreen(); Screen.Search -> SearchScreen(); Screen.Requests -> RequestsScreen(); Screen.Settings -> SettingsScreen(); Screen.Downloads -> DownloadsScreen(); Screen.Tracking -> TrackingScreen(); Screen.MyLibraries -> MyLibrariesScreen()
+    Screen.Home -> HomeScreen(); Screen.Libraries -> LibrariesScreen(); Screen.Search -> SearchScreen(); Screen.Requests -> RequestsScreen(); Screen.Settings -> SettingsScreen(); Screen.Downloads -> DownloadsScreen(); Screen.Tracking -> TrackingScreen(); Screen.MyLibraries -> MyLibrariesScreen(); Screen.MyBooks -> MyBooksScreen()
+    is Screen.LogBook -> LogBookScreen(s.id)
     is Screen.DownloadedSeries -> DownloadedSeriesScreen(s.id, s.name, s.media); is Screen.DownloadParts -> DownloadPartsScreen(s.id, s.name)
     is Screen.MyLibraryDetail -> MyLibraryScreen(s.id)
     is Screen.LibraryItems -> LibraryScreen(s.library); is Screen.ShelfItems -> ShelfScreen(s.shelf); is Screen.Tagged -> TitlesScreen(tag = s.tag); is Screen.Detail -> ItemScreen(s.id); is Screen.Series -> SeriesScreen(s.id); is Screen.Podcast -> PodcastScreen(s.feed)

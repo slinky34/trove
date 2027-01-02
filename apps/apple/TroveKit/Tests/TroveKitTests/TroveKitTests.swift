@@ -419,3 +419,25 @@ final class RemoteTests: XCTestCase {
         XCTAssertEqual(try lines("comic", "c006", "chapter", official: "The Return"), ["Chapter 6", "The Return"])
     }
 }
+
+final class ReadingLogTests: XCTestCase {
+    func testABookFromTheServer() throws {
+        let b = try TroveJSON.decoder.decode(LogBook.self, from: Data(#"{"id":9,"item_id":null,"format":"paper","title":"The Glass Orchard","authors":["Ana Petrov"],"series_name":null,"series_index":null,"genres":[],"isbn13":null,"published_year":2019,"page_count":312,"duration_seconds":null,"cover":"/log/9/cover","status":"rereading","percent":12.5,"page":39,"rating":3.75,"review":null,"notes":null,"moods":["sad"],"pace":"slow","driven":null,"traits":{"development":"yes"},"warnings":{"Panic attacks/disorders":"minor"},"next":false,"started_on":"2026-02-20","finished_on":null,"added_at":"2026-02-20T10:00:00","reads":[{"id":1,"started_on":"2026-02-20","ended_on":null,"outcome":"reading"}],"journal":[{"id":2,"at":"2026-02-21T09:00:00Z","percent":12.5,"page":39,"note":"Hm"}],"in_library":[]}"#.utf8))
+        XCTAssertEqual(b.id, 9); XCTAssertEqual(b.state, .rereading); XCTAssertTrue(b.going)
+        XCTAssertEqual(b.warnings["Panic attacks/disorders"], "minor")
+        XCTAssertEqual(b.reads?.first?.label, "Reading now")
+        let now = b.with(["moods": .array([.string("sad"), .string("tense")]), "pace": .null, "warnings": .object([:]), "rating": .double(4.25)])
+        XCTAssertEqual(now.moods, ["sad", "tense"]); XCTAssertNil(now.pace); XCTAssertTrue(now.warnings.isEmpty); XCTAssertEqual(now.rating, 4.25)
+        XCTAssertEqual(now.traits, b.traits)
+    }
+    func testADayStaysThatDay() {
+        XCTAssertEqual(LogDay.date("2026-05-04").map(LogDay.text), "2026-05-04")
+        XCTAssertNil(LogDay.date("soon"))
+    }
+    func testCoversFromTheServerAndFromElsewhere() {
+        let c = TroveClient(baseURL: URL(string: "http://trove.lan:11881")!, credential: .apiKey("k"))
+        XCTAssertEqual(c.logCover("/log/9/cover", width: 200)?.absoluteString, "http://trove.lan:11881/api/v1/log/9/cover?w=200")
+        XCTAssertEqual(c.logCover("https://covers.example/a.jpg")?.host, "covers.example")
+        XCTAssertNil(c.logCover(nil))
+    }
+}

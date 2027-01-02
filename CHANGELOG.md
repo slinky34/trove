@@ -5,6 +5,16 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 ## Unreleased
 
+- **Book tracking** (website and apps 1.14.0). Trove now keeps your whole reading life, not only the books it has files for:
+  - **My books** is a new page with what you're reading, what's up next, what you want to read, and everything you finished or stopped. Add any book to it, also one on paper, from the library or on another reader.
+  - Every time you read a book is kept with its own dates, so a reread counts in its own year.
+  - Rate in quarter stars. Write a review others on your server can read, and private notes only you see. Say what the mood and pace were, what drives the story, and what readers should be warned about.
+  - Keep a journal for each book, with the page you were on.
+  - Put books in Up next, in the order you want to read them.
+  - Set a goal for books, pages or hours each year. On the website, Stats shows charts of your months, moods, pace, ratings and genres.
+  - On the website, bring in your history from a Goodreads, StoryGraph or Hardcover export (you see what will happen before anything is saved), and download your own log as a CSV file whenever you like.
+  - What you had already rated, reviewed, started and finished in Trove is there from the start.
+- Fixed: on the website, the day you started or finished a book could show one day off.
 - Apple TV 1.13.1: only what it can open is shown. Ebook and PDF libraries are gone from the menu, and their titles from Home, search and series.
 - Apple TV 1.13.2: comics open one page at a time instead of two side by side. A long webtoon strip fills half the screen's width, and each press moves down it before the next page. Two pages is still there: press Select while reading.
 

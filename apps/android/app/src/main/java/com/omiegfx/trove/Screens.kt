@@ -22,6 +22,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.*
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -224,6 +225,7 @@ private var lastHome: Pair<TroveClient, HomeData>? = null
     val (shelves, _, _) = load(session.offline) { session.client!!.shelves() }
     Page("Library") {
         LazyColumn(Modifier.fillMaxSize()) {
+            if (!session.offline) item { Line(Icons.AutoMirrored.Outlined.MenuBook, "My books", "") { nav.go(Screen.MyBooks) } }
             items(libs ?: emptyList()) { l -> Line(when (l.mediaType) { MediaType.BOOK -> Icons.Outlined.Book; MediaType.AUDIOBOOK -> Icons.Outlined.Headphones; MediaType.COMIC -> Icons.Outlined.AutoStories; MediaType.PODCAST -> Icons.Outlined.Mic }, l.name, "${l.itemCount}", if (l.owner == null) null else if (!l.mine) "Shared by ${l.owner}" else if (l.shared) "Yours, shared" else "Only you") { nav.go(Screen.LibraryItems(l)) } }
             if (session.user?.ownLibraries != false || libs.orEmpty().any { it.mine }) item { Line(Icons.Outlined.CreateNewFolder, "My libraries", "") { nav.go(Screen.MyLibraries) } }
             items(shelves ?: emptyList()) { s -> Line(Icons.Outlined.CollectionsBookmark, s.name, "${s.count}") { nav.go(Screen.ShelfItems(s)) } }
@@ -387,6 +389,9 @@ private var lastHome: Pair<TroveClient, HomeData>? = null
         val i = try { session.client!!.item(id) } catch (e: TroveError) { session.downloads.saved[id]?.item ?: throw e }
         i.copy(progress = session.place(id, i.progress))
     }
+    // Books and audiobooks have a page in the reading log. A server from before that has only the stars.
+    val keeps = item?.mediaType == MediaType.BOOK || item?.mediaType == MediaType.AUDIOBOOK; val log = remember(id) { LogState(scope, item = id) { again() } }
+    LaunchedEffect(id, keeps, item?.progress) { if (keeps) try { log.open() } catch (_: TroveError) {} }
     val (similar, _, _) = load(id) { session.client!!.similar(id) }
     fun act(work: suspend (TroveClient) -> Unit) { menu = false; scope.launch { try { work(session.client!!); again() } catch (e: TroveError) { failed = e.message } } }
     Page(item?.title ?: "") {
@@ -411,13 +416,14 @@ private var lastHome: Pair<TroveClient, HomeData>? = null
                             if (item.mine) DropdownMenuItem({ Text("Delete from my library", color = MaterialTheme.colorScheme.error) }, { menu = false; deleting = true }) } }
                 }
                 StatusMenu(item.progress, item.mediaType) { s -> act { it.setStatus(id, status = s.key) } }
-                Row { val r = item.progress?.rating ?: 0.0; (1..5).forEach { n -> IconButton({ act { it.setStatus(id, rating = n.toDouble()) } }, Modifier.size(40.dp)) { Icon(if (r >= n) Icons.Filled.Star else if (r >= n - .5) Icons.AutoMirrored.Filled.StarHalf else Icons.Outlined.StarOutline, "Rate $n of 5", tint = if (r > 0) Ruby else Muted) } } }
+                if (log.book == null) Row { val r = item.progress?.rating ?: 0.0; (1..5).forEach { n -> IconButton({ act { it.setStatus(id, rating = n.toDouble()) } }, Modifier.size(40.dp)) { Icon(if (r >= n) Icons.Filled.Star else if (r >= n - .5) Icons.AutoMirrored.Filled.StarHalf else Icons.Outlined.StarOutline, "Rate $n of 5", tint = if (r > 0) Ruby else Muted) } } }
                 item.editions.forEach { e -> TextButton({ nav.go(Screen.Detail(e.id)) }, contentPadding = PaddingValues(0.dp)) { Text(if (e.mediaType.isAudio) "Listen to the audiobook" else "Read the book") } }
                 TrackingToggle("items/$id", item.mediaType, item.libraryId)
                 if (item.readerKind == null) Text("The app can't open ${item.formats.joinToString(" or ") { it.uppercase() }} files.", color = Muted)
                 item.description?.takeIf { it.isNotEmpty() }?.let { Blurb(plain(it)) }
                 if (item.chapters.size > 1) { TextButton({ chapters = !chapters }, contentPadding = PaddingValues(0.dp)) { Text("${item.chapters.size} chapters"); Icon(if (chapters) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, if (chapters) "Hide" else "Show") }
                     if (chapters) item.chapters.forEach { c -> Row(Modifier.fillMaxWidth().clickable { session.player.play(item, c.start); nav.player = true }.padding(vertical = 10.dp)) { Text(c.title, Modifier.weight(1f)); Text(clock(c.start), color = Muted) } } }
+                LogCards(log)
                 val size = item.files.filter { !it.missing }.sumOf { it.sizeBytes }
                 listOf("Length" to item.durationSeconds?.takeIf { it > 0 }?.let(::length), "Pages" to item.pageCount?.toString(), "Publisher" to item.publisher, "Language" to item.language?.let { Locale.forLanguageTag(it).displayLanguage },
                     "Format" to item.formats.joinToString(", ") { it.uppercase() }, "Size" to size.takeIf { it > 0 }?.let { Formatter.formatShortFileSize(context, it) }).filter { !it.second.isNullOrEmpty() }.forEach { (k, v) -> Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) { Text(k); Text(v!!, color = Muted) } }
@@ -435,7 +441,7 @@ private var lastHome: Pair<TroveClient, HomeData>? = null
 }
 
 /** Your status, to see and to change, with when you started and finished. */
-@Composable private fun StatusMenu(progress: ReadProgress?, media: MediaType, pick: (ReadingStatus) -> Unit) {
+@Composable fun StatusMenu(progress: ReadProgress?, media: MediaType, pick: (ReadingStatus) -> Unit) {
     var open by remember { mutableStateOf(false) }; val now = ReadingStatus.of(progress?.status)
     fun icon(s: ReadingStatus) = when (s) {
         ReadingStatus.UNREAD -> Icons.Outlined.Circle; ReadingStatus.WANT -> Icons.Outlined.BookmarkBorder; ReadingStatus.READING -> Icons.Outlined.Contrast; ReadingStatus.AGAIN -> Icons.Outlined.Replay
