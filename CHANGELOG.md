@@ -5,6 +5,8 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
 ## Unreleased
 
+## 0.46.0
+
 - **Book tracking** (website and apps 1.14.0). Trove now keeps your whole reading life, not only the books it has files for:
   - **My books** is a new page with what you're reading, what's up next, what you want to read, and everything you finished or stopped. Add any book to it, also one on paper, from the library or on another reader.
   - Every time you read a book is kept with its own dates, so a reread counts in its own year.
