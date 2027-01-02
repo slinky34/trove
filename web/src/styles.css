@@ -1574,7 +1574,11 @@ html.comic-open, html.comic-open body { background: #000; overscroll-behavior: n
 .night-light { position: absolute; inset: 0; z-index: 20; pointer-events: none;
   background: rgba(255, 138, 30, calc(var(--warm) * 0.2)); }
 .night-light::after { content: ""; position: absolute; inset: 0; background: rgba(0, 0, 0, var(--dim)); }
-.reader.bars-hidden header, .reader.bars-hidden footer { display: none; }
+.reader.bars-hidden header, .reader.bars-hidden:not(.paged) footer { display: none; }
+/* The line under the page, as on a Kindle: pressing the words changes what they say. */
+.reader footer .progress-bar { flex: 1; }
+.reader footer .foot-says { background: transparent; border: 0; box-shadow: none; margin: -8px 0 -8px -16px; padding: 8px 16px; min-width: 150px; min-height: 36px; font: inherit; font-variant-numeric: tabular-nums; color: inherit; text-align: left; justify-content: flex-start; white-space: nowrap; }
+.reader footer span { font-variant-numeric: tabular-nums; }
 .reader.bars-hidden .page-turn { opacity: 0; }
 .reader-panel .check-row { align-items: center; margin-top: 14px; }
 .reader-panel .panel-sub { margin: 14px 0 2px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
@@ -1583,6 +1587,10 @@ html.comic-open, html.comic-open body { background: #000; overscroll-behavior: n
 .reader-panel .page-note .spacer { flex: 1; }
 .bm-row { border-left-color: var(--accent) !important; }
 .reader footer { padding-bottom: calc(8px + env(safe-area-inset-bottom)); }
+/* With the bars away, a page keeps its line: only the words, in the page's own colours. */
+.reader.paged.bars-hidden footer { justify-content: space-between; height: calc(28px + env(safe-area-inset-bottom)); padding-top: 0; padding-bottom: env(safe-area-inset-bottom); border-top: 0; background: transparent; color: color-mix(in srgb, var(--page-fg) 60%, var(--page-bg)); font-size: 12px; }
+.reader.paged.bars-hidden footer .progress-bar { display: none; }
+.reader.paged.bars-hidden footer .foot-says { min-height: 28px; height: 28px; margin: 0 0 0 -16px; padding: 0 16px; flex: 0 1 60%; }
 /* Full screen made by Trove: the page also fills the status bar strip. */
 .reader.immersive.bars-hidden .viewport-wrap { padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
 
@@ -1595,7 +1603,8 @@ html.comic-open, html.comic-open body { background: #000; overscroll-behavior: n
   .reader.paged header, .reader.paged footer { position: absolute; left: 0; right: 0; z-index: 4; }
   .reader.paged header { top: 0; }
   .reader.paged footer { bottom: 0; }
-  .reader.paged .viewport-wrap { padding-top: var(--page-top, 0px) !important; padding-bottom: var(--page-bottom, 0px) !important; }
+  .reader.paged .viewport-wrap { padding-top: var(--page-top, 0px) !important; padding-bottom: calc(28px + var(--page-bottom, 0px)) !important; }
+  .reader.paged.bars-hidden footer { height: calc(28px + var(--page-bottom, 0px)); padding-bottom: var(--page-bottom, 0px); }
   .reader.paged .reader-panel { top: var(--bar-h, 0px); }
 }
 

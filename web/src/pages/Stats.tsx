@@ -48,7 +48,8 @@ function Heatmap({ days, since }: { days: Stats["days"]; since: string }) {
   );
 }
 
-export default function StatsPage() {
+/** The Stats tab of My books. */
+export default function StatsPanel() {
   const [stats, setStats] = useState<Stats | null>(null);
   const [range, setRange] = useState(365);
   const [error, setError] = useState<string | null>(null);
@@ -65,12 +66,9 @@ export default function StatsPage() {
 
   return (
     <>
-      <div className="page-head">
-        <div style={{ flex: 1 }}>
-          <h2>Your stats</h2>
-          <div className="sub">Time is counted while you read or listen in Trove and KOReader (with the Trove plugin).</div>
-        </div>
-        <select value={range} onChange={(e) => setRange(Number(e.target.value))}>
+      <div className="row filters">
+        <span className="muted small" style={{ flex: "1 1 260px" }}>Time is counted while you read or listen in Trove and KOReader (with the Trove plugin).</span>
+        <select value={range} onChange={(e) => setRange(Number(e.target.value))} aria-label="Time to count">
           <option value={30}>Last 30 days</option>
           <option value={90}>Last 90 days</option>
           <option value={365}>Last year</option>
@@ -80,7 +78,7 @@ export default function StatsPage() {
 
       <div className="stat-tiles">
         <div className="stat-tile"><Timer size={18} /><b>{fmtHours(stats.total_seconds)}</b><span>Time spent</span></div>
-        <div className="stat-tile"><Flame size={18} /><b>{stats.streak.current} days</b><span>Current streak (best {stats.streak.longest})</span></div>
+        <div className="stat-tile"><Flame size={18} /><b>{stats.streak.current} {stats.streak.current === 1 ? "day" : "days"}</b><span>Current streak (best {stats.streak.longest})</span></div>
         <div className="stat-tile"><Trophy size={18} /><b>{stats.finished_total}</b><span>Finished</span></div>
         <div className="stat-tile"><BookOpen size={18} /><b>{stats.in_progress}</b><span>In progress</span></div>
       </div>
@@ -125,31 +123,8 @@ export default function StatsPage() {
           </div>
         </div>
 
-        <div className="panel">
-          <h3 style={{ marginTop: 0 }}>Top genres</h3>
-          {stats.top_genres.length === 0 && <div className="muted small">No genres on finished items yet.</div>}
-          {stats.top_genres.map((g) => (
-            <div key={g.name} className="bar-row">
-              <span>{g.name}</span>
-              <div className="bar"><div style={{ width: `${(g.count / stats.top_genres[0].count) * 100}%` }} /></div>
-              <span className="muted small">{g.count}</span>
-            </div>
-          ))}
-        </div>
-
         <HistoryPanel />
 
-        <div className="panel">
-          <h3 style={{ marginTop: 0 }}>Top authors</h3>
-          {stats.top_authors.length === 0 && <div className="muted small">Nothing finished yet.</div>}
-          {stats.top_authors.map((a) => (
-            <div key={a.id} className="bar-row">
-              <Link to={`/author/${a.id}`}>{a.name}</Link>
-              <div className="bar"><div style={{ width: `${(a.count / stats.top_authors[0].count) * 100}%` }} /></div>
-              <span className="muted small">{a.count}</span>
-            </div>
-          ))}
-        </div>
       </div>
     </>
   );

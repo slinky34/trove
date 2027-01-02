@@ -1,5 +1,5 @@
 /** My books: everything you're reading, read and want to read, whether Trove has it or not. */
-import { ArrowDown, ArrowUp, BookOpen, Download, Link2, Pencil, Plus, Trash2, Upload } from "lucide-react";
+import { ArrowDown, ArrowUp, BarChart3, BookOpen, Download, Link2, Pencil, Plus, Trash2, Upload } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 
@@ -9,9 +9,12 @@ import { AddBookDialog, ByHand, FORMAT_LABEL, ImportDialog } from "../components
 import { JournalPanel, NextButton, OpinionPanel, ReadsPanel, useLog } from "../components/ReadingLog";
 import { isDone, StarRating, statusLabel, StatusMenu } from "../components/Shelves";
 import Dialog from "../components/Dialog";
+import StatsPanel from "./Stats";
 import { formatDuration, type MediaType } from "../lib/api";
 import { logApi, logCover, logPage, saveExport, showDay, type LogBook, type LogList, type LogShelf } from "../lib/log";
 
+/** The tab that isn't a list of books. */
+const STATS = "stats";
 const SHELVES: { key: LogShelf; label: string; empty: string }[] = [
   { key: "reading", label: "Reading", empty: "You're not in the middle of anything. Open a book in Trove, or add one you're reading on paper." },
   { key: "next", label: "Up next", empty: "Nothing lined up. Press Up next on a book's page to put it here." },
@@ -27,6 +30,7 @@ export const mediaOf = (b: LogBook): MediaType => (b.format === "audiobook" ? "a
 
 export function MyBooksPage() {
   const [params, setParams] = useSearchParams();
+  const stats = params.get("shelf") === STATS;
   const shelf = SHELVES.find((s) => s.key === params.get("shelf")) ?? SHELVES[0];
   const year = Number(params.get("year")) || undefined;
   const sort = params.get("sort") ?? (shelf.key === "finished" ? "finished" : "recent");
@@ -80,16 +84,18 @@ export function MyBooksPage() {
         <button className="primary" onClick={() => setOpen("add")}><Plus size={15} /> Add a book</button>
       </div>
 
-      <GoalRings />
+      {!stats && <GoalRings />}
 
       <div className="tabs shelves" role="tablist">
         {SHELVES.map((s) => (
-          <button key={s.key} role="tab" aria-selected={s.key === shelf.key} className={`tab${s.key === shelf.key ? " active" : ""}`}
+          <button key={s.key} role="tab" aria-selected={!stats && s.key === shelf.key} className={`tab${!stats && s.key === shelf.key ? " active" : ""}`}
             onClick={() => { setList(null); set({ shelf: s.key, year: "", sort: "" }); }}>
             {s.label}{list && list.counts[s.key] > 0 && <span className="muted"> {list.counts[s.key].toLocaleString()}</span>}
           </button>
         ))}
+        <button role="tab" aria-selected={stats} className={`tab${stats ? " active" : ""}`} onClick={() => set({ shelf: STATS, year: "", sort: "" })}><BarChart3 size={14} /> Stats</button>
       </div>
+      {stats ? <StatsPanel /> : <>
       <div className="row filters">
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find in this list" aria-label="Find in this list" style={{ flex: "1 1 200px", maxWidth: 320 }} />
         {["finished", "all"].includes(shelf.key) && list && list.years.length > 0 && (
@@ -145,6 +151,7 @@ export function MyBooksPage() {
       {list && list.items.length < list.total && (
         <button style={{ marginTop: 14 }} onClick={() => void load(list.items.length)}>Show more ({(list.total - list.items.length).toLocaleString()} left)</button>
       )}
+      </>}
       {open === "add" && <AddBookDialog onClose={() => setOpen(null)} />}
       {open === "import" && <ImportDialog onClose={() => setOpen(null)} onDone={() => void load()} />}
     </>

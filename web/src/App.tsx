@@ -1,5 +1,4 @@
 import {
-  BarChart3,
   Bookmark,
   NotebookPen,
   BookOpen,
@@ -73,7 +72,6 @@ import SeriesPage from "./pages/Series";
 import MyLibrariesPage from "./pages/MyLibraries";
 import UploadPage from "./pages/Upload";
 import SettingsPage from "./pages/Settings";
-import StatsPage from "./pages/Stats";
 import TvPage from "./pages/Tv";
 import AboutPage from "./pages/About";
 
@@ -278,7 +276,6 @@ function Shell({
               <NavSection id="manage" label="Activity" rail={rail}>
                 <NavItem to="/requests" icon={Inbox} label="Requests" />
                 {(user.is_admin || perms.upload) && <NavItem to="/upload" icon={UploadCloud} label="Upload" />}
-                <NavItem to="/stats" icon={BarChart3} label="Stats" />
               </NavSection>
 
               <div className="sidebar-foot">
@@ -317,7 +314,7 @@ function Shell({
                   <Route path="/authors" element={<AuthorsPage user={user} />} />
                   <Route path="/series-all" element={<SeriesBrowsePage />} />
                   <Route path="/highlights" element={<HighlightsPage />} />
-                  <Route path="/stats" element={<StatsPage />} />
+                  <Route path="/stats" element={<Navigate to="/my-books?shelf=stats" replace />} />
                   <Route path="/tv" element={<TvPage user={user} />} />
                   <Route path="/about" element={<AboutPage />} />
                   <Route path="/author/:authorId" element={<AuthorPage user={user} />} />

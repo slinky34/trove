@@ -919,7 +919,7 @@ function GoalCard() {
         <text x="60" y="58" textAnchor="middle" className="ring-num">{done}</text>
         <text x="60" y="78" textAnchor="middle" className="ring-sub">{target ? `of ${target}` : "finished"}</text>
       </svg>
-      <Link to="/stats" className="small">{target ? "See your year" : <><Target size={13} /> Set a goal</>}</Link>
+      <Link to="/my-books?shelf=stats" className="small">{target ? "See your year" : <><Target size={13} /> Set a goal</>}</Link>
     </div>
   );
 }

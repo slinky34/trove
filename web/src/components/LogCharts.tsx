@@ -123,7 +123,7 @@ export function GoalRings() {
   }, []);
   if (!goals) return null;
   const set = GOALS.filter((g) => goals[g.key].target > 0);
-  if (!set.length) return <Link to="/stats" className="goal-ask"><Target size={17} /> Set a reading goal for {goals.year}</Link>;
+  if (!set.length) return <Link to="/my-books?shelf=stats" className="goal-ask"><Target size={17} /> Set a reading goal for {goals.year}</Link>;
   const c = 2 * Math.PI * 24;
   return (
     <div className="goal-rings">
@@ -131,7 +131,7 @@ export function GoalRings() {
         const { target, done } = goals[g.key];
         const part = Math.min(1, done / target);
         return (
-          <Link key={g.key} to="/stats" className={`goal-ring ${g.key}`}>
+          <Link key={g.key} to="/my-books?shelf=stats" className={`goal-ring ${g.key}`}>
             <svg viewBox="0 0 60 60" aria-hidden="true">
               <circle cx="30" cy="30" r="24" />
               {part > 0 && <circle className="fg" cx="30" cy="30" r="24" strokeDasharray={`${c * part} ${c}`} transform="rotate(-90 30 30)" />}

@@ -6,6 +6,7 @@ import { Link, useParams } from "react-router-dom";
 import { api, auth, type BookmarkRow, fontFaceCss, type Highlight, type ReaderFont } from "../lib/api";
 import { LeaveReader } from "../lib/leaveReader";
 import { LITERATA } from "../lib/readerFonts";
+import { FOOT, type Foot, footText, paceKeeper, type Spot, STRETCH } from "../lib/readingPace";
 import { steadyScroll } from "../lib/steadyScroll";
 
 /** The part of epub.js's Contents this page uses (one loaded part of the book). */
@@ -25,8 +26,10 @@ interface ReaderPrefs {
   night: boolean;
   warmth: number; // 0–100
   dim: number; // 0–70
+  /** What the line under the page says. */
+  foot: Foot;
 }
-const DEFAULT_PREFS: ReaderPrefs = { mode: "scroll", theme: "light", font: "publisher", size: 100, line: 1.6, width: 720, night: false, warmth: 45, dim: 0 };
+const DEFAULT_PREFS: ReaderPrefs = { mode: "scroll", theme: "light", font: "publisher", size: 100, line: 1.6, width: 720, night: false, warmth: 45, dim: 0, foot: "chapter-page" };
 const THEMES: Record<ReaderPrefs["theme"], { bg: string; fg: string; label: string }> = {
   light: { bg: "#ffffff", fg: "#1d1d1f", label: "Light" },
   sepia: { bg: "#f4ecd8", fg: "#5b4636", label: "Sepia" },
@@ -251,6 +254,7 @@ export default function ReaderPage() {
   const onKeyRef = useRef<(event: KeyboardEvent) => void>(() => undefined);
   const headerRef = useRef<HTMLElement>(null);
   const [pageOf, setPageOf] = useState<{ page: number; total: number } | null>(null);
+  const [spot, setSpot] = useState<Spot | null>(null);
   /** The book itself, kept so that switching between pages and scrolling doesn't fetch it again. */
   const fileRef = useRef<{ id: number; buffer: ArrayBuffer; locations?: string } | null>(null);
   /** Where switching between pages and scrolling left off. */
@@ -382,6 +386,22 @@ export default function ReaderPage() {
     let hide: number | undefined;
     setLoading(true);
     setPageOf(null);
+    setSpot(null);
+    /** The chapter (its place in the spine) each measured stretch of the book is in. */
+    let chapters: number[] = [];
+    let printed: number | null = null;
+    const learn = paceKeeper();
+    /** Where a place is in the book, for the line under the page. */
+    const mark = (book: Book, cfi: string) => {
+      if (!chapters.length) return;
+      try {
+        const at = Math.max(0, Number(book.locations.locationFromCfi(cfi)));
+        const mine = (new EpubCFI(cfi) as unknown as { spinePos: number }).spinePos;
+        const after = chapters.findIndex((c) => c > mine);
+        setSpot({ at, total: chapters.length, chapter: Math.max(1, chapters.filter((c) => c === mine).length), chapterEnd: after < 0 ? chapters.length : after, printed });
+        if (!document.hidden) learn(at);
+      } catch { /* not a place that can be measured */ }
+    };
     const flushLast = () => {
       if (!lastCfi || lastCfi === openingCfi) return;
       const at = (paged && anchorRef.current) || lastCfi;
@@ -393,6 +413,7 @@ export default function ReaderPage() {
         const detail = await api.item(id);
         if (cancelled) return;
         setTitle(detail.title);
+        printed = detail.page_count;
 
         if (fileRef.current?.id !== id) {
           const fmt = detail.formats.includes("epub") ? "epub" : "kepub";
@@ -570,6 +591,7 @@ export default function ReaderPage() {
           if (cancelled || settling || !location?.start?.cfi) return;
           if (paged) setPageOf((location.start as unknown as { displayed?: { page: number; total: number } }).displayed ?? null);
           lastCfi = location.start.cfi;
+          mark(book, location.start.cfi);
           setHere({ start: location.start.cfi, end: (location as unknown as { end?: { cfi?: string } }).end?.cfi ?? location.start.cfi });
           if (jumping) openingCfi = location.start.cfi;
           else record(location.start.cfi, (location as unknown as { atEnd?: boolean }).atEnd);
@@ -727,6 +749,7 @@ export default function ReaderPage() {
             const cfi = await locate();
             if (cfi && !settling && cfi !== lastCfi) {
               lastCfi = cfi;
+              mark(book, cfi);
               const loc = (await Promise.resolve(rendition.currentLocation())) as unknown as { end?: { cfi?: string }; atEnd?: boolean };
               setHere({ start: cfi, end: loc?.end?.cfi ?? cfi });
               record(cfi, loc?.atEnd);
@@ -738,10 +761,12 @@ export default function ReaderPage() {
 
         // Locations power the percentage only. Generating them is slow on a big
         // book, so it deliberately does not block reading or progress saving.
-        void (file.locations ? Promise.resolve(book.locations.load(file.locations)) : book.locations.generate(1600))
+        void (file.locations ? Promise.resolve(book.locations.load(file.locations)) : book.locations.generate(STRETCH))
           .then(() => {
             if (cancelled) return;
             file.locations = book.locations.save();
+            chapters = (JSON.parse(file.locations) as string[]).map((c) => (new EpubCFI(c) as unknown as { spinePos: number }).spinePos);
+            if (lastCfi) mark(book, lastCfi);
             if (!savedCfi && startPct >= 1 && startPct <= 99 && lastCfi === openingCfi) {
               // Started elsewhere: go to that spot, and count it as the new start.
               const cfi = book.locations.cfiFromPercentage(startPct / 100);
@@ -992,6 +1017,12 @@ export default function ReaderPage() {
     if (h) rootRef.current?.style.setProperty("--bar-h", `${h}px`);
   }, [bars, paged, panel]);
 
+  // Pages in the chapter aren't known when scrolling: that stop is left out.
+  const feet = FOOT.filter((f) => f !== "chapter-page" || paged);
+  const foot = feet.includes(prefs.foot) ? prefs.foot : feet[0];
+  const says = footText(foot, spot, pageOf) ?? (foot === "none" || foot === "chapter-page" ? null : "Measuring the book…");
+  const nextFoot = () => setPrefs({ ...prefs, foot: feet[(feet.indexOf(foot) + 1) % feet.length] });
+
   return (
     <div ref={rootRef} className={`reader reader-${prefs.theme}${bars ? "" : " bars-hidden"}${immersive ? " immersive" : ""}${paged ? " paged" : ""}`} style={{ ["--page-bg" as string]: theme.bg, ["--page-fg" as string]: theme.fg }}>
       {prefs.night && (
@@ -1165,11 +1196,11 @@ export default function ReaderPage() {
       </div>
 
       <footer>
-        <span>{percent}%</span>
-        <div className="progress-bar" style={{ flex: 1 }}>
+        <button className="foot-says" title="Change what this says" aria-label={`${says ?? "Nothing shown"}. Press to change`} onClick={nextFoot}>{says}</button>
+        <div className="progress-bar">
           <div style={{ width: `${percent}%` }} />
         </div>
-        {paged && pageOf && pageOf.total > 0 && <span>Page {pageOf.page} of {pageOf.total} in this chapter</span>}
+        {foot !== "none" && <span>{percent}%</span>}
       </footer>
     </div>
   );

@@ -8,6 +8,8 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 - **A new look for book tracking** (website and apps 1.15.0):
   - My books shows what you're reading on big cards in the colours of the cover, your goals as rings, Up next as a numbered list, and everything you finished as a wall of covers, year by year.
   - A book's page shows your rating large with gold stars, and your review and notes as text you press to change. Moods have their own colour and face, and the times you read it and your journal are timelines.
+- On the website, Stats is now a tab in My books instead of a page of its own. Old links still work.
+- **The line under a book's page works like a Kindle's** (website and apps 1.15.0). Press the words to change what they say: your page in the chapter, time left in the chapter, time left in the book, your page in the book, or nothing. The time follows how fast you read. Reading a page at a time, the line stays when the bars are hidden.
 - Fixed: on iPhone and iPad, a page would not scroll when your finger started on the stars.
 
 ## 0.46.0
