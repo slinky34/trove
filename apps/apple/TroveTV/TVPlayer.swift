@@ -41,10 +41,10 @@ struct TVPlayer: View {
     }
 }
 
-/// Comics with the remote: left and right turn pages, up and down move around a page that fills
-/// the width, Select shows the controls, Menu goes back.
+/// Comics with the remote: one page on the screen, left and right turn it, up and down move around a page
+/// that's taller than the screen, Select shows the controls, Menu goes back.
 struct TVComic: View {
-    enum Fit: String, CaseIterable, Identifiable { case spread, page, width; var id: String { rawValue }
+    enum Fit: String, CaseIterable, Identifiable { case page, width, spread; var id: String { rawValue }
         var label: String { switch self { case .spread: "Two pages"; case .page: "One page"; case .width: "Fill the width" } } }
     @Environment(AppSession.self) private var session
     @Environment(TVRouter.self) private var router
@@ -53,11 +53,19 @@ struct TVComic: View {
     @State private var model: ComicModel?
     @State private var controls = false
     @State private var pan: CGFloat = 0
-    @State private var tall: CGFloat = 0
-    @AppStorage("tv.fit") private var fit = Fit.spread
+    /// The page's width over its height, once it's loaded.
+    @State private var ratio: CGFloat = 1
+    @State private var screen = CGSize(width: 1920, height: 1080)
+    // Was "tv.fit", which started on two pages side by side.
+    @AppStorage("tv.layout") private var fit = Fit.page
     @FocusState private var reading: Bool
 
     private var step: Int { fit == .spread ? 2 : 1 }
+    /// A long webtoon strip: whole, it would be a sliver down the middle of the TV.
+    private var strip: Bool { fit == .page && ratio < 0.5 }
+    private var scrolls: Bool { strip || fit == .width }
+    private var wide: CGFloat { strip ? screen.width / 2 : screen.width }
+    private var tall: CGFloat { scrolls ? max(screen.height, wide / ratio) : screen.height }
 
     var body: some View {
         ZStack {
@@ -82,19 +90,19 @@ struct TVComic: View {
             n.kind = .comic; n.title = m.item?.title ?? ""; n.subtitle = m.item?.seriesName ?? ""; n.itemId = m.item?.id ?? id
             if m.count > 0 { n.page = m.page + 1; n.pages = m.count }
             return n
-        }, turn: { way in controls = false; turn(m, way) }, close: { dismiss() })
+        }, turn: { way in controls = false; go(m, way) }, close: { dismiss() })
     }
 
     private func pages(_ m: ComicModel) -> some View {
         GeometryReader { g in
             Button { controls = true } label: {
                 Group {
-                    if fit == .width {
-                        TVPage(model: m, page: m.page) { ratio in tall = g.size.width / ratio }.frame(width: g.size.width, height: max(g.size.height, tall), alignment: .top).offset(y: -pan)
+                    if fit != .spread {
+                        TVPage(model: m, page: m.page) { ratio = $0 }.frame(width: wide, height: tall, alignment: .top).offset(y: -pan)
                             .frame(width: g.size.width, height: g.size.height, alignment: .top).clipped()
                     } else {
                         HStack(spacing: 6) {
-                            let pair = fit == .spread && m.page + 1 < m.count ? [m.page, m.page + 1] : [m.page]
+                            let pair = m.page + 1 < m.count ? [m.page, m.page + 1] : [m.page]
                             ForEach(m.mode == .rtl ? pair.reversed() : pair, id: \.self) { TVPage(model: m, page: $0) { _ in } }
                         }.frame(width: g.size.width, height: g.size.height)
                     }
@@ -105,17 +113,29 @@ struct TVComic: View {
             .onMoveCommand { direction in
                 let forward = m.mode == .rtl ? -1 : 1
                 switch direction {
-                case .right: turn(m, forward)
-                case .left: turn(m, -forward)
-                case .down: if fit == .width, pan < tall - g.size.height - 1 { withAnimation { pan = min(tall - g.size.height, pan + g.size.height * 0.7) } } else { turn(m, 1) }
-                case .up: if fit == .width, pan > 0 { withAnimation { pan = max(0, pan - g.size.height * 0.7) } } else { turn(m, -1) }
+                case .right: go(m, forward)
+                case .left: go(m, -forward)
+                case .down: if !move(1) { turn(m, 1) }
+                case .up: if !move(-1) { turn(m, -1) }
                 @unknown default: break
                 }
             }
-            .onPlayPauseCommand { turn(m, 1) }
+            .onPlayPauseCommand { go(m, 1) }
+            .onChange(of: g.size, initial: true) { _, s in screen = s }
             .onChange(of: m.page, initial: true) { _, p in m.prefetch(around: p + step - 1, maxPixels: 2160) }
         }.ignoresSafeArea()
     }
+
+    /// Up or down a page that's taller than the screen. False at its end.
+    private func move(_ way: Int) -> Bool {
+        let end = tall - screen.height
+        guard scrolls, way > 0 ? pan < end - 1 : pan > 0 else { return false }
+        withAnimation { pan = min(end, max(0, pan + CGFloat(way) * screen.height * (strip ? 0.85 : 0.7))) }
+        return true
+    }
+
+    /// The next thing to read: the rest of a strip comes before the next page.
+    private func go(_ m: ComicModel, _ way: Int) { if !(strip && move(way)) { turn(m, way) } }
 
     private func turn(_ m: ComicModel, _ way: Int) {
         pan = 0

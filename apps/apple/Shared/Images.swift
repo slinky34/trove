@@ -10,14 +10,18 @@ actor ImageLoader {
     private let cache: NSCache<NSString, Box> = { let c = NSCache<NSString, Box>(); c.totalCostLimit = 160 << 20; return c }()
     private var running: [String: Task<CGImage, Error>] = [:]
 
-    func image(_ url: URL, client: TroveClient?, maxPixels: Int) async throws -> CGImage {
-        let key = "\(maxPixels)|\(url.absoluteString)"
+    /// A long webtoon strip kept to `maxPixels` would come out a few hundred pixels wide. With `stripWidth` it stays about that wide, up to what a screen can draw.
+    func image(_ url: URL, client: TroveClient?, maxPixels: Int, stripWidth: Int? = nil) async throws -> CGImage {
+        let key = "\(maxPixels)|\(stripWidth ?? 0)|\(url.absoluteString)"
         if let hit = cache.object(forKey: key as NSString) { return hit.image }
         if let task = running[key] { return try await task.value }
         let task = Task.detached(priority: .userInitiated) { () throws -> CGImage in
             let data = url.isFileURL ? try Data(contentsOf: url) : try await Self.fetch(url, client)
-            guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-                  let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+            guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { throw TroveError.http(415, "That picture can't be shown.") }
+            var maxPixels = maxPixels
+            if let stripWidth, let p = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+               let w = p[kCGImagePropertyPixelWidth] as? Int, let h = p[kCGImagePropertyPixelHeight] as? Int, w > 0, h > w * 2 { maxPixels = max(maxPixels, min(8192, stripWidth * h / w)) }
+            guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                       kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
                       kCGImageSourceShouldCacheImmediately: true, kCGImageSourceThumbnailMaxPixelSize: maxPixels] as CFDictionary)
             else { throw TroveError.http(415, "That picture can't be shown.") }
