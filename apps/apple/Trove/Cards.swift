@@ -66,8 +66,10 @@ struct SeriesCardView: View {
 
 struct ProgressBar: View {
     let value: Double
+    var track = Color.black.opacity(0.55)
+    var height: CGFloat = 5
     var body: some View {
-        Capsule().fill(.black.opacity(0.55)).frame(height: 5)
+        Capsule().fill(track).frame(height: height)
             .overlay(alignment: .leading) { GeometryReader { g in Capsule().fill(Theme.accent).frame(width: max(5, g.size.width * min(1, value))) } }
             .accessibilityHidden(true)
     }

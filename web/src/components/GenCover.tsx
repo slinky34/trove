@@ -5,7 +5,7 @@
  */
 const TONES = ["#2f4858", "#5b3a5e", "#7a3b2e", "#2e5e4e", "#3b4a7a", "#6a4c2a", "#4a3b6b", "#2d5f6f", "#704264", "#3f5a2e", "#5c2f3f", "#2f3f5c"];
 
-function tone(text: string): string {
+export function tone(text: string): string {
   let h = 0;
   for (let i = 0; i < text.length; i++) h = (h * 31 + text.charCodeAt(i)) >>> 0;
   return TONES[h % TONES.length];
