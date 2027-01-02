@@ -149,6 +149,30 @@ class TroveClient(val base: HttpUrl, @Volatile private var credential: Credentia
     suspend fun removeDriveFolder(library: Int) = delete("/my/libraries/$library/drive")
     private suspend fun delete(path: String) { call(Request.Builder().url(url(path)).delete().build()) }
 
+    // The reading log. Trove 0.46 and later.
+    suspend fun myBooks(shelf: String, q: String = "", sort: String? = null, offset: Int = 0, limit: Int = 60): LogPage = get("/log", "shelf" to shelf, "q" to q.ifEmpty { null }, "sort" to sort, "offset" to offset, "limit" to limit)
+    suspend fun logOptions(): LogOptions = get("/log/options")
+    suspend fun logBook(id: Int): LogBook = get("/log/$id")
+    suspend fun itemLog(item: Int): LogBook = get("/items/$item/log")
+    suspend fun changeLog(id: Int, body: LogChange): LogBook = decode(send("PATCH", "/log/$id", JsonObject(body)))
+    suspend fun changeItemLog(item: Int, body: LogChange): LogBook = decode(send("PATCH", "/items/$item/log", JsonObject(body)))
+    suspend fun removeLog(id: Int) = delete("/log/$id")
+    suspend fun linkLog(id: Int, item: Int): LogBook = decode(send("POST", "/log/$id/link", buildJsonObject { put("item_id", item) }))
+    suspend fun searchLog(q: String, audiobook: Boolean): LogSearch = get("/log/search", "q" to q, "audiobook" to audiobook)
+    suspend fun addToLog(item: Int, status: String): LogBook = decode(send("POST", "/log", buildJsonObject { put("item_id", item); put("status", status) }))
+    suspend fun addToLog(b: LogSearch.Match, format: String, status: String): LogBook = decode(send("POST", "/log", JsonObject((TroveJson.encodeToJsonElement(LogSearch.Match.serializer(), b) as JsonObject) + mapOf("format" to JsonPrimitive(format), "status" to JsonPrimitive(status)))))
+    suspend fun orderNext(ids: List<Int>) { send("PUT", "/log/next", JsonObject(mapOf("ids" to JsonArray(ids.map { JsonPrimitive(it) })))) }
+    suspend fun addRead(book: Int, body: LogChange): LogBook = decode(send("POST", "/log/$book/reads", JsonObject(body)))
+    suspend fun changeRead(book: Int, read: Int, body: LogChange): LogBook = decode(send("PATCH", "/log/$book/reads/$read", JsonObject(body)))
+    suspend fun removeRead(book: Int, read: Int): LogBook = decode(call(Request.Builder().url(url("/log/$book/reads/$read")).delete().build()))
+    suspend fun writeJournal(book: Int, body: LogChange): LogBook = decode(send("POST", "/log/$book/journal", JsonObject(body)))
+    suspend fun rewriteJournal(book: Int, entry: Int, note: String): LogBook = decode(send("PATCH", "/log/$book/journal/$entry", buildJsonObject { put("note", note) }))
+    suspend fun removeJournal(book: Int, entry: Int): LogBook = decode(call(Request.Builder().url(url("/log/$book/journal/$entry")).delete().build()))
+    /** With nothing to change, just how they're going. */
+    suspend fun goals(set: Map<String, Int> = emptyMap()): LogGoals = decode(send("PATCH", "/log/goals", JsonObject(set.mapValues { JsonPrimitive(it.value) })))
+    /** A cover address from the log. One on another site is left as it is. */
+    fun logCover(path: String?, width: Int): String? = if (path == null || !path.startsWith("/")) path else url(path, "w" to width).toString()
+
     // Apple TVs. Trove 0.41 and later.
     suspend fun tvs(since: Long, wait: Int): TvScreens = get("/remote/screens", "since" to since, "wait" to wait)
     suspend fun command(screen: String, c: TvCommand) { send("POST", "/remote/screens/$screen/commands", c) }

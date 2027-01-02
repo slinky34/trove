@@ -10,7 +10,11 @@ struct ItemView: View {
     @State private var actionProblem: String?
     @State private var similar: [Item] = []
     @State private var deleting = false
+    @State private var log = LogModel()
     @Environment(\.dismiss) private var dismiss
+
+    /// It has a page in the reading log: a server from before that has only the stars.
+    private func logged(_ item: Item) -> Bool { log.book != nil && (item.mediaType == .book || item.mediaType == .audiobook) }
 
     var body: some View {
         ScrollView {
@@ -22,6 +26,7 @@ struct ItemView: View {
                     }
                     if let d = item.description, !d.isEmpty { Blurb(text: plain(d)) }
                     if let c = item.chapters, c.count > 1 { chapters(item, c) }
+                    if logged(item) { LogCards(log: log) }
                     facts(item)
                 }
                 .padding().frame(maxWidth: 900).frame(maxWidth: .infinity)
@@ -46,12 +51,23 @@ struct ItemView: View {
             var fresh = try await client.item(id)
             fresh.progress = await session.outbox.resume(id, server: fresh.progress)
             item = fresh
+            if fresh.mediaType == .book || fresh.mediaType == .audiobook {
+                log.saved = { Task { await refresh() } }
+                await log.open(.item(id), client)
+            }
             if similar.isEmpty { similar = (try? await client.similar(id)) ?? [] }
         } catch is CancellationError {} catch {
             if let local = session.downloads.saved[id]?.item {
                 var l = local; l.progress = await session.outbox.resume(id, server: l.progress); item = l
             } else if item == nil { problem = error.localizedDescription }
         }
+    }
+
+    /// The status and dates above, after they were changed in the log.
+    private func refresh() async {
+        guard let client = session.client, var fresh = try? await client.item(id) else { return }
+        fresh.progress = await session.outbox.resume(id, server: fresh.progress)
+        item = fresh
     }
 
     private func remove() {
@@ -94,7 +110,8 @@ struct ItemView: View {
                 }.labelStyle(.iconOnly).buttonStyle(.bordered).fixedSize()
             }.controlSize(.large).padding(.top, 4)
             StatusMenu(progress: item.progress, media: item.mediaType) { s in act { try await $0.setStatus([id], status: s.rawValue) } }
-            Stars(rating: item.progress?.rating ?? 0) { r in act { try await $0.setStatus([id], rating: r) } }
+            // Books and audiobooks have it with the rest of what you made of them, further down.
+            if !logged(item) { Stars(rating: item.progress?.rating ?? 0) { r in act { try await $0.setStatus([id], rating: r ?? 0) } } }
             ForEach(item.editions ?? []) { e in
                 NavigationLink(value: Route.item(e.id)) { Label(e.mediaType.isAudio ? "Listen to the audiobook" : "Read the book", systemImage: e.mediaType.symbol) }
             }
@@ -211,19 +228,43 @@ struct StatusMenu: View {
     }
 }
 
+/// Quarter stars: tap or slide along them. The same value again takes it back, where that's allowed.
 struct Stars: View {
     let rating: Double
-    let set: (Double) -> Void
+    var size: CGFloat = 24
+    var set: ((Double?) -> Void)?
+    @State private var sliding: Double?
+    private static let gap: CGFloat = 4
+
     var body: some View {
-        HStack(spacing: 4) {
-            ForEach(1...5, id: \.self) { n in
-                Button { set(Double(n)) } label: { Image(systemName: rating >= Double(n) ? "star.fill" : rating >= Double(n) - 0.5 ? "star.leadinghalf.filled" : "star").foregroundStyle(rating > 0 ? Theme.accent : .secondary) }.buttonStyle(.plain)
+        let shown = sliding ?? rating, width = size * 5 + Self.gap * 4
+        HStack(spacing: Self.gap) {
+            ForEach(0..<5, id: \.self) { n in
+                Image(systemName: "star").resizable().scaledToFit().foregroundStyle(.secondary.opacity(0.7))
+                    .overlay {
+                        Image(systemName: "star.fill").resizable().scaledToFit().foregroundStyle(Theme.accent)
+                            .mask(alignment: .leading) { Rectangle().frame(width: size * min(1, max(0, shown - Double(n)))) }
+                    }
+                    .frame(width: size, height: size)
             }
         }
-        .font(.title3)
-        .accessibilityElement(children: .ignore).accessibilityLabel("Your rating").accessibilityValue(rating > 0 ? "\(rating.formatted()) of 5" : "Not rated")
-        .accessibilityAdjustableAction { set(min(5, max(0.5, rating.rounded() + ($0 == .increment ? 1 : -1)))) }
+        .contentShape(Rectangle())
+        .modifier(Adjust(rating: rating, set: set))
+        .gesture(SpatialTapGesture().onEnded { t in let v = Self.value(t.location.x, width); set?(v == rating ? nil : v) }, including: set == nil ? .none : .all)
+        .simultaneousGesture(DragGesture(minimumDistance: 12).onChanged { d in
+            if sliding != nil || abs(d.translation.width) > abs(d.translation.height) { sliding = Self.value(d.location.x, width) }
+        }.onEnded { _ in if let v = sliding { set?(v) }; sliding = nil }, including: set == nil ? .none : .all)
     }
+    /// Swiping up and down changes it with VoiceOver. Stars that only show a rating aren't a control.
+    private struct Adjust: ViewModifier {
+        let rating: Double
+        let set: ((Double?) -> Void)?
+        func body(content: Content) -> some View {
+            let named = content.accessibilityElement(children: .ignore).accessibilityLabel("Your rating").accessibilityValue(rating > 0 ? "\(rating.formatted()) of 5" : "Not rated")
+            if let set { named.accessibilityAdjustableAction { set(min(5, max(0.25, rating + ($0 == .increment ? 0.25 : -0.25)))) } } else { named }
+        }
+    }
+    static func value(_ x: CGFloat, _ width: CGFloat) -> Double { min(5, max(0.25, (x / width * 20).rounded(.up) / 4)) }
 }
 
 struct DownloadButton: View {

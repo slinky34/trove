@@ -95,6 +95,18 @@ class LogicTest {
     }
 }
 
+class ReadingLogTest {
+    private val book = TroveJson.decodeFromString<LogBook>("""{"id":9,"item_id":null,"format":"paper","title":"The Glass Orchard","authors":["Ana Petrov"],"cover":"/log/9/cover","status":"rereading","percent":12.5,"page":39,"rating":3.75,"moods":["sad"],"pace":"slow","driven":null,"traits":{"development":"yes"},"warnings":{"Panic attacks/disorders":"minor"},"next":false,"started_on":"2026-02-20","reads":[{"id":1,"started_on":"2026-02-20","ended_on":null,"outcome":"reading"}],"journal":[],"in_library":[]}""")
+    @org.junit.Test fun `a book is read as the server sends it`() {
+        org.junit.Assert.assertEquals(9, book.key); org.junit.Assert.assertTrue(book.going); org.junit.Assert.assertEquals("minor", book.warnings["Panic attacks/disorders"]); org.junit.Assert.assertEquals("Reading now", book.reads.single().label)
+    }
+    @org.junit.Test fun `a change shows before the server answers`() {
+        val b = book.with(mapOf("moods" to TroveJson.parseToJsonElement("""["sad","tense"]"""), "pace" to TroveJson.parseToJsonElement("null"), "rating" to TroveJson.parseToJsonElement("4.25"), "warnings" to TroveJson.parseToJsonElement("{}")))
+        org.junit.Assert.assertEquals(listOf("sad", "tense"), b.moods); org.junit.Assert.assertNull(b.pace); org.junit.Assert.assertEquals(4.25, b.rating!!, 0.0); org.junit.Assert.assertTrue(b.warnings.isEmpty()); org.junit.Assert.assertEquals(book.traits, b.traits)
+    }
+    @org.junit.Test fun `a day stays that day`() { val d = LogDay.date("2026-05-04")!!; org.junit.Assert.assertEquals(d, LogDay.of(LogDay.millis(d))); org.junit.Assert.assertNull(LogDay.date("soon")) }
+}
+
 class RemoteTest {
     @org.junit.Test fun `the time runs on between what the TV says`() {
         val n = NowOnTv("audio", playing = true, position = 100.0, duration = 110.0, rate = 2.0)

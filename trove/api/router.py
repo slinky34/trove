@@ -22,6 +22,7 @@ from trove.api.v1 import (
     oidc,
     podcasts,
     progress,
+    readinglog,
     remote,
     requests,
     series,
@@ -41,6 +42,7 @@ api_router.include_router(oidc.router)
 api_router.include_router(libraries.router)
 api_router.include_router(items.router)
 api_router.include_router(progress.router)
+api_router.include_router(readinglog.router)
 api_router.include_router(metadata.router)
 api_router.include_router(devices.router)
 api_router.include_router(media.router)

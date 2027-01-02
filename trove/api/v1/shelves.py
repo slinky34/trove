@@ -13,7 +13,7 @@ from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from trove import reading
+from trove import booklog, reading
 from trove.api.deps import current_user
 from trove.api.v1.filters import FILTER_KEYS, conditions
 from trove.api.v1.items import (
@@ -284,7 +284,7 @@ async def set_status(body: StatusIn, background: BackgroundTasks, session: Async
             p.last_read_at = now if body.status != ReadStatus.WANT_TO_READ else p.last_read_at
             p.source = "web"
         if body.rating is not None:
-            p.rating = round(body.rating * 2) / 2 or None
+            p.rating = booklog.quarter(body.rating)
         if body.clear_rating:
             p.rating = None
         if body.review is not None:

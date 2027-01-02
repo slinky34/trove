@@ -680,9 +680,7 @@ details.panel[open] summary::before { transform: rotate(90deg); }
 .star { position: relative; display: inline-block; color: var(--warning); }
 .star-bg { color: var(--border-strong); position: absolute; inset: 0; }
 .star-fill { position: absolute; inset: 0; overflow: hidden; display: block; }
-.star-hit { position: absolute; top: 0; bottom: 0; width: 50%; padding: 0; border: none; background: transparent; z-index: 2; min-width: 0; }
-.star-hit:hover:not(:disabled) { background: transparent; }
-.star-hit.left { left: 0; } .star-hit.right { right: 0; }
+.stars.settable { cursor: pointer; touch-action: none; gap: 0; border-radius: 6px; }
 .popover-anchor { position: relative; display: inline-block; }
 .popover {
   position: absolute; top: calc(100% + 6px); left: 0; z-index: 45; width: 260px;
@@ -1728,3 +1726,37 @@ a.chip-link:hover { border-color: var(--accent); color: var(--accent); }
 .home-library-list { margin-top: 12px; gap: 10px 22px; }
 .home-library { display: inline-flex; align-items: center; gap: 9px; cursor: pointer; }
 .home-libraries ~ .panel.row > select { max-width: 100%; }
+
+/* The reading log: a book's opinions, times read and journal, My books and its charts */
+.chip.toggle.plain { text-transform: none; }
+.log-writing { display: flex; flex-direction: column; gap: 5px; margin-bottom: 12px; font-size: 13px; font-weight: 600; }
+.log-writing small { font-weight: 400; margin-left: 4px; }
+.log-writing textarea { width: 100%; font-weight: 400; font-size: 14px; resize: vertical; }
+.log-more summary { cursor: pointer; font-weight: 600; font-size: 13px; }
+.log-pick { display: flex; flex-direction: column; gap: 6px; margin-top: 14px; }
+.log-pick .chip { display: inline-flex; align-items: center; gap: 4px; }
+.log-line { display: flex; align-items: center; gap: 8px; padding: 7px 0; border-top: 1px solid var(--border); font-size: 14px; }
+.log-line:first-of-type { margin-top: 10px; }
+.log-line .icon { margin-left: auto; }
+.log-entry { border-top: 1px solid var(--border); margin-top: 12px; padding-top: 8px; font-size: 14px; }
+.log-rows { display: flex; flex-direction: column; }
+.log-row { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 10px 4px; border-top: 1px solid var(--border); }
+.log-row:first-child { border-top: none; }
+.log-row .cover { width: 56px; aspect-ratio: 2 / 3; object-fit: cover; border-radius: 5px; padding: 4px; gap: 3px; }
+.log-row img.cover { padding: 0; }
+.log-row .gen-title { font-size: 8px; } .log-row .gen-author, .log-row .gen-rule { display: none; }
+.log-row .progress-bar { max-width: 240px; margin: 5px 0 0; }
+.log-row .row { gap: 6px; flex-wrap: nowrap; }
+.log-row .log-title, .log-row .log-title:visited { color: var(--text); font-weight: 600; }
+.log-match { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 8px 0; border-top: 1px solid var(--border); }
+.log-match img, .log-match .no-cover { width: 44px; height: 66px; object-fit: cover; border-radius: 4px; background: var(--surface-3); }
+.goal-rows { display: grid; gap: 14px; margin-top: 12px; }
+@media (max-width: 640px) {
+  .log-row { grid-template-columns: 48px minmax(0, 1fr); }
+  .log-row .cover { width: 48px; }
+  .log-row > .row { grid-column: 2; flex-wrap: wrap; }
+}
+.detail-cover .gen-cover { height: 100%; border-radius: inherit; }
+.stat-tile.plain { grid-template-columns: 1fr; }
+.month-bars.slim { justify-content: center; }
+.month-bars.slim > div { min-width: 0; max-width: 56px; }

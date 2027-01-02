@@ -2,9 +2,9 @@ import {
   Bookmark, BookmarkCheck, BookOpen, Check, ChevronDown, CircleCheck, CircleDashed, CirclePause, CircleX, FastForward, Plus, RotateCcw,
   Sparkles, Star, X, type LucideIcon,
 } from "lucide-react";
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { type FormEvent, type PointerEvent, useEffect, useRef, useState } from "react";
 
-import { ApiError, api, type Facets, type Library, type MediaType, type Progress, type Shelf, type ShelfRules } from "../lib/api";
+import { ApiError, api, asDate, type Facets, type Library, type MediaType, type Progress, type Shelf, type ShelfRules } from "../lib/api";
 
 export const STATUS_LABEL: Record<string, string> = {
   unread: "Unread",
@@ -95,7 +95,7 @@ export function StatusMenu({ status, media, onPick }: { status: string; media: M
 export function ReadingDates({ progress }: { progress?: Progress | null }) {
   if (!progress) return null;
   const { status } = progress;
-  const day = (d: string) => new Date(d).toLocaleDateString(undefined, { dateStyle: "medium" });
+  const day = (d: string) => asDate(d).toLocaleDateString(undefined, { dateStyle: "medium" });
   const parts: string[] = [];
   if (isDone(status)) parts.push(`${STATUS_LABEL[status]}${progress.finished_at ? ` ${day(progress.finished_at)}` : ""}`);
   if (progress.started_at && status !== "unread" && status !== "want_to_read")
@@ -104,7 +104,7 @@ export function ReadingDates({ progress }: { progress?: Progress | null }) {
   return parts.length ? <div className="muted small">{parts.join(" · ")}</div> : null;
 }
 
-/** 0.5-step star rating. Click the current value again to clear it. */
+/** Quarter-star rating: click, drag along it, or use the arrow keys. Click the same value again to clear it. */
 export function StarRating({
   value,
   onChange,
@@ -115,36 +115,52 @@ export function StarRating({
   size?: number;
 }) {
   const [hover, setHover] = useState<number | null>(null);
+  const before = useRef<number | null>(null);
   const shown = hover ?? value ?? 0;
+  const at = (e: PointerEvent<HTMLDivElement>) => {
+    const box = e.currentTarget.getBoundingClientRect();
+    return Math.min(5, Math.max(0.25, Math.ceil(((e.clientX - box.left) / box.width) * 20) / 4));
+  };
+  const stars = [1, 2, 3, 4, 5].map((n) => (
+    <span key={n} className="star" style={{ width: size, height: size }}>
+      <Star size={size} className="star-bg" />
+      <span className="star-fill" style={{ width: `${Math.min(1, Math.max(0, shown - n + 1)) * 100}%` }}>
+        <Star size={size} fill="currentColor" />
+      </span>
+    </span>
+  ));
+  if (!onChange) return <div className="stars" role="img" aria-label={`${value ?? 0} of 5 stars`}>{stars}</div>;
   return (
-    <div className="stars" onMouseLeave={() => setHover(null)} role={onChange ? "slider" : undefined} aria-valuenow={value ?? 0}>
-      {[1, 2, 3, 4, 5].map((n) => {
-        const fill = shown >= n ? 1 : shown >= n - 0.5 ? 0.5 : 0;
-        return (
-          <span key={n} className="star" style={{ width: size, height: size }}>
-            <Star size={size} className="star-bg" />
-            <span className="star-fill" style={{ width: `${fill * 100}%` }}>
-              <Star size={size} fill="currentColor" />
-            </span>
-            {onChange && (
-              <>
-                <button
-                  className="star-hit left"
-                  onMouseEnter={() => setHover(n - 0.5)}
-                  onClick={() => onChange(value === n - 0.5 ? null : n - 0.5)}
-                  aria-label={`${n - 0.5} stars`}
-                />
-                <button
-                  className="star-hit right"
-                  onMouseEnter={() => setHover(n)}
-                  onClick={() => onChange(value === n ? null : n)}
-                  aria-label={`${n} stars`}
-                />
-              </>
-            )}
-          </span>
-        );
-      })}
+    <div
+      className="stars settable"
+      role="slider"
+      tabIndex={0}
+      aria-label="Your rating"
+      aria-valuemin={0}
+      aria-valuemax={5}
+      aria-valuenow={value ?? 0}
+      aria-valuetext={value ? `${value} of 5 stars` : "Not rated"}
+      onPointerDown={(e) => {
+        e.currentTarget.setPointerCapture(e.pointerId);
+        before.current = value;
+        setHover(at(e));
+      }}
+      onPointerMove={(e) => setHover(at(e))}
+      onPointerLeave={() => setHover(null)}
+      onPointerCancel={() => setHover(null)}
+      onPointerUp={(e) => {
+        const v = at(e);
+        setHover(null);
+        onChange(v === before.current ? null : v);
+      }}
+      onKeyDown={(e) => {
+        const step = { ArrowRight: 0.25, ArrowUp: 0.25, ArrowLeft: -0.25, ArrowDown: -0.25 }[e.key];
+        if (step === undefined) return;
+        e.preventDefault();
+        onChange(Math.min(5, Math.max(0, (value ?? 0) + step)) || null);
+      }}
+    >
+      {stars}
     </div>
   );
 }

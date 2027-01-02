@@ -20,6 +20,7 @@ import {
   type User,
 } from "../lib/api";
 import { usePlayer } from "../lib/player";
+import { JournalPanel, NextButton, OpinionPanel, ReadsPanel, useLog } from "../components/ReadingLog";
 import TrackingToggle from "../components/TrackingToggle";
 import { AudioTools, Sessions } from "../components/AudioTools";
 
@@ -43,6 +44,9 @@ export default function ItemDetailPage({ user }: { user: User }) {
   }, [user.is_admin]);
   const reload = () => setVersion((v) => v + 1);
   const navigate = useNavigate();
+  // Books and audiobooks have a page in the reading log; a chapter or an episode has just a rating.
+  const logged = item?.media_type === "book" || item?.media_type === "audiobook";
+  const log = useLog({ itemId: logged ? item.id : undefined, version, onSaved: reload });
   const mayEdit = canEdit || Boolean(item?.mine);
 
   async function remove() {
@@ -87,6 +91,21 @@ export default function ItemDetailPage({ user }: { user: User }) {
   const description = item.media_type === "podcast"
     ? (item.description ?? "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim()
     : item.description;
+
+  const average = review?.average != null && review.count > 1 && (
+    <span className="muted small">Average {review.average} ★ from {review.count}</span>
+  );
+  const others = review && review.others.length > 0 && (
+    <>
+      <h4>Others on this server</h4>
+      {review.others.map((o, i) => (
+        <div key={i} className="highlight">
+          <div className="row small"><strong>{o.user}</strong>{o.rating != null && <StarRating value={o.rating} size={14} />}</div>
+          {o.review && <div style={{ whiteSpace: "pre-wrap" }}>{o.review}</div>}
+        </div>
+      ))}
+    </>
+  );
 
   const refresh = async () => {
     setNote("Refreshing…");
@@ -242,6 +261,7 @@ export default function ItemDetailPage({ user }: { user: User }) {
                 }
               }}
             />
+            {logged && <NextButton log={log} />}
             <ShelfMenu itemIds={[item.id]} onDone={setNote} />
             {(item.media_type === "book" || item.media_type === "comic") && item.formats.length > 0 && (
               <button
@@ -324,13 +344,13 @@ export default function ItemDetailPage({ user }: { user: User }) {
 
       <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(260px, 340px)", gap: 22, alignItems: "start" }} className="detail-body">
         <div>
-          {review && (
+          {logged && <OpinionPanel log={log} average={average} others={others} />}
+          {logged && <JournalPanel log={log} />}
+          {review && !logged && (
             <div className="panel">
               <div className="row" style={{ justifyContent: "space-between" }}>
                 <h3 style={{ margin: 0 }}>Your rating</h3>
-                {review.average != null && review.count > 1 && (
-                  <span className="muted small">Average {review.average} ★ from {review.count}</span>
-                )}
+                {average}
               </div>
               <div className="row" style={{ margin: "10px 0" }}>
                 <StarRating
@@ -346,7 +366,7 @@ export default function ItemDetailPage({ user }: { user: User }) {
               <textarea
                 rows={3}
                 style={{ width: "100%" }}
-                placeholder="Write a review or private notes…"
+                placeholder="Write a review. Others on this server can read it."
                 defaultValue={review.review ?? ""}
                 onBlur={async (e) => {
                   if ((review.review ?? "") === e.target.value) return;
@@ -355,17 +375,7 @@ export default function ItemDetailPage({ user }: { user: User }) {
                   setNote("Review saved.");
                 }}
               />
-              {review.others.length > 0 && (
-                <>
-                  <h4>Others on this server</h4>
-                  {review.others.map((o, i) => (
-                    <div key={i} className="highlight">
-                      <div className="row small"><strong>{o.user}</strong>{o.rating != null && <StarRating value={o.rating} size={14} />}</div>
-                      {o.review && <div style={{ whiteSpace: "pre-wrap" }}>{o.review}</div>}
-                    </div>
-                  ))}
-                </>
-              )}
+              {others}
             </div>
           )}
           {description && (
@@ -403,6 +413,8 @@ export default function ItemDetailPage({ user }: { user: User }) {
           )}
         </div>
 
+        <div>
+        {logged && <ReadsPanel log={log} />}
         <div className="panel">
           <h3>Details</h3>
           <dl className="meta-table">
@@ -430,6 +442,7 @@ export default function ItemDetailPage({ user }: { user: User }) {
               ))}
             </>
           )}
+        </div>
         </div>
       </div>
       {item.media_type !== "podcast" && <Sessions itemId={item.id} audio={item.media_type === "audiobook"} />}

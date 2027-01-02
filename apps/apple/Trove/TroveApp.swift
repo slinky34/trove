@@ -50,8 +50,8 @@ extension AppSession {
     }()
 }
 
-enum Place: Hashable { case home, library(Library), podcasts, search, requests, downloads, mine, settings }
-enum Route: Hashable { case item(Int), series(Int), podcast(PodcastFeed), library(Library), shelf(Shelf), tag(String), libraries, podcasts, downloads, tracking, mine, myLibrary(Int), downloaded(Int, String), parts(Int, String) }
+enum Place: Hashable { case home, books, library(Library), podcasts, search, requests, downloads, mine, settings }
+enum Route: Hashable { case item(Int), books, logBook(Int), series(Int), podcast(PodcastFeed), library(Library), shelf(Shelf), tag(String), libraries, podcasts, downloads, tracking, mine, myLibrary(Int), downloaded(Int, String), parts(Int, String) }
 
 struct OpenBook: Equatable, Identifiable { let id: Int; let kind: ReaderKind }
 
@@ -154,6 +154,7 @@ struct Spot: Equatable {
             switch path.first {
             case .library(let l)?: place = l.mediaType == .podcast ? .podcasts : .library(l)
             case .podcasts?: place = .podcasts
+            case .books?: place = .books
             case .downloads?: place = .downloads
             case .mine?: place = .mine
             default: place = .home; return
@@ -171,6 +172,7 @@ struct Spot: Equatable {
         case .settings: tab = .settings; paths[.settings] = path
         case .library(let l): tab = .library; paths[.library] = [.library(l)] + path
         case .podcasts: tab = .library; paths[.library] = [.podcasts] + path
+        case .books: tab = .library; paths[.library] = [.books] + path
         case .downloads: tab = .library; paths[.library] = [.downloads] + path
         case .mine: tab = .library; paths[.library] = [.mine] + path
         }
@@ -231,6 +233,7 @@ struct MainView: View {
             List(selection: Binding { router.spot.place } set: { if router.spot.compact != true, let to = $0, to != router.spot.place { router.spot.place = to; router.spot.path = [] } }) {
                 Label("Home", systemImage: "house").tag(Place.home)
                 Label("Search", systemImage: "magnifyingglass").tag(Place.search)
+                Label("My books", systemImage: "text.book.closed").tag(Place.books)
                 Section("Libraries") {
                     ForEach(libraries) { l in
                         Label(l.name, systemImage: l.mediaType.symbol).tag(l.mediaType == .podcast ? Place.podcasts : Place.library(l))
@@ -251,6 +254,7 @@ struct MainView: View {
                 case .home: HomeView(libraries: libraries, known: asked)
                 case .library(let l): LibraryView(library: l)
                 case .podcasts: PodcastsView()
+                case .books: MyBooksView()
                 case .search: SearchView()
                 case .requests: RequestsView()
                 case .downloads: DownloadsView()
@@ -275,6 +279,8 @@ struct RouteView: View {
         case .tag(let t): TitlesView(tag: t)
         case .libraries: LibrariesView(libraries: [])
         case .podcasts: PodcastsView()
+        case .books: MyBooksView()
+        case .logBook(let id): LogBookView(id: id)
         case .downloads: DownloadsView()
         case .tracking: TrackingView()
         case .mine: MyLibrariesView()

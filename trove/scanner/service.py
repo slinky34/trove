@@ -27,6 +27,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from trove import booklog
 from trove.config import get_settings
 from trove.covers import delete_cover, store_cover
 from trove.models import (
@@ -485,6 +486,7 @@ class LibraryScanner:
                     for f in list(item.files):
                         await self.session.delete(f)
                     continue
+                await booklog.before_delete(self.session, Item.id == item.id)
                 delete_cover(item.cover_path)
                 await self.session.delete(item)
                 removed += 1

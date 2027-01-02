@@ -15,7 +15,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from trove import drive, userlibs
+from trove import booklog, drive, userlibs
 from trove.api.access import INCLUDE_PRIVATE, allowed_libraries, bind_viewer, permissions
 from trove.api.deps import current_admin, current_user
 from trove.db import get_session
@@ -172,6 +172,7 @@ async def _delete(session: AsyncSession, library: Library) -> None:
              if cfg.get(k) == library_id}
     if stale:
         await source_settings.save(session, stale)
+    await booklog.before_delete(session, Item.library_id == library_id)
     await session.execute(Library.__table__.delete().where(Library.id == library_id))
     await session.commit()
     await asyncio.to_thread(userlibs.remove_folder, folder)
@@ -245,6 +246,7 @@ async def delete_item(item_id: int, session: AsyncSession = Depends(get_session)
     library = await _mine(session, user, item.library_id)
     paths = [f.path for f in item.files]
     await asyncio.to_thread(userlibs.remove_files, library, paths)
+    await booklog.before_delete(session, Item.id == item_id)
     await session.execute(Item.__table__.delete().where(Item.id == item_id))
     await session.commit()
 
@@ -260,6 +262,7 @@ async def delete_series(series_id: int, session: AsyncSession = Depends(get_sess
     paths = list((await session.scalars(
         select(MediaFile.path).join(Item, Item.id == MediaFile.item_id).where(Item.series_id == series_id))).all())
     await asyncio.to_thread(userlibs.remove_files, library, paths)
+    await booklog.before_delete(session, Item.series_id == series_id)
     await session.execute(Item.__table__.delete().where(Item.series_id == series_id))
     await session.execute(Series.__table__.delete().where(Series.id == series_id))
     await session.commit()

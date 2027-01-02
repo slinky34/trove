@@ -1,7 +1,7 @@
 import {
   BarChart3,
   Bookmark,
-  BookmarkPlus,
+  NotebookPen,
   BookOpen,
   ChevronDown,
   ChevronLeft,
@@ -68,6 +68,7 @@ import HighlightsPage from "./pages/Highlights";
 import ReaderPage from "./pages/Reader";
 import RequestsPage from "./pages/Requests";
 import { AuthorPage, AuthorsPage, SeriesBrowsePage, ShelfPage, WantToReadPage } from "./pages/Collections";
+import { LogBookPage, MyBooksPage } from "./pages/MyBooks";
 import SeriesPage from "./pages/Series";
 import MyLibrariesPage from "./pages/MyLibraries";
 import UploadPage from "./pages/Upload";
@@ -232,7 +233,7 @@ function Shell({
                 <NavItem to="/all" icon={LibraryBig} label="Browse all" />
                 <NavItem to="/authors" icon={Users} label="Authors" />
                 <NavItem to="/series-all" icon={LibraryIcon} label="Series" />
-                <NavItem to="/want-to-read" icon={BookmarkPlus} label="Want to read" />
+                <NavItem to="/my-books" icon={NotebookPen} label="My books" />
                 <NavItem to="/highlights" icon={Highlighter} label="Highlights" />
               </nav>
 
@@ -309,6 +310,8 @@ function Shell({
                   <Route path="/series/:seriesId" element={<SeriesPage user={user} />} />
                   <Route path="/shelf/:shelfId" element={<ShelfPage user={user} />} />
                   <Route path="/want-to-read" element={<WantToReadPage />} />
+                  <Route path="/my-books" element={<MyBooksPage />} />
+                  <Route path="/my-books/:logId" element={<LogBookPage />} />
                   <Route path="/my-libraries" element={<MyLibrariesPage onChanged={reload} />} />
                   <Route path="/upload" element={<UploadPage />} />
                   <Route path="/authors" element={<AuthorsPage user={user} />} />

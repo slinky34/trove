@@ -14,6 +14,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from trove import booklog
 from trove.api.deps import current_admin, current_user
 from trove.db import get_session
 from trove.models import (
@@ -49,22 +50,20 @@ def _streaks(days: set[dt.date], today: dt.date) -> tuple[int, int]:
     return current, longest
 
 
-async def goal_finishes(session: AsyncSession, user_id: int) -> list[dt.datetime]:
-    """When each thing that counts toward the reading goal was finished.
+async def goal_finishes(session: AsyncSession, user_id: int) -> list[dt.date]:
+    """The day each thing that counts toward the reading goal was finished.
 
-    Books and audiobooks count one each. A comic series (manhwa, manga) counts
+    Books and audiobooks count one each, also the ones in the reading log that aren't in
+    Trove, and again each time they're read again. A comic series (manhwa, manga) counts
     once, when every chapter in it is read and the series isn't still running:
     single chapters never count.
     """
-    rows = (await session.execute(
-        select(ReadingProgress.finished_at, Item.media_type)
-        .join(Item, Item.id == ReadingProgress.item_id)
-        .where(ReadingProgress.user_id == user_id, ReadingProgress.status.in_(FINISHED_ONCE),
-               ReadingProgress.finished_at.is_not(None),
-               Item.media_type.in_((MediaType.BOOK, MediaType.AUDIOBOOK)))
-    )).all()
-    out = [at for at, _ in rows]
-    from trove.models import Series
+    from trove.models import LogBook, LogRead, Series
+
+    out = list((await session.execute(
+        select(LogRead.ended_on).join(LogBook, LogBook.id == LogRead.book_id)
+        .where(LogBook.user_id == user_id, LogRead.outcome == "finished", LogRead.ended_on.is_not(None))
+    )).scalars())
 
     # Comic series: chapters in it vs. chapters this user has finished.
     total = (
@@ -83,7 +82,7 @@ async def goal_finishes(session: AsyncSession, user_id: int) -> list[dt.datetime
     )).all()
     for _sid, finished, last, n, status in done:
         if finished >= n and (status or "").lower() not in ("ongoing", "hiatus"):
-            out.append(last)
+            out.append(booklog.day(last))
     return out
 
 
@@ -239,22 +238,23 @@ async def year_in_review(year: int, session: AsyncSession = Depends(get_session)
         per_month[day.month] += secs or 0
         per_weekday[day.weekday()] += secs or 0
         total += secs or 0
-    fin = (await session.execute(
-        select(Item, ReadingProgress.finished_at, ReadingProgress.rating)
+    from trove.api.v1.readinglog import finished_reads
+    from trove.models import LogBook, LogRead
+
+    books = [b for _, b in await finished_reads(session, user, start, end)]
+    comics = [(it, at) for it, at in (await session.execute(
+        select(Item, ReadingProgress.finished_at)
         .join(ReadingProgress, ReadingProgress.item_id == Item.id)
         .where(ReadingProgress.user_id == user.id, ReadingProgress.status.in_(FINISHED_ONCE),
-               ReadingProgress.finished_at.is_not(None))
-        .options(selectinload(Item.credits).selectinload(ItemCredit.author), selectinload(Item.series))
-    )).all()
-    this_year = [(it, at, r) for it, at, r in fin if at.year == year]
-    this_year.sort(key=lambda t: t[1])
-    books = [(it, at, r) for it, at, r in this_year if it.media_type in (MediaType.BOOK, MediaType.AUDIOBOOK)]
-    authors = Counter(a.name for it, _, _ in books for a in it.authors)
-    pages = sum(it.page_count or 0 for it, _, _ in books if it.media_type == MediaType.BOOK)
-    listened = sum(it.duration_seconds or 0 for it, _, _ in books if it.media_type == MediaType.AUDIOBOOK)
-    longest = max((it for it, _, _ in books if it.page_count), key=lambda it: it.page_count, default=None)
-    top_rated = [it for it, _, r in sorted(books, key=lambda t: -(t[2] or 0)) if (r or 0) >= 4][:5]
-    comics = [it for it, _, _ in this_year if it.media_type == MediaType.COMIC]
+               ReadingProgress.finished_at.is_not(None), Item.media_type == MediaType.COMIC)
+        .options(selectinload(Item.series))
+    )).all()]
+    all_comics, comics = len(comics), [it for it, at in comics if booklog.day(at).year == year]
+    authors = Counter(a for b in books for a in b["authors"])
+    pages = sum(b["page_count"] or 0 for b in books if b["format"] != "audiobook")
+    listened = sum(b["duration_seconds"] or 0 for b in books if b["format"] == "audiobook")
+    longest = max((b for b in books if b["page_count"]), key=lambda b: b["page_count"], default=None)
+    top_rated = list({b["id"]: b for b in sorted(books, key=lambda b: -(b["rating"] or 0)) if (b["rating"] or 0) >= 4}.values())[:5]
     series_counts = Counter(it.series.name for it in comics if it.series)
 
     # Achievements look at everything, not just this year.
@@ -268,11 +268,13 @@ async def year_in_review(year: int, session: AsyncSession = Depends(get_session)
     except (ValueError, TypeError, _json.JSONDecodeError):
         goal_target = 0
     goal_year = sum(1 for at in await goal_finishes(session, user.id) if at.year == year)
+    formats = (await session.execute(select(LogBook.format).where(LogBook.user_id == user.id, LogBook.id.in_(
+        select(LogRead.book_id).where(LogRead.outcome == "finished"))))).scalars().all()
     summary = {
-        "finished_all": len(fin),
-        "finished_books_all": sum(1 for it, _, _ in fin if it.media_type in (MediaType.BOOK, MediaType.AUDIOBOOK)),
-        "finished_audio_all": sum(1 for it, _, _ in fin if it.media_type == MediaType.AUDIOBOOK),
-        "finished_comics_all": sum(1 for it, _, _ in fin if it.media_type == MediaType.COMIC),
+        "finished_all": len(formats) + all_comics,
+        "finished_books_all": len(formats),
+        "finished_audio_all": formats.count("audiobook"),
+        "finished_comics_all": all_comics,
         "longest_streak": longest_streak,
         "seconds_all": await session.scalar(
             select(func.coalesce(func.sum(ReadingDay.seconds), 0)).where(ReadingDay.user_id == user.id)) or 0,
@@ -281,9 +283,11 @@ async def year_in_review(year: int, session: AsyncSession = Depends(get_session)
             Bookmark.user_id == user.id, Bookmark.highlight_text.is_not(None))) or 0,
     }
 
-    def card(it: Item) -> dict[str, Any]:
-        return {"id": it.id, "title": it.title, "media_type": it.media_type.value,
-                "authors": [a.name for a in it.authors], "has_cover": bool(it.cover_path)}
+    def card(b: dict[str, Any]) -> dict[str, Any]:
+        # `id` is the library's book; null for one that's only in the reading log.
+        return {"id": b["item_id"], "log_id": b["id"], "title": b["title"], "cover": b["cover"],
+                "media_type": "audiobook" if b["format"] == "audiobook" else "book",
+                "authors": b["authors"], "has_cover": bool(b["cover"]) and b["item_id"] is not None}
 
     busiest = max(per_month.items(), key=lambda kv: kv[1], default=(None, 0))[0]
     return {
@@ -291,7 +295,7 @@ async def year_in_review(year: int, session: AsyncSession = Depends(get_session)
         "seconds": round(total),
         "active_days": len({d for d, _, _ in days}),
         "books_finished": len(books),
-        "audiobooks_finished": sum(1 for it, _, _ in books if it.media_type == MediaType.AUDIOBOOK),
+        "audiobooks_finished": sum(1 for b in books if b["format"] == "audiobook"),
         "comics_finished": len(comics),
         "pages_read": pages,
         "seconds_listened": round(listened),
@@ -301,11 +305,11 @@ async def year_in_review(year: int, session: AsyncSession = Depends(get_session)
         "by_weekday_seconds": [round(per_weekday.get(d, 0)) for d in range(7)],
         "top_authors": [{"name": n, "count": c} for n, c in authors.most_common(5)],
         "top_series": [{"name": n, "count": c} for n, c in series_counts.most_common(5)],
-        "first": card(books[0][0]) if books else None,
-        "last": card(books[-1][0]) if books else None,
-        "longest": {**card(longest), "pages": longest.page_count} if longest else None,
-        "top_rated": [card(it) for it in top_rated],
-        "finished": [card(it) for it, _, _ in books],
+        "first": card(books[0]) if books else None,
+        "last": card(books[-1]) if books else None,
+        "longest": {**card(longest), "pages": longest["page_count"]} if longest else None,
+        "top_rated": [card(b) for b in top_rated],
+        "finished": [card(b) for b in books],
         "achievements": [{"id": i, "title": t, "how": h, "earned": bool(test(summary))}
                          for i, t, h, test in ACHIEVEMENTS],
     }
@@ -446,6 +450,7 @@ async def merge_duplicates(
                 await session.execute(
                     ReadingProgress.__table__.update().where(ReadingProgress.id == p.id).values(item_id=keep.id)
                 )
+        await booklog.move(session, rid, keep.id)
         await session.execute(Item.__table__.delete().where(Item.id == rid))
     await session.commit()
     session.expunge_all()
