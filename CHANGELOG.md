@@ -6,6 +6,7 @@ Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 ## Unreleased
 
 - Apple TV 1.13.1: only what it can open is shown. Ebook and PDF libraries are gone from the menu, and their titles from Home, search and series.
+- Apple TV: comics open one page at a time instead of two side by side. A long webtoon strip fills half the screen's width, and each press moves down it before the next page. Two pages is still there: press Select while reading.
 
 ## 0.45.1
 

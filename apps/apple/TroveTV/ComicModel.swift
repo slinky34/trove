@@ -74,7 +74,7 @@ final class ComicModel {
 
     func image(_ page: Int, maxPixels: Int) async throws -> CGImage {
         guard let url = url(page) else { throw TroveError.signedOut }
-        return try await ImageLoader.shared.image(url, client: session.client, maxPixels: maxPixels)
+        return try await ImageLoader.shared.image(url, client: session.client, maxPixels: maxPixels, stripWidth: 1440)
     }
 
     func prefetch(around page: Int, maxPixels: Int) {
