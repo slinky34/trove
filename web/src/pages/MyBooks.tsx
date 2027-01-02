@@ -3,7 +3,8 @@ import { ArrowDown, ArrowUp, BookOpen, Download, Link2, Pencil, Plus, Trash2, Up
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 
-import GenCover from "../components/GenCover";
+import GenCover, { tone } from "../components/GenCover";
+import { GoalRings } from "../components/LogCharts";
 import { AddBookDialog, ByHand, FORMAT_LABEL, ImportDialog } from "../components/LogDialogs";
 import { JournalPanel, NextButton, OpinionPanel, ReadsPanel, useLog } from "../components/ReadingLog";
 import { isDone, StarRating, statusLabel, StatusMenu } from "../components/Shelves";
@@ -74,12 +75,14 @@ export function MyBooksPage() {
           <h2>My books</h2>
           <div className="sub">Everything you read, in Trove or not.</div>
         </div>
-        <button onClick={() => setOpen("import")}><Upload size={15} /> Import</button>
-        <button onClick={() => void saveExport().catch(() => setError("Couldn't make the file."))}><Download size={15} /> Export</button>
+        <button className="soft" onClick={() => setOpen("import")}><Upload size={15} /> Import</button>
+        <button className="soft" onClick={() => void saveExport().catch(() => setError("Couldn't make the file."))}><Download size={15} /> Export</button>
         <button className="primary" onClick={() => setOpen("add")}><Plus size={15} /> Add a book</button>
       </div>
 
-      <div className="tabs" role="tablist">
+      <GoalRings />
+
+      <div className="tabs shelves" role="tablist">
         {SHELVES.map((s) => (
           <button key={s.key} role="tab" aria-selected={s.key === shelf.key} className={`tab${s.key === shelf.key ? " active" : ""}`}
             onClick={() => { setList(null); set({ shelf: s.key, year: "", sort: "" }); }}>
@@ -105,21 +108,40 @@ export function MyBooksPage() {
 
       {error && <div className="error" role="alert">{error}</div>}
       {!list && !error && <p className="muted">Loading…</p>}
-      {list?.items.length === 0 && <div className="shelf-empty">{q || year ? "Nothing matches." : shelf.empty}</div>}
-      {list && list.items.length > 0 && (
-        <div className="panel log-rows">
-          {list.items.map((b, i) => (
-            <Row key={b.id} book={b}>
-              {shelf.key === "next" && !q && (
-                <>
-                  <button className="icon ghost" aria-label={`Move ${b.title} up`} disabled={i === 0} onClick={() => void move(i, -1)}><ArrowUp size={15} /></button>
-                  <button className="icon ghost" aria-label={`Move ${b.title} down`} disabled={i === list.items.length - 1} onClick={() => void move(i, 1)}><ArrowDown size={15} /></button>
-                </>
-              )}
-            </Row>
-          ))}
+      {list?.items.length === 0 && (
+        <div className="log-none"><BookOpen size={30} /><p>{q || year ? "Nothing matches." : shelf.empty}</p>
+          {!q && !year && <button className="primary" onClick={() => setOpen("add")}><Plus size={15} /> Add a book</button>}
         </div>
       )}
+      {list && list.items.length > 0 && shelf.key === "reading" && (
+        <div className="now-cards">{list.items.map((b) => <NowCard key={b.id} book={b} />)}</div>
+      )}
+      {list && list.items.length > 0 && shelf.key === "next" && (
+        <ol className="next-list">
+          {list.items.map((b, i) => (
+            <li key={b.id}>
+              <span className="place" aria-hidden="true">{i + 1}</span>
+              <Link to={logPage(b)} tabIndex={-1} aria-hidden="true"><LogCover book={b} width={160} /></Link>
+              <div style={{ minWidth: 0, flex: 1 }}>
+                <Link className="log-title" to={logPage(b)}>{b.title}</Link>
+                <div className="muted small">{facts(b)}</div>
+              </div>
+              {!q && (
+                <>
+                  <button className="icon ghost" aria-label={`Move ${b.title} up`} disabled={i === 0} onClick={() => void move(i, -1)}><ArrowUp size={16} /></button>
+                  <button className="icon ghost" aria-label={`Move ${b.title} down`} disabled={i === list.items.length - 1} onClick={() => void move(i, 1)}><ArrowDown size={16} /></button>
+                </>
+              )}
+            </li>
+          ))}
+        </ol>
+      )}
+      {list && !["reading", "next"].includes(shelf.key) && years(list.items, shelf.key === "finished" && sort === "finished").map(([name, books]) => (
+        <section key={name}>
+          {name && <h3 className="log-year">{name}</h3>}
+          <div className="log-grid">{books.map((b) => <Tile key={b.id} book={b} status={shelf.key === "all"} />)}</div>
+        </section>
+      ))}
       {list && list.items.length < list.total && (
         <button style={{ marginTop: 14 }} onClick={() => void load(list.items.length)}>Show more ({(list.total - list.items.length).toLocaleString()} left)</button>
       )}
@@ -134,31 +156,61 @@ export function LogCover({ book, width }: { book: LogBook; width?: number }) {
   return src ? <img className="cover" src={src} alt="" loading="lazy" /> : <GenCover title={book.title} author={book.authors[0]} />;
 }
 
-function Row({ book: b, children }: { book: LogBook; children?: React.ReactNode }) {
-  const going = ["reading", "rereading", "on_hold"].includes(b.status);
-  const facts = [
-    b.authors.join(", "),
-    b.series_name && `${b.series_name}${b.series_index != null ? ` #${b.series_index}` : ""}`,
-    b.item_id == null && FORMAT_LABEL[b.format],
-  ].filter(Boolean);
+const facts = (b: LogBook) => [
+  b.authors.join(", "),
+  b.series_name && `${b.series_name}${b.series_index != null ? ` #${b.series_index}` : ""}`,
+  b.item_id == null && FORMAT_LABEL[b.format],
+].filter(Boolean).join(" · ");
+const going = (b: LogBook) => ["reading", "rereading", "on_hold"].includes(b.status);
+
+/** Finished books under the year each was finished; anything else in one piece. */
+function years(books: LogBook[], split: boolean): [string, LogBook[]][] {
+  if (!split) return books.length ? [["", books]] : [];
+  const by = new Map<string, LogBook[]>();
+  for (const b of books) {
+    const name = b.finished_on?.slice(0, 4) ?? "No date";
+    by.set(name, [...(by.get(name) ?? []), b]);
+  }
+  return [...by];
+}
+
+/** The cover's colours, blurred, behind a card or a page. */
+function Glow({ book: b, width }: { book: LogBook; width: number }) {
+  const src = logCover(b.cover, width);
+  return <div className="hero-clip"><div className="hero-backdrop" style={src ? { backgroundImage: `url("${src}")` } : { background: tone(b.title) }} /></div>;
+}
+
+function NowCard({ book: b }: { book: LogBook }) {
+  const part = Math.min(100, Math.round(b.percent));
   return (
-    <div className="log-row">
-      <Link to={logPage(b)} tabIndex={-1} aria-hidden="true"><LogCover book={b} width={128} /></Link>
-      <div style={{ minWidth: 0 }}>
-        <Link className="log-title" to={logPage(b)}>{b.title}</Link>
-        <div className="muted small">{facts.join(" · ")}</div>
-        <div className="muted small">
-          {statusLabel(b.status, mediaOf(b))}
-          {isDone(b.status) && b.finished_on ? ` ${showDay(b.finished_on)}` : ""}
-          {going && b.percent > 0 ? ` · ${Math.round(b.percent)}%` : ""}
-        </div>
-        {going && b.percent > 0 && <div className="progress-bar"><div style={{ width: `${Math.min(100, b.percent)}%` }} /></div>}
+    <Link className="now-card" to={logPage(b)}>
+      <Glow book={b} width={160} />
+      <LogCover book={b} width={300} />
+      <div className="now-text">
+        <span className="now-kind">{statusLabel(b.status, mediaOf(b))}</span>
+        <b className="log-title">{b.title}</b>
+        <span className="muted small">{facts(b)}</span>
+        <span style={{ flex: 1 }} />
+        <span className="now-part"><b>{part}%</b>{b.page != null && <span className="muted small">Page {b.page}{b.page_count ? ` of ${b.page_count}` : ""}</span>}</span>
+        <span className="progress-bar" style={{ display: "block" }}><div style={{ width: `${part}%` }} /></span>
       </div>
-      <div className="row">
-        {b.rating != null && <StarRating value={b.rating} size={15} />}
-        {children}
+    </Link>
+  );
+}
+
+function Tile({ book: b, status }: { book: LogBook; status: boolean }) {
+  const under = isDone(b.status) && b.finished_on && !status ? showDay(b.finished_on) : status || !isDone(b.status) ? statusLabel(b.status, mediaOf(b)) : "";
+  return (
+    <Link className="log-tile" to={logPage(b)}>
+      <div className="log-art">
+        <LogCover book={b} width={320} />
+        {going(b) && b.percent > 0 && <div className="cover-progress"><div style={{ width: `${Math.min(100, b.percent)}%` }} /></div>}
       </div>
-    </div>
+      <b className="log-title">{b.title}</b>
+      <span className="muted small one">{b.authors.join(", ")}</span>
+      {b.rating != null && <StarRating value={b.rating} size={14} />}
+      {under && <span className="muted small one">{under}</span>}
+    </Link>
   );
 }
 
@@ -184,7 +236,7 @@ export function LogBookPage() {
   return (
     <>
       <div className="detail-hero">
-        {cover && <div className="hero-clip"><div className="hero-backdrop" style={{ backgroundImage: `url("${cover}")` }} /></div>}
+        <Glow book={b} width={600} />
         {cover ? <img className="detail-cover" src={cover} alt="" /> : <div className="detail-cover"><GenCover title={b.title} author={b.authors[0]} /></div>}
         <div className="detail-info">
           {b.series_name && (

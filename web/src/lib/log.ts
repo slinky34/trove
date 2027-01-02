@@ -1,4 +1,6 @@
 /** The reading log: every book you read, in Trove or not, and what you made of it. */
+import type { CSSProperties } from "react";
+
 import { auth, request, type YearCard } from "./api";
 
 export type LogFormat = "paper" | "ebook" | "audiobook";
@@ -185,3 +187,22 @@ export async function saveExport(): Promise<void> {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
 }
+
+/** What each mood looks like. The apps use the same ones. */
+export const MOODS: Record<string, { face: string; tint: string }> = {
+  adventurous: { face: "🧭", tint: "#f59e0b" },
+  challenging: { face: "🧗", tint: "#f97316" },
+  dark: { face: "🕯️", tint: "#6366f1" },
+  emotional: { face: "💗", tint: "#ec4899" },
+  funny: { face: "😄", tint: "#eab308" },
+  hopeful: { face: "🌱", tint: "#22c55e" },
+  informative: { face: "💡", tint: "#0ea5e9" },
+  inspiring: { face: "✨", tint: "#a855f7" },
+  lighthearted: { face: "🎈", tint: "#fb7185" },
+  mysterious: { face: "🔍", tint: "#8b5cf6" },
+  reflective: { face: "🌊", tint: "#06b6d4" },
+  relaxing: { face: "🍃", tint: "#14b8a6" },
+  sad: { face: "🌧️", tint: "#3b82f6" },
+  tense: { face: "⚡", tint: "#ef4444" },
+};
+export const moodTint = (name: string): CSSProperties => ({ "--tint": MOODS[name]?.tint ?? "var(--accent)" }) as CSSProperties;

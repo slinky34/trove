@@ -69,9 +69,76 @@ final class LogModel {
 private struct Card<Content: View>: View {
     @ViewBuilder var content: () -> Content
     var body: some View {
-        VStack(alignment: .leading, spacing: 14, content: content)
-            .padding(16).frame(maxWidth: .infinity, alignment: .leading)
-            .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        VStack(alignment: .leading, spacing: 16, content: content)
+            .padding(18).frame(maxWidth: .infinity, alignment: .leading)
+            .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+    }
+}
+
+/// What each mood looks like, the same as on the website.
+enum Mood {
+    static let gold = Color(hex: 0xF5A93B)
+    private static let looks: [String: (String, UInt32)] = [
+        "adventurous": ("🧭", 0xF59E0B), "challenging": ("🧗", 0xF97316), "dark": ("🕯️", 0x6366F1), "emotional": ("💗", 0xEC4899), "funny": ("😄", 0xEAB308),
+        "hopeful": ("🌱", 0x22C55E), "informative": ("💡", 0x0EA5E9), "inspiring": ("✨", 0xA855F7), "lighthearted": ("🎈", 0xFB7185), "mysterious": ("🔍", 0x8B5CF6),
+        "reflective": ("🌊", 0x06B6D4), "relaxing": ("🍃", 0x14B8A6), "sad": ("🌧️", 0x3B82F6), "tense": ("⚡", 0xEF4444)]
+    static func face(_ m: String) -> String { looks[m]?.0 ?? "" }
+    static func tint(_ m: String) -> Color { looks[m].map { Color(hex: $0.1) } ?? Theme.accent }
+}
+private extension Color {
+    init(hex: UInt32) { self.init(red: Double(hex >> 16 & 255) / 255, green: Double(hex >> 8 & 255) / 255, blue: Double(hex & 255) / 255) }
+}
+
+/// A mood in its own colour once it's picked.
+private struct MoodChip: View {
+    let mood: String
+    var on = true
+    var body: some View {
+        HStack(spacing: 6) { Text(Mood.face(mood)).accessibilityHidden(true); Text(mood.capitalized).fontWeight(.medium) }
+            .font(.subheadline).padding(.horizontal, 13).padding(.vertical, 8)
+            .background(on ? AnyShapeStyle(Mood.tint(mood).opacity(0.22)) : AnyShapeStyle(.quaternary), in: Capsule())
+            .overlay { if on { Capsule().strokeBorder(Mood.tint(mood), lineWidth: 1.5) } }
+            .contentShape(Capsule())
+    }
+}
+
+/// A few answers side by side. The same one again takes it back.
+private struct Answers: View {
+    let name: String
+    let values: [String]
+    let now: String?
+    var names: [String: String] = [:]
+    let set: (String?) -> Void
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(name).font(.subheadline.weight(.semibold))
+            HStack(spacing: 3) {
+                ForEach(values, id: \.self) { v in
+                    let on = v == now
+                    Button { set(on ? nil : v) } label: {
+                        Text(names[v] ?? v.capitalized).font(.subheadline.weight(on ? .semibold : .regular)).multilineTextAlignment(.center).minimumScaleFactor(0.8)
+                            .frame(maxWidth: .infinity, minHeight: 38).foregroundStyle(on ? .white : .primary)
+                            .background { if on { RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.accent) } }.contentShape(Rectangle())
+                    }.buttonStyle(.plain).accessibilityLabel("\(name): \(names[v] ?? v)").accessibilityAddTraits(on ? .isSelected : [])
+                }
+            }.padding(3).background(.quaternary, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+        }
+    }
+}
+
+/// One stop on a line going down: a time you read it, or a journal entry.
+private struct Stop<Content: View>: View {
+    var tint = Theme.accent
+    let last: Bool
+    @ViewBuilder var content: () -> Content
+    var body: some View {
+        content().frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 26).padding(.bottom, last ? 0 : 18)
+            .background(alignment: .topLeading) {
+                ZStack(alignment: .top) {
+                    if !last { Rectangle().fill(.quaternary).frame(width: 2).padding(.top, 12) }
+                    Circle().fill(tint).frame(width: 10, height: 10).padding(4).background(tint.opacity(0.2), in: Circle())
+                }.frame(width: 18).accessibilityHidden(true)
+            }
     }
 }
 
@@ -87,7 +154,7 @@ struct LogCards: View {
 
     var body: some View {
         if let b = log.book {
-            VStack(alignment: .leading, spacing: 16) { opinion(b); reads(b); journal(b) }
+            VStack(alignment: .leading, spacing: 16) { opinion(b); feel(b); reads(b); journal(b) }
                 .sheet(item: $writing) { w in WriteSheet(what: w, book: b) }
                 .sheet(item: $read) { r in ReadSheet(read: r.read, log: log) }
                 .sheet(isPresented: $describing) { DescribeSheet(log: log) }
@@ -95,46 +162,68 @@ struct LogCards: View {
         }
     }
 
+    private func head(_ title: String, _ icon: String) -> some View {
+        HStack(spacing: 8) { Image(systemName: icon).foregroundStyle(Theme.accent).accessibilityHidden(true); Text(title).font(.title3.bold()).accessibilityAddTraits(.isHeader) }
+    }
+
     private func opinion(_ b: LogBook) -> some View {
         Card {
             HStack {
-                Text("Your rating").font(.headline)
+                Text("Your rating").font(.title3.bold()).accessibilityAddTraits(.isHeader)
                 Spacer()
                 if ![.reading, .rereading].contains(b.state) {
                     Button(b.next ? "Up next" : "Add to Up next", systemImage: b.next ? "checkmark" : "text.line.first.and.arrowtriangle.forward") { log.change(["next": .bool(!b.next)]) }
-                        .buttonStyle(.bordered).controlSize(.small).accessibilityHint(b.next ? "Takes it off your Up next list" : "")
+                        .buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.small).accessibilityHint(b.next ? "Takes it off your Up next list" : "")
                 }
             }
-            HStack(spacing: 12) {
-                Stars(rating: b.rating ?? 0, size: 30) { log.change(["rating": $0.map(JSONValue.double) ?? .null]) }
-                if let r = b.rating { Text(r.formatted()).foregroundStyle(.secondary).monospacedDigit() }
+            HStack(spacing: 16) {
+                Text(b.rating?.formatted() ?? "–").font(.system(size: 44, weight: .heavy, design: .rounded)).monospacedDigit().foregroundStyle(b.rating == nil ? .tertiary : .primary).frame(minWidth: 94, alignment: .leading).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 5) {
+                    Stars(rating: b.rating ?? 0, size: 32) { log.change(["rating": $0.map(JSONValue.double) ?? .null]) }
+                    if b.rating == nil { Text("Slide along the stars. Quarters count too.").font(.caption).foregroundStyle(.secondary) }
+                }
             }
-            words("Review", "Others on your server can read it", b.review, "Write a review", key: "review")
-            words("Private notes", "Only you see these", b.notes, "Write a note", key: "notes")
-            Divider()
-            if b.described {
-                let feel = b.moods.map(\.capitalized) + [b.pace.map { "\($0.capitalized) pace" }, b.driven.map { Self.driven[$0] ?? $0 }].compactMap { $0 }
-                if !feel.isEmpty { Flow(gap: 6) { ForEach(feel, id: \.self) { chip($0) } } }
-                if !b.warnings.isEmpty {
+            words("Review", "Others on your server can read it", b.review, "What did you think?", key: "review", icon: "quote.opening")
+            words("Private notes", "Only you see these", b.notes, "Anything you want to remember", key: "notes", icon: "lock.fill")
+        }
+    }
+
+    private func feel(_ b: LogBook) -> some View {
+        Card {
+            HStack {
+                head("How it felt", "heart.fill")
+                Spacer()
+                Button(b.described ? "Change" : "Add") { describing = true }.buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.small).disabled(log.options == nil)
+                    .accessibilityLabel(b.described ? "Change mood, pace and warnings" : "Add mood, pace and warnings")
+            }
+            if !b.described { Text("Its moods, its pace, and anything readers should be warned about.").font(.subheadline).foregroundStyle(.secondary) }
+            if !b.moods.isEmpty { Flow { ForEach(b.moods, id: \.self) { MoodChip(mood: $0) } } }
+            let facts = [b.pace.map { ("speedometer", "\($0.capitalized) pace") }, b.driven.map { ("point.topleft.down.to.point.bottomright.curvepath", Self.driven[$0] ?? $0) }].compactMap { $0 }
+            if !facts.isEmpty { Flow { ForEach(facts, id: \.1) { f in Label(f.1, systemImage: f.0).font(.subheadline.weight(.medium)).padding(.horizontal, 13).padding(.vertical, 8).background(.quaternary, in: Capsule()) } } }
+            if !b.warnings.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
                     Text("Content warnings").font(.subheadline.weight(.semibold))
-                    Flow(gap: 6) { ForEach(b.warnings.sorted { $0.key < $1.key }, id: \.key) { chip("\($0.key) (\($0.value))") } }
+                    Flow {
+                        ForEach(b.warnings.sorted { $0.key < $1.key }, id: \.key) { w in
+                            HStack(spacing: 6) { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(w.value == "graphic" ? .red : .orange).accessibilityHidden(true); Text(w.key); Text(w.value).foregroundStyle(.secondary) }
+                                .font(.subheadline).padding(.horizontal, 12).padding(.vertical, 7).background((w.value == "graphic" ? Color.red : .orange).opacity(0.15), in: Capsule())
+                        }
+                    }
                 }
             }
-            Button(b.described ? "Change mood, pace and warnings" : "Add mood, pace and warnings") { describing = true }.disabled(log.options == nil)
         }
     }
     static let driven = ["plot": "Plot driven", "mix": "Plot and characters", "character": "Character driven"]
 
-    private func chip(_ t: String) -> some View { Text(t).font(.subheadline).padding(.horizontal, 10).padding(.vertical, 5).background(.quaternary, in: Capsule()) }
-
-    private func words(_ title: String, _ note: String, _ text: String?, _ ask: String, key: String) -> some View {
+    private func words(_ title: String, _ note: String, _ text: String?, _ ask: String, key: String, icon: String) -> some View {
         Button {
             writing = Writing(id: key, title: title, note: note, text: text ?? "") { t, _, _ in log.change([key: t.isEmpty ? .null : .string(t)]) }
         } label: {
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(alignment: .firstTextBaseline) { Text(title).font(.subheadline.weight(.semibold)); Text(note).font(.caption).foregroundStyle(.secondary) }
-                if let text { Text(text).multilineTextAlignment(.leading) } else { Text(ask).foregroundStyle(Theme.accent) }
-            }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 7) { Image(systemName: icon).font(.caption).foregroundStyle(Theme.accent); Text(title).font(.subheadline.weight(.semibold)); Spacer(); Text(note).font(.caption).foregroundStyle(.secondary) }
+                Text(text ?? ask).foregroundStyle(text == nil ? .secondary : .primary).multilineTextAlignment(.leading).lineSpacing(3)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(14).background(.background.opacity(0.7), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            }.contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityHint("Opens it to write")
     }
 
@@ -142,23 +231,29 @@ struct LogCards: View {
         let list = b.reads ?? [], times = list.filter { $0.outcome == "finished" }.count
         return Card {
             HStack {
-                Text((b.media == .audiobook ? "Times listened" : "Times read") + (times > 0 ? " · \(times)" : "")).font(.headline)
+                head((b.media == .audiobook ? "Times listened" : "Times read") + (times > 0 ? " · \(times)" : ""), "calendar")
                 Spacer()
-                Button("Add", systemImage: "plus") { read = ReadEdit(id: 0, read: nil) }.buttonStyle(.bordered).controlSize(.small)
+                Button("Add", systemImage: "plus") { read = ReadEdit(id: 0, read: nil) }.buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.small)
             }
-            if list.isEmpty { Text("Read it before? Add when, and it counts in that year.").font(.subheadline).foregroundStyle(.secondary) }
-            ForEach(list) { r in
-                Button { read = ReadEdit(id: r.id, read: r) } label: {
-                    HStack { Text(r.label).fontWeight(.semibold); Text(r.when).foregroundStyle(.secondary); Spacer(); Image(systemName: "pencil").foregroundStyle(.secondary) }.font(.subheadline).contentShape(Rectangle())
-                }.buttonStyle(.plain).accessibilityHint("Changes the dates")
+            if list.isEmpty { Text("Read it before? Add when, and it counts in that year.").font(.subheadline).foregroundStyle(.secondary) } else {
+                VStack(spacing: 0) {
+                    ForEach(list) { r in
+                        Stop(tint: r.outcome == "finished" ? .green : r.outcome == "abandoned" ? .gray : Theme.accent, last: r.id == list.last?.id) {
+                            Button { read = ReadEdit(id: r.id, read: r) } label: {
+                                HStack { VStack(alignment: .leading, spacing: 2) { Text(r.label).fontWeight(.semibold); if !r.when.isEmpty { Text(r.when).font(.subheadline).foregroundStyle(.secondary) } }; Spacer(); Image(systemName: "pencil").foregroundStyle(.secondary) }.contentShape(Rectangle())
+                            }.buttonStyle(.plain).accessibilityHint("Changes the dates")
+                        }
+                    }
+                }
             }
         }
     }
 
     private func journal(_ b: LogBook) -> some View {
-        Card {
+        let list = b.journal ?? []
+        return Card {
             HStack {
-                Text("Journal").font(.headline)
+                head("Journal", "book.pages")
                 Spacer()
                 Button(b.itemId == nil ? "Update" : "Write", systemImage: "square.and.pencil") {
                     writing = Writing(id: "new", title: "Journal", note: "Only you see this", text: "", asksPlace: b.itemId == nil) { t, page, percent in
@@ -168,24 +263,27 @@ struct LogCards: View {
                         if let percent { body["percent"] = .double(percent) }
                         if !body.isEmpty { log.withId { try await $0.writeJournal($1, body) } }
                     }
-                }.buttonStyle(.bordered).controlSize(.small)
+                }.buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.small)
             }
-            if (b.journal ?? []).isEmpty { Text(b.itemId == nil ? "Say how far you are, or write down a thought." : "Write down a thought, a quote or a guess at the ending.").font(.subheadline).foregroundStyle(.secondary) }
-            ForEach(b.journal ?? []) { e in
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack {
-                        Text(([e.at.formatted(date: .abbreviated, time: .shortened)] + [e.page.map { "page \($0)" }, e.percent.map { "\(Int($0.rounded()))%" }].compactMap { $0 }).joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
-                        Spacer()
-                        Menu("Options", systemImage: "ellipsis") {
-                            Button("Edit", systemImage: "pencil") {
-                                writing = Writing(id: "e\(e.id)", title: "Journal", note: "Only you see this", text: e.note ?? "") { t, _, _ in log.withId { try await $0.rewriteJournal($1, e.id, note: t) } }
-                            }
-                            Button("Delete", systemImage: "trash", role: .destructive) { log.withId { try await $0.removeJournal($1, e.id) } }
-                        }.labelStyle(.iconOnly).buttonStyle(.borderless).fixedSize()
+            if list.isEmpty { Text(b.itemId == nil ? "Say how far you are, or write down a thought." : "Write down a thought, a quote or a guess at the ending.").font(.subheadline).foregroundStyle(.secondary) } else {
+                VStack(spacing: 0) { ForEach(list) { e in Stop(last: e.id == list.last?.id) { entry(e) } } }
+            }
+        }
+    }
+    private func entry(_ e: LogEntry) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 6) {
+                Text(e.at.formatted(date: .abbreviated, time: .omitted)).foregroundStyle(.secondary).lineLimit(1)
+                ForEach([e.page.map { "Page \($0)" }, e.percent.map { "\(Int($0.rounded()))%" }].compactMap { $0 }, id: \.self) { Text($0).fontWeight(.semibold).padding(.horizontal, 8).padding(.vertical, 2).background(.quaternary, in: Capsule()) }
+                Spacer()
+                Menu {
+                    Button("Edit", systemImage: "pencil") {
+                        writing = Writing(id: "e\(e.id)", title: "Journal", note: "Only you see this", text: e.note ?? "") { t, _, _ in log.withId { try await $0.rewriteJournal($1, e.id, note: t) } }
                     }
-                    if let n = e.note { Text(n) }
-                }
-            }
+                    Button("Delete", systemImage: "trash", role: .destructive) { log.withId { try await $0.removeJournal($1, e.id) } }
+                } label: { Label("Options", systemImage: "ellipsis").labelStyle(.iconOnly).frame(width: 36, height: 30).contentShape(Rectangle()) }.buttonStyle(.borderless).fixedSize()
+            }.font(.caption)
+            if let n = e.note { Text(n).lineSpacing(3) }
         }
     }
 }
@@ -299,53 +397,50 @@ private struct DescribeSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            ScrollView {
                 if let b = log.book, let o = log.options {
-                    Section("Mood") {
-                        Flow {
-                            ForEach(o.moods, id: \.self) { m in
-                                let on = b.moods.contains(m)
-                                Button(m.capitalized) { log.change(["moods": .array((on ? b.moods.filter { $0 != m } : b.moods + [m]).map(JSONValue.string))]) }
-                                    .tint(on ? Theme.accent : .secondary).accessibilityAddTraits(on ? .isSelected : [])
+                    VStack(alignment: .leading, spacing: 22) {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("Mood").font(.subheadline.weight(.semibold))
+                            Flow {
+                                ForEach(o.moods, id: \.self) { m in
+                                    let on = b.moods.contains(m)
+                                    Button { log.change(["moods": .array((on ? b.moods.filter { $0 != m } : b.moods + [m]).map(JSONValue.string))]) } label: { MoodChip(mood: m, on: on) }
+                                        .buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
+                                }
                             }
-                        }.buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.small).padding(.vertical, 4)
-                    }
-                    Section("How it reads") {
-                        pick("Pace", o.paces, b.pace, [:]) { log.change(["pace": $0.map(JSONValue.string) ?? .null]) }
-                        pick("Driven by", o.driven, b.driven, ["plot": "The plot", "mix": "A mix", "character": "The characters"]) { log.change(["driven": $0.map(JSONValue.string) ?? .null]) }
+                        }
+                        Answers(name: "Pace", values: o.paces, now: b.pace) { log.change(["pace": $0.map(JSONValue.string) ?? .null]) }
+                        Answers(name: "Driven by", values: o.driven, now: b.driven, names: ["plot": "The plot", "mix": "A mix", "character": "Characters"]) { log.change(["driven": $0.map(JSONValue.string) ?? .null]) }
                         ForEach(o.traits, id: \.key) { t in
-                            pick(t.label, o.answers, b.traits[t.key], ["complicated": "It's complicated"]) { a in
+                            Answers(name: t.label, values: o.answers, now: b.traits[t.key], names: ["complicated": "It's mixed"]) { a in
                                 var all = b.traits; all[t.key] = a
                                 log.change(["traits": .object(all.mapValues(JSONValue.string))])
                             }
                         }
-                    }
-                    Section("Content warnings") {
-                        ForEach(b.warnings.sorted { $0.key < $1.key }, id: \.key) { w in
-                            HStack {
-                                Text(w.key); Spacer(); Text(w.value.capitalized).foregroundStyle(.secondary)
-                                Button("Remove", systemImage: "minus.circle.fill") { var all = b.warnings; all[w.key] = nil; log.change(["warnings": .object(all.mapValues(JSONValue.string))]) }
-                                    .labelStyle(.iconOnly).buttonStyle(.borderless).foregroundStyle(.red)
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("Content warnings").font(.subheadline.weight(.semibold))
+                            ForEach(b.warnings.sorted { $0.key < $1.key }, id: \.key) { w in
+                                HStack {
+                                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(w.value == "graphic" ? .red : .orange).accessibilityHidden(true)
+                                    Text(w.key); Spacer(); Text(w.value.capitalized).foregroundStyle(.secondary)
+                                    Button("Remove \(w.key)", systemImage: "xmark.circle.fill") { var all = b.warnings; all[w.key] = nil; log.change(["warnings": .object(all.mapValues(JSONValue.string))]) }
+                                        .labelStyle(.iconOnly).buttonStyle(.borderless).foregroundStyle(.secondary)
+                                }.padding(12).background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                             }
+                            Menu("Add a warning", systemImage: "plus") {
+                                ForEach(o.warnings.filter { b.warnings[$0] == nil }, id: \.self) { name in
+                                    Menu(name) { ForEach(o.warningLevels, id: \.self) { level in Button(level.capitalized) { var all = b.warnings; all[name] = level; log.change(["warnings": .object(all.mapValues(JSONValue.string))]) } } }
+                                }
+                            }.fixedSize()
                         }
-                        Menu("Add a warning") {
-                            ForEach(o.warnings.filter { b.warnings[$0] == nil }, id: \.self) { name in
-                                Menu(name) { ForEach(o.warningLevels, id: \.self) { level in Button(level.capitalized) { var all = b.warnings; all[name] = level; log.change(["warnings": .object(all.mapValues(JSONValue.string))]) } } }
-                            }
-                        }
-                    }
+                    }.padding(20).frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
-            .formStyle(.grouped).navigationTitle("Mood, pace and warnings").inline()
+            .navigationTitle("How it felt").inline()
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
         .sheetSize()
-    }
-    private func pick(_ name: String, _ values: [String], _ now: String?, _ names: [String: String], _ set: @escaping (String?) -> Void) -> some View {
-        Picker(name, selection: .init(get: { now ?? "" }, set: { set($0.isEmpty ? nil : $0) })) {
-            Text("Not said").tag("")
-            ForEach(values, id: \.self) { Text(names[$0] ?? $0.capitalized).tag($0) }
-        }
     }
 }
 
@@ -368,20 +463,35 @@ struct MyBooksView: View {
     private static let empty = ["reading": "You're not in the middle of anything.", "next": "Nothing lined up. Add a book to Up next on its page.", "want": "Nothing on your list yet.",
                                 "finished": "Nothing finished yet. You can bring in your history from Goodreads, StoryGraph or Hardcover on Trove's website.", "stopped": "Nothing on hold or abandoned.", "all": "Your reading log is empty."]
 
+    private var ordering: Bool { shelf == "next" && q.isEmpty }
+
     var body: some View {
-        List {
-            if let g = goals, q.isEmpty { Section { GoalRows(goals: g) { aiming = true } } }
-            Section {
-                Picker("List", selection: $shelf) {
-                    ForEach(Self.shelves, id: \.0) { s in Text(s.1 + (page?.counts[s.0].flatMap { $0 > 0 ? " (\($0))" : nil } ?? "")).tag(s.0) }
-                }.pickerStyle(.menu)
-                ForEach(rows) { b in
-                    NavigationLink(value: b.itemId.map(Route.item) ?? .logBook(b.id)) { LogRow(book: b) }
-                        .onAppear { if b.id == rows.last?.id { Task { await more() } } }
+        Group {
+            if ordering {
+                // A list, to drag them into order.
+                List {
+                    top.listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0)).listRowSeparator(.hidden).listRowBackground(Color.clear)
+                    ForEach(Array(rows.enumerated()), id: \.element.id) { n, b in
+                        NavigationLink(value: route(b)) { NextRow(place: n + 1, book: b) }.listRowSeparator(.hidden).listRowBackground(Color.clear)
+                            .onAppear { if b.id == rows.last?.id { Task { await more() } } }
+                    }.onMove(perform: move)
+                    nothing.listRowSeparator(.hidden).listRowBackground(Color.clear)
+                }.listStyle(.plain)
+            } else {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 18) {
+                        top
+                        if shelf == "reading" {
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 320), spacing: 16, alignment: .top)], spacing: 16) { ForEach(rows) { b in link(b) { NowCard(book: b) } } }.padding(.horizontal)
+                        } else {
+                            ForEach(years, id: \.0) { name, books in
+                                if !name.isEmpty { Text(name).font(.title2.bold()).padding(.horizontal).padding(.top, 6).accessibilityAddTraits(.isHeader) }
+                                CoverGrid { ForEach(books) { b in link(b) { Tile(book: b, all: shelf == "all") } } }.padding(.horizontal)
+                            }
+                        }
+                        nothing
+                    }.padding(.vertical, 8)
                 }
-                .onMove(perform: shelf == "next" && q.isEmpty ? move : nil)
-                if let page, page.total == 0 { Text(q.isEmpty ? Self.empty[shelf] ?? "" : "Nothing matches.").foregroundStyle(.secondary) }
-                if page == nil, problem == nil { ProgressView().frame(maxWidth: .infinity) }
             }
         }
         .overlay { if let problem, rows.isEmpty { Problem(message: problem) { Task { await load() } }.background() } }
@@ -390,7 +500,7 @@ struct MyBooksView: View {
         .toolbar {
             Button("Add a book", systemImage: "plus") { adding = true }
             #if os(iOS)
-            if shelf == "next", rows.count > 1 { EditButton() }
+            if ordering, rows.count > 1 { EditButton() }
             #endif
         }
         .refreshable { await load() }
@@ -402,6 +512,48 @@ struct MyBooksView: View {
         .onAppear { if page != nil { Task { await load() } } }
         .sheet(isPresented: $adding) { AddBookView { b in adding = false; router.spot.go(b.itemId.map(Route.item) ?? .logBook(b.id)) } }
         .sheet(isPresented: $aiming) { if let goals { GoalSheet(goals: goals) { self.goals = $0 } } }
+    }
+
+    private func route(_ b: LogBook) -> Route { b.itemId.map(Route.item) ?? .logBook(b.id) }
+    private func link(_ b: LogBook, @ViewBuilder _ label: () -> some View) -> some View {
+        NavigationLink(value: route(b), label: label).buttonStyle(.plain).onAppear { if b.id == rows.last?.id { Task { await more() } } }
+    }
+    /// Finished books under the year each was finished; anything else in one piece.
+    private var years: [(String, [LogBook])] {
+        guard shelf == "finished" else { return rows.isEmpty ? [] : [("", rows)] }
+        var out: [(String, [LogBook])] = []
+        for b in rows {
+            let name = b.finishedOn.map { String($0.prefix(4)) } ?? "No date"
+            if let i = out.firstIndex(where: { $0.0 == name }) { out[i].1.append(b) } else { out.append((name, [b])) }
+        }
+        return out
+    }
+    private var top: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            if let g = goals, q.isEmpty { GoalRings(goals: g) { aiming = true } }
+            ScrollViewReader { scroll in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(Self.shelves, id: \.0) { s in
+                            let on = s.0 == shelf
+                            Button { shelf = s.0 } label: {
+                                HStack(spacing: 6) { Text(s.1).fontWeight(.semibold); if let n = page?.counts[s.0], n > 0 { Text("\(n)").opacity(0.7) } }
+                                    .font(.subheadline).padding(.horizontal, 15).padding(.vertical, 9).foregroundStyle(on ? .white : .primary)
+                                    .background(on ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(.quaternary.opacity(0.7)), in: Capsule()).contentShape(Capsule())
+                            }.buttonStyle(.plain).id(s.0).accessibilityAddTraits(on ? .isSelected : [])
+                        }
+                    }.padding(.horizontal)
+                }.onAppear { scroll.scrollTo(shelf, anchor: .center) }.onChange(of: page == nil) { scroll.scrollTo(shelf, anchor: .center) }
+            }
+        }
+    }
+    @ViewBuilder private var nothing: some View {
+        if let page, page.total == 0 {
+            ContentUnavailableView { Label(q.isEmpty ? "No books here" : "Nothing matches", systemImage: "book.closed") } description: { if q.isEmpty { Text(Self.empty[shelf] ?? "") } } actions: {
+                if q.isEmpty { Button("Add a book") { adding = true }.buttonStyle(.borderedProminent) }
+            }
+        }
+        if page == nil, problem == nil { ProgressView().frame(maxWidth: .infinity).padding(40) }
     }
 
     private func load() async {
@@ -429,43 +581,111 @@ struct MyBooksView: View {
     }
 }
 
-private struct LogRow: View {
-    @Environment(AppSession.self) private var session
-    let book: LogBook
-    private var line: String {
-        var t = book.state.label(book.media)
-        if [.finished, .skimmed].contains(book.state), let d = book.finishedOn { t += " \(LogDay.show(d))" }
-        if book.going { t += " · \(Int(book.percent))%" }
-        return t
-    }
+private extension LogBook {
+    var facts: String { [authors.joined(separator: ", "), itemId == nil ? formatLabel : ""].filter { !$0.isEmpty }.joined(separator: " · ") }
+    var finished: Bool { [.finished, .skimmed].contains(state) }
+}
+
+/// A cover's colours, blurred, to fill whatever it's behind.
+private struct Glow: View {
+    let url: URL?
+    let title: String
     var body: some View {
-        HStack(spacing: 12) {
-            Cover(url: session.client?.logCover(book.cover, width: 200), title: book.title, ratio: 2 / 3, radius: 5, maxPixels: 240).frame(width: 46)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(book.title).font(.headline).lineLimit(2)
-                Text([book.authors.joined(separator: ", "), book.itemId == nil ? book.formatLabel : ""].filter { !$0.isEmpty }.joined(separator: " · ")).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
-                Text(line).font(.caption).foregroundStyle(.secondary)
-                if book.going { ProgressBar(value: book.percent / 100).frame(maxWidth: 180) }
-                if let r = book.rating { Stars(rating: r, size: 13) }
-            }
-        }.padding(.vertical, 2)
+        GeometryReader { g in
+            Cover(url: url, title: title, ratio: 2 / 3, radius: 0, maxPixels: 120).frame(width: max(g.size.width + 160, g.size.height), height: max(g.size.width + 160, g.size.height) * 1.5).blur(radius: 40).position(x: g.size.width / 2, y: g.size.height / 2)
+        }.clipped().accessibilityHidden(true).allowsHitTesting(false)
     }
 }
 
-private struct GoalRows: View {
+/// A book you're in the middle of, on its cover's own colours.
+private struct NowCard: View {
+    @Environment(AppSession.self) private var session
+    let book: LogBook
+    var body: some View {
+        let b = book, art = session.client?.logCover(b.cover, width: 400)
+        HStack(spacing: 18) {
+            Cover(url: art, title: b.title, ratio: 2 / 3, radius: 10, maxPixels: 500).frame(width: 104).shadow(color: .black.opacity(0.35), radius: 10, y: 6)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(b.state.label(b.media)).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                Text(b.title).font(.title3.bold()).lineLimit(2).multilineTextAlignment(.leading)
+                Text(b.facts).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                Spacer(minLength: 8)
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text("\(Int(b.percent.rounded()))%").font(.system(.title, design: .rounded).weight(.heavy)).monospacedDigit()
+                    if let p = b.page { Text("Page \(p)" + (b.pageCount.map { " of \($0)" } ?? "")).font(.caption).foregroundStyle(.secondary) }
+                }
+                ProgressBar(value: b.percent / 100, track: .primary.opacity(0.15), height: 7)
+            }.frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(16)
+        .background { Glow(url: art, title: b.title).opacity(0.35) }
+        .background(.quaternary.opacity(0.5))
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous)).contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct Tile: View {
+    @Environment(AppSession.self) private var session
+    let book: LogBook
+    let all: Bool
+    var body: some View {
+        let b = book
+        VStack(alignment: .leading, spacing: 3) {
+            Cover(url: session.client?.logCover(b.cover, width: 400), title: b.title, ratio: 2 / 3, radius: 10, maxPixels: 500)
+                .overlay(alignment: .bottom) { if b.going { ProgressBar(value: b.percent / 100).padding(8) } }
+                .shadow(color: .black.opacity(0.22), radius: 7, y: 4).padding(.bottom, 5)
+            Text(b.title).font(.subheadline.weight(.semibold)).lineLimit(2).multilineTextAlignment(.leading)
+            Text(b.authors.joined(separator: ", ")).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            if let r = b.rating { Stars(rating: r, size: 12) }
+            if all || !b.finished { Text(b.state.label(b.media)).font(.caption).foregroundStyle(.secondary).lineLimit(1) } else if let d = b.finishedOn { Text(LogDay.show(d)).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+        }.contentShape(Rectangle()).accessibilityElement(children: .combine)
+    }
+}
+
+private struct NextRow: View {
+    @Environment(AppSession.self) private var session
+    let place: Int
+    let book: LogBook
+    var body: some View {
+        HStack(spacing: 14) {
+            Text("\(place)").font(.system(.title, design: .rounded).weight(.heavy)).monospacedDigit().foregroundStyle(place == 1 ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(.tertiary)).frame(minWidth: 30)
+            Cover(url: session.client?.logCover(book.cover, width: 200), title: book.title, ratio: 2 / 3, radius: 7, maxPixels: 260).frame(width: 54).shadow(color: .black.opacity(0.2), radius: 5, y: 3)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(book.title).font(.headline).lineLimit(2)
+                Text(book.facts).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+            }
+        }.padding(.vertical, 4)
+    }
+}
+
+/// This year's goals as rings.
+private struct GoalRings: View {
     let goals: LogGoals
     let change: () -> Void
-    private var set: [(String, LogGoals.One)] { [("books", goals.books), ("pages", goals.pages), ("hours", goals.hours)].filter { $0.1.target > 0 } }
+    private var set: [(String, LogGoals.One, Color)] { [("books", goals.books, Theme.accent), ("pages", goals.pages, Mood.gold), ("hours", goals.hours, .teal)].filter { $0.1.target > 0 } }
     var body: some View {
         Button(action: change) {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack { Text("\(String(goals.year)) goals").font(.headline); Spacer(); Text(set.isEmpty ? "Set a goal" : "Change").foregroundStyle(Theme.accent) }
-                ForEach(set, id: \.0) { name, g in
-                    Text("\(g.done.formatted()) of \(g.target.formatted()) \(name)").font(.subheadline)
-                    ProgressBar(value: g.done / Double(g.target))
+            VStack(alignment: .leading, spacing: 14) {
+                HStack { Text("\(String(goals.year)) goals").font(.headline); Spacer(); Text(set.isEmpty ? "Set a goal" : "Change").font(.subheadline).foregroundStyle(Theme.accent) }
+                if !set.isEmpty {
+                    HStack(alignment: .top, spacing: 12) {
+                        ForEach(set, id: \.0) { name, g, tint in
+                            let part = min(1, g.done / Double(g.target))
+                            VStack(spacing: 8) {
+                                ZStack {
+                                    Circle().stroke(.quaternary, lineWidth: 8)
+                                    Circle().trim(from: 0, to: part).stroke(tint, style: .init(lineWidth: 8, lineCap: .round)).rotationEffect(.degrees(-90))
+                                    Text("\(Int(part * 100))%").font(.subheadline.bold()).monospacedDigit()
+                                }.frame(width: 70, height: 70).accessibilityHidden(true)
+                                VStack(spacing: 1) { Text(g.done.formatted()).font(.headline); Text("of \(g.target.formatted()) \(name)").font(.caption).foregroundStyle(.secondary) }.accessibilityElement(children: .combine)
+                            }.frame(maxWidth: .infinity)
+                        }
+                    }
                 }
-            }.contentShape(Rectangle())
-        }.buttonStyle(.plain)
+            }
+            .padding(18).background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 22, style: .continuous)).contentShape(Rectangle())
+        }.buttonStyle(.plain).frame(maxWidth: 560).padding(.horizontal)
     }
 }
 
@@ -614,6 +834,10 @@ struct LogBookView: View {
                     }
                     LogCards(log: log)
                 }.padding().frame(maxWidth: 900).frame(maxWidth: .infinity)
+                .background(alignment: .top) {
+                    Glow(url: session.client?.logCover(b.cover, width: 200), title: b.title).frame(height: 640).opacity(0.45)
+                        .mask { LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom) }.offset(y: -200)
+                }
             }
         }
         .overlay { if log.book == nil { if let problem { Problem(message: problem) { Task { await load() } } } else { ProgressView() } } }
@@ -634,7 +858,7 @@ struct LogBookView: View {
             if !b.authors.isEmpty { Text("by \(b.authors.formatted(.list(type: .and)))").foregroundStyle(.secondary) }
             if let s = b.seriesName { Label(s + (b.seriesIndex.map { " · \($0.formatted())" } ?? ""), systemImage: "square.stack").foregroundStyle(.secondary) }
             Text([b.formatLabel, b.publishedYear.map(String.init), b.pageCount.map { "\($0) pages" }, "Not in your library"].compactMap { $0 }.joined(separator: " · ")).font(.subheadline).foregroundStyle(.secondary)
-            if b.going { HStack { ProgressBar(value: b.percent / 100).frame(maxWidth: 220); Text((b.page.map { "Page \($0) · " } ?? "") + "\(Int(b.percent))%").font(.caption).foregroundStyle(.secondary) } }
+            if b.going { HStack { ProgressBar(value: b.percent / 100, track: .primary.opacity(0.15), height: 7).frame(maxWidth: 260); Text((b.page.map { "Page \($0) · " } ?? "") + "\(Int(b.percent.rounded()))%").font(.caption).foregroundStyle(.secondary) } }
             StatusMenu(progress: ReadProgress(status: b.status, percent: b.percent), media: b.media) { s in log.change(["status": .string(s.rawValue)]) }
             ForEach(b.inLibrary ?? [], id: \.itemId) { c in
                 Button("Use the \(c.mediaType == .audiobook ? "audiobook" : "ebook") in your library", systemImage: "link") { log.withId { try await $0.linkLog($1, to: c.itemId) } }

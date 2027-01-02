@@ -242,7 +242,7 @@ struct Stars: View {
             ForEach(0..<5, id: \.self) { n in
                 Image(systemName: "star").resizable().scaledToFit().foregroundStyle(.secondary.opacity(0.7))
                     .overlay {
-                        Image(systemName: "star.fill").resizable().scaledToFit().foregroundStyle(Theme.accent)
+                        Image(systemName: "star.fill").resizable().scaledToFit().foregroundStyle(Mood.gold)
                             .mask(alignment: .leading) { Rectangle().frame(width: size * min(1, max(0, shown - Double(n)))) }
                     }
                     .frame(width: size, height: size)
@@ -250,10 +250,20 @@ struct Stars: View {
         }
         .contentShape(Rectangle())
         .modifier(Adjust(rating: rating, set: set))
-        .gesture(SpatialTapGesture().onEnded { t in let v = Self.value(t.location.x, width); set?(v == rating ? nil : v) }, including: set == nil ? .none : .all)
-        .simultaneousGesture(DragGesture(minimumDistance: 12).onChanged { d in
-            if sliding != nil || abs(d.translation.width) > abs(d.translation.height) { sliding = Self.value(d.location.x, width) }
-        }.onEnded { _ in if let v = sliding { set?(v) }; sliding = nil }, including: set == nil ? .none : .all)
+        .overlay { if set != nil { touch(width) } }
+    }
+    private func tapped(_ x: CGFloat, _ width: CGFloat) { let v = Self.value(x, width); set?(v == rating ? nil : v) }
+    @ViewBuilder private func touch(_ width: CGFloat) -> some View {
+        #if os(iOS)
+        StarTouch { tapped($0, width) } slid: { x, done in
+            if done { if let v = sliding { set?(v) }; sliding = nil } else { sliding = x.map { Self.value($0, width) } }
+        }.accessibilityHidden(true)
+        #else
+        Color.clear.contentShape(Rectangle())
+            .gesture(SpatialTapGesture().onEnded { tapped($0.location.x, width) })
+            .simultaneousGesture(DragGesture(minimumDistance: 6).onChanged { sliding = Self.value($0.location.x, width) }.onEnded { _ in if let v = sliding { set?(v) }; sliding = nil })
+            .accessibilityHidden(true)
+        #endif
     }
     /// Swiping up and down changes it with VoiceOver. Stars that only show a rating aren't a control.
     private struct Adjust: ViewModifier {
@@ -266,6 +276,41 @@ struct Stars: View {
     }
     static func value(_ x: CGFloat, _ width: CGFloat) -> Double { min(5, max(0.25, (x / width * 20).rounded(.up) / 4)) }
 }
+
+#if os(iOS)
+/// Taps, and slides that start sideways. SwiftUI's own drag keeps the page from scrolling when a finger starts on the stars.
+private struct StarTouch: UIViewRepresentable {
+    let tapped: (CGFloat) -> Void
+    let slid: (CGFloat?, Bool) -> Void
+    func makeUIView(context: Context) -> UIView {
+        let v = UIView(), pan = UIPanGestureRecognizer(target: context.coordinator, action: #selector(Hand.pan))
+        pan.delegate = context.coordinator
+        v.addGestureRecognizer(pan)
+        v.addGestureRecognizer(UITapGestureRecognizer(target: context.coordinator, action: #selector(Hand.tap)))
+        return v
+    }
+    func updateUIView(_ v: UIView, context: Context) { context.coordinator.view = self }
+    func makeCoordinator() -> Hand { Hand(self) }
+
+    final class Hand: NSObject, UIGestureRecognizerDelegate {
+        var view: StarTouch
+        init(_ view: StarTouch) { self.view = view }
+        @objc func tap(_ g: UITapGestureRecognizer) { view.tapped(g.location(in: g.view).x) }
+        @objc func pan(_ g: UIPanGestureRecognizer) {
+            switch g.state {
+            case .began, .changed: view.slid(g.location(in: g.view).x, false)
+            case .ended: view.slid(nil, true)
+            default: view.slid(nil, false)
+            }
+        }
+        func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
+            guard let pan = g as? UIPanGestureRecognizer else { return true }
+            let v = pan.velocity(in: pan.view)
+            return abs(v.x) > abs(v.y)
+        }
+    }
+}
+#endif
 
 struct DownloadButton: View {
     @Environment(AppSession.self) private var session
