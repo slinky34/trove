@@ -3,7 +3,7 @@
 All notable changes. Each version is published as a GitHub Release and as the
 Docker image `ghcr.io/slinky34/trove:<version>` (and `:latest`).
 
-## Unreleased
+## 0.47.0
 
 - **A new look for book tracking** (website and apps 1.15.0):
   - My books shows what you're reading on big cards in the colours of the cover, your goals as rings, Up next as a numbered list, and everything you finished as a wall of covers, year by year.
